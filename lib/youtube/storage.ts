@@ -1,5 +1,7 @@
 import path from "node:path";
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { env } from "@/lib/env";
 import { imageKindOf, THUMBNAIL_MAX_BYTES, VIDEO_CHUNK_BYTES, VIDEO_TYPES, videoKindOf, type VideoFileKind } from "./model";
@@ -155,6 +157,28 @@ export async function readVideoPiece(organizationId: string, key: string, start:
   const bytes = await readPart(fileOf(organizationId, key, VIDEO_KEY), start, length);
   if (bytes.byteLength !== length) throw new VideoStoreError(409, "Filmfilen i lagringen är kortare än väntat. Ladda upp den igen.");
   return bytes;
+}
+
+/**
+ * Film i inlägg (0.93.0): up to `length` bytes of a stored film from `start` – fewer at its end (reading the film's boxes, which
+ * may say more than the file has).
+ */
+export async function readVideoRange(organizationId: string, key: string, start: number, length: number): Promise<Uint8Array> {
+  return readPart(fileOf(organizationId, key, VIDEO_KEY), start, length);
+}
+
+/** Film i inlägg (0.93.0): a copy of one of the company's stored films under a new random name in the same folder (the post owns it). */
+export async function copyStoredVideo(organizationId: string, key: string): Promise<string> {
+  const from = fileOf(organizationId, key, VIDEO_KEY);
+  const copy = `${randomUUID()}.${key.split(".").pop()}`;
+  await copyFile(from, fileOf(organizationId, copy, VIDEO_KEY));
+  return copy;
+}
+
+/** Film i inlägg (0.93.0): the stored film (or its bytes start–end, both included) as a stream, for its addresses. */
+export function streamStoredVideo(organizationId: string, key: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
+  const stream = createReadStream(fileOf(organizationId, key, VIDEO_KEY), range ? { start: range.start, end: range.end } : undefined);
+  return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
 }
 
 /** Whether a stored film is there with the size it had. */

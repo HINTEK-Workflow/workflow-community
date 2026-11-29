@@ -24,6 +24,11 @@ export interface InstagramPublisher {
   createContainer(account: InstagramAccount, input: { imageUrl: string; caption: string; story?: boolean; carouselItem?: boolean; aiGenerated?: boolean }): Promise<string>;
   /** Karusell (2026-11-16): the carousel's own container from its children (2–20, already FINISHED). */
   createCarousel(account: InstagramAccount, input: { children: readonly string[]; caption: string; aiGenerated?: boolean }): Promise<string>;
+  /**
+   * Film i inlägg (0.93.0, ig-user/media read 2026-11-29): a reel's container – media_type REELS, the film's public address as
+   * video_url, the caption, share_to_feed (the reel also shows in the feed) and is_ai_generated. Instagram fetches the film itself.
+   */
+  createReel(account: InstagramAccount, input: { videoUrl: string; caption: string; aiGenerated?: boolean }): Promise<string>;
   containerStatus(account: InstagramAccount, containerId: string): Promise<ContainerStatus>;
   publish(account: InstagramAccount, containerId: string): Promise<string>;
 }
@@ -62,6 +67,13 @@ export function facebookLoginInstagram(transport: GraphTransport): InstagramPubl
       if (!answer.id) throw new MetaError("Instagram gav inget id tillbaka.", "other", 502);
       return answer.id;
     },
+    async createReel(account, input) {
+      const answer = await graph<{ id?: string }>(transport, { method: "POST", path: `${account.id}/media`, params: {
+        media_type: "REELS", video_url: input.videoUrl, caption: input.caption, share_to_feed: true, ...(input.aiGenerated ? { is_ai_generated: true } : {}), access_token: account.token,
+      } });
+      if (!answer.id) throw new MetaError("Instagram gav inget id tillbaka.", "other", 502);
+      return answer.id;
+    },
     async containerStatus(account, containerId) {
       const answer = await graph<{ status_code?: string }>(transport, { method: "GET", path: containerId, params: { fields: "status_code", access_token: account.token } });
       return STATUSES.find((status) => status === answer.status_code) ?? "UNKNOWN";
@@ -75,14 +87,15 @@ export function facebookLoginInstagram(transport: GraphTransport): InstagramPubl
 }
 
 /** Waits until the container is FINISHED (Instagram fetches and checks the picture first). */
-export async function waitForContainer(publisher: InstagramPublisher, account: InstagramAccount, containerId: string, options: { attempts?: number; delayMs?: number } = {}) {
+export async function waitForContainer(publisher: InstagramPublisher, account: InstagramAccount, containerId: string, options: { attempts?: number; delayMs?: number; /** Film i inlägg (0.93.0): the messages say "filmen". */ film?: boolean } = {}) {
   const attempts = options.attempts ?? 15;
   const delay = options.delayMs ?? 2000;
+  const what = options.film ? "filmen" : "bilden";
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const status = await publisher.containerStatus(account, containerId);
     if (status === "FINISHED") return;
-    if (status === "ERROR" || status === "EXPIRED") throw new MetaError("Instagram kunde inte hämta eller godta bilden.", "other", 502);
+    if (status === "ERROR" || status === "EXPIRED") throw new MetaError(`Instagram kunde inte hämta eller godta ${what}.`, "other", 502);
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
-  throw new MetaError("Instagram blev inte klar med bilden i tid. Försök igen om en stund.", "network", 504);
+  throw new MetaError(`Instagram blev inte klar med ${what} i tid. Försök igen om en stund.`, "network", 504);
 }

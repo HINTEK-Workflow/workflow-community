@@ -92,6 +92,8 @@ export function postContentHash(post: PostContent & Record<string, unknown>): st
   if (post.campaignLinks === true) fields.campaignLinks = true;
   if (post.aiGenerated === true) fields.aiGenerated = true;
   if (Array.isArray(post.images) && post.images.length) fields.images = post.images.map((image) => sha((image as { bytes: Uint8Array }).bytes));
+  // Film i inlägg (0.93.0): the film's stored name (a new file is a new name), only when there is one.
+  if (typeof post.videoKey === "string" && post.videoKey) fields.video = post.videoKey;
   if (post.toNewsletter === true) {
     fields.toNewsletter = true;
     // The mail exactly as it will be sent: its own fields, or what follows the post (lib/mail/post-newsletter-mail.ts).

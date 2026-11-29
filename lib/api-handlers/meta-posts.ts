@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, failure, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
-import { addPostImage, campaignHosts, cancelPublish, createPost, deletePost, getPost, listPosts, logoAvailability, metaView, movePostImage, postExtraImage, postImage, publishPost, removePostImage, renderImage, setPostBackground, startPublish, updatePost } from "@/lib/meta/server";
+import {
+  addPostImage, campaignHosts, cancelPublish, choosePostFilm, createPost, DELETE_MANY_MAX, deletePost, deletePosts, getPost, listPosts, logoAvailability, metaView, movePostImage, postExtraImage, postFilmChoices, postImage,
+  postVideoFile, postVideoUploadState, publishPost, removePostImage, removePostVideo, renderImage, setPostBackground, startPublish, storePostVideoPiece, updatePost,
+} from "@/lib/meta/server";
 import { ApiError } from "@/lib/kfid/server";
 import { MAX_MEDIA_BYTES } from "@/lib/website/wp-client";
-import { readLimitedUpload } from "@/lib/security/limited-body";
+import { BodyTooLarge, readLimited, readLimitedUpload } from "@/lib/security/limited-body";
+import { videoAnswer } from "@/lib/meta/post-video";
+import { VIDEO_CHUNK_BYTES } from "@/lib/youtube/model";
+import { VideoStoreError } from "@/lib/youtube/storage";
 import { BODY_MAX, CAPTION_STORE_MAX, HASHTAG_STORE_MAX, HEADING_MAX, INSTAGRAM_TEXT_MAX, LINK_MAX } from "@/lib/meta/text";
 import { linkedInView } from "@/lib/linkedin/server";
 import { newsletterMailSchema } from "@/lib/mail/post-newsletter-mail";
@@ -30,6 +36,19 @@ async function newsletterView(userId: string) {
 const jpeg = (bytes: Buffer) => new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 const id = z.string().min(1).max(40);
 
+/**
+ * Film i inlägg (0.93.0): the film comes in pieces like the films under Filmer (lib/youtube/piece-upload.ts) – each piece the
+ * request's raw body (application/octet-stream, at most 2 MB) with ?id=&upload=&offset=&total=&name=, and GET ?id=&upload= tells
+ * how far an upload has come. A 409 or 404 for a piece carries `received`, so the page goes on from where the server is.
+ */
+const whole = (value: string | null) => (typeof value === "string" && /^\d{1,13}$/.test(value) ? Number(value) : NaN);
+const PIECE_TYPE = /^\s*application\/octet-stream\s*(?:;|$)/i;
+const pieceFailure = (error: unknown) => {
+  if (error instanceof VideoStoreError)
+    return NextResponse.json({ error: error.message, ...(error.received !== undefined ? { received: error.received } : {}) }, { status: error.status, headers: noStore });
+  return failure(error);
+};
+
 export async function GET(request: Request) {
   try {
     const ctx = await metaAdmin();
@@ -45,6 +64,24 @@ export async function GET(request: Request) {
         return jpeg(Buffer.from(bytes));
       }
       return jpeg(await postImage(ctx.organizationId, id.parse(image)));
+    }
+    // Film i inlägg (0.93.0): how far the film's upload has come; the film itself for the editor's player; the company's films.
+    const upload = url.searchParams.get("upload");
+    if (upload) {
+      await metaRate(ctx, "upload");
+      try { return NextResponse.json(await postVideoUploadState(ctx.organizationId, id.parse(url.searchParams.get("id") ?? ""), upload), { headers: noStore }); }
+      catch (error) { return pieceFailure(error); }
+    }
+    const video = url.searchParams.get("video");
+    if (video) {
+      await metaRate(ctx, "read");
+      const file = await postVideoFile(ctx.organizationId, id.parse(video));
+      if (!file) throw new ApiError(404, "Filmen finns inte.");
+      return videoAnswer(ctx.organizationId, file.key, file.size, request.headers.get("range"), { "Cache-Control": "private, no-store" });
+    }
+    if (url.searchParams.get("films")) {
+      await metaRate(ctx, "read");
+      return NextResponse.json({ films: await postFilmChoices(ctx.organizationId) }, { headers: noStore });
     }
     // Publiceringens förlopp (2026-11-16): the post with its latest run's steps, asked while a run goes on.
     const progress = url.searchParams.get("progress");
@@ -83,6 +120,11 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), ...fields }),
   z.object({ action: z.literal("update"), id, ...fields }),
   z.object({ action: z.literal("delete"), id }),
+  // Ta bort markerade (2026-11-29): many at once, at most DELETE_MANY_MAX; the published ones are skipped and counted.
+  z.object({ action: z.literal("delete-many"), ids: z.array(id).min(1).max(DELETE_MANY_MAX) }),
+  // Film i inlägg (0.93.0): one of the company's films under Filmer, or remove the post's film.
+  z.object({ action: z.literal("video-film"), id, filmId: id }),
+  z.object({ action: z.literal("video-remove"), id }),
   // format story (2026-11-13): the 9:16 story picture.
   z.object({ action: z.literal("preview"), heading: z.string().max(HEADING_MAX + 50), body: z.string().max(BODY_MAX + 50), template: z.string().max(20), id: id.optional(), format: z.enum(["feed", "story"]).optional(),
     logoVariant: z.string().max(20).optional(), logoSize: z.string().max(20).optional(), logoPlate: z.string().max(20).nullable().optional() }),
@@ -106,6 +148,25 @@ export async function POST(request: Request) {
   try {
     checkOrigin(request);
     const ctx = await metaAdmin();
+    // Film i inlägg (0.93.0): a piece of the post's film – the raw body, what it belongs to in the address.
+    if (PIECE_TYPE.test(request.headers.get("content-type") ?? "")) {
+      await metaRate(ctx, "upload");
+      await requireCloudWriteAccess(ctx);
+      requireModule(ctx, "web_posts");
+      const query = new URL(request.url).searchParams;
+      const postId = id.parse(query.get("id") ?? "");
+      // Read with a ceiling: one piece of 2 MB, also without Content-Length.
+      const bytes = await readLimited(request, VIDEO_CHUNK_BYTES).catch((error: unknown) => {
+        if (error instanceof BodyTooLarge) throw new ApiError(413, "Delen är för stor. Ladda om sidan och försök igen.");
+        throw error;
+      });
+      if (!bytes.byteLength) throw new ApiError(400, "Ingen fil skickades.");
+      try {
+        return NextResponse.json(await storePostVideoPiece(actorOf(ctx), postId, {
+          upload: query.get("upload") ?? "", offset: whole(query.get("offset")), total: whole(query.get("total")), bytes, name: query.get("name") ?? "",
+        }), { headers: noStore });
+      } catch (error) { return pieceFailure(error); }
+    }
     // Ladda upp en bakgrund: a picture file with the post's id.
     if ((request.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
       await metaRate(ctx, "change");
@@ -132,6 +193,9 @@ export async function POST(request: Request) {
       case "create": { const { action: _create, ...rest } = input; void _create; return NextResponse.json({ post: await createPost(actor, rest) }, { headers: noStore }); }
       case "update": { const { action: _update, id: postId, ...rest } = input; void _update; return NextResponse.json({ post: await updatePost(actor, postId, rest) }, { headers: noStore }); }
       case "delete": return NextResponse.json(await deletePost(actor, input.id), { headers: noStore });
+      case "delete-many": return NextResponse.json(await deletePosts(actor, input.ids), { headers: noStore });
+      case "video-film": return NextResponse.json({ post: await choosePostFilm(actor, input.id, input.filmId) }, { headers: noStore });
+      case "video-remove": return NextResponse.json({ post: await removePostVideo(actor, input.id) }, { headers: noStore });
       case "preview": return jpeg(await renderImage(ctx.organizationId, input, input.id ?? null, input.format ?? "feed"));
       case "background": return NextResponse.json({ post: await setPostBackground(actor, input.id, input.url ? { url: input.url } : null) }, { headers: noStore });
       // Publiceringens förlopp (2026-11-16): the checks now, the run on the server; the page follows it with ?progress=<id>.

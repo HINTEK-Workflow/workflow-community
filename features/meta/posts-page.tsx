@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Ban, CalendarRange, Heart, ImagePlus, Images, ListOrdered, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { Ban, CalendarRange, Film, Heart, ImagePlus, Images, ListOrdered, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { MediaLibraryDialog } from "@/features/website/media-picker";
 import { ExtraImagesField, extraImageHref } from "./post-images";
+import { PostVideoField, postVideoHref } from "./post-video-field";
+import { videoShape } from "@/lib/meta/video";
 import { PublishProgressPanel } from "./post-progress";
 import { PostScheduleButton } from "@/features/schedule/post-schedule";
 import { PostNewsletterFields, type PostNewsletterInfo } from "./post-newsletter-fields";
@@ -34,7 +36,7 @@ import type { MetaView, PostView } from "@/lib/meta/server";
 import { FORMAT_LABEL, PURPOSE_LABEL, type AssignmentView } from "@/lib/content-assignments/model";
 import { AutoPublishSettings } from "./auto-publish-settings";
 import {
-  BODY_MAX, CAPTION_STORE_MAX, captionLimit, facebookCaption, HEADING_MAX, INSTAGRAM_TEXT_MAX, instagramCaption, GRID_CROP, IMAGE_WIDTH, LINKEDIN_COMMENTARY_MAX, linkedInCommentary, postProblem, VERSION_TOKEN,
+  BODY_MAX, CAPTION_STORE_MAX, captionLimit, deleteManyMessage, deleteManyQuestion, facebookCaption, HEADING_MAX, INSTAGRAM_TEXT_MAX, instagramCaption, GRID_CROP, IMAGE_WIDTH, LINKEDIN_COMMENTARY_MAX, linkedInCommentary, postProblem, VERSION_TOKEN,
 } from "@/lib/meta/text";
 import { currentAppVersion } from "@/lib/release-notes";
 
@@ -121,9 +123,28 @@ export function PostsPage({ post: chosen, series, queue }: { post: string | null
   const open = posts?.find((item) => item.id === chosen) ?? null;
   // Innehållsuppdrag (2026-11-25): a change's answer has no assignment; the one read with the list stays on the post.
   const replace = useCallback((next: PostView) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? { ...next, assignment: next.assignment ?? item.assignment } : item))), []);
-  const remove = (id: string) => { setPosts((current) => (current ?? []).filter((item) => item.id !== id)); router.push(POSTS_VIEW); void scheduled.reload(); };
+  const remove = (id: string) => { setPosts((current) => (current ?? []).filter((item) => item.id !== id)); setSelected((current) => current.filter((one) => one !== id)); router.push(POSTS_VIEW); void scheduled.reload(); };
   // Schemalagt (2026-11-11): the company's scheduled posts and pages, above the list.
   const scheduled = useScheduled();
+  // Ta bort markerade (2026-11-28): a box per row and Markera alla in the list; the server skips what is published.
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const [confirm, confirmElement] = useConfirm();
+  const removeMarked = async () => {
+    const ids = selected.filter((one) => posts?.some((item) => item.id === one));
+    if (!ids.length) return;
+    if (!(await confirm({ title: deleteManyQuestion(ids.length), message: "Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    setBulkBusy(true); setBulkMessage(null);
+    try {
+      const result = await api<{ removed: number; skipped: number }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "delete-many", ids }) });
+      setBulkMessage(deleteManyMessage(result.removed, result.skipped));
+      setSelected([]);
+      await load();
+      void scheduled.reload();
+      if (chosen && ids.includes(chosen) && result.removed) router.push(POSTS_VIEW);
+    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
+  };
 
   const newButton = <Button type="button" onClick={() => void create()} disabled={creating || !posts} data-testid="post-new"><Plus />Nytt inlägg</Button>;
   const seriesButton = <Button type="button" variant="outline" asChild><Link href={`${POSTS_VIEW}&series=new`} data-testid="post-series-new"><CalendarRange />Ny serie</Link></Button>;
@@ -148,9 +169,13 @@ export function PostsPage({ post: chosen, series, queue }: { post: string | null
     </div> : null}
     <ScheduledPanel items={scheduled.items} error={scheduled.error} rhythm={scheduled.rhythm} onRhythmChanged={scheduled.setRhythm} onChanged={async () => { await scheduled.reload(); await load(); }} />
     <AutoPublishSettings />
+    {confirmElement}
+    {bulkMessage ? <p className={cn("notice", bulkMessage.error && "text-destructive")} role="status" data-testid="posts-bulk-message">{bulkMessage.text}</p> : null}
     {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton> :<SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length
-      ? <SplitPaneNav label="Inlägg" area="tools" items={posts.map((item) => ({
-        href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id,
+      ? <SplitPaneNav label="Inlägg" area="tools" selection={{ selected, onChange: setSelected,
+        actions: <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void removeMarked()} data-testid="posts-delete-marked"><Trash2 />Ta bort markerade ({selected.length})</Button> }}
+        items={posts.map((item) => ({
+        href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: item.video ? Film : Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id, selectId: item.id,
         status: { label: STATUS[item.status]?.label ?? item.status, tone: STATUS[item.status]?.tone ?? "neutral", detail: [SOURCE[item.source], formatSwedish(item.publishedAt ?? item.createdAt, { dateStyle: "medium" })].filter(Boolean).join(" · ") },
       }))} />
       : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>
@@ -186,12 +211,15 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   const locked = post.status === "published" || post.status === "publishing" || running;
   const dirty = !same(draft, saved);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
-  const problem = postProblem({ ...draft, link: draft.link || null });
+  // Film i inlägg (0.93.0): the film's own checks per channel are part of the reason Publicera is greyed.
+  const film = post.video;
+  const problem = postProblem({ ...draft, link: draft.link || null, videoKey: post.videoKey, videoSize: post.videoSize, videoMeta: post.videoMeta });
   // The background's version changes only when the background itself does, so saving the texts never redraws the picture.
   const [backgroundVersion, setBackgroundVersion] = useState(() => `${post.backgroundSource ?? ""}:${post.updatedAt}`);
-  const picture = usePicture(draft, post.id, backgroundVersion);
+  const picture = usePicture(draft, post.id, backgroundVersion, "feed", !film);
   // Även som story (2026-11-13): on the post's Facebook page and/or Instagram account; greyed with the reason when neither is chosen.
-  const storyChannels = draft.toFacebook || draft.toInstagram;
+  // A post with a film has no story.
+  const storyChannels = (draft.toFacebook || draft.toInstagram) && !film;
   const story = draft.toStory && storyChannels;
   const storyPicture = usePicture(draft, post.id, backgroundVersion, "story", story);
 
@@ -227,7 +255,10 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
     draft.toLinkedIn ? `LinkedIn (${linkedin?.author?.name ?? "kontot"})` : null].filter((place): place is string => Boolean(place));
   const where = places.length > 1 ? `${places.slice(0, -1).join(", ")} och ${places[places.length - 1]}` : places[0] ?? "";
   const pictures = post.images.length + 1;
-  const testSteps = [draft.toFacebook ? (pictures > 1 ? "Facebook tar emot bilderna utan att visa dem, och de tas bort direkt." : "Facebook tar emot bilden utan att visa den, och den tas bort direkt.") : null,
+  const testSteps = film ? [draft.toFacebook ? "Facebook hämtar filmen utan att visa den, och den tas bort direkt." : null,
+    draft.toInstagram ? "Instagram hämtar och kontrollerar filmen utan att publicera." : null,
+    draft.toLinkedIn ? "LinkedIn kontrollerar kopplingen och tar emot filmen utan att något inlägg görs." : null].filter(Boolean).join(" ")
+    : [draft.toFacebook ? (pictures > 1 ? "Facebook tar emot bilderna utan att visa dem, och de tas bort direkt." : "Facebook tar emot bilden utan att visa den, och den tas bort direkt.") : null,
     draft.toInstagram ? (pictures > 1 ? "Instagram hämtar och kontrollerar karusellen utan att publicera." : "Instagram hämtar och kontrollerar bilden utan att publicera.") : null,
     story ? "Storybilden provas på samma sätt." : null,
     draft.toLinkedIn ? "LinkedIn kontrollerar kopplingen och tar emot bilden utan att något inlägg görs." : null].filter(Boolean).join(" ");
@@ -236,7 +267,7 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
     const ok = mode === "test"
       ? await confirm({ title: "Testpublicera?", message: `${testSteps} Inget syns för andra.`, confirmLabel: "Testa" })
       : await confirm({ title: "Publicera nu?", message: `Inlägget publiceras på ${where} och syns för alla.${story ? " Även som story." : ""} Det kan inte ångras härifrån.${mailing ? ` Skickas även som nyhetsbrev till ${mailing.recipients} mottagare.` : ""}`, confirmLabel: "Publicera",
-        checkbox: { label: mailing ? "Jag har läst texten, tittat på bilden och läst nyhetsbrevet." : "Jag har läst texten och tittat på bilden.", required: true, testId: "post-publish-check" } });
+        checkbox: { label: mailing ? `Jag har läst texten, tittat på ${film ? "filmen" : "bilden"} och läst nyhetsbrevet.` : `Jag har läst texten och tittat på ${film ? "filmen" : "bilden"}.`, required: true, testId: "post-publish-check" } });
     if (!ok) return;
     if (dirty && !(await save())) return;
     setBusy(true); setMessage(null);
@@ -286,17 +317,25 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
 
     <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Panel title="Bilden" description="Rubrik och kort text i bilden, med företagets färg och logotyp.">
+        {/* Film i inlägg (0.93.0): a film instead of the pictures; the picture's own fields are hidden while there is one. */}
+        <Panel title="Film" description="En film i stället för bilden: reel på Instagram och Facebook, video på LinkedIn.">
+          <PostVideoField post={post} disabled={locked} onSaved={onSaved} />
+        </Panel>
+        <Panel title={film ? "Rubrik" : "Bilden"} description={film ? "Rubriken visas i listan och som filmens titel på LinkedIn." : "Rubrik och kort text i bilden, med företagets färg och logotyp."}>
           <fieldset disabled={locked} className="space-y-3">
             <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-heading" className="text-xs font-medium">Rubrik</label><Counter value={draft.heading} max={HEADING_MAX} /></div>
               <Input id="post-heading" value={draft.heading} maxLength={HEADING_MAX} onChange={(event) => set("heading", event.target.value)} data-testid="post-heading" /></div>
-            <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-body" className="text-xs font-medium">Kort text</label><Counter value={draft.body} max={BODY_MAX} /></div>
-              <textarea id="post-body" className="form-textarea min-h-20" value={draft.body} maxLength={BODY_MAX} onChange={(event) => set("body", event.target.value)} data-testid="post-body" /></div>
-            {/* Fler mallar (2026-11-12) and the logo's variant and size (2026-11-13). */}
-            <PostLookFields prefix="post" logos={logos} value={{ template: draft.template, logoVariant: draft.logoVariant, logoSize: draft.logoSize, logoPlate: draft.logoPlate }} onChange={(look) => setDraft((current) => ({ ...current, ...look }))} />
+            {film ? null : <>
+              <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-body" className="text-xs font-medium">Kort text</label><Counter value={draft.body} max={BODY_MAX} /></div>
+                <textarea id="post-body" className="form-textarea min-h-20" value={draft.body} maxLength={BODY_MAX} onChange={(event) => set("body", event.target.value)} data-testid="post-body" /></div>
+              {/* Fler mallar (2026-11-12) and the logo's variant and size (2026-11-13). */}
+              <PostLookFields prefix="post" logos={logos} value={{ template: draft.template, logoVariant: draft.logoVariant, logoSize: draft.logoSize, logoPlate: draft.logoPlate }} onChange={(look) => setDraft((current) => ({ ...current, ...look }))} />
+            </>}
           </fieldset>
-          <BackgroundField post={post} disabled={locked} onSaved={(next) => { onSaved(next); setBackgroundVersion(`${next.backgroundSource ?? ""}:${next.updatedAt}`); }} />
-          <ExtraImagesField post={post} disabled={locked} onSaved={onSaved} />
+          {film ? null : <>
+            <BackgroundField post={post} disabled={locked} onSaved={(next) => { onSaved(next); setBackgroundVersion(`${next.backgroundSource ?? ""}:${next.updatedAt}`); }} />
+            <ExtraImagesField post={post} disabled={locked} onSaved={onSaved} />
+          </>}
           <div className="field-stack" data-testid="post-ai">
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.aiGenerated} disabled={locked} aria-describedby="post-ai-help" onCheckedChange={(value) => set("aiGenerated", value === true)} data-testid="post-ai-generated" />Innehåller AI-genererat ljud eller bild</label>
             <p id="post-ai-help" className="text-xs text-muted-foreground" data-testid="post-ai-help">{aiHelp(draft)}</p>
@@ -334,20 +373,21 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
             <div className="field-stack" data-testid="post-story">
               <label className={cn("flex min-h-11 items-center gap-2 text-sm", !storyChannels && !draft.toStory ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
                 <Checkbox checked={draft.toStory} disabled={!storyChannels && !draft.toStory} aria-describedby="post-story-help" onCheckedChange={(value) => set("toStory", value === true)} data-testid="post-to-story" />Även som story</label>
-              <p id="post-story-help" className="text-xs text-muted-foreground" data-testid="post-story-help">{!storyChannels ? "Välj Facebook eller Instagram först."
+              <p id="post-story-help" className="text-xs text-muted-foreground" data-testid="post-story-help">{film ? "Ett inlägg med film publiceras utan story." : !storyChannels ? "Välj Facebook eller Instagram först."
                 : "Bilden i 9:16 på de valda kanalerna. En story visas i 24 timmar och kan inte ha länk."}</p>
             </div>
             <PostNewsletterFields info={newsletter} post={{ heading: draft.heading, body: draft.body, caption: draft.caption, link: draft.link?.trim() || null }} postId={post.id} disabled={locked}
               checked={draft.toNewsletter} mail={draft.newsletterMail} onToggle={(value) => set("toNewsletter", value)} onMail={(value) => set("newsletterMail", value as Draft["newsletterMail"])}
               beforePreview={async () => !dirty || Boolean(await save())} />
             {liBlock ? <p id="post-linkedin-reason" className="text-xs text-muted-foreground" data-testid="post-linkedin-reason">LinkedIn: {liBlock}</p> : null}
-            {draft.toInstagram && connection?.instagram && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa med bara Facebook här.</p> : null}
+            {film && (draft.toFacebook || draft.toInstagram) && connection?.page && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-video-local">Facebook och Instagram hämtar filmen från Workflows adress, och den här servern nås inte från internet. Testa med bara LinkedIn här.</p>
+              : draft.toInstagram && connection?.instagram && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa med bara Facebook här.</p> : null}
           </fieldset>
         </Panel>
       </div>
       <Panel title="Förhandsvisning" description="Så här ser inlägget ut.">
         <PostPreview draft={draft} picture={picture.url} rendering={picture.rendering} storyPicture={story ? storyPicture.url : null} connection={connection} linkedin={linkedin} hosts={previewHosts}
-          extras={post.images.map((image) => extraImageHref(post.id, image.id))} />
+          extras={film ? [] : post.images.map((image) => extraImageHref(post.id, image.id))} video={film ? { src: postVideoHref(post)!, square: film.meta ? videoShape(film.meta.width, film.meta.height) === "square" : false } : null} />
       </Panel>
     </div>
   </div>;
@@ -482,7 +522,9 @@ function Avatar({ name }: { name: string }) {
  * pictures – a carousel's dots on Instagram, a row of photos on Facebook; LinkedIn shows the first picture only. While a new
  * picture is drawn the last one stays, slightly faded (`rendering`).
  */
-export function PostPreview({ draft, picture, rendering = false, storyPicture = null, connection, linkedin = null, hosts = [], extras = [] }: { draft: Draft; picture: string | null; rendering?: boolean;
+export function PostPreview({ draft, picture, rendering = false, storyPicture = null, connection, linkedin = null, hosts = [], extras = [], video = null }: { draft: Draft; picture: string | null; rendering?: boolean;
+  /** Film i inlägg (0.93.0): the post's film from the app's own server, shown instead of the picture on every channel. */
+  video?: { src: string; square: boolean } | null;
   /** Även som story (2026-11-13): the 9:16 story picture, shown beside the posts when the story is chosen. */
   storyPicture?: string | null; connection: MetaView | null; linkedin?: LinkedInView | null;
   /** The installation's own hosts when Kampanjlänkar is on, else none. */
@@ -494,8 +536,11 @@ export function PostPreview({ draft, picture, rendering = false, storyPicture = 
   const linkedInName = linkedin?.author?.name ?? "Företaget";
   const [grid, setGrid] = useState(false);
   const text = { ...draft, link: draft.link?.trim() || null };
-  // eslint-disable-next-line @next/next/no-img-element -- a picture drawn by the app's own server, as a blob address.
-  const image = picture ? <img src={picture} alt="Inläggets bild" className={cn("block aspect-[4/5] w-full object-cover transition-opacity", rendering && "opacity-60")} aria-busy={rendering || undefined} data-testid="post-picture" /> : <div className="aspect-[4/5] w-full animate-pulse bg-slate-100" aria-label="Bilden ritas" />;
+  // preload="metadata": only the film's start is fetched until it is played, also with three channels shown.
+  const image = video
+    ? <video src={video.src} controls playsInline preload="metadata" className={cn("block w-full bg-black object-contain", video.square ? "aspect-square" : "aspect-[9/16] max-h-[32rem]")} aria-label="Inläggets film" data-testid="post-video-player" />
+    // eslint-disable-next-line @next/next/no-img-element -- a picture drawn by the app's own server, as a blob address.
+    : picture ? <img src={picture} alt="Inläggets bild" className={cn("block aspect-[4/5] w-full object-cover transition-opacity", rendering && "opacity-60")} aria-busy={rendering || undefined} data-testid="post-picture" /> : <div className="aspect-[4/5] w-full animate-pulse bg-slate-100" aria-label="Bilden ritas" />;
   // Instagrams rutnät (2026-11-12): the profile shows a centred 3:4 tile of the 4:5 picture; a dashed outline shows it.
   const inset = `${(GRID_CROP.x / IMAGE_WIDTH) * 100}%`;
   const count = extras.length + 1;
@@ -509,7 +554,7 @@ export function PostPreview({ draft, picture, rendering = false, storyPicture = 
   </div> : null;
   if (!draft.toFacebook && !draft.toInstagram && !draft.toLinkedIn) return <p className="text-sm text-muted-foreground">Välj Facebook, Instagram, LinkedIn eller flera.</p>;
   return <div className="@container space-y-3">
-    {draft.toInstagram ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={grid} onCheckedChange={(value) => setGrid(value === true)} data-testid="preview-grid-toggle" />Visa vad Instagrams rutnät visar</label> : null}
+    {draft.toInstagram && !video ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={grid} onCheckedChange={(value) => setGrid(value === true)} data-testid="preview-grid-toggle" />Visa vad Instagrams rutnät visar</label> : null}
     <div className="grid justify-items-center gap-4 @xl:grid-cols-2 @xl:items-start">
     {draft.toFacebook ? <figure className="w-full min-w-0 max-w-[22rem] overflow-hidden rounded-lg border bg-white text-slate-900" data-testid="preview-facebook" aria-label="Förhandsvisning på Facebook">
       <figcaption className="sr-only">Facebook</figcaption>
@@ -534,7 +579,7 @@ export function PostPreview({ draft, picture, rendering = false, storyPicture = 
       {image}
       <div className="flex justify-around border-t px-3 py-2 text-xs font-medium text-slate-500"><span>Gilla</span><span>Kommentera</span><span>Dela</span><span>Skicka</span></div>
     </figure> : null}
-    {draft.toStory && (draft.toFacebook || draft.toInstagram) ? <figure className="w-full min-w-0 max-w-[15rem] overflow-hidden rounded-lg border bg-slate-900 text-white" data-testid="preview-story" aria-label="Förhandsvisning av storyn">
+    {draft.toStory && !video && (draft.toFacebook || draft.toInstagram) ? <figure className="w-full min-w-0 max-w-[15rem] overflow-hidden rounded-lg border bg-slate-900 text-white" data-testid="preview-story" aria-label="Förhandsvisning av storyn">
       <figcaption className="px-3 py-2 text-xs font-medium">Story{draft.toFacebook && draft.toInstagram ? " på Facebook och Instagram" : draft.toFacebook ? " på Facebook" : " på Instagram"}</figcaption>
       {/* eslint-disable-next-line @next/next/no-img-element -- a picture drawn by the app's own server, as a blob address. */}
       {storyPicture ? <img src={storyPicture} alt="Storyns bild" className="block aspect-[9/16] w-full object-cover" data-testid="post-story-picture" /> : <div className="aspect-[9/16] w-full animate-pulse bg-slate-700" aria-label="Storybilden ritas" />}

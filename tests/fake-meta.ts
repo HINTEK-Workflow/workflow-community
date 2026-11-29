@@ -13,7 +13,7 @@ import type { AddressInfo } from "node:net";
  * dev server's own.
  */
 export type FakeMetaPage = { id: string; name: string; instagram?: { id: string; username: string } | null };
-export type FakePost = { network: "facebook" | "instagram" | "facebook_story" | "instagram_story"; target: string; caption: string; published: boolean; bytes: number; image?: string; at: string; id: string };
+export type FakePost = { network: "facebook" | "instagram" | "facebook_story" | "instagram_story" | "facebook_reel" | "facebook_video" | "instagram_reel"; target: string; caption: string; published: boolean; bytes: number; image?: string; at: string; id: string };
 export type FakeMeta = {
   url: string;
   appId: string; appSecret: string; shortToken: string;
@@ -51,7 +51,19 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
   let revoked = false;
   const userTokens = new Set<string>();
   const pageTokens = new Map<string, string>();
-  const containers = new Map<string, { ig: string; status: string; caption: string; image?: string; bytes: number; story: boolean }>();
+  const containers = new Map<string, { ig: string; status: string; caption: string; image?: string; bytes: number; story: boolean; reel?: boolean }>();
+  /** Film i inlägg (0.93.0): a page's reels and videos by id. */
+  const videos = new Map<string, { page: string; bytes: number; status: "uploading" | "ready" | "error"; reel: boolean; published: boolean; caption: string }>();
+  /** The film behind an address, as Meta fetches it: its size when it is an mp4 of some size, else null. */
+  const fetchedFilm = async (address: string): Promise<number | null> => {
+    if (!address) return null;
+    try {
+      imageUrls.push(address);
+      const fetched = options.fetchImage ? await options.fetchImage(address) : await fetch(address, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
+      const body = Buffer.from(await fetched.arrayBuffer());
+      return fetched.ok && (fetched.headers.get("content-type") ?? "").startsWith("video/mp4") && body.byteLength > 1000 ? body.byteLength : null;
+    } catch { return null; }
+  };
   const requests: FakeMeta["requests"] = [];
   const posts: FakePost[] = [];
   const deleted: string[] = [];
@@ -85,6 +97,18 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
     requests.push({ method: request.method ?? "GET", path: url.pathname });
     if (url.pathname === "/" && request.method === "GET") return gallery(response);
     const prefix = `/${version}/`;
+    // Film i inlägg (0.93.0): rupload's /video-upload/<version>/<video-id> with Authorization: OAuth and file_url – Meta fetches the film.
+    const upload = new RegExp(`^/video-upload/${version}/(\\d+)$`).exec(url.pathname);
+    if (upload && request.method === "POST") {
+      await readBody(request);
+      const auth = String(request.headers.authorization ?? "");
+      const video = videos.get(upload[1]);
+      if (!auth.startsWith("OAuth ") || !video || pageOf(auth.slice(6)) !== video.page) return error(response, 400, 190, "Invalid OAuth access token.");
+      const bytes = await fetchedFilm(String(request.headers.file_url ?? ""));
+      video.status = bytes ? "ready" : "error";
+      video.bytes = bytes ?? 0;
+      return bytes ? send(response, 200, { success: true }) : error(response, 400, 389, "Unable to fetch video file from URL.");
+    }
     if (!url.pathname.startsWith(prefix)) return error(response, 400, 2635, "Unknown API version.");
     const path = url.pathname.slice(prefix.length);
     const input = await params(request, url);
@@ -145,7 +169,9 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
       const owner = pageOf(access);
       if (!owner || pages.find((page) => page.id === owner)?.instagram?.id !== media[1]) return error(response, 400, 190, "Invalid OAuth access token.");
       if (!scopes.includes("instagram_content_publish")) return error(response, 403, 10, "Application does not have permission for this action.");
-      const imageUrl = String(input.get("image_url") ?? "");
+      // A reel (0.93.0): media_type REELS with video_url; Instagram fetches the film as it fetches a picture.
+      const reel = input.get("media_type") === "REELS";
+      const imageUrl = String(input.get(reel ? "video_url" : "image_url") ?? "");
       const container = id();
       let status = "ERROR";
       let image: string | undefined;
@@ -154,9 +180,10 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
         imageUrls.push(imageUrl);
         const fetched = options.fetchImage ? await options.fetchImage(imageUrl) : await fetch(imageUrl, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
         const body = Buffer.from(await fetched.arrayBuffer());
-        if (fetched.ok && (fetched.headers.get("content-type") ?? "").startsWith("image/jpeg") && body.byteLength > 1000) { status = "FINISHED"; image = `data:image/jpeg;base64,${body.toString("base64")}`; bytes = body.byteLength; }
+        const type = fetched.headers.get("content-type") ?? "";
+        if (fetched.ok && type.startsWith(reel ? "video/mp4" : "image/jpeg") && body.byteLength > 1000) { status = "FINISHED"; image = reel ? undefined : `data:image/jpeg;base64,${body.toString("base64")}`; bytes = body.byteLength; }
       } catch { status = "ERROR"; }
-      containers.set(container, { ig: media[1], status, caption: String(input.get("caption") ?? ""), image, bytes, story: input.get("media_type") === "STORIES" });
+      containers.set(container, { ig: media[1], status, caption: String(input.get("caption") ?? ""), image, bytes, story: input.get("media_type") === "STORIES", reel });
       return send(response, 200, { id: container });
     }
     const publish = /^(\d+)\/media_publish$/.exec(path);
@@ -168,7 +195,7 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
       container.status = "PUBLISHED";
       quota.used += 1;
       const mediaId = id();
-      posts.push({ network: container.story ? "instagram_story" : "instagram", target: publish[1], caption: container.caption, published: true, bytes: container.bytes, image: container.image, at: new Date().toISOString(), id: mediaId });
+      posts.push({ network: container.story ? "instagram_story" : container.reel ? "instagram_reel" : "instagram", target: publish[1], caption: container.caption, published: true, bytes: container.bytes, image: container.image, at: new Date().toISOString(), id: mediaId });
       return send(response, 200, { id: mediaId });
     }
     const limit = /^(\d+)\/content_publishing_limit$/.exec(path);
@@ -176,7 +203,41 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
       if (!pageOf(access)) return error(response, 400, 190, "Invalid OAuth access token.");
       return send(response, 200, { data: [{ quota_usage: quota.used, config: { quota_total: quota.total, quota_duration: 86400 } }] });
     }
+    // Film i inlägg (0.93.0): a reel on the page (video_reels start and finish) and an ordinary page video from file_url.
+    const reels = /^(\d+)\/video_reels$/.exec(path);
+    if (reels && request.method === "POST") {
+      if (pageOf(access) !== reels[1]) return error(response, 400, 190, "Invalid OAuth access token.");
+      if (input.get("upload_phase") === "start") {
+        const videoId = id();
+        videos.set(videoId, { page: reels[1], bytes: 0, status: "uploading", reel: true, published: false, caption: "" });
+        return send(response, 200, { video_id: videoId, upload_url: `https://rupload.facebook.com/video-upload/${videoId}` });
+      }
+      const video = videos.get(String(input.get("video_id") ?? ""));
+      if (input.get("upload_phase") !== "finish" || !video || video.page !== reels[1] || video.status !== "ready") return error(response, 400, 100, "Invalid video.");
+      if (input.get("video_state") !== "PUBLISHED") return error(response, 400, 100, "Unsupported video state.");
+      video.published = true;
+      video.caption = String(input.get("description") ?? "");
+      const videoId = String(input.get("video_id"));
+      posts.push({ network: "facebook_reel", target: reels[1], caption: video.caption, published: true, bytes: video.bytes, at: new Date().toISOString(), id: videoId });
+      return send(response, 200, { success: true });
+    }
+    const pageVideos = /^(\d+)\/videos$/.exec(path);
+    if (pageVideos && request.method === "POST") {
+      if (pageOf(access) !== pageVideos[1]) return error(response, 400, 190, "Invalid OAuth access token.");
+      const bytes = await fetchedFilm(String(input.get("file_url") ?? ""));
+      if (!bytes) return error(response, 400, 389, "Unable to fetch video file from URL.");
+      const videoId = id();
+      const published = input.get("published") !== "false";
+      videos.set(videoId, { page: pageVideos[1], bytes, status: "ready", reel: false, published, caption: String(input.get("description") ?? "") });
+      posts.push({ network: "facebook_video", target: pageVideos[1], caption: String(input.get("description") ?? ""), published, bytes, at: new Date().toISOString(), id: videoId });
+      return send(response, 200, { id: videoId });
+    }
     const object = /^(\d+)$/.exec(path);
+    if (object && request.method === "GET" && videos.has(object[1])) {
+      const video = videos.get(object[1])!;
+      if (pageOf(access) !== video.page) return error(response, 400, 190, "Invalid OAuth access token.");
+      return send(response, 200, { id: object[1], status: { video_status: video.status === "uploading" ? "uploading" : video.status === "error" ? "error" : "ready", uploading_phase: { status: video.status === "uploading" ? "in_progress" : video.status === "error" ? "error" : "complete" } } });
+    }
     if (object && request.method === "GET") {
       const container = containers.get(object[1]);
       if (!container || !pageOf(access)) return error(response, 400, 100, "Unsupported get request.");
@@ -185,6 +246,7 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
     if (object && request.method === "DELETE") {
       if (!pageOf(access)) return error(response, 400, 190, "Invalid OAuth access token.");
       deleted.push(object[1]);
+      videos.delete(object[1]);
       const at = posts.findIndex((post) => post.id === object[1]);
       if (at >= 0) posts.splice(at, 1);
       return send(response, 200, { success: true });
@@ -194,7 +256,7 @@ export async function startFakeMeta(options: Options = {}): Promise<FakeMeta> {
 
   function gallery(response: ServerResponse) {
     const escape = (value: string) => value.replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[char]!);
-    const rows = posts.slice().reverse().map((post) => `<article><h2>${({ facebook: "Facebook", instagram: "Instagram", facebook_story: "Facebook-story", instagram_story: "Instagram-story" })[post.network]} · ${escape(post.target)} · ${post.published ? "publicerat" : "ej publicerat (test)"}</h2>
+    const rows = posts.slice().reverse().map((post) => `<article><h2>${({ facebook: "Facebook", instagram: "Instagram", facebook_story: "Facebook-story", instagram_story: "Instagram-story", facebook_reel: "Facebook-reel", facebook_video: "Facebook-film", instagram_reel: "Instagram-reel" })[post.network]} · ${escape(post.target)} · ${post.published ? "publicerat" : "ej publicerat (test)"}</h2>
       ${post.image ? `<img src="${post.image}" alt="">` : ""}<pre>${escape(post.caption)}</pre><p>${escape(post.at)} · id ${escape(post.id)}</p></article>`).join("");
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(`<!doctype html><meta charset="utf-8"><title>Låtsas-Meta</title><style>body{font:15px system-ui;margin:24px;max-width:720px}article{border:1px solid #ccc;border-radius:12px;padding:16px;margin:16px 0}img{width:100%;max-width:540px;border-radius:8px}pre{white-space:pre-wrap;font:inherit}</style>

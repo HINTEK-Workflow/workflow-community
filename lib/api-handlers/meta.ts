@@ -20,8 +20,8 @@ export async function metaAdmin() {
 }
 export type MetaContext = Awaited<ReturnType<typeof metaAdmin>>;
 
-export async function metaRate(ctx: MetaContext, kind: "change" | "read" | "publish") {
-  const rule = kind === "change" ? RATE_RULES.metaChange : kind === "read" ? RATE_RULES.metaRead : RATE_RULES.metaPublish;
+export async function metaRate(ctx: MetaContext, kind: "change" | "read" | "publish" | "upload") {
+  const rule = kind === "change" ? RATE_RULES.metaChange : kind === "read" ? RATE_RULES.metaRead : kind === "upload" ? RATE_RULES.metaVideoUpload : RATE_RULES.metaPublish;
   const hit = await hitRateLimit(rule, `meta-${kind}:${ctx.organizationId}`);
   if (!hit.allowed) throw new ApiError(429, kind === "publish" ? "Många publiceringar den senaste timmen. Vänta en stund." : "Många anrop den senaste timmen. Vänta en stund.");
 }

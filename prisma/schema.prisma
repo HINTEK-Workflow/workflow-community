@@ -2812,6 +2812,19 @@ model SocialPost {
   publishProgress        Json?
   /// Fler bilder (2026-11-16): picture 2–10 after the drawn one (an Instagram carousel, several photos on Facebook).
   images                 SocialPostImage[]
+  /// Film i inlägg (0.93.0, 2026-11-29, lib/meta/video.ts): one mp4 instead of the pictures – a reel on Instagram and Facebook, a
+  /// video on LinkedIn. The file is in the film storage (lib/youtube/storage.ts, the company's own folder) under videoKey; its
+  /// name, size and what was read from it (videoMeta: length, size in pixels, codecs, fast start). videoSource is "uppladdad" or
+  /// "film:<id>" (a copy of one of the company's films under Filmer); videoUpload an upload in progress. videoKeyHash: the
+  /// short-lived public address Instagram and Facebook fetch the file from (as imageKeyHash). All null: a post with pictures.
+  videoKey               String?
+  videoName              String?
+  videoSize              Int?
+  videoMeta              Json?
+  videoSource            String?
+  videoUpload            String?
+  videoKeyHash           String?           @unique
+  videoKeyExpiresAt      DateTime?
   /// Innehållsuppdrag (2026-11-25): the instruction an external system gave through the API, when the draft came from one.
   assignment             ContentAssignment?
   createdById            String?

@@ -18,23 +18,28 @@ export const VIDEO_UPLOAD_STOPPED = "Uppladdningen avbröts.";
 /** The wait before the next try: 1, 2, 4, 8 and 15 seconds. Pure. */
 export const videoRetryDelay = (attempt: number) => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt - 1));
 
-export type PieceAnswer = { done: boolean; upload?: string; received?: number; video?: VideoView };
+/** `post` (Film i inlägg, 0.93.0): the answer of /api/meta/posts, which sends the post instead of a film. */
+export type PieceAnswer<T = VideoView> = { done: boolean; upload?: string; received?: number; video?: T; post?: T };
 type Failure = Error & { status?: number; details?: { received?: unknown } };
 /** A broken connection, a timeout (status 0) or a server that does not answer is tried again; a refusal is not. Pure. */
 export const pieceTryAgain = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 
-export type VideoUploadDeps = {
+export type VideoUploadDeps<T = VideoView> = {
   /** One request to /api/youtube/videos; throws an Error with `status` and `details` (features/kfid/api.ts) when it is refused. */
-  request: (url: string, init: RequestInit) => Promise<PieceAnswer>;
+  request: (url: string, init: RequestInit) => Promise<PieceAnswer<T>>;
+  /** Film i inlägg (0.93.0): the address the pieces go to; /api/youtube/videos by default. */
+  address?: string;
   wait?: (ms: number) => Promise<void>;
   timeoutMs?: number;
 };
 const ADDRESS = "/api/youtube/videos";
 
 /** Sends the film; `progress` hears the share the server has (0–1). The answer is the film as stored. */
-export async function uploadVideoFile(id: string, file: Blob & { name?: string }, deps: VideoUploadDeps, hooks: {
+export async function uploadVideoFile<T = VideoView>(id: string, file: Blob & { name?: string }, deps: VideoUploadDeps<T>, hooks: {
   progress?: (share: number) => void; notice?: (text: string) => void; stopped?: () => boolean;
-} = {}): Promise<VideoView> {
+} = {}): Promise<T> {
+  const address = deps.address ?? ADDRESS;
+  const resultOf = (answer: PieceAnswer<T>) => answer.video ?? answer.post;
   const progress = hooks.progress ?? (() => undefined);
   const notice = hooks.notice ?? (() => undefined);
   const stopped = hooks.stopped ?? (() => false);
@@ -52,10 +57,10 @@ export async function uploadVideoFile(id: string, file: Blob & { name?: string }
   const shown = () => progress(file.size ? Math.min(1, offset / file.size) : 1);
   for (;;) {
     if (stopped()) { notice(""); throw new Error(VIDEO_UPLOAD_STOPPED); }
-    let answer: PieceAnswer;
+    let answer: PieceAnswer<T>;
     try {
       const query = new URLSearchParams({ id, upload, offset: String(offset), total: String(file.size), name: file.name ?? "" });
-      answer = await timed(`${ADDRESS}?${query}`, { method: "POST", body: file.slice(offset, offset + VIDEO_CHUNK_BYTES), headers: { "Content-Type": "application/octet-stream" } });
+      answer = await timed(`${address}?${query}`, { method: "POST", body: file.slice(offset, offset + VIDEO_CHUNK_BYTES), headers: { "Content-Type": "application/octet-stream" } });
     } catch (error) {
       const status = (error as Failure).status ?? 0;
       const received = (error as Failure).details?.received;
@@ -73,8 +78,8 @@ export async function uploadVideoFile(id: string, file: Blob & { name?: string }
       await wait(videoRetryDelay(failures));
       if (upload) {
         try {
-          const state = await timed(`${ADDRESS}?${new URLSearchParams({ id, upload })}`, { method: "GET" });
-          if (state.done && state.video) { progress(1); notice(""); return state.video; }
+          const state: PieceAnswer<T> = await timed(`${address}?${new URLSearchParams({ id, upload })}`, { method: "GET" });
+          if (state.done && resultOf(state)) { progress(1); notice(""); return resultOf(state)!; }
           if (typeof state.received === "number") offset = state.received;
         } catch (asked) {
           // The server no longer has it: start over. Any other trouble: the same piece again (written at its place, so harmless).
@@ -86,7 +91,7 @@ export async function uploadVideoFile(id: string, file: Blob & { name?: string }
     }
     failures = 0;
     notice("");
-    if (answer.done && answer.video) { progress(1); return answer.video; }
+    if (answer.done && resultOf(answer)) { progress(1); return resultOf(answer)!; }
     if (!answer.upload || typeof answer.received !== "number" || answer.received <= offset) throw new Error("Uppladdningen blev inte klar. Försök igen.");
     upload = answer.upload;
     offset = answer.received;

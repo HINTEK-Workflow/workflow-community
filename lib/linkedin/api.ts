@@ -279,6 +279,44 @@ export async function uploadImage(transport: LinkedInTransport, token: string, o
   return value.image;
 }
 
+/**
+ * Film i inlägg (0.93.0, Videos API read 2026-11-29): initializeUpload declares the film for the owner with its size
+ * (POST /rest/videos?action=initializeUpload, { initializeUploadRequest: { owner, fileSizeBytes, uploadCaptions, uploadThumbnail } });
+ * LinkedIn answers the video's URN, an upload token and one address per part (uploadInstructions with firstByte and lastByte, about
+ * 4 MB each). Each part is PUT as application/octet-stream to its address (only one of LinkedIn's own hosts) and answers an ETag;
+ * finalizeUpload names the ETags in the instructions' order. The film is then processed; `videoStatus` reads how far
+ * (PROCESSING, AVAILABLE, PROCESSING_FAILED, WAITING_UPLOAD).
+ */
+export type VideoPart = { uploadUrl: string; firstByte: number; lastByte: number };
+export async function uploadVideo(transport: LinkedInTransport, token: string, owner: string, size: number, readPart: (start: number, length: number) => Promise<Uint8Array>, onPart?: (index: number, count: number) => Promise<void>): Promise<string> {
+  const body = objectOf(await call(transport, { method: "POST", url: `https://${API_HOST}/rest/videos?action=initializeUpload`, token, rest: true,
+    json: { initializeUploadRequest: { owner, fileSizeBytes: size, uploadCaptions: false, uploadThumbnail: false } } }));
+  const value = (body.value ?? {}) as { video?: unknown; uploadInstructions?: unknown; uploadToken?: unknown };
+  const parts = (Array.isArray(value.uploadInstructions) ? value.uploadInstructions : []) as Partial<VideoPart>[];
+  if (typeof value.video !== "string" || !value.video.startsWith("urn:li:video:") || !parts.length) throw new LinkedInError("LinkedIn gav ingen adress för filmen.", "other", 502);
+  const etags: string[] = [];
+  for (const [index, part] of parts.entries()) {
+    if (typeof part.uploadUrl !== "string" || !linkedInUrl(part.uploadUrl, "upload")) throw new LinkedInError("LinkedIn gav en adress för filmen som inte är LinkedIns egen.", "other", 502);
+    const first = Number(part.firstByte); const last = Number(part.lastByte);
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 0 || last < first || last >= size) throw new LinkedInError("LinkedIn delade upp filmen på ett sätt som inte går ihop.", "other", 502);
+    await onPart?.(index, parts.length);
+    const answer = await call(transport, { method: "PUT", url: part.uploadUrl, bytes: { data: await readPart(first, last - first + 1), type: "application/octet-stream" } });
+    const etag = answer.headers.etag;
+    if (!etag) throw new LinkedInError("LinkedIn kvitterade inte en del av filmen.", "other", 502);
+    etags.push(etag);
+  }
+  await call(transport, { method: "POST", url: `https://${API_HOST}/rest/videos?action=finalizeUpload`, token, rest: true,
+    json: { finalizeUploadRequest: { video: value.video, uploadToken: typeof value.uploadToken === "string" ? value.uploadToken : "", uploadedPartIds: etags } } });
+  return value.video;
+}
+
+export type LinkedInVideoStatus = "PROCESSING" | "AVAILABLE" | "PROCESSING_FAILED" | "WAITING_UPLOAD" | "UNKNOWN";
+export async function videoStatus(transport: LinkedInTransport, token: string, urn: string): Promise<LinkedInVideoStatus> {
+  const body = objectOf(await call(transport, { method: "GET", url: `https://${API_HOST}/rest/videos/${encodeURIComponent(urn)}`, token, rest: true }));
+  const known: LinkedInVideoStatus[] = ["PROCESSING", "AVAILABLE", "PROCESSING_FAILED", "WAITING_UPLOAD"];
+  return known.find((status) => status === body.status) ?? "UNKNOWN";
+}
+
 /** Text as little text (the commentary's format): every reserved character escaped, hashtags as LinkedIn's hashtag template. Pure. */
 export function littleText(text: string): string {
   const escape = (part: string) => part.replace(/[\\|{}@[\]()<>#*_~]/g, (char) => `\\${char}`);
@@ -296,13 +334,16 @@ export function littleText(text: string): string {
  * A post (POST /rest/posts): the author (a person or a company page), the text in little format, and the image. LinkedIn
  * answers 201 and the post's URN in the x-restli-id header.
  */
-export async function createPost(transport: LinkedInTransport, token: string, input: { author: string; commentary: string; image?: { id: string; altText?: string } | null }): Promise<string> {
+export async function createPost(transport: LinkedInTransport, token: string, input: { author: string; commentary: string; image?: { id: string; altText?: string } | null;
+  /** Film i inlägg (0.93.0): the video's URN and its title (content.media.id and .title, Posts API). */
+  video?: { id: string; title: string } | null }): Promise<string> {
   const json: Record<string, unknown> = {
     author: input.author, commentary: littleText(input.commentary), visibility: "PUBLIC",
     distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
     lifecycleState: "PUBLISHED", isReshareDisabledByAuthor: false,
   };
-  if (input.image) json.content = { media: { id: input.image.id, ...(input.image.altText ? { altText: input.image.altText.slice(0, 4086) } : {}) } };
+  if (input.video) json.content = { media: { id: input.video.id, title: input.video.title.slice(0, 200) } };
+  else if (input.image) json.content = { media: { id: input.image.id, ...(input.image.altText ? { altText: input.image.altText.slice(0, 4086) } : {}) } };
   const answer = await call(transport, { method: "POST", url: `https://${API_HOST}/rest/posts`, token, rest: true, json });
   const id = answer.headers["x-restli-id"] ?? (answer.body && typeof answer.body === "object" ? (answer.body as { id?: unknown }).id : null);
   if (typeof id !== "string" || !id.startsWith("urn:li:")) throw new LinkedInError("LinkedIn gav inget id för inlägget.", "other", 502);

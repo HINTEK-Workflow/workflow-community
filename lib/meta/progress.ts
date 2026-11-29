@@ -4,7 +4,7 @@
  * happening, what was sent and what failed, also when it is opened again later. Avbryt stops every step not yet begun; what was
  * already published stays published and is named. Pure: the server and the page read the same rules.
  */
-export type StepKey = "image" | "facebook" | "instagram" | "facebookStory" | "instagramStory" | "linkedin" | "newsletter";
+export type StepKey = "image" | "video" | "facebook" | "instagram" | "facebookStory" | "instagramStory" | "linkedin" | "newsletter";
 export type StepStatus = "waiting" | "running" | "done" | "failed" | "cancelled";
 export type ProgressStep = { key: StepKey; status: StepStatus; detail: string | null };
 export type PublishProgress = {
@@ -19,19 +19,20 @@ export type PublishProgress = {
 };
 
 export const STEP_LABEL: Record<StepKey, string> = {
-  image: "Ritar bilden", facebook: "Facebook", instagram: "Instagram", facebookStory: "Story på Facebook", instagramStory: "Story på Instagram",
+  image: "Ritar bilden", video: "Gör i ordning filmen", facebook: "Facebook", instagram: "Instagram", facebookStory: "Story på Facebook", instagramStory: "Story på Instagram",
   linkedin: "LinkedIn", newsletter: "Nyhetsbrev",
 };
-export const STEP_ORDER: readonly StepKey[] = ["image", "facebook", "instagram", "facebookStory", "instagramStory", "linkedin", "newsletter"];
+export const STEP_ORDER: readonly StepKey[] = ["image", "video", "facebook", "instagram", "facebookStory", "instagramStory", "linkedin", "newsletter"];
 /** The channels (the steps that send something somewhere). */
-export const CHANNEL_STEPS: readonly StepKey[] = STEP_ORDER.filter((key) => key !== "image");
+export const CHANNEL_STEPS: readonly StepKey[] = STEP_ORDER.filter((key) => key !== "image" && key !== "video");
 
 /** A run still marked running after this long was cut off (the server restarted): it is shown as stopped. */
 export const STALE_MS = 15 * 60_000;
 export const STOPPED_MESSAGE = "Publiceringen avbröts innan den var klar (servern startades om). Kontrollera kanalerna innan du försöker igen.";
 
 export function initialProgress(mode: "test" | "live", channels: readonly StepKey[], now = new Date()): PublishProgress {
-  const keys = STEP_ORDER.filter((key) => key === "image" || channels.includes(key));
+  // Film i inlägg (0.93.0): a post with a film has the step "video" (given in `channels`) instead of drawing the picture.
+  const keys = STEP_ORDER.filter((key) => (key === "image" ? !channels.includes("video") : channels.includes(key)));
   return { mode, running: true, startedAt: now.toISOString(), finishedAt: null, cancelRequested: false, steps: keys.map((key) => ({ key, status: "waiting", detail: null })), message: null };
 }
 
@@ -48,7 +49,7 @@ const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).jo
 
 /** What an Avbryt left: what was sent, and what was not. */
 export function cancelSummary(progress: PublishProgress): string {
-  const channels = progress.steps.filter((step) => step.key !== "image");
+  const channels = progress.steps.filter((step) => step.key !== "image" && step.key !== "video");
   const sent = listed(channels.filter((step) => step.status === "done").map((step) => STEP_LABEL[step.key]));
   const stopped = listed(channels.filter((step) => step.status === "cancelled").map((step) => STEP_LABEL[step.key]));
   const test = progress.mode === "test";

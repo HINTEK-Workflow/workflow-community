@@ -223,7 +223,8 @@ export const MODULE_ROUTES: Record<ModuleKey, { write: readonly string[]; read: 
   // Webb och inlägg (2026-11-20): the connections (WordPress, Meta, LinkedIn), the posts, the pictures and the schedule. LinkedIn's answer
   // finishes what Koppla LinkedIn (a write, checked) started; a post's public picture and the site's frame only read.
   // YouTube (2026-11-20): the connection and the films; Google's answer finishes what Koppla YouTube started.
-  web_posts: { write: ["website", "website/media", "meta", "meta/posts", "linkedin", "schedule", "youtube", "youtube/videos"], read: ["website/frame", "meta/image/[key]", "linkedin/callback", "youtube/callback"] },
+  // Film i inlägg (0.93.0): a post's public film, like its public picture, only reads.
+  web_posts: { write: ["website", "website/media", "meta", "meta/posts", "linkedin", "schedule", "youtube", "youtube/videos"], read: ["website/frame", "meta/image/[key]", "meta/video/[key]", "linkedin/callback", "youtube/callback"] },
   // Nyheter (2026-11-21): every change goes through lib/news/server.ts, which calls requireModule; the reads stay open.
   news: { write: ["news"], read: [] },
 };

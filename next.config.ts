@@ -22,11 +22,11 @@ const API_OWN_CACHING = ["mailing-images/", "map/status", "map/tiles/", "places/
 // COOP and CORP (Z1, ISO review 2026-11-20; tests/security-headers.test.ts), as regex alternatives after the first "/". Each path
 // gets one value from here: a header here would replace a route's own, so the routes that set CORP themselves are left out.
 // - COOP_OPEN_PATHS: sign-in and OAuth, which a window of another site may open (MCP clients) – no COOP.
-// - CORP_OWN: the routes that set their own CORP – the mailing and Meta images (cross-origin), the landing pictures and films
+// - CORP_OWN: the routes that set their own CORP – the mailing and Meta images and the posts' films (cross-origin), the landing pictures and films
 //   (same-site) and the website editor's frame (same-origin).
 // - CORP_PUBLIC: public static media that may be shown on other sites (cross-origin).
 const COOP_OPEN_PATHS = ["login(?:/|$)", "register(?:/|$)", "oauth/", "invite(?:/|$)", "api/auth/", "api/oauth/"];
-const CORP_OWN = ["api/mailing-images/", "api/meta/image/", "landing-images/", "landing-films/", "api/website/frame"];
+const CORP_OWN = ["api/mailing-images/", "api/meta/image/", "api/meta/video/", "landing-images/", "landing-films/", "api/website/frame"];
 const CORP_PUBLIC = ["landing/", "brand/", "icons/", "opengraph-image", "favicon\\.ico$"];
 
 const nextConfig: NextConfig = {

@@ -27,6 +27,19 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.93.0",
+    date: "2026-11-29",
+    summary: "Ta bort många inlägg på en gång, och lägg en film i ett inlägg.",
+    items: [
+      "Under Inlägg har varje rad en kryssruta, och Markera alla finns överst i listan. Tryck Ta bort markerade för att ta bort många utkast samtidigt. Publicerade inlägg ligger kvar.",
+      "Ett inlägg kan ha en film i stället för en bild. Välj en av företagets filmer under Filmer eller ladda upp en mp4. Filmen blir en reel på Instagram och Facebook och en video på LinkedIn, och du godkänner, publicerar eller schemalägger som vanligt.",
+    ],
+    highlights: [
+      "Ta bort många inlägg på en gång",
+      "Film i inlägg som reel och video",
+    ],
+  },
+  {
     version: "0.92.0",
     date: "2026-11-28",
     summary: "Mer kontroll över vem som ser vad, en logg som inte går att ändra i efterhand och stöd för fler verksamheter.",

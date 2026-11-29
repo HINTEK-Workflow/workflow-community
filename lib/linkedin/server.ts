@@ -7,7 +7,7 @@ import { LINKEDIN_KEY_IDS } from "@/lib/integrations/company-key-ids";
 import { ApiError } from "@/lib/kfid/errors";
 import {
   authorizationUrl, exchangeCode, fetchTransport, hasOrganizationScopes, LINKEDIN_VERSION, LinkedInError, organizationName, organizationUrn, PERSON_ID,
-  personUrn, postingOrganizations, refreshAccessToken, scopesFor, statusFromToken, uploadImage, userInfo, createPost as createLinkedInPost,
+  personUrn, postingOrganizations, refreshAccessToken, scopesFor, statusFromToken, uploadImage, uploadVideo, userInfo, videoStatus, createPost as createLinkedInPost,
   type LinkedInStatus, type LinkedInTransport, type ScopeSet, type TokenSet,
 } from "./api";
 
@@ -330,13 +330,44 @@ export const linkedInPublishingOn = async (organizationId: string) => Boolean((a
  * One post to LinkedIn. `test`: the token is asked who it belongs to and the picture is uploaded (LinkedIn shows an image no post
  * uses nowhere) – no post is made. `live`: the picture and then the post. A token error marks the connection invalid.
  */
-export async function publishToLinkedIn(organizationId: string, input: { commentary: string; image: Uint8Array; altText: string }, mode: "test" | "live"): Promise<LinkedInOutcome> {
+/** Film i inlägg (0.93.0): how long a run waits for LinkedIn to process a film before the post is made (the tests make it quick). */
+export const linkedInVideoTiming = { attempts: 60, delayMs: 5000 };
+
+/** Film i inlägg (0.93.0): the film's size, a way to read its parts, its title in the post and where the run tells its steps. */
+export type LinkedInVideoInput = { size: number; read: (start: number, length: number) => Promise<Uint8Array>; title: string; detail?: (text: string) => Promise<void> };
+
+async function uploadFilm(token: string, author: string, video: LinkedInVideoInput): Promise<string> {
+  const urn = await uploadVideo(transport(), token, author, video.size, video.read, (index, count) => video.detail?.(count > 1 ? `Laddar upp filmen, del ${index + 1} av ${count}…` : "Laddar upp filmen…") ?? Promise.resolve());
+  await video.detail?.("LinkedIn bearbetar filmen…");
+  for (let attempt = 0; attempt < linkedInVideoTiming.attempts; attempt += 1) {
+    const status = await videoStatus(transport(), token, urn);
+    if (status === "AVAILABLE") return urn;
+    if (status === "PROCESSING_FAILED") throw new LinkedInError("LinkedIn kunde inte bearbeta filmen. Kontrollera formatet och försök igen.", "other", 400);
+    await new Promise((resolve) => setTimeout(resolve, linkedInVideoTiming.delayMs));
+  }
+  throw new LinkedInError("LinkedIn blev inte klar med filmen i tid. Försök igen om en stund.", "network", 504);
+}
+
+export async function publishToLinkedIn(organizationId: string, input: { commentary: string; image?: Uint8Array | null; altText: string; video?: LinkedInVideoInput | null }, mode: "test" | "live"): Promise<LinkedInOutcome> {
   const found = await row(organizationId);
   if (!found?.accessTokenCipher || !found.authorId) return { ok: false, message: "Välj först var inläggen ska publiceras under Kopplingar." };
   try {
     const token = await accessToken(organizationId, found);
     if (!token) return { ok: false, message: "Nycklarna kan inte läsas längre. Tryck Koppla LinkedIn igen." };
     const author = found.authorType === "organization" ? organizationUrn(found.authorId) : personUrn(found.authorId);
+    // Film i inlägg (0.93.0): the film instead of the picture; a test uploads and waits for it, but makes no post (it shows nowhere).
+    if (input.video) {
+      if (mode === "test") {
+        const member = await userInfo(transport(), token, found.scopes);
+        if (found.memberId && member.id !== found.memberId) return { ok: false, message: "Token hör till en annan LinkedIn-medlem. Tryck Koppla LinkedIn igen." };
+        await uploadFilm(token, author, input.video);
+        return { ok: true, message: `LinkedIn tog emot filmen för ${found.authorName ?? "kontot"} (inget inlägg gjordes, filmen syns inte).` };
+      }
+      const urn = await uploadFilm(token, author, input.video);
+      const id = await createLinkedInPost(transport(), token, { author, commentary: input.commentary, video: { id: urn, title: input.video.title } });
+      return { ok: true, id, message: "Publicerat på LinkedIn med filmen." };
+    }
+    if (!input.image) return { ok: false, message: "Inlägget har ingen bild." };
     if (mode === "test") {
       const member = await userInfo(transport(), token, found.scopes);
       if (found.memberId && member.id !== found.memberId) return { ok: false, message: "Token hör till en annan LinkedIn-medlem. Tryck Koppla LinkedIn igen." };

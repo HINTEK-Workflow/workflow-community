@@ -120,6 +120,8 @@ export const RATE_RULES = {
   metaChange: { name: "meta-change", limit: 300, windowSeconds: 60 * 60 },
   metaRead: { name: "meta-read", limit: 2000, windowSeconds: 60 * 60 },
   metaPublish: { name: "meta-publish", limit: 30, windowSeconds: 60 * 60 },
+  // Film i inlägg (0.93.0): the pieces of a post's film (2 MB each, 500 MB is 250 pieces), as the films under Filmer.
+  metaVideoUpload: { name: "meta-video-upload", limit: 4800, windowSeconds: 60 * 60 },
   // LinkedIn (2026-11-11): the same per company and hour as Meta's.
   linkedinChange: { name: "linkedin-change", limit: 300, windowSeconds: 60 * 60 },
   linkedinRead: { name: "linkedin-read", limit: 2000, windowSeconds: 60 * 60 },

@@ -35,9 +35,9 @@ test("public media may be shown on other sites; routes with their own CORP get n
   const of = await headersFor();
   for (const pathname of ["/landing/hintek-logo.png", "/brand/logo.png", "/icons/workflow-192.png", "/opengraph-image", "/favicon.ico"])
     assert.deepEqual(of(pathname)["Cross-Origin-Resource-Policy"], ["cross-origin"], pathname);
-  for (const pathname of ["/api/mailing-images/k1", "/api/meta/image/k1", "/landing-images/a.png", "/landing-films/a.mp4", "/api/website/frame"])
+  for (const pathname of ["/api/mailing-images/k1", "/api/meta/image/k1", "/api/meta/video/k1", "/landing-images/a.png", "/landing-films/a.mp4", "/api/website/frame"])
     assert.equal(of(pathname)["Cross-Origin-Resource-Policy"], undefined, pathname);
   // ...and those routes really do set one themselves.
-  for (const file of ["app/api/mailing-images/[key]/route.ts", "app/api/meta/image/[key]/route.ts", "lib/api-handlers/website-frame.ts"])
+  for (const file of ["app/api/mailing-images/[key]/route.ts", "app/api/meta/image/[key]/route.ts", "app/api/meta/video/[key]/route.ts", "lib/api-handlers/website-frame.ts"])
     assert.match(readFileSync(file, "utf8"), /"Cross-Origin-Resource-Policy": "(cross-origin|same-origin)"/, file);
 });

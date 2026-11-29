@@ -11,9 +11,13 @@ import { assignmentsFor } from "@/lib/content-assignments/store";
 import type { AssignmentView } from "@/lib/content-assignments/model";
 import { workflowReportFont } from "@/lib/workflow/report-server";
 import {
-  debugToken, deleteObject, exchangeUserToken, facebookMultiPhotoPost, facebookPhoto, facebookPhotoStory, fetchTransport, GRAPH_VERSION, graphIsLocal, INSTAGRAM_SCOPES, isGraphId, listPages, MetaError, missingScopes,
+  debugToken, deleteObject, exchangeUserToken, facebookMultiPhotoPost, facebookPageVideo, facebookPhoto, facebookPhotoStory, facebookReelFinish, facebookReelStart, facebookReelUpload, facebookVideoState,
+  fetchTransport, GRAPH_VERSION, graphIsLocal, INSTAGRAM_SCOPES, isGraphId, listPages, MetaError, missingScopes,
   type GraphTransport, type TokenInfo,
 } from "./graph";
+import { dropVideoAddress, issueVideoAddress, postVideoMaxBytes, storedVideoMeta } from "./post-video";
+import { facebookAsReel, videoFileProblem, videoMetaOf, type VideoMeta } from "./video";
+import { copyStoredVideo, readVideoPiece, removeStored, storeVideoChunk, videoUploadReceived, VideoStoreError } from "@/lib/youtube/storage";
 import sharp from "sharp";
 import { publicSite } from "@/lib/public-site";
 import { brandColour, IMAGE_HEIGHT, IMAGE_WIDTH, renderPostImage, type PostBrand, type PostFormat, type PostImageInput } from "./image";
@@ -287,12 +291,30 @@ const postSelect = {
   // 0.67.0 (2026-11-16): Bara på Instagram, Kampanjlänkar, the AI disclosure, the latest run's steps and the extra pictures (never their bytes).
   instagramText: true, campaignLinks: true, aiGenerated: true, publishProgress: true,
   images: { select: { id: true, position: true, source: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+  // Film i inlägg (0.93.0): the film's stored key (never shown), name, size, what was read from it and where it came from.
+  videoKey: true, videoName: true, videoSize: true, videoMeta: true, videoSource: true, videoUpload: true,
 } satisfies Prisma.SocialPostSelect;
 type PostRow = Prisma.SocialPostGetPayload<{ select: typeof postSelect }>;
-const postOut = (post: PostRow) => ({
+/** The post's film as the page sees it: never the stored key or an upload in progress. */
+export type PostVideoView = { name: string; size: number; meta: VideoMeta | null; source: "uppladdad" | "film"; filmId: string | null; version: string };
+const videoOut = (post: PostRow): PostVideoView | null => post.videoKey ? {
+  name: post.videoName ?? "film.mp4", size: post.videoSize ?? 0, meta: videoMetaOf(post.videoMeta),
+  source: post.videoSource?.startsWith("film:") ? "film" : "uppladdad", filmId: post.videoSource?.startsWith("film:") ? post.videoSource.slice(5) : null,
+  // Changes with the file, so the editor's player loads a new film and never a cached one.
+  version: createHash("sha256").update(post.videoKey).digest("hex").slice(0, 12),
+} : null;
+const postOut = (row: PostRow) => {
+  const { videoKey, videoUpload: _upload, videoName: _name, videoSource: _source, ...post } = row;
+  void _upload; void _name; void _source;
+  return postViewOf(post, row, videoKey);
+};
+const postViewOf = (post: Omit<PostRow, "videoKey" | "videoUpload" | "videoName" | "videoSource">, row: PostRow, videoKey: string | null) => ({
   ...post, publishedAt: post.publishedAt?.toISOString() ?? null, testedAt: post.testedAt?.toISOString() ?? null,
   createdAt: post.createdAt.toISOString(), updatedAt: post.updatedAt.toISOString(),
   images: post.images.map((image) => ({ id: image.id, source: image.source === "uppladdad" ? "uppladdad" : "webbplatsen" })),
+  video: videoOut(row),
+  /** For postProblem on the page (lib/meta/text.ts): whether there is a film – never its stored key – beside its size and meta. */
+  videoKey: videoKey ? "film" : null,
   publishProgress: progressOf(post.publishProgress) as PublishProgress | null,
   /** Innehållsuppdrag (2026-11-25): the instruction behind a draft from the API; read with the list and one post, null in a change's answer. */
   assignment: null as AssignmentView | null,
@@ -404,8 +426,44 @@ export async function deletePost(actor: Actor, id: string) {
   if (post.status === "publishing" || progressOf(post.publishProgress)?.running) throw new ApiError(409, "Inlägget publiceras just nu.");
   await prisma.socialPost.deleteMany({ where: { id: post.id, organizationId: actor.organizationId } });
   await scheduleChanged(actor.organizationId, post.id, true);
+  await removeStored(actor.organizationId, post.videoKey).catch(() => undefined);
   await audit(actor, "meta_post", `Tog bort inlägget (id ${post.id}) från Workflow.`);
   return { ok: true };
+}
+
+/** Ta bort markerade (2026-11-28): at most this many posts per call. */
+export const DELETE_MANY_MAX = 200;
+/** The statuses Ta bort markerade removes: never one that is published (wholly or in part) or being published. */
+const REMOVABLE = ["draft", "failed"];
+
+/**
+ * Ta bort markerade (2026-11-28, built 2026-11-29): removes the company's chosen posts that are not published – drafts,
+ * approved and scheduled ones (their schedule is cancelled) – in one transaction, with the same audit line per post as Ta bort.
+ * A published post, one partly published, one being published or with a test running, and an id that is not the company's are
+ * skipped and counted. Removes from Workflow only, never from Facebook, Instagram or LinkedIn.
+ */
+export async function deletePosts(actor: Actor, ids: readonly string[]): Promise<{ removed: number; skipped: number }> {
+  const { organizationId } = actor;
+  const unique = [...new Set(ids)];
+  if (!unique.length) return { removed: 0, skipped: 0 };
+  if (unique.length > DELETE_MANY_MAX) throw new ApiError(400, `Högst ${DELETE_MANY_MAX} inlägg åt gången.`);
+  const removed = await prisma.$transaction(async (tx) => {
+    const found = await tx.socialPost.findMany({ where: { organizationId, id: { in: unique } }, select: { id: true, status: true, publishProgress: true, videoKey: true } });
+    const chosen = found.filter((post) => REMOVABLE.includes(post.status) && !progressOf(post.publishProgress)?.running);
+    if (!chosen.length) return [];
+    const chosenIds = chosen.map((post) => post.id);
+    // The status in the statement too: a post claimed for publishing after it was read is left alone.
+    const gone = await tx.socialPost.findMany({ where: { organizationId, id: { in: chosenIds }, status: { in: REMOVABLE } }, select: { id: true } });
+    const goneIds = gone.map((post) => post.id);
+    await tx.socialPost.deleteMany({ where: { organizationId, id: { in: goneIds }, status: { in: REMOVABLE } } });
+    // As postChanged(removed) for one post: the active schedule is cancelled and the series forgets the post.
+    await tx.scheduledPublish.updateMany({ where: { organizationId, kind: "post", targetId: { in: goneIds }, status: { in: ["scheduled", "needs_approval"] } }, data: { status: "cancelled", cancelledAt: new Date(), result: "Inlägget togs bort." } });
+    await tx.contentSeriesItem.deleteMany({ where: { postId: { in: goneIds }, series: { organizationId } } });
+    await tx.administrationEvent.createMany({ data: goneIds.map((id) => ({ actorId: actor.userId, organizationId, action: "meta_post", detail: `Tog bort inlägget (id ${id}) från Workflow.` })) });
+    return chosen.filter((post) => goneIds.includes(post.id));
+  });
+  for (const post of removed) await removeStored(organizationId, post.videoKey).catch(() => undefined);
+  return { removed: removed.length, skipped: unique.length - removed.length };
 }
 
 /**
@@ -532,6 +590,118 @@ export async function postExtraImage(organizationId: string, postId: string, ima
 
 const extraImagesOf = (organizationId: string, postId: string) =>
   prisma.socialPostImage.findMany({ where: { organizationId, postId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, bytes: true } });
+
+// ---------- Film i inlägg (0.93.0) ----------
+
+/** clamd's own default stream limit; a larger film is not scanned (as the films under Filmer). */
+const SCAN_FILM_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Checks the stored file (an mp4 that Workflow takes, lib/meta/video.ts) and, on an installation with ClamAV, scans a film up to
+ * clamd's stream limit; an infected file is removed at once. Throws the reason; returns what was read.
+ */
+async function checkedFilm(organizationId: string, key: string): Promise<{ meta: VideoMeta; size: number }> {
+  const refuse = async (message: string): Promise<never> => { await removeStored(organizationId, key).catch(() => undefined); throw new ApiError(400, message); };
+  if (!key.endsWith(".mp4")) return refuse("Filmen ska vara en mp4-fil.");
+  const { meta, size } = await storedVideoMeta(organizationId, key);
+  const problem = videoFileProblem(meta, size ?? 0);
+  if (problem || !meta || !size) return refuse(problem ?? "Filmen kunde inte läsas.");
+  if (size > postVideoMaxBytes()) return refuse(`Filmen får vara högst ${Math.round(postVideoMaxBytes() / 1024 / 1024)} MB här.`);
+  const [{ scanSettingOf }, { clamScan }] = await Promise.all([import("@/lib/documents/scan-config"), import("@/lib/documents/clamav")]);
+  const setting = scanSettingOf(env);
+  if (setting.mode === "clamav" && size <= SCAN_FILM_MAX_BYTES) {
+    const verdict = await clamScan(setting.clam, await readVideoPiece(organizationId, key, 0, size));
+    if (verdict.result === "infected") return refuse("Virussökningen hittade något i filen. Den sparades inte.");
+  }
+  return { meta, size };
+}
+
+/** The post's new film: the old one's file is removed, a scheduled post asks for a new approval, the audit names the size. */
+async function attachFilm(actor: Actor, post: PostRow, input: { key: string; name: string; source: string; meta: VideoMeta; size: number }) {
+  const updated = await prisma.socialPost.update({ where: { id: post.id, organizationId: actor.organizationId }, data: {
+    videoKey: input.key, videoName: input.name.replace(/[\\/\u0000-\u001f]/g, "").slice(0, 200) || "film.mp4", videoSize: input.size,
+    videoMeta: input.meta as unknown as Prisma.InputJsonValue, videoSource: input.source, videoUpload: null, videoKeyHash: null, videoKeyExpiresAt: null, updatedById: actor.userId,
+  }, select: postSelect });
+  if (post.videoKey && post.videoKey !== input.key) await removeStored(actor.organizationId, post.videoKey).catch(() => undefined);
+  await scheduleChanged(actor.organizationId, post.id);
+  await audit(actor, "meta_post", `Lade till en film i inlägget (id ${post.id}, ${Math.max(1, Math.round(input.size / 1024 / 1024))} MB).`);
+  return postOut(updated);
+}
+
+/**
+ * Ladda upp en film: one piece of an mp4 (2 MB, the same pieces as the films under Filmer, lib/youtube/piece-upload.ts). When the
+ * last piece is in, the file is read and checked before the post gets it. A VideoStoreError is thrown as it is (the handler answers
+ * a 409 or 404 with how much the server has, so the page goes on from there).
+ */
+export async function storePostVideoPiece(actor: Actor, id: string, piece: { upload: string; offset: number; total: number; bytes: Uint8Array; name: string }) {
+  const post = await postOf(actor.organizationId, id);
+  // The last piece sent again after its answer was lost: the same answer again.
+  if (piece.upload && post.videoKey?.startsWith(`${piece.upload}.`)) return { done: true as const, post: postOut(post) };
+  requireEditable(post);
+  if (piece.upload && post.videoUpload !== piece.upload) throw new VideoStoreError(404, "Uppladdningen finns inte längre på servern. Börja om.", 0);
+  const result = await storeVideoChunk(actor.organizationId, { ...piece, maxBytes: postVideoMaxBytes() });
+  if (!result.done) {
+    await prisma.socialPost.updateMany({ where: { id: post.id, organizationId: actor.organizationId }, data: { videoUpload: result.upload } });
+    return { done: false as const, upload: result.upload, received: result.received };
+  }
+  await prisma.socialPost.updateMany({ where: { id: post.id, organizationId: actor.organizationId }, data: { videoUpload: null } });
+  const film = await checkedFilm(actor.organizationId, result.key);
+  return { done: true as const, post: await attachFilm(actor, post, { key: result.key, name: piece.name, source: "uppladdad", ...film }) };
+}
+
+/** How far an upload of the post's film has come (asked after a piece whose answer never came). */
+export async function postVideoUploadState(organizationId: string, id: string, upload: string) {
+  const post = await postOf(organizationId, id);
+  if (post.videoKey?.startsWith(`${upload}.`)) return { done: true as const, post: postOut(post) };
+  if (post.videoUpload !== upload) throw new VideoStoreError(404, "Uppladdningen finns inte längre på servern. Börja om.", 0);
+  return { done: false as const, received: await videoUploadReceived(organizationId, upload) };
+}
+
+/** Välj bland Filmer: the company's films that have a finished mp4, newest first. */
+export async function postFilmChoices(organizationId: string) {
+  const films = await prisma.youTubeVideo.findMany({ where: { organizationId, fileKey: { endsWith: ".mp4" } }, orderBy: { createdAt: "desc" }, take: 100,
+    select: { id: true, title: true, fileName: true, fileSize: true, createdAt: true } });
+  return films.map((film) => ({ id: film.id, title: film.title.trim() || film.fileName || "Film utan titel", size: film.fileSize === null ? null : Number(film.fileSize), createdAt: film.createdAt.toISOString() }));
+}
+
+/** One of the company's films under Filmer as the post's film: a copy of its file, so removing either never touches the other. */
+export async function choosePostFilm(actor: Actor, id: string, filmId: string) {
+  const post = await postOf(actor.organizationId, id);
+  requireEditable(post);
+  const film = await prisma.youTubeVideo.findFirst({ where: { id: filmId, organizationId: actor.organizationId }, select: { id: true, fileKey: true, fileName: true, title: true } });
+  if (!film?.fileKey) throw new ApiError(404, "Filmen finns inte eller har ingen fil ännu.");
+  if (!film.fileKey.endsWith(".mp4")) throw new ApiError(400, "Filmen är ingen mp4-fil. Välj en annan film eller ladda upp en mp4.");
+  // Checked before it is copied, so a film that does not fit costs no space.
+  const { meta, size } = await storedVideoMeta(actor.organizationId, film.fileKey);
+  const problem = videoFileProblem(meta, size ?? 0);
+  if (problem || !meta || !size) throw new ApiError(400, problem ?? "Filmen kunde inte läsas.");
+  const key = await copyStoredVideo(actor.organizationId, film.fileKey);
+  const checked = await checkedFilm(actor.organizationId, key);
+  return attachFilm(actor, post, { key, name: film.fileName ?? `${film.title || "film"}.mp4`, source: `film:${film.id}`, ...checked });
+}
+
+/** Ta bort filmen: the post has pictures again. */
+export async function removePostVideo(actor: Actor, id: string) {
+  const post = await postOf(actor.organizationId, id);
+  requireEditable(post);
+  if (!post.videoKey) return postOut(post);
+  const updated = await prisma.socialPost.update({ where: { id: post.id, organizationId: actor.organizationId }, data: {
+    videoKey: null, videoName: null, videoSize: null, videoMeta: Prisma.DbNull, videoSource: null, videoUpload: null, videoKeyHash: null, videoKeyExpiresAt: null, updatedById: actor.userId,
+  }, select: postSelect });
+  await removeStored(actor.organizationId, post.videoKey).catch(() => undefined);
+  await scheduleChanged(actor.organizationId, post.id);
+  await audit(actor, "meta_post", `Tog bort filmen från inlägget (id ${post.id}).`);
+  return postOut(updated);
+}
+
+/** The post's film for the editor's player (the company's own post only), or null. */
+export async function postVideoFile(organizationId: string, id: string): Promise<{ key: string; size: number } | null> {
+  const post = await prisma.socialPost.findFirst({ where: { id, organizationId }, select: { videoKey: true } });
+  if (!post?.videoKey) return null;
+  const { storedVideoSize } = await import("@/lib/youtube/storage");
+  const size = await storedVideoSize(organizationId, post.videoKey);
+  return size ? { key: post.videoKey, size } : null;
+}
 
 // ---------- the picture ----------
 
@@ -696,22 +866,27 @@ async function preparePublish(actor: Actor, id: string, mode: "test" | "live", o
   const toFacebook = post.toFacebook && (mode === "test" || !post.facebookPostId);
   const toInstagram = post.toInstagram && (mode === "test" || !post.instagramMediaId);
   const toLinkedIn = post.toLinkedIn && (mode === "test" || !post.linkedInPostId);
-  const toFacebookStory = post.toStory && post.toFacebook && (mode === "test" || !post.storyFacebookId);
-  const toInstagramStory = post.toStory && post.toInstagram && (mode === "test" || !post.storyInstagramId);
+  // Film i inlägg (0.93.0): a post with a film has no stories; Facebook and Instagram both fetch the film from Workflow's address.
+  const film = post.videoKey ? await postVideoFile(organizationId, post.id) : null;
+  if (post.videoKey && !film) throw new ApiError(409, "Filmfilen finns inte längre. Ta bort filmen och lägg till den igen.");
+  const toFacebookStory = !film && post.toStory && post.toFacebook && (mode === "test" || !post.storyFacebookId);
+  const toInstagramStory = !film && post.toStory && post.toInstagram && (mode === "test" || !post.storyInstagramId);
   if ((toInstagram || toInstagramStory) && !connection!.instagramId) throw new ApiError(409, "Sidan har inget Instagramkonto kopplat. Ta bort Instagram från inlägget eller koppla kontot till sidan hos Meta.");
+  if (film && (toFacebook || toInstagram) && !instagramReachable()) throw new ApiError(409, "Facebook och Instagram hämtar filmen från Workflows adress, och den här servern nås inte från internet. Testa bara med LinkedIn här.");
   if ((toInstagram || toInstagramStory) && !instagramReachable()) throw new ApiError(409, "Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa bara med Facebook här.");
 
   if (mode === "live") {
     const claimed = await prisma.socialPost.updateMany({ where: { id: post.id, organizationId, status: { in: ["draft", "failed", "partial"] } }, data: { status: "publishing", lastError: null } });
     if (!claimed.count) throw new ApiError(409, "Inlägget publiceras redan.");
   }
-  return { actor, mode, post, connection, pageToken, toFacebook, toInstagram, toLinkedIn, toFacebookStory, toInstagramStory, withNewsletter, publishToLinkedIn };
+  return { actor, mode, post, connection, pageToken, toFacebook, toInstagram, toLinkedIn, toFacebookStory, toInstagramStory, withNewsletter, publishToLinkedIn,
+    film: film ? { ...film, meta: videoMetaOf(post.videoMeta) } : null };
 }
 type PublishPlan = Awaited<ReturnType<typeof preparePublish>>;
 
 /** The steps a run will show, in order. */
 const stepsOf = (plan: PublishPlan): StepKey[] => {
-  const chosen: [boolean, StepKey][] = [[plan.toFacebook, "facebook"], [plan.toInstagram, "instagram"], [plan.toFacebookStory, "facebookStory"], [plan.toInstagramStory, "instagramStory"],
+  const chosen: [boolean, StepKey][] = [[Boolean(plan.film), "video"], [plan.toFacebook, "facebook"], [plan.toInstagram, "instagram"], [plan.toFacebookStory, "facebookStory"], [plan.toInstagramStory, "instagramStory"],
     [plan.toLinkedIn, "linkedin"], [Boolean(plan.withNewsletter), "newsletter"]];
   return chosen.filter(([on]) => on).map(([, key]) => key);
 };
@@ -783,6 +958,64 @@ async function instagramPost(plan: PublishPlan, account: { id: string; token: st
   }
 }
 
+/** Film i inlägg (0.93.0): how long a run waits for Meta to fetch and process a film (Meta's guide: ask about once a minute, up to five). */
+export const metaVideoTiming = { attempts: 30, delayMs: 10_000 };
+
+async function waitForFacebookVideo(page: { id: string; token: string }, videoId: string) {
+  for (let attempt = 0; attempt < metaVideoTiming.attempts; attempt += 1) {
+    const state = await facebookVideoState(transport(), page.token, videoId);
+    if (state === "error") throw new MetaError("Facebook kunde inte hämta eller godta filmen.", "other", 502);
+    if (state !== "uploading") return;
+    await new Promise((resolve) => setTimeout(resolve, metaVideoTiming.delayMs));
+  }
+  throw new MetaError("Facebook blev inte klar med filmen i tid. Försök igen om en stund.", "network", 504);
+}
+
+/**
+ * Facebook with a film (0.93.0): a reel when it is standing 9:16 and at most 90 seconds (start, Meta fetches the file from
+ * Workflow's address, the status, finish with PUBLISHED); otherwise an ordinary video on the page from the same address. A test
+ * makes Meta fetch the film and removes it again without it being shown; so does a run that stops before the reel is finished.
+ */
+async function facebookFilm(page: { id: string; token: string }, film: { meta: VideoMeta | null }, fileUrl: string, caption: string, mode: "test" | "live", cancelled: () => Promise<boolean>, detail: (text: string) => Promise<void>): Promise<Outcome> {
+  if (film.meta && facebookAsReel(film.meta)) {
+    const videoId = await facebookReelStart(transport(), page);
+    let published = false;
+    try {
+      await detail("Facebook hämtar filmen…");
+      await facebookReelUpload(transport(), page, videoId, fileUrl);
+      await waitForFacebookVideo(page, videoId);
+      if (mode === "test") return { ok: true, message: "Facebook tog emot filmen som reel (den visades inte och togs bort igen)." };
+      if (await cancelled()) return { ...CANCELLED, message: "Avbrutet innan filmen publicerades. Inget publicerades på Facebook." };
+      await detail("Publicerar…");
+      await facebookReelFinish(transport(), page, videoId, caption);
+      published = true;
+      return { ok: true, id: videoId, message: "Publicerat som reel på Facebook." };
+    } finally {
+      if (!published) await deleteObject(transport(), videoId, page.token).catch(() => undefined);
+    }
+  }
+  await detail("Facebook hämtar filmen…");
+  const id = await facebookPageVideo(transport(), page, { fileUrl, description: caption, published: mode === "live" });
+  if (mode === "test") { await deleteObject(transport(), id, page.token).catch(() => undefined); return { ok: true, message: "Facebook tog emot filmen (som inte visades och togs bort igen)." }; }
+  return { ok: true, id, message: "Publicerat som film på Facebook." };
+}
+
+/** Instagram with a film (0.93.0): a REELS container from Workflow's address, waited for until FINISHED, then media_publish. A test publishes nothing. */
+async function instagramReel(plan: PublishPlan, account: { id: string; token: string }, videoUrl: string, caption: string, cancelled: () => Promise<boolean>, detail: (text: string) => Promise<void>): Promise<Outcome> {
+  const publisher = instagram();
+  if (plan.mode === "live") {
+    const remaining = await publisher.remainingToday(account);
+    if (remaining === 0) throw new MetaError("Instagram tillåter inte fler inlägg från kontot i dag. Försök igen i morgon.", "rate", 429);
+  }
+  const container = await publisher.createReel(account, { videoUrl, caption, aiGenerated: plan.post.aiGenerated === true });
+  await detail("Instagram hämtar och bearbetar filmen…");
+  await waitForContainer(publisher, account, container, { ...metaVideoTiming, film: true });
+  if (plan.mode === "test") return { ok: true, message: "Instagram hämtade och godkände filmen som reel (inget publicerades)." };
+  if (await cancelled()) return { ...CANCELLED, message: "Avbrutet innan publiceringen. Inget publicerades på Instagram." };
+  await detail("Publicerar…");
+  return { ok: true, id: await publisher.publish(account, container), message: "Publicerat som reel på Instagram." };
+}
+
 /**
  * Publicera (`live`) or Testpublicering (`test`), always an admin's press and only when publishing is switched on for the
  * company – for Facebook and Instagram under their connection, for LinkedIn (2026-11-11) under its own. A test posts a picture to
@@ -822,18 +1055,35 @@ async function executePublish(plan: PublishPlan, hooks: PublishHooks): Promise<P
   const hosts = post.campaignLinks ? campaignHosts() : [];
   const page = { id: connection?.pageId ?? "", token: pageToken ?? "" };
   const account = { id: connection?.instagramId ?? "", token: pageToken ?? "" };
+  const { film } = plan;
+  let filmUrl: string | null = null;
   try {
-    await hooks.step("image", "running", post.images.length ? "Ritar bilden och hämtar de andra bilderna…" : null);
-    const bytes = await renderImage(organizationId, post, post.id);
-    const extras = post.images.length ? await extraImagesOf(organizationId, post.id) : [];
-    const pictures = [new Uint8Array(bytes), ...extras.map((extra) => new Uint8Array(extra.bytes))];
-    await hooks.step("image", "done", pictures.length > 1 ? `${pictures.length} bilder klara.` : "Bilden är klar.");
-    if (plan.toFacebook && await begin("facebook", "Laddar upp bilden…")) {
-      try { await finish("facebook", await facebookPost(page, pictures, facebookCaption(post, hosts), mode, cancelled, detailOf("facebook"))); } catch (error) { await finish("facebook", catchMeta(error)); }
+    // Film i inlägg (0.93.0): the film instead of the pictures – its short-lived address for Facebook and Instagram, its parts for LinkedIn.
+    let pictures: Uint8Array[] = [];
+    let extras: { id: string; bytes: Uint8Array }[] = [];
+    if (film) {
+      await hooks.step("video", "running", null);
+      if (plan.toFacebook || plan.toInstagram) filmUrl = await issueVideoAddress(organizationId, post.id);
+      await hooks.step("video", "done", "Filmen är klar.");
+    } else {
+      await hooks.step("image", "running", post.images.length ? "Ritar bilden och hämtar de andra bilderna…" : null);
+      const bytes = await renderImage(organizationId, post, post.id);
+      extras = post.images.length ? await extraImagesOf(organizationId, post.id) : [];
+      pictures = [new Uint8Array(bytes), ...extras.map((extra) => new Uint8Array(extra.bytes))];
+      await hooks.step("image", "done", pictures.length > 1 ? `${pictures.length} bilder klara.` : "Bilden är klar.");
+    }
+    if (plan.toFacebook && await begin("facebook", film ? "Gör i ordning filmen för Facebook…" : "Laddar upp bilden…")) {
+      try {
+        await finish("facebook", film && filmUrl ? await facebookFilm(page, film, filmUrl, facebookCaption(post, hosts), mode, cancelled, detailOf("facebook"))
+          : await facebookPost(page, pictures, facebookCaption(post, hosts), mode, cancelled, detailOf("facebook")));
+      } catch (error) { await finish("facebook", catchMeta(error)); }
     }
     if (plan.toInstagram && tokenBroken) await finish("instagram", NOT_TRIED);
-    else if (plan.toInstagram && await begin("instagram", "Gör i ordning bilden för Instagram…")) {
-      try { await finish("instagram", await instagramPost(plan, account, extras, instagramCaption(post, hosts), cancelled, detailOf("instagram"))); } catch (error) { await finish("instagram", catchMeta(error)); }
+    else if (plan.toInstagram && await begin("instagram", film ? "Gör i ordning filmen för Instagram…" : "Gör i ordning bilden för Instagram…")) {
+      try {
+        await finish("instagram", film && filmUrl ? await instagramReel(plan, account, filmUrl, instagramCaption(post, hosts), cancelled, detailOf("instagram"))
+          : await instagramPost(plan, account, extras, instagramCaption(post, hosts), cancelled, detailOf("instagram")));
+      } catch (error) { await finish("instagram", catchMeta(error)); }
     }
     if (plan.toFacebookStory || plan.toInstagramStory) {
       const storyBytes = await renderImage(organizationId, post, post.id, "story");
@@ -865,10 +1115,12 @@ async function executePublish(plan: PublishPlan, hooks: PublishHooks): Promise<P
         } catch (error) { await finish("instagramStory", catchMeta(error)); }
       }
     }
-    if (plan.toLinkedIn && await begin("linkedin", mode === "test" ? "Kontrollerar kopplingen och laddar upp bilden…" : "Laddar upp bilden och publicerar…")) {
-      await finish("linkedin", await plan.publishToLinkedIn(organizationId, { commentary: linkedInCommentary(post, hosts), image: pictures[0], altText: [post.heading, post.body].filter((part) => part.trim()).join(". ") }, mode));
+    if (plan.toLinkedIn && await begin("linkedin", film ? (mode === "test" ? "Kontrollerar kopplingen och laddar upp filmen…" : "Laddar upp filmen och publicerar…") : mode === "test" ? "Kontrollerar kopplingen och laddar upp bilden…" : "Laddar upp bilden och publicerar…")) {
+      const video = film ? { size: film.size, title: post.heading, read: (start: number, length: number) => readVideoPiece(organizationId, film.key, start, length), detail: detailOf("linkedin") } : null;
+      await finish("linkedin", await plan.publishToLinkedIn(organizationId, { commentary: linkedInCommentary(post, hosts), image: pictures[0] ?? null, video, altText: [post.heading, post.body].filter((part) => part.trim()).join(". ") }, mode));
     }
   } finally {
+    if (filmUrl) await dropVideoAddress(organizationId, post.id).catch(() => undefined);
     if (tokenBroken) await invalidate(organizationId, (tokenBroken as MetaError).message);
     if (mode === "live") {
       const { facebook, instagram: instagramOutcome, facebookStory, instagramStory, linkedin } = outcomes;
@@ -877,7 +1129,8 @@ async function executePublish(plan: PublishPlan, hooks: PublishHooks): Promise<P
       const liId = linkedin?.ok ? linkedin.id ?? null : post.linkedInPostId;
       const fbStoryId = facebookStory?.ok ? facebookStory.id ?? null : post.storyFacebookId;
       const igStoryId = instagramStory?.ok ? instagramStory.id ?? null : post.storyInstagramId;
-      const storiesDone = !post.toStory || ((!post.toFacebook || fbStoryId) && (!post.toInstagram || igStoryId));
+      // A post with a film has no stories (0.93.0), whatever its tick says.
+      const storiesDone = !post.toStory || Boolean(film) || ((!post.toFacebook || fbStoryId) && (!post.toInstagram || igStoryId));
       const done = (!post.toFacebook || fbId) && (!post.toInstagram || igId) && (!post.toLinkedIn || liId) && storiesDone;
       const any = fbId || igId || liId || fbStoryId || igStoryId;
       const tried = Object.values(outcomes).some((outcome) => outcome && !outcome.cancelled);

@@ -8,6 +8,8 @@ import type { LucideIcon } from "lucide-react";
 import { ChevronRight, Home, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { selectionState, toggleAllOnPage, toggleOne } from "@/lib/kfid/bulk-selection";
 import { AreaIcon } from "@/components/area-icon";
 import type { PanelArea } from "@/lib/workflow/panel-area";
 import { breadcrumbTrail, type Crumb, type TrailInput, type TrailLabels } from "@/lib/workflow/navigation";
@@ -396,13 +398,32 @@ export function SplitPane({ list, children, chosen, testId }: { list: ReactNode;
  * The list of a SplitPane: one row per area, the whole row the link (with the row arrow), its soft icon and its status as in
  * `HubCards` (a round pill and one line). The open area has a quiet tint, never a stripe (2026-11-02). `description` (Nyheter,
  * 2026-11-21) is an optional short text of at most two lines under the title, for a list whose rows are read before they are opened.
+ *
+ * `selection` (Inlägg, Ta bort markerade, 2026-11-28): a checkbox before every row that has a `selectId`, Markera alla in
+ * the list's head and the list's own bulk buttons (`actions`) beside it while something is marked – the same rules as the
+ * papperskorgar's flerval (lib/kfid/bulk-selection.ts). The box is its own 44 px target beside the row's link, never inside it;
+ * Esc clears the marks.
  */
-export function SplitPaneNav({ label, area, items }: { label: string; area: PanelArea; items: { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null }[] }) {
-  return <nav aria-label={label} className="rounded-lg border bg-card" data-testid="split-pane-nav">
+export type SplitPaneSelection = { selected: readonly string[]; onChange: (next: string[]) => void; actions?: ReactNode };
+export function SplitPaneNav({ label, area, items, selection }: { label: string; area: PanelArea; items: { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null; selectId?: string }[];
+  selection?: SplitPaneSelection }) {
+  const ids = selection ? items.flatMap((item) => (item.selectId ? [item.selectId] : [])) : [];
+  const state = selection ? selectionState(selection.selected, ids) : "none";
+  return <nav aria-label={label} className="rounded-lg border bg-card" data-testid="split-pane-nav" onKeyDown={selection ? (event) => { if (event.key === "Escape" && selection.selected.length) selection.onChange([]); } : undefined}>
+    {selection && ids.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5" role="group" aria-label="Markera" data-testid="split-pane-select">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+        <Checkbox checked={state === "all" ? true : state === "some" ? "indeterminate" : false} onCheckedChange={(value) => selection.onChange(toggleAllOnPage(selection.selected, ids, value === true || state === "none"))} data-testid="split-pane-select-all" />
+        Markera alla
+      </label>
+      {selection.selected.length ? <div className="ml-auto flex flex-wrap items-center gap-2" role="status" aria-live="polite">{selection.actions}</div> : null}
+    </div> : null}
     <ul className="divide-y">
-      {items.map((item) => <li key={item.href}>
+      {items.map((item) => <li key={item.href} className={selection ? "flex items-stretch" : undefined}>
+        {selection && item.selectId ? <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center pl-1.5" data-testid={item.testId ? `${item.testId}-select` : undefined}>
+          <Checkbox aria-label={`Markera ${item.title}`} checked={selection.selected.includes(item.selectId)} onCheckedChange={(value) => selection.onChange(toggleOne(selection.selected, item.selectId!, value === true))} />
+        </label> : null}
         <Link href={item.href} aria-current={item.current ? "page" : undefined}
-          className={cn("touch-target flex items-center gap-3 px-3 py-2.5 transition-colors first:rounded-t-lg hover:bg-[var(--surface-hover)]", item.current && "bg-secondary")} data-testid={item.testId}>
+          className={cn("touch-target flex items-center gap-3 px-3 py-2.5 transition-colors first:rounded-t-lg hover:bg-[var(--surface-hover)]", selection && "min-w-0 flex-1 pl-1.5 first:rounded-t-none", item.current && "bg-secondary")} data-testid={item.testId}>
           <AreaIcon area={area} icon={item.icon} className="shrink-0" />
           <span className="min-w-0 flex-1">
             <span className={cn("block truncate text-sm", item.current ? "font-semibold" : "font-medium")}>{item.title}</span>

@@ -36,7 +36,8 @@ const meta: PostPublisher = {
   key: "meta",
   // Även som story (2026-11-13): the stories are channels of their own, so the list and the errors say where it went wrong.
   channels: (post) => [post.toFacebook ? "facebook" : null, post.toInstagram ? "instagram" : null,
-    post.toStory === true && post.toFacebook ? "facebook_story" : null, post.toStory === true && post.toInstagram ? "instagram_story" : null].filter((value): value is string => Boolean(value)),
+    // Film i inlägg (0.93.0): a post with a film has no stories.
+    post.toStory === true && !post.videoKey && post.toFacebook ? "facebook_story" : null, post.toStory === true && !post.videoKey && post.toInstagram ? "instagram_story" : null].filter((value): value is string => Boolean(value)),
   async publish(actor, postId) {
     const { checkMeta, publishPost, metaView } = await import("@/lib/meta/server");
     // The token is asked about at run time (at most every six hours, as on opening the card); an invalid one refuses below.

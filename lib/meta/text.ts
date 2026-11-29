@@ -6,6 +6,7 @@
  * LinkedIn (2026-11-11) takes up to 3000 characters for the text and the link together.
  */
 import { currentAppVersion } from "@/lib/release-notes";
+import { videoChannelProblem, videoMetaOf } from "./video";
 
 export const HEADING_MAX = 90;
 export const BODY_MAX = 220;
@@ -185,7 +186,9 @@ export function captionWithHashtags(post: Pick<PostText, "caption" | "link" | "h
   return post.campaignLinks ? campaignText(full, channel, hosts) : full;
 }
 
-export type PostChannels = { toFacebook: boolean; toInstagram: boolean; toLinkedIn?: boolean };
+export type PostChannels = { toFacebook: boolean; toInstagram: boolean; toLinkedIn?: boolean;
+  /** Film i inlägg (0.93.0): the post's film (lib/meta/video.ts) – its stored key, size and what was read from it; none for pictures. */
+  videoKey?: string | null; videoSize?: number | null; videoMeta?: unknown };
 
 /** The longest caption the chosen channels take: Instagram's when it is chosen, else the stored maximum. Pure. */
 export const captionLimit = (channels: PostChannels) => (channels.toInstagram ? CAPTION_MAX : CAPTION_STORE_MAX);
@@ -193,7 +196,7 @@ export const captionLimit = (channels: PostChannels) => (channels.toInstagram ? 
 /** Why the post cannot be published as it is, or null. */
 export function postProblem(post: PostText & PostChannels): string | null {
   if (!post.toFacebook && !post.toInstagram && !post.toLinkedIn) return "Välj Facebook, Instagram, LinkedIn eller flera.";
-  if (!post.heading.trim()) return "Skriv en rubrik till bilden.";
+  if (!post.heading.trim()) return post.videoKey ? "Skriv en rubrik till inlägget." : "Skriv en rubrik till bilden.";
   if (post.heading.length > HEADING_MAX) return `Rubriken får vara högst ${HEADING_MAX} tecken.`;
   if (post.body.length > BODY_MAX) return `Texten i bilden får vara högst ${BODY_MAX} tecken.`;
   if (!post.caption.trim()) return "Skriv inläggets text.";
@@ -205,6 +208,7 @@ export function postProblem(post: PostText & PostChannels): string | null {
   if (post.toInstagram && (post.caption.match(/(^|\s)@[\w.]+/g) ?? []).length > MENTIONS_MAX) return `Instagram tillåter högst ${MENTIONS_MAX} omnämnanden.`;
   if (post.link && !safeLink(post.link)) return "Länken ska börja med https://.";
   if (post.toLinkedIn && linkedInCommentary(post).length > LINKEDIN_COMMENTARY_MAX) return `LinkedIn tar högst ${LINKEDIN_COMMENTARY_MAX} tecken för texten, hashtaggarna och länken tillsammans.`;
+  if (post.videoKey) return videoChannelProblem({ toFacebook: post.toFacebook, toInstagram: post.toInstagram, toLinkedIn: post.toLinkedIn === true }, videoMetaOf(post.videoMeta), post.videoSize ?? 0);
   return null;
 }
 
@@ -286,4 +290,15 @@ export function wrapText(text: string, max: number, measure: (text: string) => n
     if (line) lines.push(line);
   }
   return lines;
+}
+
+/** Ta bort markerade (2026-11-29): the confirmation's title. Pure. */
+export const deleteManyQuestion = (count: number) => `Ta bort ${count} inlägg?`;
+
+/** Ta bort markerade: what happened – how many were removed and how many were skipped (published or being published). Pure. */
+export function deleteManyMessage(removed: number, skipped: number): { text: string; error: boolean } {
+  const done = removed ? `${removed} inlägg togs bort.` : "Inget inlägg togs bort.";
+  if (!skipped) return { text: done, error: false };
+  const why = skipped === 1 ? "1 hoppades över eftersom det är publicerat eller publiceras just nu." : `${skipped} hoppades över eftersom de är publicerade eller publiceras just nu.`;
+  return { text: `${done} ${why}`, error: !removed };
 }

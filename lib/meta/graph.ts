@@ -49,7 +49,11 @@ export function metaErrorOf(status: number, error: { code?: unknown; error_subco
   if (code === 10 || (code !== null && code >= 200 && code <= 299)) return new MetaError("Behörighet saknas hos Meta för det här. Kontrollera att token har alla sex behörigheter och att du är administratör för sidan.", "permission", 409, code, subcode);
   if (code === 4 || code === 17 || code === 32 || code === 613 || code === 80001 || code === 80002 || code === 9) return new MetaError("Meta begränsar antalet anrop just nu. Vänta en stund och försök igen.", "rate", 429, code, subcode);
   if (code === 368) return new MetaError("Meta har tillfälligt spärrat publicering från kontot.", "permission", 409, code, subcode);
-  if (code === 100 || code === 9004 || code === 2207026 || code === 36003) return new MetaError("Meta godtog inte anropet. Kontrollera sidan, kontot och bilden.", "other", 400, code, subcode);
+  // Film i inlägg (0.93.0): Meta could not fetch the film (389), or the film broke a reel's rules (1363xxx, 6000).
+  if (code === 389) return new MetaError("Meta kunde inte hämta filmen från Workflows adress. Försök igen om en stund.", "network", 502, code, subcode);
+  const reelRule = (value: number | null) => value !== null && value >= 1363000 && value <= 1363999;
+  if (code === 6000 || reelRule(code) || reelRule(subcode)) return new MetaError("Meta godtog inte filmen. Kontrollera formatet, längden och storleken.", "other", 400, code, subcode);
+  if (code === 100 || code === 9004|| code === 2207026 || code === 36003) return new MetaError("Meta godtog inte anropet. Kontrollera sidan, kontot och bilden.", "other", 400, code, subcode);
   return new MetaError("Meta svarade med ett fel.", "other", status >= 500 ? 502 : 400, code, subcode);
 }
 
@@ -70,7 +74,13 @@ export function graphBase(source: Source = process.env): string {
 export const graphIsLocal = (source: Source = process.env) => graphBase(source) !== `https://${GRAPH_HOST}`;
 
 export type GraphParams = Record<string, string | number | boolean | undefined | null>;
-export type GraphRequest = { method: "GET" | "POST" | "DELETE"; path: string; params?: GraphParams; file?: { bytes: Uint8Array; name: string; type: string; field: string } };
+export type GraphRequest = { method: "GET" | "POST" | "DELETE"; path: string; params?: GraphParams; file?: { bytes: Uint8Array; name: string; type: string; field: string };
+  /**
+   * Film i inlägg (0.93.0): "rupload" is Meta's upload host for a reel's file (rupload.facebook.com/video-upload/<version>/<id>,
+   * Reels Publishing API); on loopback the stand-in's /video-upload/. Its own headers (Authorization: OAuth, file_url) go in `headers`.
+   */
+  host?: "rupload"; headers?: Record<string, string> };
+export const RUPLOAD_HOST = "rupload.facebook.com";
 /** How a request reaches Meta; the tests give their own. */
 export type GraphTransport = (request: GraphRequest) => Promise<{ status: number; body: unknown }>;
 
@@ -84,11 +94,14 @@ export const fetchTransport: GraphTransport = async (request) => {
   const base = graphBase();
   const path = request.path.replace(/^\/+/, "");
   if (!/^[A-Za-z0-9_./-]+$/.test(path) || path.includes("..")) throw new MetaError("Ogiltig adress till Meta.", "other", 400);
-  const url = new URL(`${base}/${GRAPH_VERSION}/${path}`);
-  if (url.origin !== base) throw new MetaError("Ogiltig adress till Meta.", "other", 400);
+  const upload = request.host === "rupload";
+  const origin = upload && base === `https://${GRAPH_HOST}` ? `https://${RUPLOAD_HOST}` : base;
+  const url = new URL(upload ? `${origin}/video-upload/${GRAPH_VERSION}/${path}` : `${base}/${GRAPH_VERSION}/${path}`);
+  if (url.origin !== origin) throw new MetaError("Ogiltig adress till Meta.", "other", 400);
   const params = clean(request.params);
   let body: BodyInit | undefined;
   if (request.method === "GET" || request.method === "DELETE") for (const [key, value] of params) url.searchParams.set(key, value);
+  else if (upload && !params.length && !request.file) body = undefined;
   else if (request.file) {
     const form = new FormData();
     for (const [key, value] of params) form.append(key, value);
@@ -97,7 +110,7 @@ export const fetchTransport: GraphTransport = async (request) => {
   } else body = new URLSearchParams(params);
   let response: Response;
   try {
-    response = await fetch(url, { method: request.method, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": "Workflow" } });
+    response = await fetch(url, { method: request.method, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { ...(request.headers ?? {}), "user-agent": "Workflow" } });
   } catch (error) {
     const timeout = (error as Error)?.name === "TimeoutError";
     throw new MetaError(timeout ? "Meta svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med Meta.", "network", 504);
@@ -210,6 +223,57 @@ export async function facebookPhotoStory(transport: GraphTransport, page: { id: 
   const answer = await graph<{ success?: boolean; post_id?: string }>(transport, { method: "POST", path: `${page.id}/photo_stories`, params: { photo_id: photoId, access_token: page.token } });
   if (!answer.post_id && answer.success !== true) throw new MetaError("Facebook gav inget id tillbaka.", "other", 502);
   return answer.post_id ?? photoId;
+}
+
+// ---------- Film i inlägg (0.93.0) ----------
+
+/**
+ * A reel on the page (Reels Publishing API, read 2026-11-29): start (POST /{page-id}/video_reels upload_phase=start → video_id),
+ * the file fetched by Meta from Workflow's short-lived address (POST rupload.facebook.com/video-upload/<version>/<video-id> with
+ * the headers Authorization: OAuth <page token> and file_url), the status (GET /<video-id>?fields=status) and finish
+ * (upload_phase=finish, video_state PUBLISHED, description). A reel never finished is never shown; a test removes it.
+ */
+export async function facebookReelStart(transport: GraphTransport, page: { id: string; token: string }): Promise<string> {
+  const answer = await graph<{ video_id?: string }>(transport, { method: "POST", path: `${page.id}/video_reels`, params: { upload_phase: "start", access_token: page.token } });
+  if (!answer.video_id || !isGraphId(answer.video_id)) throw new MetaError("Facebook gav inget id för filmen.", "other", 502);
+  return answer.video_id;
+}
+
+export async function facebookReelUpload(transport: GraphTransport, page: { id: string; token: string }, videoId: string, fileUrl: string) {
+  const answer = await graph<{ success?: boolean }>(transport, { method: "POST", host: "rupload", path: videoId, headers: { authorization: `OAuth ${page.token}`, file_url: fileUrl } });
+  if (answer.success !== true) throw new MetaError("Facebook tog inte emot filmen.", "other", 502);
+}
+
+export type FacebookVideoState = "uploading" | "uploaded" | "processing" | "ready" | "error";
+/** The video's status, read from status.video_status and the upload phase. Pure. */
+export function facebookVideoStateOf(body: { status?: { video_status?: unknown; uploading_phase?: { status?: unknown } } } | null | undefined): FacebookVideoState {
+  const video = String(body?.status?.video_status ?? "");
+  const upload = String(body?.status?.uploading_phase?.status ?? "");
+  if (["error", "expired", "upload_failed"].includes(video) || upload === "error") return "error";
+  if (video === "ready") return "ready";
+  if (video === "processing") return "processing";
+  if (video === "upload_complete" || upload === "complete") return "uploaded";
+  return "uploading";
+}
+
+export async function facebookVideoState(transport: GraphTransport, token: string, videoId: string): Promise<FacebookVideoState> {
+  return facebookVideoStateOf(await graph(transport, { method: "GET", path: videoId, params: { fields: "status", access_token: token } }));
+}
+
+export async function facebookReelFinish(transport: GraphTransport, page: { id: string; token: string }, videoId: string, description: string) {
+  const answer = await graph<{ success?: boolean }>(transport, { method: "POST", path: `${page.id}/video_reels`, params: {
+    upload_phase: "finish", video_id: videoId, video_state: "PUBLISHED", description, access_token: page.token,
+  } });
+  if (answer.success !== true) throw new MetaError("Facebook publicerade inte filmen.", "other", 502);
+}
+
+/** A film that is no reel (1:1, longer than 90 seconds): an ordinary video on the page from the file's address (POST /{page-id}/videos). */
+export async function facebookPageVideo(transport: GraphTransport, page: { id: string; token: string }, input: { fileUrl: string; description: string; published: boolean }) {
+  const answer = await graph<{ id?: string }>(transport, { method: "POST", path: `${page.id}/videos`, params: {
+    file_url: input.fileUrl, description: input.description, published: input.published, access_token: page.token,
+  } });
+  if (!answer.id) throw new MetaError("Facebook gav inget id för filmen.", "other", 502);
+  return answer.id;
 }
 
 export async function deleteObject(transport: GraphTransport, id: string, token: string) {
