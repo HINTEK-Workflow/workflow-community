@@ -77,6 +77,7 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "quote_settings", label: "Priser och offert", href: "/?view=company_features&section=prices", keywords: "inställningar priser påslag timpris offert villkor giltighet rot", shown: (a) => a.admin && !a.local },
   { id: "company_features", label: "Arbetssätt", href: "/?view=company_features", keywords: "inställningar funktioner objektdata av på hintek ai", shown: (a) => a.admin },
   { id: "company_values", label: "Värden och referenser", href: "/?view=company_values", keywords: "inställningar arbetssätt gränsvärden gränsvärde gräns gränser gränsprofil gränsprofiler källa standard referens", shown: (a) => a.admin },
+  { id: "risk_questions", label: "Riskfrågor", href: "/?view=risk_questions", keywords: "inställningar arbetssätt riskbedömning risk frågor riskfrågor slumpa obligatorisk", shown: (a) => a.admin && !a.local },
   // The company's pages are the admin's (2026-10-07); a member finds Workflow AI's status in the AI panel.
   { id: "credits", label: "Abonnemang", href: "/?view=company&section=billing", keywords: "inställningar ai krediter köp abonnemang cloud faktura", shown: (a) => a.admin && (a.features.credits || a.features.billing) && !a.local },
   { id: "upgrade", label: "Uppgradera till Cloud", href: "/?view=company&section=billing", keywords: "inställningar cloud uppgradera", shown: (a) => a.admin && (a.features.credits || a.features.billing) && a.local },

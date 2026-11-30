@@ -5,7 +5,7 @@ import { WORKFLOW_KNOWLEDGE, WORKFLOW_KNOWLEDGE_FINGERPRINT, WORKFLOW_KNOWLEDGE_
 import { INSTANCE_DEFAULTS } from "../lib/instance-defaults";
 import { prepareWorkflowAssistantRequest } from "../lib/ai/workflow-assistant";
 import { helpAnswer, HELP_ANSWER } from "../lib/ai/assistant-rules";
-import { RISK_QUESTIONS } from "../lib/workflow/risk-step";
+import { DEFAULT_RISK_QUESTIONS } from "../lib/workflow/risk-questions";
 import { STAFF_REGISTER_HELP } from "../lib/workflow/staff-register";
 
 // Kunskapspaketet (Workflow AI-planen 2.1, built 2026-10-09).
@@ -20,7 +20,9 @@ test("knowledge pack: a change of the text needs a new version (the fingerprint 
 test("knowledge pack: the concepts are there, with the labels read from the code", () => {
   for (const concept of ["Projekt", "arbetsorder", "Arbetsordern styr", "projekttid", "driftrond", "Riskbedömningssteget", "Färdigställ", "Utgår", "Planering", "bokning", "Tidplan", "Offert", "Personalliggare", "Krävd nivå", "Visningsnivån", "Egenkontroll"])
     assert.ok(WORKFLOW_KNOWLEDGE.includes(concept), concept);
-  for (const question of RISK_QUESTIONS) assert.ok(WORKFLOW_KNOWLEDGE.includes(question.short), question.short);
+  // Riskfrågor (2026-11-30): the questions are the company's own; the mandatory starting questions are named.
+  for (const question of DEFAULT_RISK_QUESTIONS.filter((item) => item.mandatory)) assert.ok(WORKFLOW_KNOWLEDGE.includes(question.short), question.short);
+  assert.ok(WORKFLOW_KNOWLEDGE.includes("Riskfrågor"));
   assert.ok(WORKFLOW_KNOWLEDGE.includes(STAFF_REGISTER_HELP));
 });
 

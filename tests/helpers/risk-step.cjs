@@ -1,6 +1,7 @@
 // Riskbedömning som steg (2026-10-08): every new job has a risk step that must be done before its time starts or it
 // is completed. Browser tests about something else complete the simplified step first – on the page, or in the data they
-// post (the server stamps who confirmed and when). The question ids follow lib/workflow/risk-step.ts.
+// post (the server stamps who confirmed and when). The ids are the five fixed questions before 2026-11-30 (LEGACY_RISK_QUESTIONS):
+// a posted check without its own list of questions is judged with them, so it still counts as done.
 const RISK_QUESTION_IDS = ["deenergized", "competence", "height", "others", "special"];
 const RISK_STEP_DONE = {
   level: "simplified",
@@ -43,15 +44,29 @@ async function confirmRiskStep(page, { timeout = 15000 } = {}) {
     return document.querySelector("[data-testid=risk-step-paged]")?.getAttribute("data-question") !== question;
   };
   const ATTEMPTS = 3;
-  for (const id of RISK_QUESTION_IDS) {
-    const target = page.locator(`label:has([data-testid="risk-answer-${id}-yes"]), button[data-testid="risk-answer-${id}-yes"]`);
-    for (let attempt = 1; ; attempt += 1) {
-      if (attempt === 1) await target.click({ timeout });
-      // A retry only when the answer is still not taken (the app may have moved on to the next question meanwhile).
-      else if (!(await page.evaluate(taken, id))) await target.click({ timeout: 5000 }).catch(() => undefined);
-      const ok = await page.waitForFunction(taken, id, { timeout: attempt === ATTEMPTS ? timeout : 5000 }).then(() => true, () => false);
-      if (ok) break;
-      if (attempt === ATTEMPTS) throw new Error(`Riskfrågan ${id}: Ja togs inte emot efter ${ATTEMPTS} klick.`);
+  // Riskfrågor (2026-11-30): the questions are drawn from the company's bank, so the helper answers the ones shown – every row of the
+  // list on a computer, the question on screen in the app – with Ja, which lets the work go on in HINTEK's starting questions.
+  await page.waitForFunction(() => document.querySelector('[data-testid="risk-step-paged"], [data-testid="risk-step-questions"]'), undefined, { timeout });
+  const shown = () => page.evaluate(() => {
+    const paged = document.querySelector("[data-testid=risk-step-paged]");
+    if (paged) { const id = paged.getAttribute("data-question"); return id && id !== "summary" ? [id] : []; }
+    return [...document.querySelectorAll('[data-testid="risk-step-questions"] [data-testid^="risk-question-"]')]
+      .map((row) => (row.getAttribute("data-testid") ?? "").slice("risk-question-".length))
+      .filter((id) => !document.querySelector(`[data-testid="risk-answer-${id}-yes"]`)?.checked);
+  });
+  for (let round = 0; round < 25; round += 1) {
+    const ids = await shown();
+    if (!ids.length) break;
+    for (const id of ids) {
+      const target = page.locator(`label:has([data-testid="risk-answer-${id}-yes"]), button[data-testid="risk-answer-${id}-yes"]`);
+      for (let attempt = 1; ; attempt += 1) {
+        if (attempt === 1) await target.click({ timeout });
+        // A retry only when the answer is still not taken (the app may have moved on to the next question meanwhile).
+        else if (!(await page.evaluate(taken, id))) await target.click({ timeout: 5000 }).catch(() => undefined);
+        const ok = await page.waitForFunction(taken, id, { timeout: attempt === ATTEMPTS ? timeout : 5000 }).then(() => true, () => false);
+        if (ok) break;
+        if (attempt === ATTEMPTS) throw new Error(`Riskfrågan ${id}: Ja togs inte emot efter ${ATTEMPTS} klick.`);
+      }
     }
   }
   // Bekräfta looks inactive and only tells why (aria-disabled, its reason line) until every answer is registered, and is

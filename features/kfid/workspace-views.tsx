@@ -60,6 +60,7 @@ const load = {
   placeLabels: () => import("@/features/workflow/place-labels"),
   roundPaper: () => import("@/features/workflow/round-paper"),
   companyValues: () => import("@/features/workflow/company-values"),
+  riskQuestions: () => import("@/features/workflow/risk-questions-settings"),
   historyRetention: () => import("@/features/workflow/history-retention"),
   mailings: () => import("@/features/workflow/mailings"),
   pdfTemplates: () => import("@/features/pdf-templates/pdf-templates-page"),
@@ -135,6 +136,7 @@ export const RoundPaper = dynamic(() => load.roundPaper().then((module) => modul
 export const CloudCompanyValues = dynamic(() => load.companyValues().then((module) => {
   return function CloudValues(props: Omit<ComponentProps<typeof module.CompanyValues>, "backend">) { return <module.CompanyValues backend={module.cloudCompanyValues} {...props} />; };
 }), { loading: ViewLoading });
+export const RiskQuestionsSettings = dynamic(() => load.riskQuestions().then((module) => module.RiskQuestionsSettings), { loading: ViewLoading });
 export const HistoryRetention = dynamic(() => load.historyRetention().then((module) => module.HistoryRetention), { loading: PartLoading });
 // Installation and the company's security and settings parts: admins and the superadmin only.
 export const PdfTemplatesPage = dynamic(() => load.pdfTemplates().then((module) => module.PdfTemplatesPage), { loading: PartLoading });
@@ -181,7 +183,7 @@ const VIEW_CODE: Record<string, Loader[]> = {
   company_features: [load.priceSettings, load.accounting, load.companyGoals], quote_settings: [load.priceSettings, load.accounting], ai_settings: [load.priceSettings, load.accounting],
   calculators: [load.calculators], project_summary: [load.projectSummary], project_planning: [load.projectPlanning], capacity: [load.capacity],
   report_archive: [load.reportArchive], rounds: [load.rounds], place: [load.place], place_labels: [load.placeLabels], round_paper: [load.roundPaper],
-  company_values: [load.companyValues], history_retention: [load.administration, load.historyRetention],
+  company_values: [load.companyValues], risk_questions: [load.riskQuestions], history_retention: [load.administration, load.historyRetention],
   mailings: [load.mailings], behavior_analytics: [load.behavior], pdf_templates: [load.pdfTemplates], plc_devices: [load.plcDevices],
   login_settings: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs], view_as: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs],
   server_keys: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey],

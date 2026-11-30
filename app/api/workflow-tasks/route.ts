@@ -10,6 +10,7 @@ import { organizationModuleOn } from "@/lib/workflow/modules";
 import { bindFormTask, formFamily, visibleFormVersionWhere } from "@/lib/kfid/form-server";
 import { formDocumentSchema, formLeafBlocks, type FormDocument, type FormValues } from "@/lib/workflow/form-document";
 import { applyFormPrefill } from "@/lib/workflow/form-prefill";
+import { formUsesPrevious, previousFormAnswers, protocolOf } from "@/lib/workflow/form-previous";
 import { FORM_TREND_LIMIT, formTrendSeries } from "@/lib/workflow/form-trend";
 import { FORM_PERMISSION_AREAS, hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { memberMayReadJob } from "@/lib/workflow/assignee-access";
@@ -199,6 +200,33 @@ export async function GET(request: Request) {
       const fallback = rows[0] ? formDocumentSchema.safeParse((rows[0].data as { details?: { document?: unknown } }).details?.document) : null;
       const document = stored ? formDocumentSchema.parse(stored.document) : fallback?.success ? fallback.data : null;
       return NextResponse.json({ series: document ? formTrendSeries(document, null, rows) : [] });
+    }
+    // Förra svaret (2026-11-30, lib/workflow/form-previous.ts): the answers of the fields the form marks, from the latest
+    // completed protocol of the same form family at the same place, within the company and what the person may read. Only those
+    // fields are sent, read with the given version of the form (Workflow's or the company's own).
+    const previousTemplate = url.searchParams.get("formPrevious");
+    if (previousTemplate) {
+      const canRead = (subject: WorkflowPermissionSubject) => ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, subject, "read");
+      const facilityId = url.searchParams.get("facilityId");
+      const version = Number(url.searchParams.get("version"));
+      const nothing = () => NextResponse.json({ fields: {} }, { headers: { "Cache-Control": "private, no-store" } });
+      if (!readableTaskScope(canRead).areas.length || !facilityId || !Number.isInteger(version) || version < 1) return nothing();
+      const templateId = identifier.parse(previousTemplate);
+      const stored = await prisma.formTemplateVersion.findFirst({ where: visibleFormVersionWhere(ctx.organizationId, templateId, version), select: { document: true } });
+      const current = stored ? formDocumentSchema.safeParse(stored.document) : null;
+      if (!current?.success || !formUsesPrevious(current.data)) return nothing();
+      const { ids } = await formFamily(ctx.organizationId, templateId);
+      const exclude = url.searchParams.get("exclude");
+      const row = await prisma.workflowTask.findFirst({
+        where: {
+          organizationId: ctx.organizationId, kind: "FORM", status: "COMPLETED", completedAt: { not: null }, facilityId: identifier.parse(facilityId),
+          AND: [readableTaskWhere(canRead), { OR: ids.map((id) => ({ data: { path: ["details", "templateId"], equals: id } })) }],
+          ...(exclude ? { id: { not: identifier.parse(exclude) } } : {}),
+        },
+        orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+        select: { data: true },
+      });
+      return NextResponse.json({ fields: previousFormAnswers(current.data, row ? protocolOf(row.data) : null) }, { headers: { "Cache-Control": "private, no-store" } });
     }
     // The guided flow (2026-09-30): the state of linked tasks – a deviation row's work order, the protocol a work order
     // came from – and the next open task of a project, as title and status only, within what the person may read.

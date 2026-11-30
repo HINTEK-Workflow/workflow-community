@@ -17,7 +17,7 @@ import {
   type CardVersion, type CompetenceCardView, type CredentialView, type DueState, type LanguageLevel, type LicenceClass, type SelfInspectionView,
 } from "@/lib/self-inspection/model";
 import { competenceCsv } from "@/lib/self-inspection/competence-export";
-import { CREDENTIAL_KINDS, credentialKind, type CredentialKind } from "@/lib/self-inspection/structure";
+import { CREDENTIAL_KINDS, CREDENTIAL_SUGGESTIONS, credentialKind, type CredentialKind } from "@/lib/self-inspection/structure";
 import { siDate, Tag, type CredentialFilesApi, type Run } from "./shared";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativePage, useNativeTopBar } from "@/components/native";
 import { useShowMoreNote } from "@/features/workflow/use-detail-level";
@@ -148,7 +148,7 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
           <Field id="si-credential-group" label="Kompetensgrupp" value={draft.groupId ?? ""} onChange={(groupId) => setDraft({ ...draft, groupId })} options={["", ...groups.map((group) => group.id)]}
             optionLabels={{ "": "Ingen grupp", ...Object.fromEntries(groups.map((group) => [group.id, group.name])) }} />
         </div>
-        <Field id="si-credential-title" label="Utbildning, behörighet eller intyg" value={draft.title} onChange={(title) => setDraft({ ...draft, title })} />
+        <Field id="si-credential-title" label="Utbildning, behörighet eller intyg" value={draft.title} onChange={(title) => setDraft({ ...draft, title })} suggestions={[...CREDENTIAL_SUGGESTIONS]} />
         <Field id="si-credential-provider" label="Utbildare" value={draft.provider} onChange={(provider) => setDraft({ ...draft, provider })} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="si-credential-issued" type="date" label="Genomförd" value={draft.issuedAt} onChange={(issuedAt) => setDraft({ ...draft, issuedAt })} />

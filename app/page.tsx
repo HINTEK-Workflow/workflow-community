@@ -101,6 +101,7 @@ export default async function HomePage({
     "integrations",
     "history_retention",
     "company_values",
+    "risk_questions",
     "mail_settings",
     "login_settings",
     "server_keys",

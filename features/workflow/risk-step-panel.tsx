@@ -11,9 +11,11 @@ import { formatSwedish } from "@/lib/swedish-time";
 import { RISK_FORM_ID } from "@/lib/workflow/builtin-originals";
 import { initialFormValues, type FormDocument } from "@/lib/workflow/form-document";
 import {
-  emptyRiskCheck, emptyRiskStepContext, pageRiskStepState, RISK_ANSWER_LABELS, RISK_ANSWERS, RISK_EXCEPTION_DEFAULT_REASON, RISK_EXCEPTION_LABEL, RISK_EXCEPTION_REPORT_TITLE, RISK_QUESTIONS, riskCheckOf,
-  type RiskAnswer, type RiskCheck, type RiskStepContext, type RiskStepState,
+  askedRiskQuestions, emptyRiskCheck, emptyRiskStepContext, pageRiskStepState, questionsToStore, RISK_EXCEPTION_DEFAULT_REASON, RISK_EXCEPTION_LABEL, RISK_EXCEPTION_REPORT_TITLE, riskCheckOf,
+  type RiskCheck, type RiskStepContext, type RiskStepState,
 } from "@/lib/workflow/risk-step";
+import { DEFAULT_RISK_DRAW, DEFAULT_RISK_QUESTIONS, drawForStep, riskAnswerChoices, riskAnswerLabel, riskAnswerValid, riskQuestionLabel, type RiskAnswerValue, type RiskOutcome, type RiskQuestion } from "@/lib/workflow/risk-questions";
+import { Input } from "@/components/ui/input";
 import { localRiskStepContext } from "@/lib/workflow/risk-step-local";
 import { roundSafetyRiskFrom, type RoundSafetyRisk } from "@/lib/workflow/round-safety";
 import { firstUnanswered, nextQuestionIndex, showsExtendedChoice } from "@/lib/workflow/risk-step-paging";
@@ -31,7 +33,9 @@ type StoredTask = { id: string; kind: string; title: string; status: string; dat
 const workOrderIdOf = (task: unknown) => { const value = (task as { workOrderId?: unknown }).workOrderId; return typeof value === "string" && value ? value : null; };
 
 /** The task's step as the page shows it: Cloud and the demo ask the server for the linked tasks, Local reads its file. */
-export function useRiskStep({ task, local, preview }: { task: RiskTask; local?: { tasks: readonly StoredTask[]; riskExceptionAllowed?: boolean }; preview?: boolean }) {
+export function useRiskStep({ task, local, preview, templateId }: { task: RiskTask; local?: { tasks: readonly StoredTask[]; riskExceptionAllowed?: boolean }; preview?: boolean;
+  /** Riskfrågor (2026-11-30): the form of the task the step is answered for, when it is not the task itself (a protocol opened in a work order). */
+  templateId?: string | null }) {
   // A new task gets the step when it is saved, so it is shown from the start. A draft without a work order answers the
   // questions on itself (2026-10-30); they move to the work order made from it.
   const draft = task.kind !== "WORK_ORDER" && !workOrderIdOf(task);
@@ -41,19 +45,27 @@ export function useRiskStep({ task, local, preview }: { task: RiskTask; local?: 
   const [remote, setRemote] = useState<{ key: string; context: RiskStepContext; roundRisk: RoundSafetyRisk | null } | null>(null);
   // Arbetet är redan utfört (2026-11-02): offered once the company's choice is known. A new work order has no id, so it asks for that alone.
   const [remoteExceptionAllowed, setRemoteExceptionAllowed] = useState(false);
+  // Riskfrågor (2026-11-30): the questions drawn for the step. A saved step's draw follows its id on the server; an unsaved
+  // one gets a seed of its own for as long as the page is open, so the questions do not change while it is answered.
+  const [seed] = useState(() => Math.random().toString(36).slice(2, 12));
+  const [remoteQuestions, setRemoteQuestions] = useState<{ id: string; questions: RiskQuestion[] } | null>(null);
+  const formId = templateId ?? (task.data && typeof task.data === "object" ? (task.data as { details?: { templateId?: unknown } }).details?.templateId : undefined);
+  const hint = typeof formId === "string" && formId && formId !== "preview" ? `&templateId=${encodeURIComponent(formId)}` : "";
   const key = `${task.id}|${extendedId}|${workOrderId ?? ""}|${task.status}`;
   // A new task opened in a work order is read with the order's id, so it follows the order's step from the start like a saved
   // one (2026-10-29: the new round protocol asked its own risk questions and Starta tid did nothing).
-  const query = task.id ? `taskId=${encodeURIComponent(task.id)}` : workOrderId ? `workOrderId=${encodeURIComponent(workOrderId)}` : "";
+  const query = task.id ? `taskId=${encodeURIComponent(task.id)}${hint}` : workOrderId ? `workOrderId=${encodeURIComponent(workOrderId)}${hint}` : `setting=1&seed=${seed}${hint}`;
   const refresh = useCallback(async () => {
     if (local || preview) return;
     try {
-      const result = await api<{ context?: RiskStepContext; roundRisk?: RoundSafetyRisk | null; exceptionAllowed?: boolean }>(`/api/workflow-tasks/risk-step?${query || "setting=1"}`);
+      const result = await api<{ context?: RiskStepContext; roundRisk?: RoundSafetyRisk | null; exceptionAllowed?: boolean; questions?: RiskQuestion[] | null }>(`/api/workflow-tasks/risk-step?${query}`);
       setRemoteExceptionAllowed(result.exceptionAllowed === true);
       if (result.context) setRemote({ key, context: result.context, roundRisk: result.roundRisk ?? null });
+      if (result.questions?.length) setRemoteQuestions({ id: task.id ?? "", questions: result.questions });
     }
-    catch { /* the server decides anyway; the page keeps what it knows */ }
-  }, [local, preview, query, key]);
+    // The server decides anyway; the page keeps what it knows, and without an answer asks Workflow's starting questions.
+    catch { setRemoteQuestions((known) => known?.id === (task.id ?? "") ? known : { id: task.id ?? "", questions: drawForStep(DEFAULT_RISK_QUESTIONS, DEFAULT_RISK_DRAW, task.id || seed) }); }
+  }, [local, preview, query, key, seed, task.id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- read again when the task, its link or its status changes
   useEffect(() => { void refresh(); }, [refresh]);
   const context: RiskStepContext = local
@@ -61,11 +73,15 @@ export function useRiskStep({ task, local, preview }: { task: RiskTask; local?: 
     : remote && remote.key === key ? remote.context
     // Until the order is read, a new task in it waits for the order's step instead of showing questions of its own.
     : !task.id && workOrderId ? { extended: null, workOrder: { id: workOrderId, title: "", status: "", done: false } } : emptyRiskStepContext();
-  const state = pageRiskStepState({ ...task, data }, context);
+  // Local and the demo's preview ask Workflow's starting questions, drawn the same way.
+  const localQuestions = useMemo(() => local || preview ? drawForStep(DEFAULT_RISK_QUESTIONS, DEFAULT_RISK_DRAW, task.id || seed) : null, [local, preview, task.id, seed]);
+  // Until the server has answered for a task just saved, the draw shown is kept; another task's draw never is.
+  const questions = localQuestions ?? (remoteQuestions && (remoteQuestions.id === (task.id ?? "") || !remoteQuestions.id) ? remoteQuestions.questions : null);
+  const state = pageRiskStepState({ ...task, data }, { ...context, questions });
   // Säkerhetsavstämning (2026-10-27): the work order's risk assessment a round occurrence is checked against.
   const roundRisk = local ? roundSafetyRiskFrom(local.tasks as Parameters<typeof roundSafetyRiskFrom>[0], workOrderId) : remote && remote.key === key ? remote.roundRisk : null;
   const exceptionAllowed = preview ? false : local ? local.riskExceptionAllowed !== false : remoteExceptionAllowed;
-  return { state, context, refresh, roundRisk, exceptionAllowed };
+  return { state, context, refresh, roundRisk, exceptionAllowed, questions };
 }
 
 type JobForAssessment = { id: string; workOrderId?: string | null; title: string; projectId: string | null; customerId: string | null; facilityId?: string | null; assignedToUserId: string | null; assignedToName: string; data: unknown };
@@ -129,9 +145,11 @@ function RiskExceptionButton({ onSkip, disabled, busy, className }: { onSkip: (r
   </>;
 }
 
-export function RiskStepPanel({ state, context, check, userName, disabled, busy, onChange, onCreateExtended, paged = false, workOrder = null, holder = null, exceptionAllowed = false }: {
+export function RiskStepPanel({ state, context, check, userName, disabled, busy, onChange, onCreateExtended, paged = false, workOrder = null, holder = null, exceptionAllowed = false, questions = null }: {
   /** The company allows Arbetet är redan utfört (Inställningar → Arbetssätt). */
   exceptionAllowed?: boolean;
+  /** Riskfrågor (2026-11-30): the questions drawn for the step (useRiskStep); a check that has its own list keeps it. */
+  questions?: readonly RiskQuestion[] | null;
   /** Riskbedömningen är gemensam (2026-10-30): a task answers on its work order's data, and the panel says so. */
   holder?: { id: string; title: string } | null;
   /** Arbetsordern styr (2026-10-26): a task's step is its work order's; the panel then says so and leads there instead of asking. */
@@ -163,8 +181,16 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
     </div>;
   }
   const current = check ?? emptyRiskCheck();
-  const set = (next: Partial<RiskCheck>) => onChange({ ...current, ...next });
-  const answer = (id: string, value: RiskAnswer) => set({ answers: { ...current.answers, [id]: value }, confirmedAt: null, confirmedBy: "" });
+  // The questions asked are stored with the first change, so the check is always shown as it was answered (Riskfrågor, 2026-11-30).
+  const asked = askedRiskQuestions(current, questions);
+  const stored = questionsToStore(current, questions);
+  const waiting = !current.questions?.length && !Object.keys(current.answers).length && !questions?.length;
+  const set = (next: Partial<RiskCheck>) => onChange({ ...current, ...(stored ? { questions: stored } : {}), ...next });
+  const answer = (id: string, value: RiskAnswerValue | null) => {
+    const { [id]: _old, ...others } = current.answers;
+    void _old;
+    set({ answers: value === null ? others : { ...others, [id]: value }, confirmedAt: null, confirmedBy: "" });
+  };
   const linked = current.extendedTaskId && context.extended?.id === current.extendedTaskId ? context.extended : null;
   const linkHref = (id: string, kind?: string) => `/?view=workflow_task&taskId=${encodeURIComponent(id)}&taskType=${kind ?? "FORM"}`;
   const showQuestions = current.level !== "extended";
@@ -204,22 +230,27 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
         <p className="inline-flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300" data-testid="risk-step-done"><CheckCircle2 className="size-4" aria-hidden="true" />{doneText}</p>
         {linked ? <Button asChild variant="outline"><Link href={linkHref(linked.id, linked.kind)} data-testid="risk-step-open-extended"><ShieldCheck />Öppna riskbedömningen</Link></Button> : null}
         {state.via === "simplified" && !disabled ? <Button type="button" variant="outline" data-testid="risk-step-change" onClick={() => set({ confirmedAt: null, confirmedBy: "" })}>Ändra svaren</Button> : null}
-        {state.via === "completed" && current.level === "simplified" && current.confirmedAt ? <AnswerList check={current} /> : null}
+        {state.via === "completed" && current.level === "simplified" && current.confirmedAt ? <AnswerList check={current} questions={asked} /> : null}
       </div> : <div className="space-y-4">
-        {showQuestions && paged ? <RiskQuestionsPaged check={current} disabled={disabled} busy={busy} hint={state.hint} confirmBlocked={confirmBlocked} riskShown={riskShown} onAnswer={answer} onConfirm={confirm} extendedRow={stepButtons(false)} exceptionButton={exceptionAllowed && !disabled ? <RiskExceptionButton onSkip={skip} disabled={disabled} busy={busy} className="h-12 w-full" /> : null} /> : <>
+        {showQuestions && waiting ? <p className="text-sm text-muted-foreground" data-testid="risk-step-loading">Hämtar frågorna…</p>
+        : showQuestions && paged ? <RiskQuestionsPaged questions={asked} check={current} disabled={disabled} busy={busy} hint={state.hint} confirmBlocked={confirmBlocked} riskShown={riskShown} onAnswer={answer} onConfirm={confirm} extendedRow={stepButtons(false)} exceptionButton={exceptionAllowed && !disabled ? <RiskExceptionButton onSkip={skip} disabled={disabled} busy={busy} className="h-12 w-full" /> : null} /> : <>
         <p role="note" className="notice flex items-start gap-2 text-sm" data-testid="risk-step-hint"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{state.hint}</p>
         {showQuestions ? <fieldset className="field-group space-y-3 rounded-lg border p-3" disabled={disabled} data-testid="risk-step-questions">
           <legend className="sr-only">Förenklad riskbedömning</legend>
-          {RISK_QUESTIONS.map((question) => <div key={question.id} role="radiogroup" aria-label={question.text} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid={`risk-question-${question.id}`}>
-            <span className="text-sm">{question.text}</span>
-            <span className="risk-answers flex shrink-0 gap-1.5">{RISK_ANSWERS.map((value) => {
-              const checked = current.answers[question.id] === value;
-              return <label key={value} className={cn("touch-target inline-flex h-[var(--control-h)] min-w-16 cursor-pointer items-center justify-center rounded-md border bg-card px-3 text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                checked && (value === "yes" ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "border-red-600 bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200"))}>
-                <input type="radio" className="sr-only" name={`risk-${question.id}`} value={value} checked={checked} onChange={() => answer(question.id, value)} data-testid={`risk-answer-${question.id}-${value}`} />{RISK_ANSWER_LABELS[value]}
-              </label>;
-            })}</span>
-          </div>)}
+          {asked.map((question) => {
+            const choices = riskAnswerChoices(question);
+            return <div key={question.id} role={choices ? "radiogroup" : "group"} aria-label={question.text} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid={`risk-question-${question.id}`}>
+              <span className="text-sm">{question.text}</span>
+              {choices ? <span className="risk-answers flex shrink-0 flex-wrap gap-1.5">{choices.map((choice) => {
+                const checked = current.answers[question.id] === choice.value;
+                return <label key={choice.value} className={cn("touch-target inline-flex h-[var(--control-h)] min-w-16 cursor-pointer items-center justify-center rounded-md border bg-card px-3 text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                  checked && answerTone(choice.outcome))}>
+                  <input type="radio" className="sr-only" name={`risk-${question.id}`} value={choice.value} checked={checked} onChange={() => answer(question.id, choice.value)} data-testid={`risk-answer-${question.id}-${choice.value}`} />{choice.label}
+                </label>;
+              })}</span>
+              : <FreeAnswer question={question} value={current.answers[question.id]} disabled={disabled} onCommit={(value) => answer(question.id, value)} className="sm:w-56" />}
+            </div>;
+          })}
         </fieldset> : null}
         {/* Never a dead button (docs/ui-system.md 1): while Bekräfta waits it looks inactive, and a tap tells why. */}
         <div className="space-y-2">
@@ -241,26 +272,29 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
  * last one the answers are listed (a tap goes back to that question) with Bekräfta. The rule and the server are unchanged:
  * a Nej or Osäker still requires the extended risk assessment, and Starta tid/Färdigställ are refused until it is done.
  */
-function RiskQuestionsPaged({ check, disabled, busy, hint, confirmBlocked, riskShown, onAnswer, onConfirm, extendedRow, exceptionButton }: {
+function RiskQuestionsPaged({ questions, check, disabled, busy, hint, confirmBlocked, riskShown, onAnswer, onConfirm, extendedRow, exceptionButton }: {
+  /** The questions asked in this step (Riskfrågor, 2026-11-30). */
+  questions: readonly RiskQuestion[];
   check: RiskCheck; disabled: boolean; busy: boolean; hint: string; confirmBlocked: string;
   /** An answer shows a risk: no Bekräfta, the hint and Gör utökad riskbedömning lead on. */
   riskShown: boolean;
-  onAnswer: (id: string, value: RiskAnswer) => void; onConfirm: () => void;
+  onAnswer: (id: string, value: RiskAnswerValue | null) => void; onConfirm: () => void;
   /** "Gör utökad riskbedömning" (or the link to it): on the summary only, never under a question (svar 1, 2026-10-24). */
   extendedRow: ReactNode;
   /** Arbetet är redan utfört: under every question too, since the person who skips the step should not have to answer it first. */
   exceptionButton: ReactNode;
 }) {
-  const total = RISK_QUESTIONS.length;
-  const [index, setIndex] = useState(() => firstUnanswered(check.answers));
-  const question = index < total ? RISK_QUESTIONS[index] : null;
-  const steps = RISK_QUESTIONS.map((item, at) => at === index ? "current" as const : check.answers[item.id] ? "done" as const : "todo" as const);
-  const choose = (value: RiskAnswer) => {
+  const total = questions.length;
+  const [index, setIndex] = useState(() => firstUnanswered(check.answers, questions));
+  const question = index < total ? questions[index] : null;
+  const steps = questions.map((item, at) => at === index ? "current" as const : riskAnswerValid(item, check.answers[item.id]) ? "done" as const : "todo" as const);
+  const choose = (value: RiskAnswerValue | null) => {
     if (!question || disabled) return;
     onAnswer(question.id, value);
-    setIndex(nextQuestionIndex({ ...check.answers, [question.id]: value }, index));
+    if (value !== null) setIndex(nextQuestionIndex({ ...check.answers, [question.id]: value }, index, questions));
   };
-  const answeredHere = question ? Boolean(check.answers[question.id]) : false;
+  const answeredHere = question ? riskAnswerValid(question, check.answers[question.id]) : false;
+  const choices = question ? riskAnswerChoices(question) : null;
   return <div className="space-y-4" data-testid="risk-step-paged" data-question={question?.id ?? "summary"}>
     <div>
       <StepBar steps={steps} label={question ? `Fråga ${index + 1} av ${total}` : "Alla frågor besvarade"} testId="risk-step-bar" />
@@ -269,15 +303,16 @@ function RiskQuestionsPaged({ check, disabled, busy, hint, confirmBlocked, riskS
     {question ? <>
       <div role="group" aria-labelledby={`risk-q-${question.id}`} className="space-y-4" data-testid={`risk-question-${question.id}`}>
         <p id={`risk-q-${question.id}`} className="min-h-[4.5rem] text-lg font-medium leading-snug">{question.text}</p>
-        <div className="grid gap-3">{RISK_ANSWERS.map((value) => {
-          const chosen = check.answers[question.id] === value;
+        {choices ? <div className="grid gap-3">{choices.map((choice) => {
+          const chosen = check.answers[question.id] === choice.value;
           // The field's big button (size xl, ärende #8) with the answer's colours when chosen, as high as Föregående and Nästa fråga.
-          return <Button key={value} type="button" variant="outline" size="xl" aria-pressed={chosen} disabled={disabled} onClick={() => choose(value)} data-testid={`risk-answer-${question.id}-${value}`}
-            className={cn("w-full",
-              chosen && (value === "yes" ? "border-emerald-600 bg-emerald-50 text-emerald-800 hover:border-emerald-600 hover:bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950 dark:text-emerald-200" : "border-red-600 bg-red-50 text-red-800 hover:border-red-600 hover:bg-red-50 dark:border-red-600 dark:bg-red-950 dark:text-red-200"))}>
-            {chosen ? <CheckCircle2 className="size-5" aria-hidden="true" /> : null}{RISK_ANSWER_LABELS[value]}
+          return <Button key={choice.value} type="button" variant="outline" size="xl" aria-pressed={chosen} disabled={disabled} onClick={() => choose(choice.value)} data-testid={`risk-answer-${question.id}-${choice.value}`}
+            className={cn("w-full", chosen && answerTone(choice.outcome, true))}>
+            {chosen ? <CheckCircle2 className="size-5" aria-hidden="true" /> : null}{choice.label}
           </Button>;
         })}</div>
+        // Tal and Kort text: the field, kept when the person moves on (Spara svaret, or leaving the field).
+        : <FreeAnswer key={question.id} question={question} value={check.answers[question.id]} disabled={disabled} large onCommit={choose} />}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" size="xl" disabled={index === 0} onClick={() => setIndex(index - 1)} data-testid="risk-step-previous"><ChevronLeft />Föregående fråga</Button>
@@ -287,7 +322,7 @@ function RiskQuestionsPaged({ check, disabled, busy, hint, confirmBlocked, riskS
       {exceptionButton ? <div className="border-t pt-4" data-testid="risk-step-exception-row">{exceptionButton}</div> : null}
     </> : <>
       <ListGroup testId="risk-step-answers">
-        {RISK_QUESTIONS.map((item, at) => <ListRow key={item.id} title={item.short} twoLines value={check.answers[item.id] ? RISK_ANSWER_LABELS[check.answers[item.id]!] : "Inte besvarad"} onClick={() => setIndex(at)} ariaLabel={`Ändra svaret: ${item.short}`} testId={`risk-step-answer-${item.id}`} />)}
+        {questions.map((item, at) => <ListRow key={item.id} title={riskQuestionLabel(item)} twoLines value={riskAnswerLabel(item, check.answers[item.id])} onClick={() => setIndex(at)} ariaLabel={`Ändra svaret: ${riskQuestionLabel(item)}`} testId={`risk-step-answer-${item.id}`} />)}
       </ListGroup>
       {/* Only bekräfta left: the button says it, so no note repeats it (resa 2026-11-06). */}
       {hint && hint !== CONFIRM_ONLY_HINT ? <p role="note" className="notice flex items-start gap-2 text-sm" data-testid="risk-step-hint"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{hint}</p> : null}
@@ -295,7 +330,7 @@ function RiskQuestionsPaged({ check, disabled, busy, hint, confirmBlocked, riskS
         <Button type="button" size="xl" className="w-full" data-testid="risk-step-confirm" disabled={busy || disabled} disabledReason={confirmBlocked} aria-describedby={confirmBlocked ? "risk-step-confirm-reason" : undefined} onClick={onConfirm}><CheckCircle2 />Bekräfta riskbedömningen</Button>
         {confirmBlocked ? <p id="risk-step-confirm-reason" className="px-1 text-xs text-muted-foreground" data-testid="risk-step-confirm-reason">{confirmBlocked}</p> : <p className="px-1 text-xs text-muted-foreground">Jag har gått igenom frågorna på plats och svaren stämmer.</p>}
       </div>}
-      {showsExtendedChoice(index) ? extendedRow : null}
+      {showsExtendedChoice(index, total) ? extendedRow : null}
     </>}
   </div>;
 }
@@ -303,8 +338,44 @@ function RiskQuestionsPaged({ check, disabled, busy, hint, confirmBlocked, riskS
 /** The hint when only the confirmation is left (lib/workflow/risk-step.ts). */
 const CONFIRM_ONLY_HINT = "Bekräfta riskbedömningen.";
 
-function AnswerList({ check }: { check: RiskCheck }) {
+/** A chosen answer's colours: green when it goes on, red when it stops the work or requires an action. */
+function answerTone(outcome: RiskOutcome, hover = false) {
+  return outcome === "ok"
+    ? cn("border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950 dark:text-emerald-200", hover && "hover:border-emerald-600 hover:bg-emerald-50")
+    : cn("border-red-600 bg-red-50 text-red-800 dark:border-red-600 dark:bg-red-950 dark:text-red-200", hover && "hover:border-red-600 hover:bg-red-50");
+}
+
+const numberOf = (text: string) => { const trimmed = text.trim().replace(/\s/g, "").replace(",", "."); return trimmed === "" ? null : Number(trimmed); };
+
+/**
+ * Tal and Kort text (Riskfrågor, 2026-11-30): the answer is kept when the person leaves the field (in the app: Spara svaret) or presses Enter – never on
+ * every key, since each answer is saved at once. An emptied field takes the answer back; a number that cannot be read says so.
+ */
+function FreeAnswer({ question, value, disabled, onCommit, large = false, className }: { question: RiskQuestion; value: unknown; disabled: boolean; onCommit: (value: RiskAnswerValue | null) => void; large?: boolean; className?: string }) {
+  const shown = riskAnswerValid(question, value) ? question.type === "number" ? String(value).replace(".", ",") : String(value) : "";
+  const [draft, setDraft] = useState(shown);
+  const [seen, setSeen] = useState(shown);
+  if (seen !== shown) { setSeen(shown); setDraft(shown); }
+  const parsed = question.type === "number" ? numberOf(draft) : draft.trim() || null;
+  const invalid = question.type === "number" && parsed !== null && !Number.isFinite(parsed as number);
+  const commit = () => { if (!invalid && draft.trim() !== shown.trim()) onCommit(parsed === null ? null : question.type === "number" ? parsed as number : String(parsed).slice(0, 300)); };
+  const label = question.type === "number" ? `Svar${question.unit ? ` (${question.unit})` : ""}` : "Svar";
+  return <div className={cn("grid gap-1.5", className)}>
+    <label className="grid gap-1.5 text-xs font-medium text-muted-foreground" htmlFor={`risk-answer-${question.id}-input`}>{label}
+      <span className="flex items-center gap-2">
+        <Input id={`risk-answer-${question.id}-input`} data-testid={`risk-answer-${question.id}-input`} value={draft} disabled={disabled} maxLength={question.type === "number" ? 30 : 300}
+          inputMode={question.type === "number" ? "decimal" : undefined} aria-invalid={invalid || undefined} className={large ? "h-12 text-base" : undefined}
+          onChange={(event) => setDraft(event.target.value)} onBlur={large ? undefined : commit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
+        {question.type === "number" && question.unit ? <span className="shrink-0 text-sm text-foreground">{question.unit}</span> : null}
+      </span>
+    </label>
+    {invalid ? <p className="text-xs text-destructive" role="alert">Skriv ett tal, till exempel 12,5.</p> : null}
+    {large ? <Button type="button" size="xl" variant="outline" disabled={disabled || invalid || parsed === null} onClick={commit} data-testid={`risk-answer-${question.id}-save`}><CheckCircle2 />Spara svaret</Button> : null}
+  </div>;
+}
+
+function AnswerList({ check, questions }: { check: RiskCheck; questions: readonly RiskQuestion[] }) {
   return <dl className="grid w-full gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-    {RISK_QUESTIONS.map((question) => check.answers[question.id] ? <div key={question.id} className="flex justify-between gap-2"><dt>{question.short}</dt><dd className="font-medium text-foreground">{RISK_ANSWER_LABELS[check.answers[question.id]!]}</dd></div> : null)}
+    {questions.map((question) => riskAnswerValid(question, check.answers[question.id]) ? <div key={question.id} className="flex justify-between gap-2"><dt>{riskQuestionLabel(question)}</dt><dd className="font-medium text-foreground">{riskAnswerLabel(question, check.answers[question.id])}</dd></div> : null)}
   </dl>;
 }

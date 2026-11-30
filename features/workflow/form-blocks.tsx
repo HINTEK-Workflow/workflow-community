@@ -11,6 +11,7 @@ import { ContextHelp } from "./context-help";
 import { focusTarget } from "./flow-guide";
 import { formRowElementId } from "./form-row-id";
 import { bandClass } from "./form-inputs";
+import { AllOkButton } from "./form-checklist";
 import { indicatorBadge, indicatorText } from "./indicator-tone";
 
 /**
@@ -57,6 +58,7 @@ export function CheckChecklist({ block, values, onChange, readOnly, label, quiet
   const answers = values.checklists[block.key] ?? {};
   return <fieldset id={`form-${block.id}`} className="min-w-0"><legend className={cn("mb-2 text-sm font-semibold", quietLabel && "sr-only")}>{label}</legend>
     {block.help && !quietLabel ? <p className="mb-3 text-xs text-muted-foreground">{block.help}</p> : null}
+    {block.allOk && !readOnly ? <div className="mb-2 flex justify-end"><AllOkButton block={block} values={values} onChange={onChange} readOnly={readOnly} /></div> : null}
     <div className="grid gap-4 sm:grid-cols-2">{block.items.map((item) => {
       const state = answers[item.id]?.state ?? null;
       return <label key={item.id} className="flex items-center gap-3 py-1.5 text-sm">

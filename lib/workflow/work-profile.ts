@@ -4,6 +4,7 @@ import type { NewChoice } from "./new-choices";
 import { defaultNativeLayout, normalizeNativeLayout, type HomeTileKey, type NativeLayout, type TabKey } from "./native-layout";
 import { workflowPermissionPresets, type WorkflowPermissionGrant, type WorkflowPermissionProfile } from "./permissions";
 import { workViewStamp, type WorkView, type WorkViewSetting } from "./work-view";
+import { riskQuestionSettingsOf, storedRiskQuestionSettings, type StoredRiskQuestionSettings } from "./risk-questions";
 
 /**
  * Yrkesprofil (2026-11-01, replaces the list "Typ av användare"): what is shown first for a person, by what the person
@@ -304,14 +305,17 @@ export function normalizeWorkAreas(value: unknown): WorkArea[] {
  * A save of the company's details writes the whole profile and knows nothing of what the company works with, so it carries the
  * stored answer over; without this every save of Företagsuppgifter would empty it. The answer is only ever changed by work_areas.
  * The same for the company's choice to turn the risk exception off (Arbetssätt, 2026-11-02), only changed by risk_exception, and
- * for the company's own deviation types (2026-11-28), only changed by the deviation log's save_deviation_types.
+ * for the company's own deviation types (2026-11-28), only changed by the deviation log's save_deviation_types, and for the company's
+ * risk questions (Riskfrågor, 2026-11-30), only changed by /api/risk-questions.
  */
-export function keepWorkAreas<T extends object>(details: T, stored: unknown): T & { workAreas?: WorkArea[]; riskExceptionOff?: true; deviationTypes?: string[] } {
+export function keepWorkAreas<T extends object>(details: T, stored: unknown): T & { workAreas?: WorkArea[]; riskExceptionOff?: true; deviationTypes?: string[]; riskQuestions?: StoredRiskQuestionSettings } {
   const workAreas = normalizeWorkAreas(stored && typeof stored === "object" ? (stored as { workAreas?: unknown }).workAreas : null);
   const off = Boolean(stored && typeof stored === "object" && (stored as { riskExceptionOff?: unknown }).riskExceptionOff === true);
   const types = stored && typeof stored === "object" ? (stored as { deviationTypes?: unknown }).deviationTypes : null;
   const deviationTypes = Array.isArray(types) ? types.filter((item): item is string => typeof item === "string").slice(0, 20) : [];
-  return { ...details, ...(workAreas.length ? { workAreas } : {}), ...(off ? { riskExceptionOff: true as const } : {}), ...(deviationTypes.length ? { deviationTypes } : {}) };
+  const riskQuestions = stored && typeof stored === "object" ? (stored as { riskQuestions?: unknown }).riskQuestions : undefined;
+  return { ...details, ...(workAreas.length ? { workAreas } : {}), ...(off ? { riskExceptionOff: true as const } : {}), ...(deviationTypes.length ? { deviationTypes } : {}),
+    ...(riskQuestions && typeof riskQuestions === "object" ? { riskQuestions: storedRiskQuestionSettings(riskQuestionSettingsOf(riskQuestions)) } : {}) };
 }
 
 export const suggestedRights = (profile: WorkProfile): WorkflowPermissionProfile => ({ version: 1, grants: [...new Set(WORK_PROFILE[profile].grants)] });

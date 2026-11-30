@@ -27,6 +27,22 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.95.0",
+    date: "2026-11-30",
+    summary: "Fem nya mallar för tillsyn och kontroll, egna riskfrågor och snabbare dagliga ronder.",
+    items: [
+      "Under Ny uppgift finns fem nya mallar: Egenkontroll – brandskydd, Kontroll – lyft och fallskydd, Tillsyn – ventilationsaggregat, Tillsyn – tryckkärl och pannor och Tillsyn – hiss. Alla går att anpassa under Skapa formulär.",
+      "Riskfrågorna är nu företagets egna. Under Inställningar › Arbetssätt › Riskfrågor skriver du frågorna, väljer svarstyp och vad svaren leder till. Varje gång visas ett slumpat urval, och en uppgiftstyp kan få egna frågor eller ingen riskbedömning alls.",
+      "I de dagliga ronderna bockar knappen Allt i ordning i alla punkter med ett tryck. Uppgifter som sällan ändras, som truckens drivning, hämtas från förra protokollet på samma plats.",
+      "Ditt namn står redan i signaturen, så du behöver bara bocka i Bekräfta. Tillståndet att köra truck förs nu in på förarens kompetenskort.",
+    ],
+    highlights: [
+      "Fem nya mallar för tillsyn och kontroll",
+      "Egna riskfrågor med slumpat urval",
+      "Allt i ordning i de dagliga ronderna",
+    ],
+  },
+  {
     version: "0.94.0",
     date: "2026-11-30",
     summary: "En färdig mall för daglig tillsyn av truckar, och en demo som börjar med en kort film.",

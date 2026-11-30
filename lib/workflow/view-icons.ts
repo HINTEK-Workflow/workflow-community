@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Archive, BadgeCheck, Bot, BarChart3, Bell, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, Scale, Send, Server, Settings2, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
+import { Archive, BadgeCheck, Bot, BarChart3, Bell, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
 
 /**
  * The icon of every page (?view=): one map for the shell (menu, top bar) and Sök, where a page in the result list carries
@@ -74,6 +74,8 @@ export const VIEW_ICON = {
   ai_settings: Sparkles,
   // The company's own limit values and their sources (2026-10-06): company admins, Cloud and Local.
   company_values: Scale,
+  // Riskfrågor (2026-11-30): the questions of the short risk assessment, reached from Arbetssätt and the form editor.
+  risk_questions: ShieldAlert,
   // How long the company's history is kept, and manual deletion (2026-09-30): company admins in Cloud.
   history_retention: History,
   // Slimmer settings (2026-10-07): Företaget (profile, agreements, logo), Avancerat (API och MCP, Historik och

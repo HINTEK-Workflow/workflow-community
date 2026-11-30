@@ -47,6 +47,7 @@ import { completedFrom, listWork, projectListTab, PROJECT_LIST_FILTERS, resolveW
 import { isMineProject, PROJECT_ATTENTION, projectAttention } from "@/lib/workflow/project-filters";
 import { allowedFilter, filterDay } from "@/lib/url-filters";
 import { selectFormHistory } from "@/lib/workflow/form-history";
+import { previousFormAnswers, protocolOf, selectPreviousProtocol } from "@/lib/workflow/form-previous";
 import { planningRoundPeriod, planningRounds } from "@/lib/workflow/planning-rounds";
 import { formScheduleInputSchema, scheduleViews } from "@/lib/workflow/form-schedule";
 import { canPlanRounds, roundChangeRefusal, roundPlanRefusal, type RoundPlanActor, type RoundPlanState } from "@/lib/workflow/round-planning";
@@ -98,6 +99,8 @@ import { projectFieldRows } from "@/lib/workflow/project-frame";
 import { facilityLabel } from "@/lib/workflow/customer-facility";
 import { announce } from "@/lib/workflow/toast";
 import { DEMO_REPORT_PDF_ONLY } from "@/features/workflow/report-options";
+import { drawForStep, riskBankFor, riskBankSchema, riskDrawSchema, riskQuestionSettingsOf, riskQuestionsView, storedRiskQuestionSettings } from "@/lib/workflow/risk-questions";
+import { RISK_FORM_ID } from "@/lib/workflow/builtin-originals";
 import { demoFileName, demoPdfResponse, demoReportIdentity, stampDemoPdf } from "./demo-pdf";
 
 /**
@@ -769,6 +772,13 @@ function workflowTasks(ctx: Context, request: Request) {
     }
     const historyTemplate = request.url.searchParams.get("formHistory");
     if (historyTemplate) return { items: selectFormHistory(readableTasks(ctx), { taskId: request.url.searchParams.get("exclude") ?? undefined, templateId: historyTemplate, customerId: request.url.searchParams.get("customerId"), facilityId: request.url.searchParams.get("facilityId") }) };
+    // Förra svaret (2026-11-30), as the server: the marked fields of the latest completed protocol at the place, read with the given form version.
+    const previousTemplate = request.url.searchParams.get("formPrevious");
+    if (previousTemplate) {
+      const form = ctx.db.forms.find((item) => item.id === previousTemplate && item.version === Number(request.url.searchParams.get("version")));
+      const row = form ? selectPreviousProtocol(readableTasks(ctx), { templateIds: [previousTemplate], facilityId: request.url.searchParams.get("facilityId"), exclude: request.url.searchParams.get("exclude") }) : null;
+      return { fields: form && row ? previousFormAnswers(form.document, protocolOf(row.data)) : {} };
+    }
     // The state of linked tasks (a protocol row's work order), as Cloud gives it: title and status within what the viewer
     // may read (simulation 2026-10-10: the demo's row said "Öppna arbetsorder" without its status).
     const links = request.url.searchParams.get("links");
@@ -1684,6 +1694,50 @@ function projectStatistics(ctx: Context, request: Request) {
   }) });
   return { from, to, bucket, filter, ...summary, list: { ...summary.list, items: summary.list.items.map((item) => ({ ...item, progress: projectCompletion(tasksOf(item.id).map((task) => ({ status: task.status, progress: workflowTaskProgress(task), estimatedMinutes: task.estimatedMinutes }))) })) } };
 }
+/**
+ * Riskfrågor (2026-11-30): the questions drawn for a step as Cloud draws them – a form's own bank, for a work order the
+ * first of its tasks' forms with one, then the form of the task being opened, else the company's default – in memory.
+ */
+function demoRiskQuestions(ctx: Context, step: DemoTask | null, hintTemplateId: string | null, seed: string | null) {
+  const check = step ? riskCheckOf(step.data) : null;
+  if (check?.questions?.length) return check.questions;
+  const settings = riskQuestionSettingsOf(ctx.db.settings.riskQuestions);
+  const templateOf = (task: DemoTask) => (task.data as { details?: { templateId?: string } } | null)?.details?.templateId ?? null;
+  const families = [
+    ...(step?.kind === "FORM" ? [templateOf(step)] : []),
+    ...(step?.kind === "WORK_ORDER" ? ctx.db.tasks.filter((task) => task.workOrderId === step.id && task.kind === "FORM" && task.status !== "CANCELLED").map(templateOf) : []),
+    hintTemplateId,
+  ];
+  return drawForStep(riskBankFor(settings, families).questions, settings.draw, step?.id || seed || "new");
+}
+
+/** Riskfrågor (2026-11-30): the same rules as /api/risk-questions, in memory, for the company's admin. */
+function demoRiskQuestionsPage(ctx: Context, request: Request) {
+  requireAdmin(ctx);
+  const view = () => riskQuestionsView(riskQuestionSettingsOf(ctx.db.settings.riskQuestions), ctx.db.forms.filter((form) => form.id !== RISK_FORM_ID).map((form) => ({ family: form.id, name: form.name })), true);
+  if (request.method === "GET") return view();
+  const input = (request.body ?? {}) as { action?: string; draw?: unknown; family?: string | null; questions?: unknown };
+  const settings = riskQuestionSettingsOf(ctx.db.settings.riskQuestions);
+  const parse = <T,>(result: { success: true; data: T } | { success: false; error: { issues: { message: string }[] } }): T => {
+    if (!result.success) throw new DemoError(400, result.error.issues[0]?.message ?? "Frågorna kunde inte läsas.");
+    return result.data;
+  };
+  if (input.action === "draw") settings.draw = parse(riskDrawSchema.safeParse(input.draw));
+  else if (input.action === "bank" && !input.family) { const questions = parse(riskBankSchema.safeParse(input.questions)); settings.defaultBank = questions.length ? questions : null; }
+  else if (input.action === "bank" && input.family) {
+    const form = ctx.db.forms.find((item) => item.id === input.family && item.id !== RISK_FORM_ID);
+    if (!form) throw new DemoError(404, "Formuläret hittades inte.");
+    const questions = parse(riskBankSchema.safeParse(input.questions));
+    if (!questions.length) throw new DemoError(422, "Lägg till minst en fråga, eller ta bort uppgiftstypens egna frågor.");
+    settings.banks = { ...settings.banks, [form.id]: { name: form.name, questions } };
+  } else if (input.action === "remove_bank" && input.family) settings.banks = Object.fromEntries(Object.entries(settings.banks).filter(([key]) => key !== input.family));
+  // Ingen riskbedömning is Cloud's: the demo's work orders always keep their risk step.
+  else if (input.action === "risk_off") throw new DemoError(409, "I demon har alla uppgiftstyper riskbedömning.");
+  else throw new DemoError(400, "Okänd åtgärd.");
+  ctx.db.settings.riskQuestions = storedRiskQuestionSettings(settings);
+  return view();
+}
+
 /** Företagets mål (2026-10-28): the same rules as /api/company-goals, in memory. */
 function companyGoals(ctx: Context, request: Request) {
   const economy = canViewEconomy({ admin: ctx.admin, workflowPermissions: ctx.user.permissions });
@@ -1857,7 +1911,8 @@ function route(request: Request): Json | unknown {
     case "/api/workflow-tasks/risk-step": if (get) {
       // A new task opened in a work order: the order's context, as in Cloud (2026-10-29).
       const exceptionAllowed = ctx.db.settings.riskException !== false;
-      if (request.url.searchParams.get("setting") === "1") return { exceptionAllowed };
+      const hintTemplateId = request.url.searchParams.get("templateId");
+      if (request.url.searchParams.get("setting") === "1") return { exceptionAllowed, questions: demoRiskQuestions(ctx, null, hintTemplateId, request.url.searchParams.get("seed")) };
       const orderId = request.url.searchParams.get("taskId") ? null : request.url.searchParams.get("workOrderId");
       if (orderId) {
         if (!ctx.db.tasks.some((item) => item.id === orderId && item.kind === "WORK_ORDER")) throw new DemoError(404, "Arbetsordern hittades inte.");
@@ -1867,7 +1922,8 @@ function route(request: Request): Json | unknown {
       const task = ctx.db.tasks.find((item) => item.id === request.url.searchParams.get("taskId"));
       if (!task) throw new DemoError(404, "Uppgiften hittades inte.");
       const riskContext = localRiskStepContext(ctx.db.tasks, task);
-      return { exceptionAllowed, context: riskContext, state: riskStepState(task, riskContext), roundRisk: roundSafetyRequired(task) ? roundSafetyRiskFrom(ctx.db.tasks, task.workOrderId) : null };
+      const questions = task.kind === "WORK_ORDER" || (task.kind === "FORM" && !task.workOrderId) ? demoRiskQuestions(ctx, task, hintTemplateId, null) : null;
+      return { exceptionAllowed, context: riskContext, questions, state: riskStepState(task, riskContext), roundRisk: roundSafetyRequired(task) ? roundSafetyRiskFrom(ctx.db.tasks, task.workOrderId) : null };
     } break;
     case "/api/planned-activities": return plannedActivities(ctx, request);
     case "/api/project-schedule": return projectSchedule(ctx, request);
@@ -1935,6 +1991,7 @@ function route(request: Request): Json | unknown {
       if (!ctx.admin && !FORM_PERMISSION_AREAS.some((area) => ctx.can(area, "read"))) throw new DemoError(403, "Du saknar behörighet att läsa företagets värden.");
       if (get) return { canEdit: ctx.admin, values: ctx.db.companyValues.filter((item) => isCalculatorKey(item.key)) };
       break;
+    case "/api/risk-questions": return demoRiskQuestionsPage(ctx, request);
     case "/api/task-statistics": return taskStatistics(ctx, request);
     case "/api/project-statistics": return projectStatistics(ctx, request);
     case "/api/company-goals": return companyGoals(ctx, request);

@@ -46,7 +46,9 @@ export const TABLE_LAYOUTS = ["grid", "cards", "rows"] as const;
 export const ASSESSMENT_MODES = ["auto", "manual", "switch"] as const;
 /** Where a field's first value comes from when the task has it (the control's customer picker, 2026-09-27). */
 // Egenkontroll (etapp 2–3, 2026-10-06): who inspects, from the assignment's role, and an instrument from the register.
-export const FIELD_PREFILLS = ["none", "customer", "contact", "email", "facility", "project", "assignee", "user", "today", "inspector", "instrument", "instrumentSerial", "instrumentCalibration"] as const;
+// Förra svaret (2026-11-30): the answer in the latest completed protocol of the same form at the same place
+// (lib/workflow/form-previous.ts), for what rarely changes – the truck's drive, the date on the inspection label.
+export const FIELD_PREFILLS = ["none", "customer", "contact", "email", "facility", "project", "assignee", "user", "today", "inspector", "instrument", "instrumentSerial", "instrumentCalibration", "previous"] as const;
 /** A column in the PDF: shown, left out, or joined to the column before it ("24 / 26 ms"). */
 export const COLUMN_PDF = ["show", "hide", "join"] as const;
 /** A section in the PDF: with its heading, without it (like the control's Grunduppgifter), or as a chapter page (Stöd vid bedömning). */
@@ -177,7 +179,10 @@ const leafBlock = z.discriminatedUnion("type", [
   // 2026-09-28: a camera on every point (`photos`) and, for a point that is not OK, "Registrera brist" into a table of
   // deviations (`deviationTable`, the key of a table in the form).
   z.object({ id, type: z.literal("checklist"), key, label, items: z.array(z.object({ id, text: z.string().trim().min(1).max(300) })).min(1, "En checklista behöver minst en punkt.").max(FORM_LIMITS.checklistItems), required: z.boolean().default(true), help: optionalText(500), width, visibility, mode: z.enum(["assessment", "check"]).default("assessment"),
-    showIf, photos: z.boolean().default(false), deviationTable: z.string().trim().max(40).default("") }),
+    showIf, photos: z.boolean().default(false), deviationTable: z.string().trim().max(40).default(""),
+    // "Allt i ordning" (2026-11-30): one button that answers every point not yet answered with OK (ticks every box),
+    // each point can then be changed. Optional, so documents without it keep their hash.
+    allOk: z.boolean().optional() }),
   tableBlock,
   z.object({ id, type: z.literal("computed"), key, label, formula, unit: optionalText(20), passCondition: z.boolean().default(false), help: optionalText(500), width, visibility, bands, showIf, limitKey, trend }),
   // "Foto/bilaga": pictures only, or any attached file (2026-09-26, decision 5).

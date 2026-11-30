@@ -1,6 +1,6 @@
 # Form file reference – hintek-workflow-forms, formatVersion 1
 
-Package version 1.1.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
+Package version 1.2.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
 
 ## 1. The file
 
@@ -123,7 +123,7 @@ Every block has `id` and `type`. **Required** keys are marked.
 | `allowNotApplicable` | yes/no, `true` | Yes/no: whether "Ej aktuellt" may be chosen. |
 | `deviationOn` | `NONE` · `YES` · `NO`, `NONE` | Yes/no: the answer that is a deviation. |
 | `defaultValue` | text, number or `null` | The value a new protocol starts with. Number field: a number; choice: one of `options`; yes/no: `YES`, `NO` or `NA`. |
-| `prefill` | `none` · `customer` · `contact` · `email` · `facility` · `project` · `assignee` · `user` · `today` · `inspector` · `instrument` · `instrumentSerial` · `instrumentCalibration`, `none` | Filled in from the task: the customer, contact person, e-mail, facility (place), project, responsible person, the signed-in user, today's date (for a `date` field), the inspector, or the chosen instrument's name, serial number and calibration date. |
+| `prefill` | `none` · `customer` · `contact` · `email` · `facility` · `project` · `assignee` · `user` · `today` · `inspector` · `instrument` · `instrumentSerial` · `instrumentCalibration` · `previous`, `none` | Filled in from the task: the customer, contact person, e-mail, facility (place), project, responsible person, the signed-in user, today's date (for a `date` field), the inspector, or the chosen instrument's name, serial number and calibration date. `previous` (Förra svaret på samma plats): the answer in the latest completed protocol of the same form at the same place, for what rarely changes. |
 | `highlight` | yes/no, `false` | A tinted box in the PDF. |
 | `momentSwitch` | yes/no, `false` | Yes/no only: shown among the moments, e.g. "Autobedömning" that switches table conditions on (`mode: "switch"`). |
 | `remarks` | yes/no, `false` | A comment and a deviation of one's own on this point. |
@@ -142,6 +142,7 @@ Every block has `id` and `type`. **Required** keys are marked.
 | `required` | yes/no, `true` | Every point must be answered. |
 | `photos` | yes/no, `false` | A camera on every point. |
 | `deviationTable` | text, `""` | The key of a table where a point that is not OK can be registered as a deficiency (Registrera brist). |
+| `allOk` | yes/no, left out | The button Allt i ordning: one press ticks every box (`check`) or answers OK on every point not yet judged (`assessment`). For routine checks done often. |
 | `help`, `width`, `visibility`, `showIf` | | |
 
 ### `table` (Tabell)

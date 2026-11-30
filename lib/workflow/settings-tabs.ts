@@ -59,7 +59,8 @@ export function settingsTabDefs(options: SettingsTabOptions): SettingsTabDef[] {
     tab("company_features", "Arbetssätt", [
       "Vilka funktioner företaget använder", pricesHere ? "priser och offert" : null, aiHere ? "Workflow AI" : null, "företagets värden",
     ].filter(Boolean).join(", ").replace(/, ([^,]+)$/, " och $1") + ".",
-      { ...(aiHere ? { ai_settings: "ai" } : {}), ...(pricesHere ? { quote_settings: "prices" } : {}), company_values: null }),
+      // Riskfrågor (2026-11-30): a page of its own reached from Arbetssätt, like the values; Cloud.
+      { ...(aiHere ? { ai_settings: "ai" } : {}), ...(pricesHere ? { quote_settings: "prices" } : {}), company_values: null, ...(options.cloud ? { risk_questions: null } : {}) }),
     // Kopplingar (formerly Kopplingar och nycklar, before that Avancerat): the company's connections, each with its keys. Cloud.
     ...(options.cloud && options.integrations ? [tab("advanced", "Kopplingar", "Bokföring, lön, maskiner, API och MCP, webb och sociala medier – ett område i taget, med sina nycklar.",
       { integrations: null })] : []),
@@ -108,7 +109,7 @@ export function productTabDefs(options: ProductTabOptions): SettingsTabDef[] {
 }
 
 /** Every page that sits under Inställningar (the tabs' pages and the older addresses); their parent is Inställningar. Hjälp is not one since C2 (2026-10-22). */
-export const SETTINGS_VIEWS = ["settings", "company", "administration", "quote_settings", "company_features", "company_values", "ai_settings", "credits", "advanced", "company_settings", "integrations", "history_retention"] as const;
+export const SETTINGS_VIEWS = ["settings", "company", "administration", "quote_settings", "company_features", "company_values", "risk_questions", "ai_settings", "credits", "advanced", "company_settings", "integrations", "history_retention"] as const;
 /**
  * The company's pages under Inställningar (admins only). Operatörskonton is a sub-page of Användare (2026-11-02), without a
  * tab row: it marks Inställningar, and Visa mer draws it after Företagets inställningar.

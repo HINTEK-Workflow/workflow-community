@@ -297,8 +297,8 @@ test("pages: the search uses each page's own address, not an older one", async (
   for (const command of everything) {
     const view = new URL(command.href, "http://x").searchParams.get("view") ?? "";
     // An older address is one of a tab's aliases (lib/workflow/settings-tabs.ts); a tab's own pages are not.
-    // Värden och referenser keeps a page of its own under Arbetssätt (UX-granskningen C2, 2026-10-22).
-    const place = view === "company_values" ? null : settingsPlace(view);
+    // Värden och referenser keeps a page of its own under Arbetssätt (UX-granskningen C2, 2026-10-22), and so does Riskfrågor (2026-11-30).
+    const place = view === "company_values" || view === "risk_questions" ? null : settingsPlace(view);
     assert.ok(!place?.tab.aliases || !(view in place.tab.aliases), `${command.title}: ${command.href} is an older address of ${place?.tab.key}`);
   }
   assert.equal(everything.find((command) => command.title === "AI-kostnad")?.href, "/?view=pricing_admin&section=ai");

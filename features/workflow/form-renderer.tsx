@@ -103,7 +103,12 @@ export type FormActions = { /** False until the protocol has been saved once: an
    * Why nothing can be added while the protocol is locked (kundresan 2026-11-07, H3: a draft without a work order): a free table's
    * add button is then shown grey with this reason and the way on, instead of an invitation without a button.
    */
-  lockedAdd?: { reason: string; action?: { label: string; href: string } } };
+  lockedAdd?: { reason: string; action?: { label: string; href: string } };
+  /**
+   * The signed-in person's name (2026-11-30, like the work order's signing): shown in an empty signature's name field
+   * and written in when the box is ticked; it can be changed. Absent on a completed or locked protocol.
+   */
+  signerName?: string };
 
 /** The block a section is about – named like the section, or its only table, checklist or summary. Its heading is the panel's. */
 export function sectionMainBlock(section: FormSection): FormLeafBlock | null {
@@ -451,7 +456,10 @@ export function FormLeaf({ block, values, evaluation, onChange, readOnly = false
     }
     case "signature": {
       // The name and the statement side by side, exactly like the risk assessment's and work order's approval.
-      return <SignatureBlock block={block} label={labelOverride ?? block.label} required={mark(block.required)} value={values.signatures[block.key]} readOnly={readOnly} onChange={(signature) => set({ signatures: { ...values.signatures, [block.key]: signature } })} />;
+      // The signed-in person's name is offered, except where the signature must be another person than one already signed by them.
+      const own = actions?.signerName?.trim() ?? "";
+      const other = block.distinctFrom ? values.signatures[block.distinctFrom]?.name?.trim() ?? "" : "";
+      return <SignatureBlock block={block} label={labelOverride ?? block.label} required={mark(block.required)} value={values.signatures[block.key]} readOnly={readOnly} signerName={own && own !== other ? own : undefined} onChange={(signature) => set({ signatures: { ...values.signatures, [block.key]: signature } })} />;
     }
   }
 }

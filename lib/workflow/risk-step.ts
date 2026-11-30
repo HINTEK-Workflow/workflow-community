@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RISK_FORM_ID } from "./builtin-originals";
 import { formLeafBlocks, type FormDocument } from "./form-document";
+import { cleanRiskAnswers, LEGACY_RISK_QUESTIONS, RISK_BANK_MAX, riskAnswerLabel, riskAnswerOutcome, riskAnswerValid, riskQuestionLabel, riskQuestionSchema, vetAskedQuestions, type RiskQuestion } from "./risk-questions";
 
 /**
  * Riskbedömning som steg på arbetsordern (2026-10-08, beslut 3; since 2026-10-26 "Arbetsordern styr": the step is
@@ -15,22 +16,21 @@ import { formLeafBlocks, type FormDocument } from "./form-document";
  * files parse unchanged and are never locked. The wording is Workflow's own; no text from standards or publishers.
  */
 
-export const RISK_QUESTIONS = [
-  { id: "deenergized", text: "Det jag ska arbeta i är spänningsfritt och säkrat mot påslag – eller så berör jobbet ingen el.", short: "Spänningsfritt och säkrat" },
-  { id: "competence", text: "Jag har behörighet, kunskap och rätt utrustning för jobbet.", short: "Behörighet och utrustning" },
-  { id: "height", text: "Jobbet kräver inget arbete på höjd eller i trånga utrymmen.", short: "Inget arbete på höjd eller i trånga utrymmen" },
-  { id: "others", text: "Andra som finns på platsen vet om arbetet, och området är avgränsat där det behövs.", short: "Andra på platsen är informerade" },
-  { id: "special", text: "Jag ser inga andra särskilda risker på platsen, till exempel trafik, tunga lyft, kemikalier eller brandrisk.", short: "Inga särskilda risker på platsen" },
-] as const;
-export type RiskQuestionId = (typeof RISK_QUESTIONS)[number]["id"];
+/** The five fixed questions before 2026-11-30 (Riskfrågor): what a stored check without its own list of questions was asked. */
+export const RISK_QUESTIONS = LEGACY_RISK_QUESTIONS;
+export type RiskQuestionId = string;
 export const RISK_ANSWERS = ["yes", "no", "unsure"] as const;
 export type RiskAnswer = (typeof RISK_ANSWERS)[number];
 export const RISK_ANSWER_LABELS: Record<RiskAnswer, string> = { yes: "Ja", no: "Nej", unsure: "Osäker" };
 
-const answer = z.enum(RISK_ANSWERS).optional();
+const answer = z.union([z.string().trim().max(300), z.number().finite()]);
 export const riskCheckSchema = z.object({
   level: z.enum(["simplified", "extended"]).default("simplified"),
-  answers: z.object(Object.fromEntries(RISK_QUESTIONS.map((question) => [question.id, answer])) as Record<RiskQuestionId, typeof answer>).default({}),
+  // Riskfrågor (2026-11-30): the answers by the question's id – Ja/Nej/Osäker, an option, a number or a short text.
+  answers: z.record(z.string().max(64), answer).refine((answers) => Object.keys(answers).length <= 40, "För många svar.").default({}),
+  // The questions actually asked (text, type and rule), stored with the answers so an old check is always shown as answered.
+  // Missing on a check made before 2026-11-30: it was asked the fixed five (RISK_QUESTIONS).
+  questions: z.array(riskQuestionSchema).min(1).max(RISK_BANK_MAX).optional(),
   confirmedBy: z.string().trim().max(160).default(""),
   confirmedById: z.string().max(100).optional(),
   // Set by the persistence boundary (the server, Local's store, the demo), never trusted from a client.
@@ -44,7 +44,15 @@ export const riskCheckSchema = z.object({
     byId: z.string().max(100).optional(),
     at: z.iso.datetime().nullable().default(null),
   }).optional(),
-});
+})
+  // An answer must fit its question (Ja/Nej/Osäker, a known option, a number, a text); an answer to a question not asked is dropped.
+  .superRefine((check, issue) => {
+    for (const question of check.questions ?? LEGACY_RISK_QUESTIONS) {
+      const value = check.answers[question.id];
+      if (value !== undefined && !riskAnswerValid(question, value)) issue.addIssue({ code: "custom", path: ["answers", question.id], message: "Svaret passar inte frågan." });
+    }
+  })
+  .transform((check) => ({ ...check, answers: cleanRiskAnswers(check.questions ?? LEGACY_RISK_QUESTIONS, check.answers) }));
 export type RiskCheck = z.output<typeof riskCheckSchema>;
 export const emptyRiskCheck = (): RiskCheck => ({ level: "simplified", answers: {}, confirmedBy: "", confirmedAt: null });
 
@@ -80,6 +88,23 @@ export function riskCheckOf(data: unknown): RiskCheck | null {
   if (!raw) return null;
   const parsed = riskCheckSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The questions a check was asked (Riskfrågor, 2026-11-30): its own stored list; the fixed five for a check made before then
+ * (answers without a list); before the first answer, the draw the page shows (`drawn`), else the fixed five.
+ */
+export function askedRiskQuestions(check: RiskCheck | null | undefined, drawn?: readonly RiskQuestion[] | null): readonly RiskQuestion[] {
+  if (check?.questions?.length) return check.questions;
+  if (check && Object.keys(check.answers).length) return LEGACY_RISK_QUESTIONS;
+  return drawn?.length ? drawn : LEGACY_RISK_QUESTIONS;
+}
+
+/** The list to store with the next change of a check: the one it has, none for a check made before 2026-11-30, else the draw shown. */
+export function questionsToStore(check: RiskCheck | null | undefined, drawn: readonly RiskQuestion[] | null | undefined): RiskQuestion[] | undefined {
+  if (check?.questions?.length) return check.questions;
+  if (check && Object.keys(check.answers).length) return undefined;
+  return drawn?.length ? [...drawn] : undefined;
 }
 
 /** The task data with the risk check set, or removed. */
@@ -140,6 +165,13 @@ export type RiskStepContext = {
   extended: LinkedTaskState | null;
   /** The work order the task belongs to (Fas 2, `workOrderId`) and whether its own risk step is done. */
   workOrder: (LinkedTaskState & { done: boolean; /** Done through the exception: the assessment was not made. */ exception?: boolean }) | null;
+  /**
+   * Ingen riskbedömning (2026-11-30): the company has turned the step off for this protocol's form – or, for a work order, for
+   * the form of every open task in it (a work order without tasks keeps its step). Read by Cloud from the company's settings.
+   */
+  riskOff?: boolean;
+  /** The questions drawn for this step while none is answered (Riskfrågor, 2026-11-30); a check keeps its own list after that. */
+  questions?: readonly RiskQuestion[] | null;
 };
 export const emptyRiskStepContext = (): RiskStepContext => ({ extended: null, workOrder: null });
 
@@ -153,8 +185,10 @@ export type RiskStepState = {
   extendedRequired: boolean;
   /** Why extended is required: an answer that shows risk, or the person's own choice. */
   extendedReason: "answers" | "chosen" | null;
-  /** Questions answered Nej or Osäker. */
+  /** Questions whose answer stops the work or requires an action (before 2026-11-30: Nej or Osäker). */
   riskAnswers: RiskQuestionId[];
+  /** Of those, the ones whose answer stops the work. */
+  stops?: RiskQuestionId[];
   unanswered: RiskQuestionId[];
   /** What to do next, in one sentence (empty when done). */
   hint: string;
@@ -164,6 +198,8 @@ const NOT_REQUIRED: RiskStepState = { applies: false, done: true, via: "not-requ
 
 /** The rule: whether the task's risk step is done, and what is left. */
 export function riskStepState(task: TaskLike & { status: string }, context: RiskStepContext): RiskStepState {
+  // Ingen riskbedömning (2026-11-30): the form's protocol, and a work order of only such protocols, have no step.
+  if (context.riskOff) return NOT_REQUIRED;
   // A task in a work order follows the work order's step: done when it is, otherwise "do it on the work order".
   if (task.kind !== "WORK_ORDER" && context.workOrder && !isRiskAssessmentTask(task)) {
     const base = { applies: true as const, extendedRequired: false, extendedReason: null, riskAnswers: [] as RiskQuestionId[], unanswered: [] as RiskQuestionId[] };
@@ -176,11 +212,15 @@ export function riskStepState(task: TaskLike & { status: string }, context: Risk
   // The exception decides on its own: answers that show a risk or a chosen extended assessment no longer ask for anything. It comes
   // before "completed", so a finished work order still says that no assessment was made.
   if (check?.exception) return { applies: true, done: true, via: "exception", exception: true, extendedRequired: false, extendedReason: null, riskAnswers: [], unanswered: [], hint: "" };
-  const riskAnswers = RISK_QUESTIONS.filter((question) => { const value = check?.answers[question.id]; return value === "no" || value === "unsure"; }).map((question) => question.id);
-  const unanswered = RISK_QUESTIONS.filter((question) => !check?.answers[question.id]).map((question) => question.id);
+  // Each question's rule (Riskfrågor, 2026-11-30): an answer that stops the work or requires an action asks for the extended
+  // assessment, as Nej and Osäker always did.
+  const outcomes = askedRiskQuestions(check, context.questions).map((question) => ({ id: question.id, outcome: riskAnswerOutcome(question, check?.answers[question.id]) }));
+  const riskAnswers = outcomes.filter((item) => item.outcome === "action" || item.outcome === "stop").map((item) => item.id);
+  const stops = outcomes.filter((item) => item.outcome === "stop").map((item) => item.id);
+  const unanswered = outcomes.filter((item) => item.outcome === null).map((item) => item.id);
   const extendedReason = riskAnswers.length ? "answers" : check?.level === "extended" ? "chosen" : null;
   const extendedRequired = extendedReason !== null;
-  const base = { applies: true, extendedRequired, extendedReason, riskAnswers, unanswered } as const;
+  const base = { applies: true, extendedRequired, extendedReason, riskAnswers, unanswered, ...(stops.length ? { stops } : {}) } as const;
   // A completed task is never locked again; it shows what was done.
   if (task.status === "COMPLETED") return { ...base, done: true, via: "completed", hint: "" };
   const linked = check?.extendedTaskId && context.extended?.id === check.extendedTaskId ? context.extended : null;
@@ -190,6 +230,7 @@ export function riskStepState(task: TaskLike & { status: string }, context: Risk
   if (context.workOrder?.done) return { ...base, done: true, via: "work-order", hint: "" };
   const hint = linked ? `Gör klart och färdigställ riskbedömningen ”${linked.title || "Riskbedömning"}”.`
     : check?.extendedTaskId ? "Den kopplade riskbedömningen hittades inte. Skapa en ny utökad riskbedömning."
+    : stops.length ? "Ett svar stoppar arbetet tills en utökad riskbedömning är gjord. Skapa den med Gör utökad riskbedömning."
     : riskAnswers.length ? "Ett svar visar en risk, så en utökad riskbedömning krävs. Skapa den med Gör utökad riskbedömning."
     : extendedRequired ? "Skapa den utökade riskbedömningen med Gör utökad riskbedömning."
     : unanswered.length ? "Svara på frågorna i riskbedömningen och bekräfta."
@@ -214,7 +255,22 @@ export function riskStepRefusal(state: RiskStepState, action: "start" | "complet
   return `${action === "start" ? "Gör riskbedömningen innan du startar tiden." : "Gör riskbedömningen innan du färdigställer uppgiften."} ${state.hint}`.trim();
 }
 
-const sameAnswers = (a: RiskCheck | null, b: RiskCheck | null) => Boolean(a && b && a.level === b.level && RISK_QUESTIONS.every((question) => a.answers[question.id] === b.answers[question.id]));
+const sameRecord = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => a[key] === b[key]);
+const questionIds = (check: RiskCheck) => (check.questions ?? []).map((question) => question.id).join("|");
+const sameAnswers = (a: RiskCheck | null, b: RiskCheck | null) => Boolean(a && b && a.level === b.level && sameRecord(a.answers, b.answers) && questionIds(a) === questionIds(b));
+
+/**
+ * The questions a save may store (Riskfrågor, 2026-11-30): once a check has its list it keeps it – a later bank change never
+ * rewrites what was asked. A new list is checked against the questions the company knows (`known`, Cloud) so it carries the
+ * bank's own wording and rules; the answers are kept only for the questions asked, and only valid ones.
+ */
+function withAskedQuestions(next: RiskCheck, before: RiskCheck | null, known: ReadonlyMap<string, readonly RiskQuestion[]> | undefined): RiskCheck {
+  const { questions: sent, ...rest } = next;
+  const vetted = before?.questions?.length ? before.questions : sent?.length ? (known ? vetAskedQuestions(sent, known) : sent) : undefined;
+  const questions = vetted?.length ? vetted : undefined;
+  const answers = cleanRiskAnswers(questions ?? (Object.keys(next.answers).length ? LEGACY_RISK_QUESTIONS : []), next.answers);
+  return { ...rest, answers, ...(questions ? { questions } : {}) };
+}
 
 /**
  * The persistence boundary (Cloud's route, Local's store, the demo): a new task gets `riskStep` (unless it is a risk
@@ -222,16 +278,19 @@ const sameAnswers = (a: RiskCheck | null, b: RiskCheck | null) => Boolean(a && b
  * are set here – kept while the answers are unchanged, set anew when they change. The exception's person and time likewise: kept
  * while its reason is unchanged, set here when it is new. Whether it is allowed at all is riskExceptionRefusal, asked by the boundary first.
  */
-export function stampRiskStep<T extends object>(data: T, input: { created: boolean; stored: unknown; exempt: boolean; actor: { id: string; name: string }; now: string }): T {
+export function stampRiskStep<T extends object>(data: T, input: { created: boolean; stored: unknown; exempt: boolean; actor: { id: string; name: string }; now: string;
+  /** Cloud: the questions the company knows, to check a new list of asked questions against (vetAskedQuestions). */
+  known?: ReadonlyMap<string, readonly RiskQuestion[]> }): T {
   const { riskStep: _flag, ...rest } = data as T & { riskStep?: unknown };
   void _flag;
   const storedFlag = input.stored && typeof input.stored === "object" && (input.stored as { riskStep?: unknown }).riskStep === true;
   const flagged = (input.created ? !input.exempt : storedFlag) ? { ...rest, riskStep: true } : rest;
-  const next = riskCheckOf(data);
+  const sent = riskCheckOf(data);
   const before = riskCheckOf(input.stored);
   // A save that does not carry the check at all (an API/MCP update, an older client) keeps the stored one; only an
   // explicit riskCheck: null clears it, so a confirmed step is never lost by accident.
-  if (!next) return withRiskCheck(flagged as T, !("riskCheck" in (data as object)) && before ? before : null);
+  if (!sent) return withRiskCheck(flagged as T, !("riskCheck" in (data as object)) && before ? before : null);
+  const next = withAskedQuestions(sent, before, input.known);
   const { confirmedById: _id, exception: sentException, ...withoutStamps } = next;
   void _id;
   const exception = !sentException ? undefined
@@ -248,9 +307,11 @@ export function riskStepReportFacts(data: unknown): { level: string; rows: { lab
   const check = riskCheckOf(data);
   if (!check) return null;
   const extended = check.level === "extended" || Boolean(check.extendedTaskId);
-  const rows = RISK_QUESTIONS.flatMap((question) => {
+  // The questions as they were asked (Riskfrågor, 2026-11-30), so a later change of the bank never changes an old report.
+  const rows = askedRiskQuestions(check).flatMap((question) => {
     const value = check.answers[question.id];
-    return value ? [{ label: question.short, value: RISK_ANSWER_LABELS[value], risk: value !== "yes" }] : [];
+    const outcome = riskAnswerOutcome(question, value);
+    return outcome ? [{ label: riskQuestionLabel(question), value: riskAnswerLabel(question, value), risk: outcome !== "ok" }] : [];
   });
   const exception = check.exception ? { reason: check.exception.reason, by: check.exception.by, at: check.exception.at } : null;
   return { level: extended ? "Utökad" : "Förenklad", rows, confirmedBy: check.confirmedBy, confirmedAt: check.confirmedAt, extended, exception };

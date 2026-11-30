@@ -50,7 +50,7 @@ const VIEW_AREA: Record<string, PanelArea> = {
 };
 
 const ADMIN_VIEWS = new Set([
-  "settings", "company", "administration", "operator_accounts", "quote_settings", "company_features", "company_values", "ai_settings", "credits",
+  "settings", "company", "administration", "operator_accounts", "quote_settings", "company_features", "company_values", "risk_questions", "ai_settings", "credits",
   "advanced", "company_settings", "integrations", "history_retention",
   "product_overview", "customer_companies", "pricing_admin", "ai_admin", "landing_editor", "pdf_templates", "plc_devices", "mailings", "mail_settings", "login_settings",
   "server_keys", "services", "view_as", "behavior_analytics",

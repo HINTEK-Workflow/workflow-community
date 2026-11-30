@@ -23,7 +23,7 @@ type DocumentSettings = Pick<EditorDocument, "report" | "moments" | "task">;
  * The content uses the whole width of the card (2026-10-07): fields in rows of up to four, the limits in two
  * columns, so nothing ends far from the card's right edge.
  */
-export function MetaPanel({ meta, status, version, open, onToggle, onChange, settings, onSettings, titleFields = [], limits, riskClass, valuesHref }: {
+export function MetaPanel({ meta, status, version, open, onToggle, onChange, settings, onSettings, titleFields = [], limits, riskClass, valuesHref, riskStep }: {
   meta: FormMeta; status: string; version: number | null; open: boolean; onToggle: () => void; onChange: (patch: Partial<FormMeta>, group: string) => void;
   settings: DocumentSettings; onSettings: (patch: Partial<DocumentSettings>, group: string) => void;
   /** The text fields the task's title can follow. */
@@ -34,6 +34,8 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
   riskClass?: ReactNode;
   /** Företagets gränsvärden for this form in Värden och referenser (UX-granskningen C5, 2026-10-22); a saved form only. */
   valuesHref?: string;
+  /** Riskfrågor (2026-11-30): Ingen riskbedömning and the way to the form's own questions; the company's, set at once. */
+  riskStep?: ReactNode;
 }) {
   const set = <K extends keyof FormMeta>(key: K) => (value: FormMeta[K]) => onChange({ [key]: value } as Partial<FormMeta>, `meta:${key}`);
   // Rapport och moment are advanced (kundresa 2026-11-07, L40: a new form showed twelve settings at once): folded until
@@ -98,6 +100,8 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
       </fieldset>
       </details>
       {limits ? <fieldset className="grid gap-3 rounded-lg border p-3" data-testid="form-limit-settings" data-tour="form-limit-settings"><legend className="px-1 text-xs font-semibold text-muted-foreground">Gränsvärden och larmnivåer</legend>{limits}</fieldset> : null}
+      {/* Riskbedömningen (2026-11-30): the company's own choice for the form, like Krävd nivå – Ingen riskbedömning and the form's own questions. */}
+      {riskStep ? <fieldset className="grid gap-2 rounded-lg border p-3" data-testid="form-risk-step-settings"><legend className="px-1 text-xs font-semibold text-muted-foreground">Riskbedömning före arbetet</legend>{riskStep}</fieldset> : null}
       {valuesHref ? <p className="text-xs text-muted-foreground" data-testid="form-company-values-link">Företagets egna gränsvärden för formulärets mätningar: <Link href={valuesHref} className="text-primary underline underline-offset-4">Gränsvärden i Värden och referenser</Link>.</p> : null}
       <label className={label}>Intern beskrivning (visas bara för er som bygger formulär)<textarea className="form-textarea min-h-20" maxLength={2000} value={meta.internalNote} onChange={(event) => set("internalNote")(event.target.value)} /></label>
     </div>

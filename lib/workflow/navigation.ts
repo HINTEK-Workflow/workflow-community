@@ -81,6 +81,7 @@ export const VIEW_LABEL = {
   integrations: "API och MCP",
   ai_settings: "Workflow AI",
   company_values: "Värden och referenser",
+  risk_questions: "Riskfrågor",
   history_retention: "Historik och lagring",
   company: "Företag",
   // One page per tab since 2026-10-15 (lib/workflow/settings-tabs.ts): a tab's page carries the tab's name; an older
@@ -304,6 +305,8 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
     case "setup": return [root, crumb("settings"), here(VIEW_LABEL.setup)];
     // Värden och referenser keeps a page of its own, reached from Arbetssätt (UX-granskningen C2, 2026-10-22).
     case "company_values": return [root, crumb("settings"), { label: "Arbetssätt", href: href("company_features") }, here(VIEW_LABEL.company_values)];
+    // Riskfrågor (2026-11-30): reached from Arbetssätt; a task type's own questions (?form=) have Alla riskfrågor on the page.
+    case "risk_questions": return [root, crumb("settings"), { label: "Arbetssätt", href: href("company_features") }, here(VIEW_LABEL.risk_questions)];
     // A company's own page (the plan's SA12, 2026-11-01) under the list of Kundföretag.
     case "customer_companies": if (params.companyId) return [root, crumb("customer_companies"), { label: "Kundföretag", href: href("customer_companies") }, here(named(labels.company, "Kundföretag"))];
     // falls through

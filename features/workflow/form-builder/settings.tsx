@@ -23,6 +23,7 @@ const numberText = (value: number | null) => value === null ? "" : String(value)
 const PREFILL_LABEL: Record<(typeof FIELD_PREFILLS)[number], string> = {
   none: "Nej", customer: "Kundens namn", contact: "Kundens kontaktperson", email: "Kundens e-post", facility: "Anläggningen (annars projektet)", project: "Projektets namn", assignee: "Ansvarig för uppgiften", user: "Den inloggade användaren", today: "Dagens datum",
   inspector: "Kontrollerande (ansvarig med kontrollroll i egenkontrollen)", instrument: "Instrument ur registret (typ)", instrumentSerial: "Instrument ur registret (S/N)", instrumentCalibration: "Instrument ur registret (kalibrering)",
+  previous: "Förra svaret på samma plats",
 };
 const TONE_LABEL: Record<FormBand["tone"], string> = { neutral: "Neutral", success: "Grön", warning: "Gul", danger: "Röd", critical: "Mörkröd" };
 
@@ -159,6 +160,7 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
       </> : null}
       {block.type === "field" ? <DefaultValue block={block} onChange={set("defaultValue")} /> : null}
       {block.type === "field" && block.input !== "yesno" ? <Select label="Fylls i från uppgiften" value={block.prefill} onChange={set("prefill")}>{FIELD_PREFILLS.map((item) => <option key={item} value={item}>{PREFILL_LABEL[item]}</option>)}</Select> : null}
+      {block.type === "field" && block.prefill === "previous" ? <p className="text-[11px] text-muted-foreground">Fältet får svaret från det senaste färdigställda protokollet med samma formulär på samma plats. Det går att ändra, och finns inget tidigare protokoll är fältet tomt.</p> : null}
       {block.type === "field" && block.input === "yesno" ? <Check label="Visa som växel bland momenten (som Autobedömning)" checked={block.momentSwitch} onChange={set("momentSwitch")} /> : null}
       {block.type === "field" && block.input === "number" ? <TextSetting label="Enhet" value={block.unit} max={20} placeholder="t.ex. V, A, MΩ" onChange={set("unit")} /> : null}
       {block.type === "field" ? <Check label="Kommentar och egen avvikelse på punkten" checked={block.remarks} onChange={set("remarks")} /> : null}
@@ -217,6 +219,7 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
       <TextSetting label="Punkter (en per rad)" area value={block.items.map((item) => item.text).join("\n")} onChange={(value) => onPatch({ items: lines(value).map((line, index) => ({ id: block.items[index]?.id ?? newId(), text: line })) } as Patch, `${block.id}:items`)} />
       <Check label="Alla punkter måste bedömas" checked={block.required} onChange={set("required")} />
       <Check label="Kamera på varje punkt" checked={block.photos} onChange={set("photos")} />
+      <Check label={block.mode === "check" ? "Knappen Allt i ordning (bockar för alla punkter)" : "Knappen Allt i ordning (OK på alla punkter som inte är bedömda)"} checked={block.allOk === true} onChange={(on) => set("allOk")(on || undefined)} />
       {block.mode === "assessment" ? <Select label="Ej OK kan registreras som brist i tabellen" value={block.deviationTable} onChange={set("deviationTable")}><option value="">Nej</option>{formLeafBlocks(document).filter((item): item is FormTableBlock => item.type === "table").map((table) => <option key={table.id} value={table.key}>{table.label}</option>)}</Select> : null}
     </Group> : null}
 

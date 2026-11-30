@@ -19,7 +19,7 @@ import {
   Lightbulb,
   Sparkles,
   MonitorSmartphone,
- Image, ClipboardCheck, Calculator, Info } from "lucide-react";
+ Image, ClipboardCheck, Calculator, Info, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api, action } from "./api";
@@ -67,7 +67,7 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, RoundPaper, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, RoundPaper, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
 // The form builder is only for the superadmin; its code (and drag and drop) loads only when the view opens.
@@ -160,9 +160,9 @@ function RoundPaperFromAddress() {
 // Since 2026-10-07 also Företaget, Avancerat, Abonnemang och krediter and Workflow AI: a member has only Mina inställningar
 // and Hjälp under Inställningar, and the AI panel tells them whether Workflow AI is on.
 // Priser och offert (2026-10-09 natt) is the company's too: admins in Cloud.
-export const COMPANY_ADMIN_VIEWS = ["company", "administration", "operator_accounts", "quote_settings", "company_features", "company_settings", "company_values", "credits", "ai_settings", "integrations", "history_retention", "advanced", "company_website", "company_posts", "company_videos", "forms"] as const;
+export const COMPANY_ADMIN_VIEWS = ["company", "administration", "operator_accounts", "quote_settings", "company_features", "company_settings", "company_values", "risk_questions", "credits", "ai_settings", "integrations", "history_retention", "advanced", "company_website", "company_posts", "company_videos", "forms"] as const;
 /** Views that need the server's storage; a Local workspace keeps its data in its file. */
-export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "forms", "place", "place_labels", "round_paper", "project_planning", "capacity"] as const;
+export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "risk_questions", "forms", "place", "place_labels", "round_paper", "project_planning", "capacity"] as const;
 /** The visible text on the page (not the toast) that could already say what a message says. */
 function sentenceShownOnPage(text: string) {
   const shown: string[] = [];
@@ -869,6 +869,10 @@ export function Workspace({
       </SettingsGroup> : null}
       {/* Gränsvärden, a row of its own (N5, 2026-11-01; "Värden och referenser" under the accounts until then): a plain card with
           the way to the register. ?section=values lands on it. */}
+      {/* Riskfrågor (2026-11-30): a plain card with the way to the page, like Gränsvärden; Cloud. ?section=risk lands on it. */}
+      {!localMode ? <SettingsPart id="risk"><Panel link icon={ShieldAlert} title="Riskfrågor" description="Frågorna i den korta riskbedömningen före arbetet, hur många som ställs och egna frågor per uppgiftstyp.">
+        <Button asChild variant="outline"><Link href="/?view=risk_questions" className="stretched-link" data-testid="open-risk-questions"><ShieldAlert />Öppna riskfrågorna</Link></Button>
+      </Panel></SettingsPart> : null}
       <SettingsPart id="values"><Panel link icon={Scale} title="Gränsvärden" description="Företagets egna gränser för mätningarna i formulären, och var varje gräns kommer ifrån.">
         <Button asChild variant="outline"><Link href="/?view=company_values" className="stretched-link" data-testid="open-company-values"><Scale />Öppna registret</Link></Button>
       </Panel></SettingsPart>
@@ -888,6 +892,9 @@ export function Workspace({
   // Värden och referenser (2026-10-06): Cloud here; Local's values live in its file (LocalWorkspace below).
   else if (view === "company_values")
     content = !localMode ? <CloudCompanyValues notify={notify} /> : null;
+  // Riskfrågor (2026-11-30): the short risk assessment's questions, reached from Arbetssätt and the form editor. Cloud.
+  else if (view === "risk_questions")
+    content = <RiskQuestionsSettings />;
   // Utskick (C6, 2026-10-21): the mailings to the users are a tool, not a setting – a page of Webbplats och utskick.
   else if (view === "mailings")
     content = user?.role === "SUPERADMIN" ? <div className="space-y-6">

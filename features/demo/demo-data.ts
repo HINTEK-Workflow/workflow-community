@@ -125,7 +125,9 @@ export type DemoDatabase = {
   companyValues: CompanyValue[];
   /** Driftronder (2026-10-06): invented round schedules, read-only, so Driftronder and Planering show rounds in the demo. */
   schedules: FormSchedule[];
-  settings: { riskException?: boolean; companyName: string; contactEmail: string; logoPath: null; themePrimary: null; reportPrimary: string; reportAccent: string; reportSoft: string; suggestions: Record<string, string[]>; maintenance?: boolean; goals?: CompanyGoals };
+  settings: { riskException?: boolean; companyName: string; contactEmail: string; logoPath: null; themePrimary: null; reportPrimary: string; reportAccent: string; reportSoft: string; suggestions: Record<string, string[]>; maintenance?: boolean; goals?: CompanyGoals;
+    /** Riskfrågor (2026-11-30): as stored in Cloud's profile JSON; missing = Workflow's starting questions. */
+    riskQuestions?: unknown };
   sequence: number;
 };
 

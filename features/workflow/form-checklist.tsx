@@ -1,6 +1,7 @@
 "use client";
 
-import { ClipboardPlus } from "lucide-react";
+import { CheckCheck, ClipboardPlus } from "lucide-react";
+import { checklistAllOkChanges, withChecklistAllOk } from "@/lib/workflow/form-checklist-all-ok";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,17 @@ export function deviationRow(table: FormTableBlock, checklistKey: string, item: 
   if (pictures && answer?.images?.length) row.cells[pictures.key] = answer.images;
   row.source = { checklist: checklistKey, item: item.id };
   return row;
+}
+
+/**
+ * "Allt i ordning" (2026-11-30), when the form turns it on for the checklist: one press answers it (all boxes ticked,
+ * or OK on every point not yet judged); each point can then be changed. Grey once there is nothing left for it to answer.
+ */
+export function AllOkButton({ block, values, onChange, readOnly }: { block: Extract<FormLeafBlock, { type: "checklist" }>; values: FormValues; onChange: (values: FormValues) => void; readOnly: boolean }) {
+  if (!block.allOk || readOnly) return null;
+  const changes = checklistAllOkChanges(block, values.checklists[block.key]);
+  return <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={!changes} aria-label={`Allt i ordning: ${block.label}`} data-testid="form-checklist-all-ok"
+    onClick={() => onChange(withChecklistAllOk(block, values))}><CheckCheck />Allt i ordning</Button>;
 }
 
 const rowUsed = (row: Row) => Boolean(row.source || row.example || Object.values(row.cells).some((cell) => Array.isArray(cell) ? cell.length > 0 : cell !== null && cell !== undefined && cell !== "" && cell !== false));
@@ -59,6 +71,7 @@ export function AssessmentChecklist({ block, document, values, onChange, readOnl
   const pictures = (ids: string[]) => ids.map((id) => attachments.find((item) => item.id === id)).filter((item): item is FormAttachment => Boolean(item));
   return <fieldset id={`form-${block.id}`} className="min-w-0 space-y-2" data-testid="form-checklist"><legend className={cn("mb-2 text-sm font-semibold", quietLabel && "sr-only")}>{label}</legend>
     {block.help && !quietLabel ? <p className="text-xs text-muted-foreground">{block.help}</p> : null}
+    {block.allOk && !readOnly ? <div className="flex justify-end"><AllOkButton block={block} values={values} onChange={onChange} readOnly={readOnly} /></div> : null}
     {block.items.map((item) => {
       const answer = answers[item.id];
       const images = answer?.images ?? [];

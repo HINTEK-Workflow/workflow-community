@@ -45,7 +45,8 @@ test("Funktioner is Arbetssätt, one settings page for company admins only, with
   // One page per tab (2026-10-15); since C2 (2026-10-22) Workflow AI and Priser och offert are parts of this page and the
   // register Värden och referenser is reached from it.
   assert.deepEqual(working?.sections.map((section) => [section.view, section.label]), [["company_features", "Arbetssätt"]]);
-  assert.deepEqual(working?.aliases, { ai_settings: "ai", quote_settings: "prices", company_values: null });
+  // Riskfrågor (2026-11-30) is a page of its own reached from Arbetssätt too, in Cloud.
+  assert.deepEqual(working?.aliases, { ai_settings: "ai", quote_settings: "prices", company_values: null, risk_questions: null });
   assert.equal(working?.key, "company_features", "the tab opens Funktioner");
   assert.equal(settingsTabs({ ...options, admin: false }).some((tab) => tab.key === "company_features"), false);
   assert.equal(settingsTabs({ ...options, cloud: false }).some((tab) => tab.key === "company_features"), true, "Local companies choose their functions too");

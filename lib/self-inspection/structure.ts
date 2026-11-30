@@ -80,6 +80,11 @@ export const yearsText = (years: number | null) => years === null ? "" : `${(Mat
 export const CREDENTIAL_KINDS = { TRAINING: "Utbildning", AUTHORIZATION: "Behörighet", CERTIFICATE: "Intyg" } as const;
 export type CredentialKind = keyof typeof CREDENTIAL_KINDS;
 export const credentialKind = (value: unknown): CredentialKind => value === "AUTHORIZATION" || value === "CERTIFICATE" ? value : "TRAINING";
+/**
+ * Suggestions for a line's name (2026-11-30): the truck permit left the daily truck check and is held here, with its
+ * expiry date and the reminder before it. Suggestions only; the company writes its own name when none fits.
+ */
+export const CREDENTIAL_SUGGESTIONS = ["Tillstånd att köra truck"] as const;
 /** Suggestions only; the company writes its own form when none fits. */
 export const EMPLOYMENT_FORMS = ["Tillsvidareanställning", "Visstidsanställning", "Provanställning", "Timanställning", "Lärlingsanställning"] as const;
 

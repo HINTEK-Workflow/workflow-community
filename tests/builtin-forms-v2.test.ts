@@ -111,7 +111,15 @@ test("the controls are short and name no standards or sources", async () => {
     const leaves = formLeafBlocks(item.document);
     const points = leaves.reduce((sum, block) => sum + (block.type === "checklist" ? block.items.length : block.type === "table" ? block.columns.length : 1), 0);
     assert.ok(points <= 60, `${item.meta.name}: ${points} fields, points and columns`);
-    assert.doesNotMatch(JSON.stringify(item.document), /ELSÄK|AFS \d|SBF|NETA|RIDAS|IEEE|ISO \d|EBR-anvisning|SS \d{3}|docs\/kallor|offentliga källor/, item.meta.name);
+    // A regulation may be named by its designation only (CLAUDE.md, upphovsrätt), and only in a folded note called
+    // Hänvisning (the five templates of 2026-11-30); every other text names no standard or source.
+    const references = leaves.filter((block) => block.type === "note" && block.title === "Hänvisning");
+    const rest = JSON.stringify(item.document, (_key, value) => references.includes(value) ? undefined : value);
+    assert.doesNotMatch(rest,/ELSÄK|AFS \d|SBF|NETA|RIDAS|IEEE|ISO \d|EBR-anvisning|SS \d{3}|docs\/kallor|offentliga källor/, item.meta.name);
+    for (const note of references) {
+      assert.ok(note.type === "note" && note.style === "folded" && note.text.length <= 160, `${item.meta.name}: the reference is short and folded`);
+      assert.doesNotMatch(JSON.stringify(note), /ELSÄK|SBF|NETA|RIDAS|IEEE|ISO \d|EBR-anvisning|SS \d{3}|docs\/kallor|offentliga källor/, item.meta.name);
+    }
   }
 });
 

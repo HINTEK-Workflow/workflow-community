@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
+import { loadKnownRiskQuestions, riskStepOffForTask } from "./risk-questions-server";
 import { isRiskAssessmentTask, riskCheckOf, riskExceptionOn, riskExceptionRefusal, riskStepApplies, riskStepExempt, riskStepRefusal, riskStepRequired, riskStepState, stampRiskStep, type RiskStepContext, type RiskStepState } from "./risk-step";
 
 /**
@@ -26,7 +27,9 @@ export async function loadRiskStepContext(organizationId: string, task: RiskStep
       workOrder = { id: row.id, title: row.title, status: row.status, done, ...(riskStepRequired(row) && riskCheckOf(row.data)?.exception ? { exception: true } : {}) };
     }
   }
-  return { extended, workOrder };
+  // Ingen riskbedömning (2026-11-30): a protocol of a form the company turned the step off for, or a work order of only such protocols.
+  const riskOff = depth === 0 ? await riskStepOffForTask(organizationId, task, db) : false;
+  return { extended, workOrder, ...(riskOff ? { riskOff } : {}) };
 }
 
 /** Whether the company allows Arbetet är redan utfört (Inställningar → Arbetssätt; on unless turned off). Read within the company. */
@@ -63,7 +66,10 @@ export async function applyRiskStepOnSave(organizationId: string, actor: { id: s
     const refusal = riskExceptionRefusal(task.data, stored?.data ?? null, await readRiskExceptionAllowed(organizationId, db));
     if (refusal) throw new ApiError(409, refusal);
   }
-  task.data = stampRiskStep(task.data, { created: !task.id, stored: stored?.data ?? null, exempt, actor: { id: actor.id, name: actor.name?.trim() || actor.email || "" }, now: new Date().toISOString() });
+  // Riskfrågor (2026-11-30): a check's first list of asked questions is checked against the company's questions; read only then.
+  const sentQuestions = riskCheckOf(task.data)?.questions;
+  const known = sentQuestions?.length && !riskCheckOf(stored?.data)?.questions?.length ? await loadKnownRiskQuestions(organizationId, db) : undefined;
+  task.data = stampRiskStep(task.data, { created: !task.id, stored: stored?.data ?? null, exempt, actor: { id: actor.id, name: actor.name?.trim() || actor.email || "" }, now: new Date().toISOString(), known });
   const linked = riskCheckOf(task.data)?.extendedTaskId;
   if (linked && linked !== riskCheckOf(stored?.data)?.extendedTaskId) {
     const row = await db.workflowTask.findFirst({ where: { id: linked, organizationId }, select: { kind: true, formArea: true, data: true } });

@@ -69,6 +69,7 @@ import { TaskScheduleFields } from "@/features/workflow/task-schedule-fields";
 import { formatTimerDuration, type StoppedTimer } from "@/lib/workflow/running-timer";
 import { clearMeasurements, copyFormValues, formApprovalTotals, formHasContent, formJudgesByLimits, formLeafBlocks, formRowsWithoutOrder, formOptionalSections, formResultText, formSectionActive, formJudgedYesNo, initialFormValues, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
 import { applyFormPrefill, customerPrefill, type FormPrefill, type FormPrefillSource } from "@/lib/workflow/form-prefill";
+import { applyPreviousAnswers, formUsesPrevious, previousFormAnswers, protocolOf, selectPreviousProtocol, type PreviousAnswers } from "@/lib/workflow/form-previous";
 import { AssignmentPanel, useSelfInspectionWork } from "@/features/self-inspection/work";
 import { deviationFacts, NativeDeviationRows } from "@/features/self-inspection/deviation-links";
 import { assignBlock, assignmentWarnings, workBlock } from "@/lib/self-inspection/work";
@@ -411,6 +412,38 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // the same render; moved into rendering or a microtask that order would change, so they stay effects.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- see the note above
   useEffect(() => { if (!task.id) setTask((current) => prefilled(current)); }, [customers, projects, form?.templateId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Förra svaret (2026-11-30, lib/workflow/form-previous.ts): a new protocol's fields marked so start from the latest
+  // completed protocol of the same form at the same place, once the place is known. A new place replaces only what was filled
+  // in by itself; what the person typed stays.
+  const previousFilled = useRef<{ key: string; answers: PreviousAnswers }>({ key: "", answers: {} });
+  const previousKey = !preview && task.data.kind === "FORM" && task.status !== "COMPLETED" && task.facilityId && formUsesPrevious(task.data.details.document)
+    ? [task.data.details.templateId, task.data.details.templateVersion, task.facilityId].join("|") : "";
+  useEffect(() => {
+    if (!previousKey || previousFilled.current.key === previousKey) return;
+    // Only a protocol that started here as new (it may have been saved once meanwhile); an opened protocol keeps its answers.
+    if (latestTask.current.id && !previousFilled.current.key) return;
+    const [templateId, version, facilityId] = previousKey.split("|") as [string, string, string];
+    let active = true;
+    const fill = (answers: PreviousAnswers) => {
+      if (!active) return;
+      const before = previousFilled.current.answers;
+      previousFilled.current = { key: previousKey, answers };
+      setTask((current) => {
+        if (current.data.kind !== "FORM" || current.status === "COMPLETED") return current;
+        const values = applyPreviousAnswers(current.data.details.document, current.data.details.values, answers, before);
+        return values === current.data.details.values ? current : titled({ ...current, data: { ...current.data, details: { ...current.data.details, values } } });
+      });
+    };
+    if (local) {
+      const row = selectPreviousProtocol(local.tasks, { templateIds: [templateId], facilityId });
+      const document = latestTask.current.data.kind === "FORM" ? latestTask.current.data.details.document : null;
+      fill(row && document ? previousFormAnswers(document, protocolOf(row.data)) : {});
+      return () => { active = false; };
+    }
+    api<{ fields?: PreviousAnswers }>(`/api/workflow-tasks?${new URLSearchParams({ formPrevious: templateId, version, facilityId })}`)
+      .then((result) => fill(result.fields ?? {})).catch(() => fill({}));
+    return () => { active = false; };
+  }, [previousKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [members, setMembers] = useState<Member[]>([]);
   // Underhåll (2026-10-30): the maintenance items the work order holds, as its items panel read them (Cloud), for
   // the priority in the header and the fault in Uppdraget. The facts themselves are edited on the item.
@@ -1120,7 +1153,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const holderClosed = holderRecord ? holderRecord.status === "COMPLETED" || isTaskCancelled(holderRecord.status) : false;
   const holderLocked = !holderRecord || !canEditWorkOrders || holderClosed || task.status === "COMPLETED" || frozen;
   const holderRiskTask = useMemo(() => holderRecord ?? { id: "", kind: "WORK_ORDER", status: "PLANNED", title: "", data: {} as unknown, workOrderId: null }, [holderRecord]);
-  const holderRisk = useRiskStep({ task: holderRiskTask, local, preview: !holderRecord });
+  // Riskfrågor (2026-11-30): the work order's questions may come from this protocol's form, so its form goes along.
+  const holderRisk = useRiskStep({ task: holderRiskTask, local, preview: !holderRecord, templateId: task.data.kind === "FORM" ? task.data.details.templateId : null });
   // Säkerhetsavstämning inför rondtillfället (2026-10-27, punkt 4): a protocol started in a round's work order (a new
   // one gets the check when it is saved, so it shows from the start); Starta tid and Färdigställ wait until it is done.
   // A new protocol started from a round always lands in the round's work order (the server picks it when the address has none).
@@ -2273,6 +2307,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     ...selfInspectionActions,
     fieldLock: (field) => field.prefill === "facility" && linkedPlace && !facilityTyped ? { note: "Fylls i från platsen", action: task.status === "COMPLETED" || frozen ? undefined : { label: "Ändra plats", onClick: () => setPlaceOpenRequest((current) => current + 1) } } : undefined,
     ...(momentsNote ? { momentsNote } : {}),
+    // The signer's name is the signed-in person's from the start (2026-11-30), as on the work order's signing.
+    ...(userName && task.status !== "COMPLETED" && !frozen ? { signerName: userName } : {}),
     // Kundresan 2026-11-07 (H3): a draft's table shows its add button grey with the reason and the way to link it.
     ...(linkBlock && !cancelled ? { lockedAdd: { reason: "Koppla till en arbetsorder först.", action: { label: "Koppla till arbetsorder", href: chooseOrderHref } } } : {}),
     openWorkOrder: (id) => router.push(`/?view=workflow_task&taskId=${encodeURIComponent(id)}&taskType=WORK_ORDER`),
@@ -2727,14 +2763,14 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // saved to the work order; without the right to read it, the link to the work order as before. A draft answers on itself
   // and the answers move to the work order made from it.
   const holderRiskPanel = holderShown && holderRecord && holderRisk.state.applies ? <RiskStepPanel holder={{ id: holderRecord.id, title: holderRecord.title }} state={holderRisk.state} context={holderRisk.context}
-    check={riskCheckOf(holderRecord.data)} userName={userName} busy={busy || holder.saving} disabled={holderLocked} paged={nativeJob}
+    check={riskCheckOf(holderRecord.data)} questions={holderRisk.questions} userName={userName} busy={busy || holder.saving} disabled={holderLocked} paged={nativeJob}
     // Each answer is saved at once (kundresan 2026-11-07, M3: answers were lost when the phone closed within a few seconds).
     exceptionAllowed={holderRisk.exceptionAllowed} onChange={(check) => holder.patch({ data: (data) => withRiskCheck(data, check) }, { now: true })}
     onCreateExtended={() => void createHolderRiskAssessment()} /> : null;
   const roundSafetyPanel = safetyApplies ? <RoundSafetyPanel state={safetyState} check={roundSafetyOf(task.data)} risk={riskStep.roundRisk} busy={busy}
     workOrder={task.workOrderId ? { id: task.workOrderId, title: task.workOrder?.title || workOrderTitle } : null}
     disabled={task.status === "COMPLETED" || frozen || Boolean(levelBlock)} onChange={(check) => setTask((current) => ({ ...current, data: { ...current.data, roundSafety: check } }))} /> : null;
-  const riskStepPanel = riskApplies || safetyApplies ? <>{riskApplies ? holderRiskPanel ?? <RiskStepPanel state={riskStep.state} context={riskStep.context} check={riskCheckOf(task.data)} userName={userName} busy={busy} exceptionAllowed={riskStep.exceptionAllowed}
+  const riskStepPanel = riskApplies || safetyApplies ? <>{riskApplies ? holderRiskPanel ?? <RiskStepPanel state={riskStep.state} context={riskStep.context} check={riskCheckOf(task.data)} questions={riskStep.questions} userName={userName} busy={busy} exceptionAllowed={riskStep.exceptionAllowed}
     disabled={task.status === "COMPLETED" || frozen || Boolean(levelBlock)} onChange={(check) => { saveSoon.current = true; setTask((current) => ({ ...current, data: withRiskCheck(current.data, check) })); }}
     onCreateExtended={() => { if (taskNeedsWorkOrder(task)) announce("Skapa eller koppla arbetsordern först. Den utökade riskbedömningen görs i arbetsordern.", true); else void createRiskAssessment(); }} paged={nativeJob}
     workOrder={inOrder && task.workOrderId ? { id: task.workOrderId, title: task.workOrder?.title || workOrderTitle } : null} /> : null}

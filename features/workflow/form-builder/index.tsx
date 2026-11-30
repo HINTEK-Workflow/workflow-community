@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/features/kfid/confirm";
 import { cn } from "@/lib/utils";
 import { companyValuesHref } from "@/lib/workflow/company-values-view";
+import { RiskStepFormSetting } from "@/features/workflow/risk-step-form-setting";
 import { formatSwedish } from "@/lib/swedish-time";
 import { formDocumentSchema, formLeafBlocks, validateFormDocument, type FormLeafBlock, type FormSection } from "@/lib/workflow/form-document";
 import { PENDING_FORM_IMPORT_KEY } from "@/lib/workflow/form-import";
@@ -402,7 +403,8 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
       settings={{ report: document.report, moments: document.moments, task: document.task }} onSettings={(value, group) => draft.changeDocument((current) => ({ ...current, ...value }), group)}
       titleFields={formLeafBlocks(document).flatMap((block) => block.type === "field" && block.input === "text" ? [{ key: block.key, label: block.label }] : [])}
       limits={<LimitsEditor document={document} onChange={(patch) => draft.changeDocument((current) => ({ ...current, ...patch }), "limits")} />}
-      riskClass={<RiskClassSetting formId={originalId} category={snapshot.meta.category} />} valuesHref={originalId ? companyValuesHref(originalId) : undefined} /></div>
+      riskClass={<RiskClassSetting formId={originalId} category={snapshot.meta.category} />} valuesHref={originalId ? companyValuesHref(originalId) : undefined}
+      riskStep={originalId !== RISK_FORM_ID ? <RiskStepFormSetting family={originalId} /> : undefined} /></div>
 
     <DndContext sensors={sensors} collisionDetection={collisions} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}
       accessibility={{ announcements, screenReaderInstructions: { draggable: "Mellanslag lyfter och släpper. Piltangenter flyttar. Escape avbryter." } }}>

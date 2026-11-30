@@ -1,7 +1,7 @@
 import { QUOTE_STATUS_LABELS } from "@/lib/quotes/model";
 import { LEVEL_TEXTS } from "@/lib/self-inspection/levels";
 import { DETAIL_LEVEL_LABEL } from "@/lib/workflow/detail-level";
-import { RISK_QUESTIONS } from "@/lib/workflow/risk-step";
+import { DEFAULT_RISK_QUESTIONS } from "@/lib/workflow/risk-questions";
 import { STAFF_REGISTER_HELP } from "@/lib/workflow/staff-register";
 
 /**
@@ -18,7 +18,8 @@ import { STAFF_REGISTER_HELP } from "@/lib/workflow/staff-register";
  * version is written in the run's own log (AiRunEvent "tools_called", `knowledge`), so answers can be compared by version.
  */
 // 2026-11-21.1: the help search (search_help) for "hur gör jag" questions; Tidplan said shorter to stay under the size limit.
-export const WORKFLOW_KNOWLEDGE_VERSION = "2026-11-22.1";
+// 2026-11-30.1: Riskfrågor – the risk step asks some of the company's own questions; an answer that stops or requires an action.
+export const WORKFLOW_KNOWLEDGE_VERSION = "2026-11-30.1";
 
 const list = (items: readonly string[]) => items.join("; ");
 
@@ -28,7 +29,7 @@ export const WORKFLOW_KNOWLEDGE_PARTS = [
   "Projekt är valfritt och samlar arbetsordrar med kund, plats, tidsram (start och klart senast), budget och ansvarig. Ett arkiverat eller avslutat projekt låser sina jobb tills det återställs eller återöppnas.",
   "Arbetsordern styr: ett jobb är en arbetsorder, och en uppgift (ett protokoll eller en kontroll från ett formulär, eller en riskbedömning) görs i en arbetsorder och ärver dess kund och projekt. Ett utkast utan arbetsorder (Saknar arbetsorder) kopplas med Koppla till arbetsorder innan arbetet börjar. Tid rapporteras på en arbetsorder eller ett projekt (projekttid, till exempel möten), aldrig på en uppgift för sig. Riskbedömningen görs i arbetsordern. En driftrond (tidsreglerna) hålls av en arbetsorder med period som ger kund och plats; varje rondtillfälle registreras i den, efter en säkerhetsavstämning med tre frågor. En avvikelse i ett protokoll kan bli en uppföljande arbetsorder direkt från raden.",
   "Stegen: Beställning, Planering (valfri), Riskbedömning, Utförande, Signering, Färdigställd. Förloppslinjen och knappen Varför kan jag inte gå vidare? visar nästa steg. Status: Planerad, Pågår, Pausad, Behöver åtgärdas, Färdigställd, Utgått; Pågår och Pausad följer tidtagningen.",
-  `Riskbedömningssteget: arbetsordern har det före arbetet, och uppgifterna i den följer det. Förenklad som standard: personen svarar själv Ja, Nej eller Osäker på frågorna (${list(RISK_QUESTIONS.map((question) => question.short))}) och bekräftar. Ett Nej eller Osäker, eller ett eget val, kräver en utökad riskbedömning – ett eget jobb med faror och skyddsåtgärder – som ska färdigställas. Tills steget är klart spärras Starta tid och Färdigställ. Undantag: knappen Arbetet är redan utfört, med ett skäl.`,
+  `Riskbedömningssteget: arbetsordern har det före arbetet, och uppgifterna i den följer det. Förenklad som standard: personen svarar själv på några av företagets frågor (Riskfrågor; Workflows förslag frågar alltid ${list(DEFAULT_RISK_QUESTIONS.filter((question) => question.mandatory).map((question) => question.short))}) och bekräftar. Ett svar som stoppar arbetet eller kräver åtgärd, eller ett eget val, kräver en utökad riskbedömning – ett eget jobb med faror och skyddsåtgärder – som ska färdigställas. Tills steget är klart spärras Starta tid och Färdigställ. Undantag: knappen Arbetet är redan utfört, med ett skäl.`,
   "Färdigställ kräver att riskbedömningssteget är klart och att jobbets krav är uppfyllda: rubrik; för en arbetsorder beskrivet utfört arbete, namn på den som signerar och bekräftad signering; för ett protokoll formulärets obligatoriska fält och signaturer; för en riskbedömning minst en risk med fara, skyddsåtgärd och bedömning före och efter, och godkännande. Ett färdigställt jobb kan återöppnas. get_task ger det som saknas i job.completeBlockedBy och varför tiden inte kan startas i job.startTimeBlockedBy.",
   "Utgår: ett jobb som inte ska göras sätts till Utgår med en kort orsak i stället för att tas bort. Det blir skrivskyddat, räknas inte som öppet, förfallet eller kvar och kan återupptas med Återuppta.",
   `Krävd nivå: varje jobbtyp har en nivå 1–3 (företagets egen eller Workflows förslag) och varje person en nivå genom sina roller under Egenkontroll (${list(Object.values(LEVEL_TEXTS))}). Ingen kan tilldelas, starta, fylla i, signera eller färdigställa ett jobb över sin nivå; den som arbetar under handledning får en nivå över sin egen när ansvarig på jobbet har nivån. Visningsnivån är något annat – hur mycket sidan visar, vald för telefon, surfplatta och dator (${list(Object.values(DETAIL_LEVEL_LABEL))}).`,
@@ -43,4 +44,4 @@ export const WORKFLOW_KNOWLEDGE_PARTS = [
 export const WORKFLOW_KNOWLEDGE = WORKFLOW_KNOWLEDGE_PARTS.join(" ");
 
 /** The text's fingerprint for this version (tests/ai-knowledge-pack.test.ts): a change of the text without a new version fails. */
-export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "8c779b5fd6fa4d68";
+export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "5aba4f9f4ab4fd25";

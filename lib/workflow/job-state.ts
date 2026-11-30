@@ -1,7 +1,8 @@
 import { bookingPeriodLabel, taskBookingLine, upcomingTaskBookings } from "./bookings";
 import { storedJobFlow, type StoredJob } from "./job-flow";
 import { nextStepLine } from "./next-step";
-import { RISK_QUESTIONS, riskCheckOf, riskStepRefusal, type RiskQuestionId, type RiskStepState } from "./risk-step";
+import { askedRiskQuestions, riskCheckOf, riskStepRefusal, type RiskQuestionId, type RiskStepState } from "./risk-step";
+import { riskQuestionLabel, type RiskQuestion } from "./risk-questions";
 import { isTaskCancelled } from "./task-cancel";
 import { isLateTask } from "./late-tasks";
 import { workflowTaskCompletion } from "./task-model";
@@ -49,11 +50,13 @@ export type JobStateInput = {
   today?: string;
 };
 
-const shortOf = (ids: RiskQuestionId[]) => ids.map((id) => RISK_QUESTIONS.find((question) => question.id === id)?.short ?? id);
+/** The questions' names as they were asked in the check (Riskfrågor, 2026-11-30). */
+const shortOf = (ids: RiskQuestionId[], asked: readonly RiskQuestion[]) => ids.map((id) => { const question = asked.find((item) => item.id === id); return question ? riskQuestionLabel(question) : id; });
 
 function riskView(task: JobStateInput["task"], state: RiskStepState) {
   if (!state.applies) return { applies: false as const, text: "Jobbet har inget riskbedömningssteg (en riskbedömning, eller skapat innan steget fanns)." };
   const check = riskCheckOf(task.data);
+  const asked = askedRiskQuestions(check);
   const level = state.exception ? "Ej gjord" : state.extendedRequired || check?.level === "extended" || check?.extendedTaskId ? "Utökad" : "Förenklad";
   const text = !state.done ? `Inte klar. ${state.hint}`.trim()
     : state.via === "exception" ? `Ej gjord: arbetet redan utfört${check?.exception?.reason ? `. Skäl: ${check.exception.reason}` : ""}`
@@ -64,9 +67,9 @@ function riskView(task: JobStateInput["task"], state: RiskStepState) {
           : `Klar: förenklad, bekräftad${check?.confirmedBy ? ` av ${check.confirmedBy}` : ""}.`;
   return {
     applies: true as const, done: state.done, level, text,
-    ...(state.extendedRequired ? { extendedRequired: true, extendedReason: state.extendedReason === "answers" ? "Ett svar är Nej eller Osäker." : "Personen valde utökad." } : {}),
-    ...(state.riskAnswers.length ? { answersShowingRisk: shortOf(state.riskAnswers) } : {}),
-    ...(!state.done && state.unanswered.length && !state.extendedRequired ? { unanswered: shortOf(state.unanswered) } : {}),
+    ...(state.extendedRequired ? { extendedRequired: true, extendedReason: state.extendedReason === "answers" ? state.stops?.length ? "Ett svar stoppar arbetet." : "Ett svar kräver en åtgärd." : "Personen valde utökad." } : {}),
+    ...(state.riskAnswers.length ? { answersShowingRisk: shortOf(state.riskAnswers, asked) } : {}),
+    ...(!state.done && state.unanswered.length && !state.extendedRequired ? { unanswered: shortOf(state.unanswered, asked) } : {}),
   };
 }
 
