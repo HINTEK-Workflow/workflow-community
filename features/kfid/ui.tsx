@@ -729,12 +729,24 @@ export function Modal({
   nativeScreen,
   nativeBack,
   closeButton = true,
+  fullOnPhone = false,
+  wide = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
   children: React.ReactNode;
   className?: string;
+  /**
+   * The whole screen under 640 px, a box as usual above it (demons introduktion, 2026-11-29; motiverad variant): a film and
+   * a few choices that must be easy to read and tap on a phone, still a modal box with Esc and the focus kept inside.
+   */
+  fullOnPhone?: boolean;
+  /**
+   * 720 px wide instead of POPUP_MAX's 520 px (2026-11-30, the documented exception for demons introduktion with its film):
+   * only for a box that shows a film. Under 640 px fullOnPhone decides.
+   */
+  wide?: boolean;
   /** Level 1, a screen without an action of its own: the top bar's "‹ <nativeBack>" closes it, instead of the round × (M1, 2026-10-12). */
   nativeBack?: string;
   /** "form" is the popup box of plan 1Q (about 520 px, buttons fixed at the foot; callers choose it through FormPage/DialogPage, which follow the display), "compact" is always a small dialog, "view" a screen at level 1. */
@@ -836,7 +848,7 @@ export function Modal({
     <Dialog.Root open={open} modal={!native} onOpenChange={(next) => { if (next) onOpenChange(true); else if (guarded) void requestClose(); else onOpenChange(false); }}>
       <Dialog.Portal>
         <Dialog.Overlay data-dialog-overlay="" className={cn("fixed inset-0 z-40 bg-slate-950/30", native && "workspace-view-overlay")} />
-        <Dialog.Content style={native ? nativeViewStyle(area) : dialogViewportStyle(area, place, false, !nativeLook)} data-modal={mode} data-modal-size={size === "form" ? "form" : undefined} data-native-view={native || undefined}
+        <Dialog.Content style={native ? nativeViewStyle(area) : dialogViewportStyle(area, place, false, !nativeLook)} data-modal={mode} data-modal-size={size === "form" ? "form" : undefined} data-native-view={native || undefined} data-full-on-phone={fullOnPhone || undefined} data-modal-wide={wide || undefined}
           onInteractOutside={(event) => {
             // Only a click on the dimmed page closes a dialog (2026-11-01): what lies above it – the workspace's toast
             // (Ångra after a removed row, 2026-10-11), a password manager's list and the focus it takes – never does.

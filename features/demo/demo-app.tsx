@@ -22,6 +22,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { DEMO_PAGE_HREF } from "@/lib/demo";
 import { installDemoMachineHub } from "./machine/hub";
 import { DemoPage } from "./demo-page";
+import { closeDemoIntro, DemoIntro, type DemoIntroChoice } from "./demo-intro";
 import { useTaskNotificationFeed } from "@/features/workflow/task-notifications";
 import { effectiveWorkProfile, readWorkProfile } from "@/lib/workflow/work-profile";
 
@@ -180,6 +181,19 @@ export function DemoApp({ view, unavailable = false, report = false, customerId,
     setTourStep(0);
     router.push(tour[0].href);
   };
+  // Demons introduktion (2026-11-29): valet öppnar demon i vald roll på Översikt, med rundturen om besökaren ville ha guidning.
+  // Hoppa över öppnar Översikt som företagsadministratören (standardrollen).
+  const chooseIntro = ({ guide, userId: chosen }: DemoIntroChoice) => {
+    if (chosen !== userId) switchUser(chosen);
+    closeDemoIntro();
+    if (guide) startTour();
+    else router.push("/?view=stats");
+  };
+  const skipIntro = () => {
+    if (userId !== DEMO_ADMIN_ID) setDemoUser(DEMO_ADMIN_ID);
+    closeDemoIntro();
+    router.push("/?view=stats");
+  };
   const go = (step: TourStep) => {
     if (step.asAdmin && !admin) setDemoUser(DEMO_ADMIN_ID);
     router.push(step.href);
@@ -188,7 +202,7 @@ export function DemoApp({ view, unavailable = false, report = false, customerId,
     <WorkspaceActionsProvider>
       <AppShell user={shellUser} view={view} branding={{ companyName: DEMO_COMPANY, isHintek: false, logoUrl: null }} demo={{ onExit: exitDemo }}>
         {/* At level 1 a page made for a larger screen says it is in display level 2 first, as in Workflow. */}
-        {view === "demo" ? <><DemoBellFeed resetKey={userId} /><DemoPage userId={userId} touring={tourStep !== null} onUser={switchUser} onTour={startTour} onExit={exitDemo} /></>
+        {view === "demo" ? <><DemoBellFeed resetKey={userId} /><DemoPage userId={userId} touring={tourStep !== null} onUser={switchUser} onTour={startTour} onExit={exitDemo} /><DemoIntro onChoose={chooseIntro} onSkip={skipIntro} /></>
           : unavailable && !nativeHidesView(native, content, view, searchParams) ? <NotInDemo view={view} />
           : (view === "administration" || view === "operator_accounts" || view === "company" || view === "company_features") && !admin
           ? <Panel title="Bara för företagsadministratören"><p className="text-sm text-muted-foreground">Byt till Elna under <Link href={DEMO_PAGE_HREF} className="underline underline-offset-2">Demo</Link> för att se företagssidan.</p></Panel>

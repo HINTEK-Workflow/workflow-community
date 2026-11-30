@@ -50,12 +50,13 @@ export function PostVideoField({ post, disabled, onSaved }: { post: PostView; di
   const remove = () => void run(async () => (await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "video-remove", id: post.id }) })).post);
 
   const video = post.video;
-  return <div className="field-stack" data-testid="post-video">
+  // One column that never grows past the card: a long film name in the list must not widen the card over the preview (2026-11-29).
+  return <div className="field-stack grid-cols-[minmax(0,1fr)]" data-testid="post-video">
     <p className="text-xs text-muted-foreground" data-testid="post-video-state">{video
       ? `${video.source === "film" ? "Från Filmer" : "Uppladdad"}: ${video.name}. ${videoSummary(video.meta, video.size)}.`
       : "Ingen film. Inlägget visar bilden. Välj en film om inlägget ska bli en reel på Instagram och Facebook och en video på LinkedIn."}</p>
     <div className="flex flex-wrap items-center gap-2">
-      {films.length ? <select className="form-select h-9 w-auto max-w-full" value="" disabled={disabled || busy} aria-label="Välj bland Filmer" onChange={(event) => choose(event.target.value)} data-testid="post-video-film">
+      {films.length ? <select className="form-select h-9 w-full min-w-0 max-w-full" value="" disabled={disabled || busy} aria-label="Välj bland Filmer" onChange={(event) => choose(event.target.value)} data-testid="post-video-film">
         <option value="">Välj bland Filmer…</option>
         {films.map((film) => <option key={film.id} value={film.id}>{film.title}</option>)}
       </select> : null}

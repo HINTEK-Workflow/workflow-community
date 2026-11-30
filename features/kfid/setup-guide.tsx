@@ -26,6 +26,18 @@ import { api, action } from "./api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
 
+/**
+ * The box's words (2026-11-29): the privacy policy is information one has read, not an agreement one accepts, so it
+ * says "tagit del av"; the terms and the DPA are agreements and say "godkänner".
+ */
+export function legalAgreeText(types: readonly string[]): string {
+  const agreements = types.filter((type) => type !== "PRIVACY").length;
+  const privacy = types.includes("PRIVACY");
+  const accept = agreements ? `godkänner ${agreements > 1 ? "avtalen" : "avtalet"}` : "";
+  if (!privacy) return `Jag har läst och ${accept} ovan.`;
+  return agreements ? `Jag har läst och ${accept} ovan, och har tagit del av integritetspolicyn.` : "Jag har läst och tagit del av integritetspolicyn ovan.";
+}
+
 type LegalDocument = { id: string; type: string; title: string; version: string; content: string; contentHash: string; validFrom: string | null; acceptedAt: string | null; canAccept: boolean; acceptHelp: string | null; required: boolean };
 type Done = (outcome: SetupOutcome) => Promise<void>;
 
@@ -191,7 +203,7 @@ function LegalStep({ step, outcome, notify, onDone, last }: { step: SetupStep; o
       </ul>
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 text-sm" data-testid="setup-legal-agree">
         <Checkbox className="mt-0.5" checked={agreed} onCheckedChange={(value) => setAgreed(value === true)} />
-        <span>Jag har läst och godkänner {pending.length > 1 ? "avtalen" : "avtalet"} ovan.</span>
+        <span>{legalAgreeText(pending.map((item) => item.type))}</span>
       </label>
       <Note>Godkännandet sparas mot exakt den version du ser. Avtalen finns kvar under Inställningar.</Note>
       {blocked.length ? <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{blocked.map((item) => item.acceptHelp || `${item.title} godkänns av företagets administratör.`).join(" ")}</p> : null}

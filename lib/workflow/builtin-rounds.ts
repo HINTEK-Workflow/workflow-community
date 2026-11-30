@@ -239,6 +239,69 @@ const pumpStation = (() => {
   ], b.limits, { limitObjectKey: "pump", report: { title: "Tillsyn pumpstation", code: "", taskFacts: true } });
 })();
 
+// ---------------------------------------------------------------------------------------------------------------
+// Daglig tillsyn – truck (2026-11-29: a customer's daily truck check, a QR label on each truck)
+// ---------------------------------------------------------------------------------------------------------------
+/**
+ * The driver's check before the truck is used for the day. What the work environment rules ask for is in it: the
+ * driver's personal written permit and the documented check with an assessment of what has to be done (the
+ * permit Nej and Trucken är säker Nej are deviations). The rest are general points in our own words; the company
+ * adds or removes points from the truck's manual and its own risk assessment in Skapa formulär (2026-11-29: "viktigt är att
+ * det går ändra och anpassa fall till fall"). The power choice shows only the points for that kind of truck.
+ */
+const truckDaily = (() => {
+  const b = builder("tr");
+  const POWER = ["El/batteri", "Gasol", "Diesel/bensin"];
+  const power = (value: string) => ({ showIf: { key: "drivning", op: "eq", value } });
+  return build([
+    b.section("Truck och förare", [
+      b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
+      b.field("truck", "Truck", "text", { required: true, prefill: "facility" }),
+      b.field("drivning", "Drivning", "choice", { options: POWER, defaultValue: "El/batteri", required: true }),
+      b.field("forare", "Förare", "text", { required: true, prefill: "user" }),
+      b.field("tillstand", "Jag har ett giltigt skriftligt tillstånd att köra den här trucktypen", "yesno", { required: true, deviationOn: "NO", allowNotApplicable: false, width: "two_thirds" }),
+      b.count("drifttimmar", "Drifttimräknare", "h"),
+      b.field("senaste_kontroll", "Senaste återkommande kontroll", "date", { help: "Datumet på kontrollmärkningen eller i underhållsjournalen." }),
+      b.note("Anpassa till er truck", "Kontrollpunkterna är allmänna. Lägg till eller ta bort punkter i Skapa formulär så att de stämmer med truckens bruksanvisning och er riskbedömning.", "folded"),
+    ], { newPage: false }),
+    b.section("Runt trucken", [
+      b.checks("runt", "Runt trucken", [
+        "Inga synliga skador på chassi, skydd och förarskydd", "Inget läckage under trucken", "Hjul och däck är hela",
+        "Gafflar och gaffelbord utan sprickor eller böjar", "Mast, kedjor och slangar utan synliga skador", "Märkning och lastdiagram går att läsa",
+      ]),
+    ]),
+    b.section("Förarplats och funktion", [
+      b.checks("funktion", "Förarplats och funktion", [
+        "Säte och bälte eller annat förarskydd fungerar", "Färdbroms och parkeringsbroms fungerar", "Styrningen fungerar",
+        "Signalhorn, lampor och varningsljus fungerar", "Lyft, sänk och lutning går jämnt", "Speglar och eventuell kamera är hela och rena",
+        "Nödstopp fungerar",
+      ]),
+    ]),
+    b.section("Batteri och laddning", [
+      b.count("laddniva", "Laddnivå", "%"),
+      b.checks("batteri", "Batteri och laddning", ["Batteri, kablar och kontakter är hela", "Batterilocket är stängt", "Laddaren och laddplatsen är i ordning"]),
+    ], power("El/batteri")),
+    b.section("Gasol", [
+      b.count("gasolniva", "Gasolnivå", "%"),
+      b.checks("gasol", "Gasol", ["Flaskan sitter fast och är rätt ansluten", "Slangar och kopplingar är hela, ingen gaslukt"]),
+    ], power("Gasol")),
+    b.section("Bränsle och motor", [
+      b.count("bransleniva", "Bränslenivå", "%"),
+      b.checks("motor", "Bränsle och motor", ["Olja och kylvätska på rätt nivå", "Inga onormala avgaser eller ljud"]),
+    ], power("Diesel/bensin")),
+    b.section("Bedömning", [
+      b.field("saker", "Trucken är säker att använda", "yesno", { required: true, deviationOn: "NO", allowNotApplicable: false, width: "two_thirds" }),
+      // Shown only when the truck is judged unsafe.
+      { ...b.note("Ställ av trucken", "Använd inte trucken. Ta ur nyckeln, märk trucken som avställd och säg till den ansvariga. Registrera bristen nedan och skapa en arbetsorder.", "notice"), ...when("saker", "NO") },
+    ]),
+    b.section("Avvikelser och signering", [
+      b.deviations("Brister", ["Observera", "Åtgärdas", "Akut"], ["Åtgärdas", "Akut"]),
+      { id: "tr-summary", type: "summary", label: "Sammanfattning / avvikelser" },
+      b.signature("sign", "Tillsynen utförd av", { role: "performer" }),
+    ]),
+  ], b.limits, { report: { title: "Daglig tillsyn – truck", code: "", taskFacts: true } });
+})();
+
 export const ROUND_FORMS: BuiltinForm[] = [
   { id: "hintek-skyddsrond", document: safetyRound, meta: formMetaSchema.parse({
     name: "Skyddsrond", icon: "shield-check", color: "amber", category: "SAFETY",
@@ -256,5 +319,9 @@ export const ROUND_FORMS: BuiltinForm[] = [
   { id: "hintek-pumpstation", document: pumpStation, meta: formMetaSchema.parse({
     name: "Tillsyn – pumpstation", icon: "wrench", color: "blue", category: "ROUNDS",
     description: "Tillsyn av pumpstation: pump, nivåer, larm, bräddning och säker nedstigning.",
+  }) },
+  { id: "hintek-truck-daglig", document: truckDaily, meta: formMetaSchema.parse({
+    name: "Daglig tillsyn – truck", icon: "clipboard-check", color: "amber", category: "ROUNDS",
+    description: "Förarens kontroll före dagens körning: tillstånd, skador, funktion, drivning och om trucken är säker.",
   }) },
 ];

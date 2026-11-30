@@ -1171,6 +1171,23 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   position: sticky; bottom: 0; z-index: 2; margin-top: 1.25rem; padding-top: .75rem;
   border-top: 1px solid var(--border); background: var(--card);
 }
+/* Bred filmruta (Modal wide, 2026-11-30): demons introduktion får vara 720 px bred från 640 px, ett dokumenterat undantag
+   från popuptaket på 520 px (POPUP_MAX) så att filmen syns ordentligt. Hela rutan är lika bred i alla steg, så att den inte hoppar. */
+@media (min-width: 640px) {
+  .workspace-modal[data-modal-wide]:not([data-native-view]) { width: min(calc(100% - 2rem), 45rem); max-width: 45rem; }
+}
+/* Hela skärmen på telefon (Modal fullOnPhone, demons introduktion 2026-11-29; motiverad variant): under 640 px fyller rutan
+   skärmen och respekterar telefonens kanter; den är fortfarande en modal ruta med Esc och fokus kvar inne. Över 640 px en vanlig ruta. */
+@media (max-width: 639px) {
+  .workspace-modal[data-full-on-phone]:not([data-native-view]) {
+    top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none; height: 100dvh; max-height: 100dvh !important;
+    margin: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; --tw-translate-x: 0; --tw-translate-y: 0;
+    padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  }
+  .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-close { top: 0; right: 0; }
+  .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-content { min-height: 100%; display: flex; flex-direction: column; }
+  .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-content > * { flex: 1; }
+}
 .workspace-view-overlay { background: color-mix(in srgb, var(--foreground) 12%, transparent); backdrop-filter: none; }
 /*
  * Nivå 1 på mobil (2026-10-10): a dialog with fields opens as a screen of its own, like the phone's apps – the
@@ -1371,6 +1388,9 @@ html:not([data-native]) .page-header-title { min-height: var(--control-h); }
 
 /* Kakor (2026-10-03): the notice sits above the phone menu bar and the safe area. */
 .cookie-notice { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+/* The notice can be answered also while a dialog is open over the page (demons introduktion, 2026-11-29): a modal dialog makes the
+   rest of the page inert to the pointer, and the notice stands above it. */
+:is(.cookie-notice, .cookie-notice-slim) { pointer-events: auto; }
 /*
  * The round cookie button in the corner of the public pages (2026-11-11): the same button as on the public website, value for
  * value (docs/regler/samtycke.md) – 48 px circle, 24 px cookie icon, bottom left inside the safe area, quiet card colours,

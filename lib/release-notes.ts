@@ -27,6 +27,20 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.94.0",
+    date: "2026-11-30",
+    summary: "En färdig mall för daglig tillsyn av truckar, och en demo som börjar med en kort film.",
+    items: [
+      "Bland driftronderna finns nu mallen Daglig tillsyn – truck. Föraren bekräftar sitt tillstånd, går igenom trucken och svarar på om den är säker att använda. Svarar föraren Nej, visas en uppmaning att ställa av trucken, och bristen kan bli en arbetsorder. Punkterna går att anpassa under Skapa formulär.",
+      "Demon börjar med en kort film som visar hur Workflow fungerar. Sedan väljer du om du vill ha guidning, och vilken roll du vill prova.",
+      "I listor med status, till exempel under Inlägg, står datumen nu i en rak linje under varandra.",
+    ],
+    highlights: [
+      "Mall för daglig tillsyn av truckar",
+      "Demon börjar med en kort film",
+    ],
+  },
+  {
     version: "0.93.0",
     date: "2026-11-29",
     summary: "Ta bort många inlägg på en gång, och lägg en film i ett inlägg.",

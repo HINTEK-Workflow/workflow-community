@@ -34,7 +34,7 @@ import { IconButton } from "@/components/ui/icon-button";
 
 type PublishedForm = { risk?: FormCardData["risk"]; onRiskClass?: () => void; id: string; version: number; name: string; description: string; color: string; icon: string; category: string; allowStandalone: boolean; allowInProject: boolean; publisher?: string; own?: boolean; baseId?: string | null; area?: string; origin?: "original" | "companyVersion"; hintek?: boolean; source?: string; author?: string; /** How many limits the form declares. */ limits?: number };
 // Workflow's built-in inspection types first, in the order an electrician meets them (2026-09-26).
-const BUILTIN_ORDER = ["hintek-kontroll-fore-idrifttagning", "hintek-termografering", "hintek-fortlopande-kontroll", "hintek-isolationsmatning-ebr", "hintek-foljelinematning-ebr", "hintek-driftrond-vattenkraft", "hintek-reservkraft", "hintek-pumpstation", "hintek-riskbedomning", "hintek-skyddsrond"];
+const BUILTIN_ORDER = ["hintek-kontroll-fore-idrifttagning", "hintek-termografering", "hintek-fortlopande-kontroll", "hintek-isolationsmatning-ebr", "hintek-foljelinematning-ebr", "hintek-driftrond-vattenkraft", "hintek-reservkraft", "hintek-pumpstation", "hintek-truck-daglig", "hintek-riskbedomning", "hintek-skyddsrond"];
 /** Search and category filter appear once the library has more cards than fit at a glance (2026-09-28). */
 const SEARCH_FROM = 7;
 const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");

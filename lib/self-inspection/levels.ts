@@ -56,7 +56,7 @@ const PROPOSAL_BY_CATEGORY: Record<string, RiskClass> = { ELECTRICAL: 2, POWER: 
 const PROPOSAL_BY_FORM: Record<string, RiskClass> = {
   "hintek-kontroll-fore-idrifttagning": 2, "hintek-planering-kravbestamning": 2, [RISK_FORM_ID]: 2, "hintek-fortlopande-kontroll": 2, "hintek-termografering": 2,
   "hintek-isolationsmatning-ebr": 3, "hintek-foljelinematning-ebr": 3,
-  "hintek-driftrond-vattenkraft": 1, "hintek-reservkraft": 1, "hintek-pumpstation": 1, "hintek-skyddsrond": 1,
+  "hintek-driftrond-vattenkraft": 1, "hintek-reservkraft": 1, "hintek-pumpstation": 1, "hintek-truck-daglig": 1, "hintek-skyddsrond": 1,
 };
 export function proposedRiskClass(subject: RiskSubject): RiskClass {
   if (subject.kind === "WORK_ORDER") return 1;

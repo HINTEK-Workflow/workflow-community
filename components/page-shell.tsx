@@ -409,6 +409,10 @@ export function SplitPaneNav({ label, area, items, selection }: { label: string;
   selection?: SplitPaneSelection }) {
   const ids = selection ? items.flatMap((item) => (item.selectId ? [item.selectId] : [])) : [];
   const state = selection ? selectionState(selection.selected, ids) : "none";
+  // Every pill as wide as the list's longest (2026-11-29): Utkast and Publicerat end at the same place, so the dates beside
+  // them stand in one straight line.
+  const pillChars = Math.max(0, ...items.map((item) => (item.status === undefined ? 0 : (item.status?.label ?? "Hämtar…").length)));
+  const pillWidth = pillChars ? { minWidth: `calc(${pillChars}ch + 1rem)` } : undefined;
   return <nav aria-label={label} className="rounded-lg border bg-card" data-testid="split-pane-nav" onKeyDown={selection ? (event) => { if (event.key === "Escape" && selection.selected.length) selection.onChange([]); } : undefined}>
     {selection && ids.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5" role="group" aria-label="Markera" data-testid="split-pane-select">
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
@@ -429,7 +433,7 @@ export function SplitPaneNav({ label, area, items, selection }: { label: string;
             <span className={cn("block truncate text-sm", item.current ? "font-semibold" : "font-medium")}>{item.title}</span>
             {item.description ? <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="split-pane-description">{item.description}</span> : null}
             {item.status !== undefined ? <span className="mt-1 flex min-w-0 items-center gap-2 text-xs" data-testid="split-pane-status">
-              <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(item.status?.tone ?? "neutral"))}>{item.status?.label ?? "Hämtar…"}</span>
+              <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(item.status?.tone ?? "neutral"))} style={pillWidth}>{item.status?.label ?? "Hämtar…"}</span>
               {item.status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={item.status.detail}>{item.status.detail}</span> : null}
             </span> : null}
           </span>
