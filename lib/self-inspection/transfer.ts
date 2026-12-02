@@ -160,7 +160,7 @@ export async function importSelfInspection(tx: Prisma.TransactionClient, input: 
   if (newInstruments.length) await db.instrument.createMany({ data: newInstruments.map((item) => ({ organizationId, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt,
     nextCalibrationAt: item.nextCalibrationAt, note: item.note, isActive: item.active })) });
   // The company's risk classes: only the task types Cloud has no class for, and only types Cloud knows.
-  const classes = Object.entries(doc.riskClasses ?? {}).filter(([key, value]) => isRiskClassKey(key) && Number.isInteger(value) && value >= 1 && value <= 3);
+  const classes = Object.entries(doc.riskClasses ?? {}).filter(([key, value]) => isRiskClassKey(key) && Number.isInteger(value) && value >= 0 && value <= 3);
   if (classes.length) {
     const have = new Set((await db.taskRiskClass.findMany({ where: { organizationId, key: { in: classes.map(([key]) => key) } }, select: { key: true } })).map((item) => item.key));
     for (const [key, riskClass] of classes) {

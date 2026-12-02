@@ -1,17 +1,18 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, Clock, Globe, Repeat, Send, Trash2, X } from "lucide-react";
+import { CalendarClock, Check, Clock, Globe, Layers, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { DialogActions, Modal, Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
+import { selectionState, toggleAllOnPage, toggleOne } from "@/lib/kfid/bulk-selection";
 import { ACTIVE_STATUSES, CHANNEL_LABEL, channelText, SCHEDULE_STATUS_LABEL, scheduleSubject, type ScheduledView, type ScheduleKind } from "@/lib/schedule/labels";
-import { COMMON_TIMES, dayHeading, DEFAULT_RHYTHM, groupByDay, rhythmProblem, rhythmText, type Rhythm } from "@/lib/schedule/rhythm";
-import { WEEKDAY_SHORT } from "@/lib/schedule/series";
+import { dayHeading, DEFAULT_RHYTHM, groupByDay, type Rhythm } from "@/lib/schedule/rhythm";
+import type { GroupView } from "@/lib/schedule/groups-server";
 import { formatSwedish, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
@@ -23,32 +24,38 @@ import { ScheduleDialog, type SchedulePlan } from "./schedule-dialog";
  * open page's). Every action is the server's to allow; the buttons only ask.
  *
  * 2026-11-12: grouped by day (Idag, Imorgon, Onsdag 19 november), each row with the time, the channels as small marks, the title
- * and the status; on Inlägg the company's rhythm (Återkommande) stands in the card's header with Ändra rytm.
+ * and the status.
+ *
+ * Grupper (2026-12-01): on Inlägg the panel holds the groups first (`children`, features/schedule/post-groups.tsx), each with
+ * its own Inställningar, and the list gets a box per row with Avbryt markerade (`selectable`); a post of a group names its group.
+ * The header's rhythm button is gone – each group has its own rhythm.
  */
 const WHEN = { dateStyle: "medium", timeStyle: "short" } as const;
 const CLOCK = { hour: "2-digit", minute: "2-digit" } as const;
 const postHref = (id: string) => `/?view=company_posts&post=${encodeURIComponent(id)}`;
 const videoHref = (id: string) => `/?view=company_videos&video=${encodeURIComponent(id)}`;
-const seriesHref = (id: string) => `/?view=company_posts&series=${encodeURIComponent(id)}`;
 
 export function useScheduled(filter: { kind?: ScheduleKind; targetId?: string } = {}) {
   const [items, setItems] = useState<ScheduledView[] | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm>(DEFAULT_RHYTHM);
+  // Grupper (2026-12-01): the company's groups come with Inlägg's whole list.
+  const [groups, setGroups] = useState<GroupView[] | null>(null);
   const [error, setError] = useState("");
   const query = new URLSearchParams({ ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { target: filter.targetId } : {}) }).toString();
   const load = useCallback(async () => {
     try {
-      const answer = await api<{ items: ScheduledView[]; rhythm?: Rhythm }>(`/api/schedule${query ? `?${query}` : ""}`, { cache: "no-store" });
-      setItems(answer.items); if (answer.rhythm) setRhythm(answer.rhythm); setError("");
-    } catch (cause) { setError((cause as Error).message); setItems((current) => current ?? []); }
+      const answer = await api<{ items: ScheduledView[]; rhythm?: Rhythm; groups?: GroupView[] }>(`/api/schedule${query ? `?${query}` : ""}`, { cache: "no-store" });
+      setItems(answer.items); if (answer.rhythm) setRhythm(answer.rhythm); setGroups(answer.groups ?? []); setError("");
+    } catch (cause) { setError((cause as Error).message); setItems((current) => current ?? []); setGroups((current) => current ?? []); }
   }, [query]);
   useLoadEffect(load);
-  return { items, rhythm, setRhythm, error, reload: load, setItems };
+  return { items, rhythm, groups, error, reload: load, setItems };
 }
 
 /** The rhythm and the times other posts have (all but `except`'s own), for the dialog's suggestion. */
-export function postPlan(items: ScheduledView[] | null, rhythm: Rhythm, except?: string | null): SchedulePlan {
-  return { rhythm, taken: (items ?? []).filter((item) => item.kind === "post" && item.targetId !== except && (ACTIVE_STATUSES as readonly string[]).includes(item.status)).map((item) => item.runAt) };
+export function postPlan(items: ScheduledView[] | null, rhythm: Rhythm, except?: string | readonly string[] | null): SchedulePlan {
+  const skip = new Set(typeof except === "string" ? [except] : except ?? []);
+  return { rhythm, taken: (items ?? []).filter((item) => item.kind === "post" && !skip.has(item.targetId) && (ACTIVE_STATUSES as readonly string[]).includes(item.status)).map((item) => item.runAt) };
 }
 
 const CHANNEL_MARK: Record<string, string> = { facebook: "f", instagram: "IG", facebook_story: "f·s", instagram_story: "IG·s", linkedin: "in", youtube: "YT" };
@@ -62,21 +69,34 @@ export function ChannelMarks({ channels, className }: { channels: readonly strin
   </span>;
 }
 
-export function ScheduledPanel({ items, error, onChanged, filter, rhythm, onRhythmChanged, title = "Schemalagt", empty = "Inget är schemalagt.", testId = "scheduled" }: {
+/** Whether an item can be cancelled (Avbryt, Avbryt markerade). */
+const cancellable = (item: ScheduledView) => item.status === "scheduled" || item.status === "needs_approval";
+
+export function ScheduledPanel({ items, error, onChanged, filter, rhythm, title = "Schemalagt", empty = "Inget är schemalagt.", testId = "scheduled", selectable = false, groupNames, actions, children }: {
   items: ScheduledView[] | null; error?: string; onChanged: () => void | Promise<void>;
   /** Only this target's items (the list from the server is the company's). */
   filter?: { kind?: ScheduleKind; targetId?: string };
-  /** Inlägg: the company's rhythm, shown in the header with Ändra rytm, and used by Ändra tid's suggestion. */
-  rhythm?: Rhythm; onRhythmChanged?: (rhythm: Rhythm) => void;
+  /** Inlägg: the company's rhythm, used by Ändra tid's suggestion. */
+  rhythm?: Rhythm;
   title?: string; empty?: string; testId?: string;
+  /** Inlägg (2026-12-01): a box per row that can be cancelled, Markera alla and Avbryt markerade. */
+  selectable?: boolean;
+  /** The groups' names by id: a post of a group names it. */
+  groupNames?: Readonly<Record<string, string>>;
+  /** Buttons in the panel's header (Inlägg: Rader | Kort for the groups). */
+  actions?: ReactNode;
+  /** What stands above the list (Inlägg: the groups). */
+  children?: ReactNode;
 }) {
   const [confirm, confirmElement] = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [moving, setMoving] = useState<ScheduledView | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
-  const [editingRhythm, setEditingRhythm] = useState(false);
+  const [marked, setMarked] = useState<string[]>([]);
   const shown = (items ?? []).filter((item) => (!filter?.kind || item.kind === filter.kind) && (!filter?.targetId || item.targetId === filter.targetId));
+  const markable = selectable ? shown.filter(cancellable).map((item) => item.id) : [];
+  const markedNow = marked.filter((id) => markable.includes(id));
   const act = async (item: ScheduledView, body: Record<string, unknown>, done: string) => {
     setBusy(item.id); setMessage(null);
     try {
@@ -90,6 +110,18 @@ export function ScheduledPanel({ items, error, onChanged, filter, rhythm, onRhyt
   const cancel = async (item: ScheduledView) => {
     if (await confirm({ title: "Avbryta?", message: `${what(item)} publiceras inte ${formatSwedish(item.runAt, WHEN)}. ${item.kind === "website" ? "Sidan ändras inte." : "Utkastet finns kvar."}`, confirmLabel: "Avbryt publiceringen", cancelLabel: "Behåll", tone: "danger" }))
       await act(item, { action: "cancel" }, "Publiceringen är avbruten.");
+  };
+  // Avbryt markerade (2026-12-01): the marked items are cancelled; the posts stay as drafts.
+  const cancelMarked = async () => {
+    if (!markedNow.length) return;
+    if (!(await confirm({ title: `Avbryta ${markedNow.length} ${markedNow.length === 1 ? "publicering" : "publiceringar"}?`, message: "De publiceras inte. Inläggen finns kvar som utkast.", confirmLabel: "Avbryt markerade", cancelLabel: "Behåll", tone: "danger" }))) return;
+    setBusy("marked"); setMessage(null);
+    try {
+      const answer = await api<{ cancelled: number; skipped: number }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "cancel-many", ids: markedNow }) });
+      setMessage({ text: `${answer.cancelled} ${answer.cancelled === 1 ? "publicering avbröts" : "publiceringar avbröts"}.${answer.skipped ? ` ${answer.skipped} kunde inte avbrytas (publiceras just nu eller är redan klara).` : ""}` });
+      setMarked([]);
+      await onChanged();
+    } catch (cause) { setMessage({ text: (cause as Error).message, error: true }); } finally { setBusy(null); }
   };
   const now = async (item: ScheduledView) => {
     if (await confirm({ title: "Publicera nu?", message: `${what(item)} publiceras direkt${item.channels.length ? ` (${channelText(item.channels)})` : ""} och syns för alla.`, confirmLabel: "Publicera nu",
@@ -120,32 +152,42 @@ export function ScheduledPanel({ items, error, onChanged, filter, rhythm, onRhyt
     try { await api("/api/schedule", { method: "POST", body: JSON.stringify({ action: "reschedule", id: moving.id, at }) }); setMoving(null); setMessage({ text: "Tiden är ändrad." }); await onChanged(); }
     catch (cause) { setMoveError((cause as Error).message); } finally { setBusy(null); }
   };
-  const groups = groupByDay(shown, (item) => item.publishedAt ?? item.runAt);
+  const days = groupByDay(shown, (item) => item.publishedAt ?? item.runAt);
   const today = new Date();
+  const allState = selectionState(markedNow, markable);
 
-  return <Panel icon={CalendarClock} title={title} count={items ? shown.filter((item) => (ACTIVE_STATUSES as readonly string[]).includes(item.status)).length : undefined}
-    description={rhythm ? `Återkommande: ${rhythmText(rhythm)}. Nya tider föreslås i den rytmen.` : undefined}
-    actions={rhythm && onRhythmChanged ? <Button type="button" variant="outline" size="sm" onClick={() => setEditingRhythm(true)} data-testid={`${testId}-rhythm`}><Repeat />Ändra rytm</Button> : undefined}>
+  return <Panel icon={CalendarClock} title={title} count={items ? shown.filter((item) => (ACTIVE_STATUSES as readonly string[]).includes(item.status)).length : undefined} actions={actions}>
     {confirmElement}
-    {rhythm && onRhythmChanged ? <RhythmDialog open={editingRhythm} rhythm={rhythm} onClose={() => setEditingRhythm(false)} onSaved={(next) => { onRhythmChanged(next); setEditingRhythm(false); setMessage({ text: `Rytmen är ${rhythmText(next)}.` }); }} /> : null}
     <ScheduleDialog open={Boolean(moving)} title="Ändra tid" text={moving ? `${what(moving)} ${moving.title ? `"${moving.title}" ` : ""}publiceras vid den nya tiden.` : ""} initial={moving ? toSwedishDateTimeInput(moving.runAt) : null}
       plan={moving?.kind === "post" && rhythm ? postPlan(items, rhythm, moving.targetId) : null}
       confirmLabel="Spara tiden" busy={Boolean(busy)} error={moveError} onCancel={() => { setMoving(null); setMoveError(null); }} onConfirm={(at) => void move(at)} testId="scheduled-move" />
     <div className="space-y-3" data-testid={testId}>
+      {children}
       {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid={`${testId}-message`}>{message.text}</p> : null}
       {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-      {!items ? <RowsSkeleton rows={2} label="Hämtar det schemalagda…" /> :!shown.length ? <p className="text-sm text-muted-foreground" data-testid={`${testId}-empty`}>{empty}</p>
-        : groups.map((group) => <section key={group.day} aria-label={dayHeading(group.at, today)} data-testid={`${testId}-day-${group.day}`}>
-          <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{dayHeading(group.at, today)}</h3>
-          <ul className="divide-y rounded-lg border">{group.items.map((item) => {
+      {selectable && markable.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5" role="group" aria-label="Markera" data-testid={`${testId}-select`}>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+          <Checkbox checked={allState === "all" ? true : allState === "some" ? "indeterminate" : false} onCheckedChange={(value) => setMarked(toggleAllOnPage(markedNow, markable, value === true || allState === "none"))} data-testid={`${testId}-select-all`} />
+          Markera alla
+        </label>
+        {markedNow.length ? <Button type="button" variant="destructive" size="sm" className="ml-auto max-sm:min-h-11" disabled={Boolean(busy)} onClick={() => void cancelMarked()} data-testid={`${testId}-cancel-marked`}><X />Avbryt markerade ({markedNow.length})</Button> : null}
+      </div> : null}
+      {!items ? <RowsSkeleton rows={2} label="Hämtar det schemalagda…" /> : !shown.length ? <p className="text-sm text-muted-foreground" data-testid={`${testId}-empty`}>{empty}</p>
+        : days.map((day) => <section key={day.day} aria-label={dayHeading(day.at, today)} data-testid={`${testId}-day-${day.day}`}>
+          <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">{dayHeading(day.at, today)}</h3>
+          <ul className="divide-y rounded-lg border">{day.items.map((item) => {
             const status = SCHEDULE_STATUS_LABEL[item.status] ?? SCHEDULE_STATUS_LABEL.scheduled;
-            const open = item.status === "scheduled" || item.status === "needs_approval";
+            const open = cancellable(item);
+            const group = item.groupId ? groupNames?.[item.groupId] : null;
             return <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3" data-testid={`${testId}-row-${item.id}`}>
+              {selectable ? <span className="flex min-h-11 min-w-11 shrink-0 items-center justify-center -my-2 -ml-2">
+                {open ? <Checkbox aria-label={`Markera ${item.title || "utan rubrik"}`} checked={markedNow.includes(item.id)} onCheckedChange={(value) => setMarked(toggleOne(markedNow, item.id, value === true))} data-testid={`${testId}-mark-${item.id}`} /> : null}
+              </span> : null}
               <span className="w-12 shrink-0 text-sm font-semibold tabular-nums" data-testid={`${testId}-time-${item.id}`}>{formatSwedish(item.publishedAt ?? item.runAt, CLOCK)}</span>
               <div className="min-w-0 flex-1 basis-52">
                 <div className="flex min-w-0 items-center gap-2">
                   <ChannelMarks channels={item.channels} />
-                  {item.kind === "post" ? <Link href={postHref(item.targetId)} className="truncate text-sm font-medium hover:underline">{item.title || "Utan rubrik"}</Link>
+                  {item.kind === "post" ? <Link href={postHref(item.targetId)} scroll={false} className="truncate text-sm font-medium hover:underline">{item.title || "Utan rubrik"}</Link>
                     : item.kind === "video" ? <Link href={videoHref(item.targetId)} className="truncate text-sm font-medium hover:underline">{item.title || "Utan titel"}</Link>
                     : <span className="truncate text-sm font-medium">{item.title || "Sidan"}</span>}
                   <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status.tone))} data-testid={`${testId}-status-${item.id}`}>{status.label}</span>
@@ -153,8 +195,8 @@ export function ScheduledPanel({ items, error, onChanged, filter, rhythm, onRhyt
                 <p className="mt-0.5 text-xs text-muted-foreground"><Clock className="mr-1 inline size-3 align-[-2px]" aria-hidden="true" />
                   {channelText(item.channels)}{item.autoApproved ? ` · godkänd automatiskt av nyckeln ${item.autoApproved.key} ${formatSwedish(item.autoApproved.at, { dateStyle: "short", timeStyle: "short" })}` : item.scheduledByName ? ` · ${item.scheduledByName}` : ""}
                   {item.status === "scheduled" && item.attempts > 0 ? ` · försöker igen ${formatSwedish(item.nextAttemptAt, { timeStyle: "short" })}` : ""}</p>
+                {group ? <p className="mt-0.5 text-xs text-muted-foreground" data-testid={`${testId}-group-${item.id}`}><Layers className="mr-1 inline size-3 align-[-2px]" aria-hidden="true" />Gruppen {group}</p> : null}
                 {item.lastError && item.status !== "published" ? <p className={cn("mt-0.5 text-xs", item.status === "failed" ? "text-destructive" : "text-muted-foreground")}>{item.lastError}</p> : null}
-                {item.seriesId ? <Link href={seriesHref(item.seriesId)} className="mt-0.5 inline-block text-xs text-primary hover:underline" data-testid={`${testId}-series-${item.id}`}>Öppna serien</Link> : null}
                 {item.status === "needs_approval" ? <p className="mt-0.5 text-xs text-muted-foreground">{item.kind === "video" ? "Filmen har ändrats efter att den schemalades. Den laddas inte upp förrän ändringen är godkänd." : "Inlägget har ändrats efter att det schemalades. Det publiceras inte förrän ändringen är godkänd."}</p> : null}
               </div>
               {open || item.status === "failed" || item.status === "cancelled" ? <div className="flex flex-wrap gap-1.5">
@@ -170,47 +212,4 @@ export function ScheduledPanel({ items, error, onChanged, filter, rhythm, onRhyt
         </section>)}
     </div>
   </Panel>;
-}
-
-/**
- * Ändra rytm (Återkommande, 2026-11-12): the weekdays and the clock time the company publishes posts on. It only decides which
- * times are suggested; nothing is scheduled and no post is repeated by it.
- */
-export function RhythmDialog({ open, rhythm, onClose, onSaved }: { open: boolean; rhythm: Rhythm; onClose: () => void; onSaved: (rhythm: Rhythm) => void }) {
-  return <Modal open={open} onOpenChange={(next) => { if (!next) onClose(); }} title="Publiceringsrytm" size="compact" nativeScreen>
-    {open ? <RhythmForm rhythm={rhythm} onClose={onClose} onSaved={onSaved} /> : null}
-  </Modal>;
-}
-
-function RhythmForm({ rhythm, onClose, onSaved }: { rhythm: Rhythm; onClose: () => void; onSaved: (rhythm: Rhythm) => void }) {
-  const [weekdays, setWeekdays] = useState<number[]>(rhythm.weekdays);
-  const [time, setTime] = useState(rhythm.time);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const problem = rhythmProblem({ weekdays, time });
-  const toggle = (day: number) => setWeekdays((current) => (current.includes(day) ? current.filter((value) => value !== day) : [...current, day].sort()));
-  const save = async () => {
-    setBusy(true); setError(null);
-    try { onSaved((await api<{ rhythm: Rhythm }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "rhythm-set", weekdays, time }) })).rhythm); }
-    catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
-  };
-  return <form className="space-y-4" data-testid="rhythm-dialog" onSubmit={(event) => { event.preventDefault(); if (!problem && !busy) void save(); }}>
-    <p className="text-sm text-muted-foreground">De dagar och den tid ni brukar publicera. Schemalägg föreslår nästa lediga tid, och flera utkast i tur och ordning läggs på de tiderna. Inget inlägg upprepas.</p>
-    <div className="field-stack"><span className="text-xs font-medium" id="rhythm-days-label">Dagar</span>
-      <div role="group" aria-labelledby="rhythm-days-label" className="flex flex-wrap gap-1.5" data-testid="rhythm-days">
-        {WEEKDAY_SHORT.map((label, day) => <Button key={label} type="button" size="sm" variant={weekdays.includes(day) ? "secondary" : "outline"} aria-pressed={weekdays.includes(day)}
-          className={cn("min-w-12", weekdays.includes(day) && "font-semibold")} onClick={() => toggle(day)} data-testid={`rhythm-day-${day}`}>{label}</Button>)}
-      </div></div>
-    <div className="field-stack">
-      <label htmlFor="rhythm-time" className="text-xs font-medium">Klockslag</label>
-      <div role="group" aria-label="Vanliga klockslag" className="flex flex-wrap gap-1.5">
-        {COMMON_TIMES.map((value) => <Button key={value} type="button" size="sm" variant={time === value ? "secondary" : "outline"} aria-pressed={time === value} className={cn("min-w-14", time === value && "font-semibold")}
-          onClick={() => setTime(value)} data-testid={`rhythm-time-${value.replace(":", "")}`}>{value}</Button>)}
-      </div>
-      <Input id="rhythm-time" type="time" value={time} step={300} onChange={(event) => setTime(event.target.value)} className="max-w-36" data-testid="rhythm-time" />
-      <p className="text-xs text-muted-foreground">{problem ?? `Svensk tid: ${rhythmText({ weekdays, time })}.`}</p>
-    </div>
-    {error ? <p role="alert" className="text-sm text-destructive" data-testid="rhythm-error">{error}</p> : null}
-    <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara rytmen", type: "submit", icon: <Repeat />, busy, busyLabel: "Sparar…", disabledReason: problem, testId: "rhythm-save" }} />
-  </form>;
 }

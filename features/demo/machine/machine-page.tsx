@@ -9,8 +9,6 @@ import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { Field, Panel } from "@/features/kfid/ui";
 import { demoSimulatorHref } from "@/lib/demo";
-import { DEMO_ALARMS_ID } from "./phone-start";
-import { PHONE_SIMULATOR_TEXT, usePhoneScreen } from "./use-phone-screen";
 import { ALARM_SAFETY_TEXT } from "@/lib/machine/alarm-escalation";
 import { MACHINES_HREF, SIM_TEXT_PREFIX } from "@/lib/machine/simulator/limits";
 import { cn } from "@/lib/utils";
@@ -22,7 +20,9 @@ import { BEHAVIOUR_LABELS, type Behaviour, type Candidate, describedEnough, type
 // side in one flow: the PLC's fixed text, or a text built from what someone has told the system about the machine. All the state is the
 // hub's, in this page's memory.
 
-const clock = (at: number) => new Date(at).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/** The id of the alarms on the Demo page. */
+export const DEMO_ALARMS_ID = "demo-machine-alarms";
+const clock =(at: number) => new Date(at).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const withoutMark = (text: string) => text.startsWith(SIM_TEXT_PREFIX) ? text.slice(SIM_TEXT_PREFIX.length) : text;
 const ORIGIN_VARIANT: Record<Candidate["origin"], "default" | "secondary" | "outline"> = { taught: "default", described: "secondary", generic: "outline" };
 
@@ -157,26 +157,68 @@ function TaughtLine({ id, cause, label, times, at }: { id: string; cause: string
   </li>;
 }
 
+type GuideStep = { title: string; what: string; done: boolean; action?: React.ReactNode };
+
+/**
+ * Steg för steg (2026-11-30: "förbättra språket och progressionen så man förstår steg för steg hur det är tänkt"): one step at a
+ * time. The steps already done are ticked, the current one says what to do and what happens, the coming ones show only their name.
+ * Each step is done by what has really happened in the demo (the simulator open, an alarm in, a cause taught), never by a click on Klar.
+ */
+function StepGuide({ steps, testId }: { steps: GuideStep[]; testId: string }) {
+  const current = steps.findIndex((step) => !step.done);
+  const done = current === -1;
+  return <Panel icon={ListChecks} title="Steg för steg" description={done ? "Klart. Prova gärna det andra exemplet." : `Steg ${current + 1} av ${steps.length}`}>
+    <div className="mb-3 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${((done ? steps.length : current) / steps.length) * 100}%` }} /></div>
+    <ol className="space-y-2" data-testid={testId}>
+      {steps.map((step, index) => {
+        const now = index === current;
+        return <li key={step.title} className={cn("flex gap-3 rounded-lg p-2", now && "border border-primary/40 bg-primary/5")} aria-current={now ? "step" : undefined} data-testid="demo-machine-step" data-state={step.done ? "done" : now ? "now" : "later"}>
+          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold", step.done ? "bg-primary text-primary-foreground" : now ? "border-2 border-primary text-primary" : "border text-muted-foreground")} aria-hidden="true">{step.done ? <CheckCircle2 className="size-4" /> : index + 1}</span>
+          <div className="min-w-0 flex-1">
+            <p className={cn("text-sm font-medium leading-6", !step.done && !now && "text-muted-foreground")}>{step.title}</p>
+            {now ? <>
+              <p className="text-sm leading-6 text-muted-foreground">{step.what}</p>
+              {step.action ? <div className="mt-2 flex flex-wrap gap-2">{step.action}</div> : null}
+            </> : null}
+          </div>
+        </li>;
+      })}
+    </ol>
+  </Panel>;
+}
+
 /** `canOpenEvents`: only the company admin may open Kopplingar → Maskiner; for anyone else the button is shown grey with the reason (2026-11-06: no link on the Demo page may end on a page that says the person lacks access). */
 export function DemoMachinePage({ canOpenEvents = true }: { canOpenEvents?: boolean }) {
   const state = useSyncExternalStore(subscribeDemoMachine, demoMachineSnapshot, demoMachineSnapshot);
   const { mode, feed, log, taught, history, findings, simulatorOpen, session, description, cooldownMinutes } = state;
   const shown = feed.filter((row) => row.state !== "cleared");
   const href = demoSimulatorHref(session);
-  const phone = usePhoneScreen();
   const open = (event: React.MouseEvent) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
     window.open(href, "_blank", "noopener,popup,width=1360,height=900");
   };
+  const openButton = <Button asChild size="sm"><a href={href} target="_blank" rel="noopener" onClick={open}><ExternalLink aria-hidden="true" />Öppna simulatorn</a></Button>;
+  const alarmIn = feed.some((row) => row.mode === mode && row.origin !== "operator");
+  const traditionalSteps: GuideStep[] = [
+    { title: "Öppna simulatorn", what: "Simulatorn är maskinens styrning, en PLC. Den öppnas i ett eget fönster, med en fläkt som redan går.", done: simulatorOpen, action: openButton },
+    { title: "Lös ut motorskyddet", what: "Klicka på Motorskydd i simulatorn. Det är det som händer när en motor blir överbelastad. PLC:n skickar då ett larm till Workflow.", done: alarmIn },
+    { title: "Se larmet bli en arbetsorder", what: "Larmet syns under Larm i Workflow här nedanför, och en märkt arbetsorder skapas. Texten är PLC:ns fasta text, oavsett vad som hände.", done: alarmIn },
+    { title: "Jämför med exempel 2", what: "I exempel 2 beskriver du maskinen först. Då kan larmtexten säga vad som hände och vad det kan bero på.", done: false, action: <Button type="button" size="sm" onClick={() => setDemoMachineMode("mapped")}>Gå till exempel 2</Button> },
+  ];
+  const mappedSteps: GuideStep[] = [
+    { title: "Beskriv maskinen", what: "Klicka på Fyll i exemplet. Då vet systemet vad fläkten gör och vad som är normalt för varje signal.", done: describedEnough(description), action: <Button type="button" size="sm" onClick={fillReadyDescription}><Sparkles />Fyll i exemplet</Button> },
+    { title: "Öppna simulatorn", what: "Simulatorn öppnas i ett eget fönster. Den lokala AI:n bredvid PLC:n börjar bevaka signalerna.", done: simulatorOpen, action: openButton },
+    { title: "Tryck på Start många gånger", what: "Tryck på Start i simulatorn tio gånger i rad. Det är inte normalt enligt beskrivningen, så larmet säger vad som hände och vad det kan bero på.", done: alarmIn },
+    { title: "Säg vad felet var", what: "Klicka på Det var detta vid en orsak i larmet nedanför, eller skriv en egen. Nästa gång står den orsaken först.", done: taught.length > 0 },
+  ];
   return <section id="maskin" aria-labelledby="demo-machine-title" className="scroll-mt-20 space-y-6" data-testid="demo-machine-page">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
-        <h2 id="demo-machine-title" className="text-lg font-semibold">Prova maskinkopplingen</h2>
-        <p className="mt-1 text-sm text-muted-foreground">En PLC som är kopplad till Workflow utan nyckel. Prova två sätt som ett larm kan uppstå på.</p>
+        <h2 id="demo-machine-title" className="text-lg font-semibold">Från maskinlarm till arbetsorder</h2>
+        <p className="mt-1 text-sm text-muted-foreground">En maskin skickar ett larm, och Workflow gör en arbetsorder av det. Välj ett exempel och följ stegen.</p>
       </div>
-      {phone ? <p className="notice basis-full text-sm" role="note" data-testid="demo-machine-phone-note">{PHONE_SIMULATOR_TEXT}</p>
-        : <Button asChild><a href={href} target="_blank" rel="noopener" onClick={open} data-testid="demo-machine-open-simulator"><ExternalLink aria-hidden="true" />Öppna simulatorn</a></Button>}
+      <Button asChild><a href={href} target="_blank" rel="noopener" onClick={open} data-testid="demo-machine-open-simulator"><ExternalLink aria-hidden="true" />Öppna simulatorn</a></Button>
     </div>
     <p className="notice" role="note" data-testid="demo-machine-mark"><FlaskConical aria-hidden="true" className="mr-1 inline size-4" /><strong>{SIMULATION_MARK}.</strong> {SIMULATION_TEXT} {HUMAN_DECIDES_TEXT} {ALARM_SAFETY_TEXT}</p>
     <div className="flex flex-wrap items-center gap-3">
@@ -186,23 +228,10 @@ export function DemoMachinePage({ canOpenEvents = true }: { canOpenEvents?: bool
     </div>
     <Flow mode={mode} simulatorOpen={simulatorOpen} />
     {mode === "traditional"
-      ? <Panel icon={ListChecks} title="Så här gör du" description="Fasta larm, definierade i PLC:n.">
-        <ol className="list-decimal space-y-1 pl-5 text-sm leading-6" data-testid="demo-machine-how-1">
-          <li>Öppna simulatorn. Maskinen är laddad och står i RUN.</li>
-          <li>Lös ut motorskyddet under Maskinkoppling, eller vippa Motorskydd på ritytan.</li>
-          <li>Larmet kommer hit. Arbetsordern får PLC:ns fasta text, som inte ändras efter vad som har hänt.</li>
-        </ol>
-      </Panel>
+      ? <StepGuide steps={traditionalSteps} testId="demo-machine-how-1" />
       : <>
+        <StepGuide steps={mappedSteps} testId="demo-machine-how-2" />
         <Description />
-        <Panel icon={ListChecks} title="Så här gör du" description="Larmtexten byggs av fälten och av det som händer.">
-          <ol className="list-decimal space-y-1 pl-5 text-sm leading-6" data-testid="demo-machine-how-2">
-            <li>Tryck på Start en gång i simulatorn. Då noteras bara att allt är normalt.</li>
-            <li>Tryck 10 gånger. Då säger meddelandet vad det kan bero på.</li>
-            <li>Starta fläkten och lös ut motorskyddet innan minuten har gått. Ändra Förväntad tid eller Funktion, så ändras texten också.</li>
-            <li>Säg vad felet var. Nästa gång står den orsaken först.</li>
-          </ol>
-        </Panel>
         <Panel icon={ScrollText} title="Lokal AI (simulerad)" description="Vad den observerar, direkt från simulatorn.">
           <ul className="max-h-64 space-y-1 overflow-auto text-sm" data-testid="demo-machine-log">
             {log.length ? log.map((row) => <li key={row.id} className="flex gap-2"><span className="shrink-0 text-xs leading-5 text-muted-foreground">{clock(row.at)}</span><span className={cn("[overflow-wrap:anywhere]", row.tone === "alarm" && "font-medium text-destructive")}>{logRowText(row)}</span></li>)

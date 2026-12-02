@@ -6,12 +6,12 @@ import { currentPrincipal } from "@/lib/integrations/principal";
 import { createPost, getPost, setPostBackground, updatePost } from "@/lib/meta/server";
 import { scheduleForApproval } from "@/lib/schedule/server";
 import { acceptedAssignmentDraft, ASSIGNMENT_DRAFT_INSTRUCTIONS, assignmentDraftInput, assignmentDraftSchema, assignmentHashtags, briefText, filmLink, type AssignmentDraft, type AssignmentInstruction, type FilmRef } from "./model";
-import { assignmentTime, autoPublishDecision, type AutoPublishInput } from "./auto-publish";
-import { assignmentStore, autoPublishRule, settingStore } from "./store";
+import { AUTOPUBLISH_SCOPE, assignmentTime, autoPublishDecision, keyIsOn, keyRuleFor, keyRuleProblem, type KeyAutoPublishInput } from "./auto-publish";
+import { assignmentStore, autoPublishRule } from "./store";
 
 /**
  * Innehållsuppdrag (2026-11-25) on the server: create_content_brief makes ONE draft under Inlägg for the instruction and
- * lets Workflow AI write its text the same way as the content series' AI drafts (lib/schedule/series-server.ts, draftSeriesItem): the
+ * lets Workflow AI write its text the way the content series' AI drafts did (rules in lib/schedule/ai-draft.ts): the
  * built-in agent Utkast till inläggsserier must be on, and runStructuredAgent checks the server's provider, the company's AI switch,
  * EU, the rate and the credits. Without AI, or when the text breaks the rules, the draft is the instruction itself, clearly marked.
  * A film from the film page gives the post the film's picture and a link to the film's own page (?via=kanal).
@@ -51,21 +51,21 @@ async function aiText(actor: Actor, postId: string, instruction: AssignmentInstr
     organizationId: actor.organizationId, actorId: actor.userId, agentId: "workflow-writer", taskKind: "WRITING", surface: "content-assignment",
     subject: { type: "SOCIAL_POST", id: postId }, requestKey: `assignment-draft:${postId}:${randomUUID()}`,
     instructions: withExtraInstruction(ASSIGNMENT_DRAFT_INSTRUCTIONS, extra), input: assignmentDraftInput(instruction, film), schema: assignmentDraftSchema, schemaName: "hintek_assignment_post",
-    // As the content series: the model gets the instruction only, no company data from Workflow.
+    // As the content series did: the model gets the instruction only, no company data from Workflow.
     shared: () => true, maxOutputTokens: 900,
   }).catch(() => ({ used: false as const, reason: "Workflow AI kunde inte skriva utkastet." }));
   return outcome.used ? { draft: outcome.output, reason: null } : { draft: null, reason: outcome.reason };
 }
 
-/** Automatic approvals of the channel since the start of the Swedish day and of the week (Monday). */
-async function autoCounts(organizationId: string, platform: string) {
+/** Automatic approvals of the channel by the key during the last day and the last week (the caps are the key's own, 2026-12-01). */
+async function autoCounts(organizationId: string, platform: string, keyId: string | null) {
   const store = assignmentStore();
   const now = new Date();
   const day = new Date(now); day.setUTCHours(now.getUTCHours() - 24);
   const week = new Date(now); week.setUTCDate(now.getUTCDate() - 7);
   const [dayCount, weekCount] = await Promise.all([
-    store.count({ where: { organizationId, platform, autoApprovedAt: { gte: day } } }),
-    store.count({ where: { organizationId, platform, autoApprovedAt: { gte: week } } }),
+    store.count({ where: { organizationId, platform, autoApprovedAt: { gte: day }, ...(keyId ? { autoApprovedKeyId: keyId } : {}) } }),
+    store.count({ where: { organizationId, platform, autoApprovedAt: { gte: week }, ...(keyId ? { autoApprovedKeyId: keyId } : {}) } }),
   ]);
   return { day: dayCount, week: weekCount };
 }
@@ -108,16 +108,16 @@ export async function createContentAssignment(actor: Actor, instruction: Assignm
   // Schemalagt at the recommended time, waiting for Godkänn – or approved by the company's own rule.
   const time = assignmentTime(instruction.publishAt);
   let scheduled: Awaited<ReturnType<typeof scheduleForApproval>> | null = null;
-  let auto: { key: string } | null = null;
+  let auto: { key: string; keyId: string | null } | null = null;
   if ("reason" in time) reasons.push(time.reason);
   else {
     const principal = currentPrincipal();
     const decision = autoPublishDecision({
       rule: await autoPublishRule(actor.organizationId), requested: options.autoPublish === true, platform: instruction.platform,
       principal: principal ? { kind: principal.kind, keyId: principal.keyId, scopes: principal.scopes } : null,
-      counts: options.autoPublish ? await autoCounts(actor.organizationId, instruction.platform) : { day: 0, week: 0 },
+      counts: options.autoPublish ? await autoCounts(actor.organizationId, instruction.platform, principal?.keyId ?? null) : { day: 0, week: 0 },
     });
-    if (decision.auto) auto = { key: principal?.keyName ?? "API-nyckel" };
+    if (decision.auto) auto = { key: principal?.keyName ?? "API-nyckel", keyId: principal?.keyId ?? null };
     else if (options.autoPublish) reasons.push(decision.reason);
     scheduled = await scheduleForApproval(actor, post.id, time.at, auto ? { keyName: auto.key } : null);
     if ("reason" in scheduled) { reasons.push(scheduled.reason); auto = null; }
@@ -125,32 +125,43 @@ export async function createContentAssignment(actor: Actor, instruction: Assignm
   await store.update({ where, data: {
     textSource: accepted.source, reason: reasons.join(" ") || null,
     scheduledId: scheduled && "id" in scheduled ? scheduled.id : null,
-    ...(auto ? { autoApprovedAt: new Date(), autoApprovedKey: auto.key.slice(0, 120) } : {}),
+    ...(auto ? { autoApprovedAt: new Date(), autoApprovedKey: auto.key.slice(0, 120), autoApprovedKeyId: auto.keyId } : {}),
   } });
   await audit(actor, "content_assignment", `Ett innehållsuppdrag via API blev ett utkast till inlägg (id ${post.id}); ${accepted.source === "ai" ? "Workflow AI skrev texten" : "uppdraget visas som utkast"}${scheduled && "id" in scheduled ? (scheduled.status === "scheduled" ? ", godkänt automatiskt" : ", väntar på godkännande i Schemalagt") : ""}.`);
   return { existing: false, post: await getPost(actor.organizationId, post.id) };
 }
 
-// ---------- the company's rule (Inlägg → Uppdrag via API) ----------
+// ---------- per key (Kopplingar → API och MCP, 2026-12-01) ----------
 
+/** The company's API keys with their own setting: on or off, channels and caps (an MCP key's assignments always wait for Godkänn). */
 export async function getAutoPublish(organizationId: string) {
   const rule = await autoPublishRule(organizationId);
-  const keys = await prisma.integrationKey.findMany({ where: { organizationId, kind: { in: ["API", "MCP"] }, revokedAt: null }, orderBy: { createdAt: "desc" }, take: 25, select: { id: true, name: true, scopes: true, expiresAt: true } });
-  return { rule, keys: keys.map((key) => ({ id: key.id, name: key.name, canAutopublish: key.scopes.includes("posts:autopublish"), expiresAt: key.expiresAt?.toISOString() ?? null })) };
+  const keys = await prisma.integrationKey.findMany({ where: { organizationId, kind: "API", revokedAt: null }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, name: true, scopes: true } });
+  return { keys: keys.map((key) => ({ id: key.id, name: key.name, on: keyIsOn(rule, key.id) && key.scopes.includes(AUTOPUBLISH_SCOPE), ...keyRuleFor(rule, key.id) })) };
 }
+export type KeyAutoPublishView = Awaited<ReturnType<typeof getAutoPublish>>["keys"][number];
 
-export async function saveAutoPublish(actor: Actor, input: AutoPublishInput) {
-  const known = new Set((await prisma.integrationKey.findMany({ where: { organizationId: actor.organizationId, id: { in: input.keyIds }, revokedAt: null }, select: { id: true } })).map((key) => key.id));
-  const keyIds = input.keyIds.filter((id) => known.has(id));
-  const data = { enabled: input.enabled, channels: [...new Set(input.channels)], keyIds, caps: input.caps as object, stoppedAt: null, updatedById: actor.userId };
-  await settingStore().upsert({ where: { organizationId: actor.organizationId }, create: { organizationId: actor.organizationId, ...data }, update: data });
-  await audit(actor, "autopublish_setting", `Publicera uppdrag via API utan godkännande: ${input.enabled ? `på för ${data.channels.join(", ") || "inga kanaler"} och ${keyIds.length} nycklar` : "av"}.`);
-  return getAutoPublish(actor.organizationId);
-}
-
-/** Stoppknappen: off at once; the admin turns it on again with Spara. Items already approved stay in Schemalagt (Avbryt there). */
-export async function stopAutoPublish(actor: Actor) {
-  await settingStore().upsert({ where: { organizationId: actor.organizationId }, create: { organizationId: actor.organizationId, enabled: false, channels: [], keyIds: [], caps: {}, stoppedAt: new Date(), updatedById: actor.userId }, update: { enabled: false, stoppedAt: new Date(), updatedById: actor.userId } });
-  await audit(actor, "autopublish_stop", "Stoppade automatiskt godkännande av innehållsuppdrag via API.");
+/**
+ * Får publicera inlägg utan godkännande, on one key: on gives the key the scope posts:autopublish and names it in the company's rule with
+ * its own channels and caps; off takes both away at once. Only a person in the app (the API refuses a key or an agent), a fresh sign-in
+ * to turn it on (the API), and every change logged.
+ */
+export async function saveKeyAutoPublish(actor: Actor, input: KeyAutoPublishInput) {
+  const problem = keyRuleProblem(input);
+  if (problem) throw new ApiError(400, problem);
+  const key = await prisma.integrationKey.findFirst({ where: { id: input.keyId, organizationId: actor.organizationId, kind: "API", revokedAt: null }, select: { id: true, name: true, scopes: true } });
+  if (!key) throw new ApiError(404, "Nyckeln finns inte.");
+  const rule = await autoPublishRule(actor.organizationId);
+  const keyIds = input.on ? [...new Set([...rule.keyIds, key.id])] : rule.keyIds.filter((id) => id !== key.id);
+  const keyRules = { ...(rule.keyRules ?? {}), [key.id]: { channels: [...new Set(input.channels)], caps: input.caps } };
+  const data = { enabled: keyIds.length > 0, channels: rule.channels, keyIds, caps: rule.caps as Prisma.InputJsonValue, keyRules: keyRules as Prisma.InputJsonValue, stoppedAt: input.on ? null : rule.stoppedAt ? new Date(rule.stoppedAt) : null, updatedById: actor.userId };
+  const scopes = input.on ? [...new Set([...key.scopes, AUTOPUBLISH_SCOPE])] : key.scopes.filter((scope) => scope !== AUTOPUBLISH_SCOPE);
+  await prisma.$transaction(async (tx) => {
+    await tx.autoPublishSetting.upsert({ where: { organizationId: actor.organizationId }, create: { organizationId: actor.organizationId, ...data }, update: data });
+    await tx.integrationKey.updateMany({ where: { id: key.id, organizationId: actor.organizationId }, data: { scopes } });
+  });
+  await audit(actor, "autopublish_setting", input.on
+    ? `Nyckeln ${key.name.slice(0, 80)} får publicera inlägg utan godkännande: ${input.channels.join(", ")} (tak ${input.channels.map((channel) => `${channel} ${input.caps[channel]?.day ?? 0}/dag ${input.caps[channel]?.week ?? 0}/vecka`).join(", ")}).`
+    : `Nyckeln ${key.name.slice(0, 80)} får inte längre publicera inlägg utan godkännande.`);
   return getAutoPublish(actor.organizationId);
 }

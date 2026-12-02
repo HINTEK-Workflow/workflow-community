@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DialogActions, Field, Modal } from "@/features/kfid/ui";
+import { CheckField, DialogActions, Field, Modal } from "@/features/kfid/ui";
 import { ArticleSearchField } from "@/features/workflow/catalogue-picker";
 import { announce } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
@@ -44,7 +44,7 @@ export function LocationDialog({ mode, row, parent, locations, onClose, onSaved 
       {mode === "store" || (mode === "edit" && row?.parentId === null) ? <Field id="sl-kind" label="Sort" value={kind} options={[...STORE_LOCATION_KINDS]} optionLabels={STORE_LOCATION_KIND_LABELS} onChange={(next) => setKind(next as StoreLocationKind)} /> : null}
       {atTop ? <Field id="sl-series" label="Nummerserie börjar på" value={series} placeholder={String(suggested)} onChange={setSeries} help="Nya artiklar får nästa lediga nummer. Nummer som redan finns ändras inte." /> : null}
       {mode === "edit" && row ? <Field id="sl-parent" label="Ligger under" value={parentId} options={["", ...parentChoices.map((item) => item.id)]} optionLabels={Object.fromEntries([["", "Översta nivån"], ...parentChoices.map((item) => [item.id, item.name])])} onChange={setParentId} /> : null}
-      {row ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paused} onChange={(event) => setPaused(event.target.checked)} />Pausad</label> : null}
+      {row ? <CheckField id="sl-paused" label="Pausad" description="Platsen kan inte väljas för nya uttag och inleveranser. Loggen ligger kvar." checked={paused} onChange={setPaused} testId="store-location-paused" /> : null}
       {seriesBad ? <p role="alert" className="text-sm text-destructive">Nummerserien ska vara ett heltal större än noll.</p> : null}
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", type: "submit", busy, busyLabel: "Sparar…", disabledReason: !name.trim() ? "Skriv ett namn först." : seriesBad ? "Rätta nummerserien." : null, testId: "store-location-save" }} />
     </form>

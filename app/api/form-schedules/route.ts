@@ -6,7 +6,7 @@ import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, req
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { formScheduleInputSchema } from "@/lib/workflow/form-schedule";
-import { loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadScheduleViews, roundOfOrder, roundPlanStates } from "@/lib/kfid/rounds-server";
+import { loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
 import { canReadRounds } from "@/lib/workflow/permissions";
 import { canPlanRounds, roundChangeRefusal, roundPlanRefusal, type RoundPlanActor } from "@/lib/workflow/round-planning";
 import { planningRoundPeriod } from "@/lib/workflow/planning-rounds";
@@ -46,6 +46,12 @@ export async function GET(request: Request) {
     // A round's QR label sheet (?labels=<id>): the round and only its own places, read within the round's visibility.
     if (params.get("labels")) return NextResponse.json(await loadRoundLabelPlaces(ctx, identifier.parse(params.get("labels"))), { headers: { "Cache-Control": "private, no-store" } });
     // Rondprotokoll på papper (?paper=<id>, 0.92.0): the round, its points and its form's rows to tick, read within the round's visibility.
+    // As a PDF (issue #12, 2026-12-01): the same sheets with the protocols' head and footer; `points` the chosen points.
+    if (params.get("paper") && params.get("format") === "pdf") {
+      const points = (params.get("points") ?? "").split(",").map((id) => id.trim()).filter(Boolean).slice(0, 500);
+      const { bytes, filename } = await roundPaperPdf(ctx, identifier.parse(params.get("paper")), points);
+      return new Response(new Uint8Array(bytes), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `${params.get("inline") === "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(filename)}`, "Cache-Control": "private, no-store" } });
+    }
     if (params.get("paper")) return NextResponse.json(await loadRoundPaper(ctx, identifier.parse(params.get("paper"))), { headers: { "Cache-Control": "private, no-store" } });
     const today = swedishDayKey(new Date());
     // Planning (2026-10-06): the rounds inside the shown period, computed from the schedules, at most 200 days.
@@ -65,7 +71,7 @@ export async function GET(request: Request) {
     // A round from before 2026-10-27 (kväll) may still have a project stored; it decides who may change the round, as before.
     const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, views.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: view.assignedToUserId })));
     const schedules = views.map((view, index) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, states![index]) }));
-    return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, today, schedules, ...(hidden ? { hidden: true } : {}) });
+    return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true, today, schedules, ...(hidden ? { hidden: true } : {}) });
   } catch (error) {
     return failure(error);
   }
@@ -83,7 +89,10 @@ export async function POST(request: Request) {
       z.object({ action: z.literal("delete"), id: identifier }),
       // Ej utfört (2026-10-28, etapp 5): record or revoke that an occurrence will not be done – the right to start the round.
       markNotDoneSchema, revokeNotDoneSchema,
+      // Starta rond (2026-12-01, issue #12): the occurrence's work order – the one holding the day, else made now.
+      z.object({ action: z.literal("start_round"), scheduleId: identifier, occurrence: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
     ]).parse(await body(request));
+    if (input.action === "start_round") return NextResponse.json(await startRound(ctx, input.scheduleId, input.occurrence));
     if (input.action === "mark_not_done") return NextResponse.json({ outcome: await markRoundNotDone(ctx, input) });
     if (input.action === "revoke_not_done") return NextResponse.json(await revokeRoundNotDone(ctx, input.id));
     // Planning rights (2026-10-10): the round as it is now and as it becomes must both be allowed.

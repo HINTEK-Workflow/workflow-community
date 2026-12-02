@@ -81,7 +81,7 @@ export const TOOL_CATALOG = define({
     description: "Hämta företagets gällande, fastställda egenkontrollprogram: version, verksamhetstyper, avsnitt och roller med nivå (1–3) och personer, samt läge för årlig översyn. Utkast, fastställande och kvittenser finns bara i Workflow.",
     input: z.object({}) },
   list_task_types: { title: "Uppgiftstyper", effect: "read", apiScope: "tasks:read",
-    description: "Lista de uppgiftstyper och publicerade formulär som företaget kan skapa, med den nivå (1–3) varje typ kräver (fältet riskClass). Ingen får tilldelas, starta, fylla i, slutföra eller signera en uppgift som kräver högre nivå än personens egen; servern spärrar det.",
+    description: "Lista de uppgiftstyper och publicerade formulär som företaget kan skapa, med den nivå (1–3) varje typ kräver (fältet riskClass; 0 = ingen nivå krävs, alla får göra den). Ingen får tilldelas, starta, fylla i, slutföra eller signera en uppgift som kräver högre nivå än personens egen; servern spärrar det.",
     input: z.object({}) },
   // Lagöversikt (2026-10-09, AI-beslut 3): the team's open work as the person may read it in Workflow's lists
   // (Alla); the company admin can switch it off under Workflow AI → Vad Workflow AI får göra.

@@ -67,7 +67,7 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, RoundPaper, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, RoundPaper, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
 // The form builder is only for the superadmin; its code (and drag and drop) loads only when the view opens.
@@ -160,9 +160,9 @@ function RoundPaperFromAddress() {
 // Since 2026-10-07 also Företaget, Avancerat, Abonnemang och krediter and Workflow AI: a member has only Mina inställningar
 // and Hjälp under Inställningar, and the AI panel tells them whether Workflow AI is on.
 // Priser och offert (2026-10-09 natt) is the company's too: admins in Cloud.
-export const COMPANY_ADMIN_VIEWS = ["company", "administration", "operator_accounts", "quote_settings", "company_features", "company_settings", "company_values", "risk_questions", "credits", "ai_settings", "integrations", "history_retention", "advanced", "company_website", "company_posts", "company_videos", "forms"] as const;
+export const COMPANY_ADMIN_VIEWS = ["company", "administration", "operator_accounts", "quote_settings", "company_features", "company_settings", "company_values", "risk_questions", "credits", "ai_settings", "company_notices", "integrations", "history_retention", "advanced", "company_website", "company_posts", "company_videos", "forms"] as const;
 /** Views that need the server's storage; a Local workspace keeps its data in its file. */
-export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "risk_questions", "forms", "place", "place_labels", "round_paper", "project_planning", "capacity"] as const;
+export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "risk_questions", "company_notices", "forms", "place", "place_labels", "round_paper", "project_planning", "capacity"] as const;
 /** The visible text on the page (not the toast) that could already say what a message says. */
 function sentenceShownOnPage(text: string) {
   const shown: string[] = [];
@@ -895,6 +895,10 @@ export function Workspace({
   // Riskfrågor (2026-11-30): the short risk assessment's questions, reached from Arbetssätt and the form editor. Cloud.
   else if (view === "risk_questions")
     content = <RiskQuestionsSettings />;
+  // Notiser (2026-12-01): the company's SMS provider, which events may go out, recipients, times and the SMS log. Cloud,
+  // the admin only; the server checks both on every call.
+  else if (view === "company_notices")
+    content = !localMode && shownAdmin ? <CompanyNotices notify={notify} /> : null;
   // Utskick (C6, 2026-10-21): the mailings to the users are a tool, not a setting – a page of Webbplats och utskick.
   else if (view === "mailings")
     content = user?.role === "SUPERADMIN" ? <div className="space-y-6">
@@ -1000,7 +1004,7 @@ export function Workspace({
     content = localMode ? <ViewRequirement text="Min webbsida finns bara med serverlagring." cloudLink={shownAdmin} /> : <WebsiteEditor />;
   else if (view === "company_posts")
     // Inlägg (2026-11-10): every company's admin makes posts for its own Facebook page and Instagram account; Cloud. The server checks the role.
-    content = localMode ? <ViewRequirement text="Inlägg finns bara med serverlagring." cloudLink={shownAdmin} /> : <PostsPage post={searchParams.get("post")} series={searchParams.get("series")} queue={searchParams.get("queue")} />;
+    content = localMode ? <ViewRequirement text="Inlägg finns bara med serverlagring." cloudLink={shownAdmin} /> : <PostsPage post={searchParams.get("post")} personId={user?.id ?? ""} />;
   else if (view === "agents")
     // Agenter (2026-11-21): every member's own missions and the built-in agents; the server checks every call.
     content = localMode ? <ViewRequirement text="Agenter behöver Workflows server och finns inte när företagets uppgifter sparas i en egen fil." cloudLink={shownAdmin} /> : <AgentsPage mission={searchParams.get("mission")} run={searchParams.get("run")} template={searchParams.get("template")} />;
@@ -1386,11 +1390,11 @@ export function Workspace({
                   </div>
                 </div></NativeScreen>
                 {/* The same choices as before under Avancerat, saved at once, so only Klart (as Anpassa menyn). */}
-                {native ? null : <Modal open={settingsPopup === "display"} onOpenChange={(open) => { if (!open) closeSettingsPopup(); }} title="Visning per enhet" size="form" closeButton={false}>
+                {native ? null : <Modal open={settingsPopup === "display"} onOpenChange={(open) => { if (!open) closeSettingsPopup(); }} title="Visning per enhet" size="form" closeButton={false} autosaves>
                   {displaySettings}
                   <DialogActions primary={{ label: "Klart", onClick: closeSettingsPopup, testId: "display-settings-done" }} />
                 </Modal>}
-                {aiPopup ? <Modal open={settingsPopup === "ai"} onOpenChange={(open) => { if (!open) closeSettingsPopup(); }} title="Workflow AI" size="form" closeButton={false}>
+                {aiPopup ? <Modal open={settingsPopup === "ai"} onOpenChange={(open) => { if (!open) closeSettingsPopup(); }} title="Workflow AI" size="form" closeButton={false} autosaves>
                   <div className="space-y-4" data-testid="ai-settings">{tipsSettings}</div>
                   <DialogActions primary={{ label: "Klart", onClick: closeSettingsPopup, testId: "ai-settings-done" }} />
                 </Modal> : null}

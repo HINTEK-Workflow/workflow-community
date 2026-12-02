@@ -59,6 +59,10 @@ async function confirmRiskStep(page, { timeout = 15000 } = {}) {
     if (!ids.length) break;
     for (const id of ids) {
       const target = page.locator(`label:has([data-testid="risk-answer-${id}-yes"]), button[data-testid="risk-answer-${id}-yes"]`);
+      // Before the first answer the drawn questions can still change (the page's own draw, then the company's from the server –
+      // N3 and fix-run 2026-12-01: "lifting" was read and then gone): a question no longer shown is not waited for, the list is
+      // read again. The first answer stores the questions asked, so they stay from then on.
+      if (!(await target.count())) { await page.waitForTimeout(500); break; }
       for (let attempt = 1; ; attempt += 1) {
         if (attempt === 1) await target.click({ timeout });
         // A retry only when the answer is still not taken (the app may have moved on to the next question meanwhile).

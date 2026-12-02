@@ -6,11 +6,8 @@ import { blockEdges, contrast, IMAGE_HEIGHT, IMAGE_WIDTH, LOGO_BOX, pickLogo, pl
 import { isLogoPlate, isLogoSize, isLogoVariant, LOGO_PLATES, LOGO_SIZES, LOGO_VARIANTS, POST_TEMPLATES } from "../lib/meta/text";
 import { LOGO_VARIANT_FILES, logoVariantById, logoVariantByKey } from "../lib/kfid/logo-variants";
 import { postContentHash } from "../lib/schedule/model";
-import { SERIES_PARTS_DEFAULT, SERIES_PARTS_MAX, SERIES_PARTS_MIN, seriesClashes, seriesCount, seriesProblem, seriesTimes, type SeriesPart } from "../lib/schedule/post-series";
-import { DEFAULT_RHYTHM } from "../lib/schedule/rhythm";
-import { fromSwedishDateTimeInput, swedishDayKey, toSwedishDateTimeInput } from "../lib/swedish-time";
 
-// Fler mallar, loggans varianter och Ny serie (2026-11-13).
+// Fler mallar och loggans varianter (2026-11-13; Ny serie blev grupper 2026-12-01, tests/post-groups.test.ts).
 const font = (name: string) => new Uint8Array(readFileSync(`public/fonts/${name}`));
 const fonts = { regular: font("Manrope-Regular.ttf"), bold: font("Manrope-Bold.ttf"), fallback: font("DejaVuSans.ttf") };
 const text = { heading: "Egenkontroll på 5 minuter", body: "Fyll i protokollet på plats och få en PDF direkt." };
@@ -152,37 +149,4 @@ test("the logo variants' files: one id and column each, found by key and by id",
   assert.equal(logoVariantById("logo-black")?.column, "logoBlackPath");
   assert.equal(logoVariantById("logo"), null);
   assert.equal(logoVariantByKey("main"), null);
-});
-
-test("Ny serie: twelve parts on Monday, Wednesday and Friday at 08:00 from the next free time are about a month, never in a taken slot", () => {
-  const now = new Date("2026-11-16T07:00:00Z"); // Monday 08:00 Swedish time
-  const times = seriesTimes(12, DEFAULT_RHYTHM, { now });
-  assert.equal(times.length, 12);
-  assert.ok(times.every((at) => toSwedishDateTimeInput(at).endsWith("T08:00")));
-  assert.deepEqual(times.slice(0, 4).map((at) => swedishDayKey(at)), ["2026-11-18", "2026-11-20", "2026-11-23", "2026-11-25"], "today's 08:00 is not five minutes ahead");
-  assert.equal(swedishDayKey(times[11]), "2026-12-14");
-  // A slot another post has is skipped.
-  const taken = [fromSwedishDateTimeInput("2026-11-20T08:30")!];
-  assert.deepEqual(seriesTimes(2, DEFAULT_RHYTHM, { now, taken }).map((at) => swedishDayKey(at)), ["2026-11-18", "2026-11-23"]);
-  // From a later first day.
-  assert.equal(swedishDayKey(seriesTimes(1, DEFAULT_RHYTHM, { now, fromDay: "2026-12-01" })[0]), "2026-12-02");
-  assert.equal(seriesCount("12"), 12);
-  assert.equal(seriesCount("100"), SERIES_PARTS_MAX);
-  assert.equal(seriesCount("1"), SERIES_PARTS_MIN);
-  assert.equal(seriesCount("x"), SERIES_PARTS_DEFAULT);
-});
-
-test("Ny serie: a time near another post or another part is pointed out; a passed time and a missing text are refused, by part", () => {
-  const at = (value: string) => fromSwedishDateTimeInput(value)!;
-  assert.deepEqual(seriesClashes([at("2026-11-18T08:00"), at("2026-11-18T08:30"), at("2026-11-20T08:00"), null], [at("2026-11-20T08:45")]), [true, true, true, false]);
-  const now = new Date("2026-11-16T07:00:00Z");
-  const shared = { template: "white", logoVariant: "auto", logoSize: "medium", hashtags: "#el", toFacebook: true, toInstagram: false, toLinkedIn: false };
-  const part = (time: string, heading = "Rubrik"): SeriesPart => ({ heading, body: "", caption: "Text", at: time });
-  assert.equal(seriesProblem(shared, [part("2026-11-18T08:00"), part("2026-11-20T08:00")], now), null);
-  assert.deepEqual(seriesProblem(shared, [part("2026-11-18T08:00"), part("2026-11-10T08:00")], now), { part: 1, message: "Del 2: Tiden har redan passerat. Välj en senare tid." });
-  assert.deepEqual(seriesProblem(shared, [part("2026-11-18T08:00", " "), part("2026-11-20T08:00")], now)?.part, 0);
-  assert.match(seriesProblem(shared, [part("2026-11-18T08:00"), part("")], now)?.message ?? "", /^Del 2: Välj dag och klockslag/);
-  assert.equal(seriesProblem(shared, [part("2026-11-18T08:00")], now)?.part, null, "one part is not a series");
-  assert.equal(seriesProblem(shared, Array.from({ length: SERIES_PARTS_MAX + 1 }, () => part("2026-11-18T08:00")), now)?.part, null);
-  assert.match(seriesProblem({ ...shared, toFacebook: false }, [part("2026-11-18T08:00"), part("2026-11-20T08:00")], now)?.message ?? "", /Välj Facebook/);
 });

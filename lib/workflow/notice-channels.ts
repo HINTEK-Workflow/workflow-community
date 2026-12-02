@@ -38,7 +38,8 @@ export const NOTICE_KINDS = [
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number]["key"];
 export const NOTICE_KIND_KEYS = NOTICE_KINDS.map((kind) => kind.key) as [NoticeKind, ...NoticeKind[]];
-export const NOTICE_CHANNELS = ["EMAIL", "PUSH"] as const;
+/** SMS (2026-12-01): the third channel, through the company's own provider key (lib/sms/settings.ts). */
+export const NOTICE_CHANNELS = ["EMAIL", "PUSH", "SMS"] as const;
 export type NoticeChannel = (typeof NOTICE_CHANNELS)[number];
 
 /** The kinds a person may choose: the product kinds only for the installation's superadmin. */
@@ -53,6 +54,8 @@ export const noticePreferenceInput = z.object({
   machineAlarmNight: z.boolean().optional(),
   /** "Kräver åtgärd" med e-post och push (beslut 4): på från början, personen kan stänga av. Utelämnat = oförändrat. */
   requiredNotices: z.boolean().optional(),
+  /** SMS (2026-12-01): the person's own yes to SMS for the chosen kinds, where the company allows it. Utelämnat = oförändrat. */
+  sms: z.boolean().optional(),
 });
 export type NoticePreferenceInput = z.infer<typeof noticePreferenceInput>;
 export const MACHINE_ALARM_NIGHT_LABEL = "Även på natten (20–06)";

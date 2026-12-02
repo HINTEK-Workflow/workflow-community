@@ -3,16 +3,18 @@
  * det senast valda tillståndet, inte på det som syntes när sidan senast ritades: två snabba klick före en omritning
  * skulle annars båda utgå från samma gamla val, och den sista sparningen skriva över den första med inaktuella sorter.
  */
-export type NoticeChoice = { email: boolean; kinds: string[]; machineAlarmNight: boolean; requiredNotices?: boolean };
+export type NoticeChoice = { email: boolean; kinds: string[]; machineAlarmNight: boolean; requiredNotices?: boolean; sms?: boolean };
 export type NoticeChange =
   | { kind: "email"; on: boolean }
   | { kind: "kind"; key: string; on: boolean }
   | { kind: "night"; on: boolean }
-  | { kind: "required"; on: boolean };
+  | { kind: "required"; on: boolean }
+  | { kind: "sms"; on: boolean };
 
-/** The choice after one change: a kind is added once (at the end) or removed; e-mail and night are set as given. */
+/** The choice after one change: a kind is added once (at the end) or removed; e-mail, SMS and night are set as given. */
 export function applyNoticeChange(current: NoticeChoice, change: NoticeChange): NoticeChoice {
   if (change.kind === "email") return { ...current, email: change.on };
+  if (change.kind === "sms") return { ...current, sms: change.on };
   if (change.kind === "night") return { ...current, machineAlarmNight: change.on };
   if (change.kind === "required") return { ...current, requiredNotices: change.on };
   const others = current.kinds.filter((key) => key !== change.key);

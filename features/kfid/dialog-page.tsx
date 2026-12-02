@@ -49,6 +49,11 @@ export type DialogPageProps = {
   guardBack?: boolean;
   /** Nothing typed here is a change to lose (a search that adds at once, Lägg till artiklar 2026-10-16): no question on the way out. */
   untracked?: boolean;
+  /**
+   * The content says itself whether something is changed (2026-12-01, the fakturaunderlag, whose rows and search are not
+   * typed changes): replaces the tracking of typed changes, and Avbryt, links and Hem ask "Kasta ändringarna?" while it is true.
+   */
+  changed?: boolean;
   /** The panel's heading row (the title by default); false when the content has panels of its own. */
   panelTitle?: string | false;
   /** Kept for the callsites; every page with the standard top has the same width (plan 1Q). */
@@ -148,13 +153,15 @@ function PageBody(props: DialogPageProps) {
   return <ChainContext.Provider value={chain}><PageBodyInner {...props} chain={chain} parent={parent} /></ChainContext.Provider>;
 }
 
-function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, description, children, className, panelTitle, guardBack = true, untracked = false, header }: DialogPageProps & { chain: string[]; parent: string[] }) {
+function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, description, children, className, panelTitle, guardBack = true, untracked = false, changed, header }: DialogPageProps & { chain: string[]; parent: string[] }) {
   const value = chain.join(",");
   const root = useRef<HTMLDivElement | null>(null);
   const rootRef = useCallback((element: HTMLDivElement | null) => { root.current = element; }, []);
   // Only drawn after the page has opened in the browser, so the content area is always there.
   const [main] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : document.getElementById("main-content")));
-  const [dirty, setDirty] = useState(false);
+  const [typed, setDirty] = useState(false);
+  const dirty = changed ?? typed;
+  const tracked = changed === undefined && !untracked;
   const [confirm, confirmElement] = useConfirm();
   const trail = useBreadcrumbTrail();
   const [from] = useState(() => trail.at(-1)?.label);
@@ -220,10 +227,10 @@ function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, d
   // Something typed or chosen in the page counts as a change (as in a view).
   useEffect(() => {
     const element = root.current;
-    if (!element || untracked) return;
+    if (!element || !tracked) return;
     // Deferred, so the page never re-renders between the browser event and React's own handler (the first keystroke was lost).
     return listenForTypedChange(element, () => setDirty(true));
-  }, [main, untracked]);
+  }, [main, tracked]);
 
   // The bottom bar's Spara presses the form's own primary button, so its checks hold (as on Ny kund).
   const press = useCallback(() => root.current?.querySelector<HTMLButtonElement>('[data-dialog-role="primary"]')?.click(), []);

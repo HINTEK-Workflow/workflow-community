@@ -245,7 +245,7 @@ export function KeyTextField({ id, label, value, onChange, placeholder, hint, ty
   invalid?: boolean;
 }) {
   const bin = removeLabel ?? `Töm ${typeof label === "string" ? label.toLowerCase() : "fältet"}`;
-  return <div className={cn("grid min-w-0 gap-1.5", className)} data-key-field={id}>
+  return <div className={cn("grid min-w-0 content-start gap-1.5", className)} data-key-field={id}>
     <Label htmlFor={id} className="field-label text-xs font-medium">{label}</Label>
     <div className="flex min-w-0 items-center gap-2" data-key-field-row="">
       <Input id={id} type={type} inputMode={inputMode} value={value} maxLength={maxLength} autoComplete={autoComplete} disabled={disabled} placeholder={placeholder} spellCheck={false} aria-label={ariaLabel} aria-invalid={invalid || undefined}

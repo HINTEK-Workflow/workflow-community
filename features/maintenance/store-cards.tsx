@@ -18,7 +18,7 @@ import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
 import { partLevelName } from "@/lib/maintenance/place-model";
 import { quantityText, storeLevelName, STORE_TRANSACTION_LABELS } from "@/lib/maintenance/model";
-import { kronor, maintenanceGet, maintenancePost, type StoreArticleCard, type StoreCostOrder, type StoreEvent, type StoreFigures, type StoreLocationRow, type StorePlaceCard } from "./maintenance-api";
+import { kronor, maintenanceGet, maintenancePost, removalOf, type StoreArticleCard, type StoreCostOrder, type StoreEvent, type StoreFigures, type StoreLocationRow, type StorePlaceCard } from "./maintenance-api";
 import { FigureBox } from "./maintenance-figures";
 import { EditItemDialog, MoveDialog } from "./store-dialogs";
 
@@ -161,9 +161,13 @@ export function StoreArticlePane({ id, locations, native, onBack, onChanged, onG
     catch (cause) { announce((cause as Error).message, true); }
   };
   const remove = async () => {
-    if (!(await confirm({ title: `Ta bort ${item.name}?`, message: "En artikel med logg i förrådet tas inte bort.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await maintenancePost({ action: "delete_store_item", id: item.id }); announce(`${item.name} togs bort.`); onGone(); }
-    catch (cause) { announce((cause as Error).message, true); }
+    // Ta bort säger det före (2026-12-01): an article with a log says so at once, without a question that fails afterwards.
+    try {
+      const removal = await removalOf("store_item", item.id);
+      if (removal) { announce(removal.text, true); return; }
+      if (!(await confirm({ title: `Ta bort ${item.name}?`, message: "Artikeln tas bort ur förrådet. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+      await maintenancePost({ action: "delete_store_item", id: item.id }); announce(`${item.name} togs bort.`); onGone();
+    } catch (cause) { announce((cause as Error).message, true); }
   };
   const orderAs = [item.supplierName, item.articleNo].filter(Boolean).join(" ");
   const noPlace = active.length ? null : "Lägg till ett förråd först.";

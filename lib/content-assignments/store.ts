@@ -11,16 +11,16 @@ import { ruleOf, type AutoPublishRule } from "./auto-publish";
  */
 type Row = {
   postId: string; organizationId: string; instruction: unknown; textSource: string; reason: string | null; platform: string; scheduledId: string | null;
-  autoApprovedAt: Date | null; autoApprovedKey: string | null; createdById: string | null; createdAt: Date; updatedAt: Date;
+  autoApprovedAt: Date | null; autoApprovedKey: string | null; autoApprovedKeyId?: string | null; createdById: string | null; createdAt: Date; updatedAt: Date;
 };
 type Where = { postId_organizationId: { postId: string; organizationId: string } };
 type Delegate = {
   create(args: { data: { postId: string; organizationId: string; instruction: object; textSource: string; reason: string | null; platform: string; createdById: string | null } }): Promise<Row>;
-  update(args: { where: Where; data: Partial<Pick<Row, "textSource" | "reason" | "scheduledId" | "autoApprovedAt" | "autoApprovedKey">> }): Promise<Row>;
+  update(args: { where: Where; data: Partial<Pick<Row, "textSource" | "reason" | "scheduledId" | "autoApprovedAt" | "autoApprovedKey" | "autoApprovedKeyId">> }): Promise<Row>;
   findMany(args: { where: { organizationId: string; postId?: { in: string[] }; scheduledId?: { in: string[] } } }): Promise<Row[]>;
-  count(args: { where: { organizationId: string; platform: string; autoApprovedAt: { gte: Date } } }): Promise<number>;
+  count(args: { where: { organizationId: string; platform: string; autoApprovedAt: { gte: Date }; autoApprovedKeyId?: string } }): Promise<number>;
 };
-type SettingRow = { organizationId: string; enabled: boolean; channels: string[]; keyIds: string[]; caps: unknown; stoppedAt: Date | null; updatedById: string | null; updatedAt: Date };
+type SettingRow = { organizationId: string; enabled: boolean; channels: string[]; keyIds: string[]; caps: unknown; keyRules?: unknown; stoppedAt: Date | null; updatedById: string | null; updatedAt: Date };
 type SettingDelegate = {
   findUnique(args: { where: { organizationId: string } }): Promise<SettingRow | null>;
   upsert(args: { where: { organizationId: string }; create: Omit<SettingRow, "updatedAt">; update: Partial<Omit<SettingRow, "organizationId" | "updatedAt">> }): Promise<SettingRow>;

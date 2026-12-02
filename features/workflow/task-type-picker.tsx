@@ -27,7 +27,7 @@ import { useRiskLevels } from "@/features/self-inspection/work";
 import { RiskClassDialog } from "@/features/self-inspection/risk-class-setting";
 import { announce } from "@/lib/workflow/toast";
 import { linkedTaskNotice } from "@/lib/workflow/new-choices";
-import { effectiveRiskClass, formRiskKey, proposedRiskClass, type RiskClass } from "@/lib/self-inspection/levels";
+import { effectiveRiskClass, formRiskKey, isRiskClass, proposedRiskClass, type RiskClass } from "@/lib/self-inspection/levels";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, NativeSearch, ShowMoreMarker, useNativeTopBar } from "@/components/native";
 import { useNativeMode, useNativeReduced } from "./use-detail-level";
 import { IconButton } from "@/components/ui/icon-button";
@@ -113,7 +113,7 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
   const origin = (form: PublishedForm): PublishedForm["origin"] => form.baseId ? "companyVersion" : TASK_TYPE_OF_ORIGINAL[form.id] ? "original" : undefined;
   const formCard = (form: PublishedForm, key: string): TaskCard => ({
     key, name: form.name, form: { ...form, origin: origin(form), risk: levels ? effectiveRiskClass({ kind: "FORM", formId: form.baseId ?? form.id, category: form.category, name: form.name }, levels.riskClasses) : null,
-      onRiskClass: admin && levels ? () => { const formId = form.baseId ?? form.id; const own = levels.riskClasses[formRiskKey(formId)]; setRiskEditing({ key: formRiskKey(formId), name: form.name, current: own === 1 || own === 2 || own === 3 ? own : null, proposal: proposedRiskClass({ kind: "FORM", formId, category: form.category }) }); } : undefined },
+      onRiskClass: admin && levels ? () => { const formId = form.baseId ?? form.id; const own = levels.riskClasses[formRiskKey(formId)]; setRiskEditing({ key: formRiskKey(formId), name: form.name, current: isRiskClass(own) ? own : null, proposal: proposedRiskClass({ kind: "FORM", formId, category: form.category }) }); } : undefined },
     href: `/?view=workflow_task&taskType=FORM&formId=${encodeURIComponent(form.id)}${taskContext}`,
     content: null,
     linkLabel: "Skapa protokoll",
@@ -230,7 +230,7 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
       {!activeTypes.length && !shownForms.length && <p className="notice">Du saknar behörighet att skapa uppgifter. En företagsadministratör kan ändra dina behörigheter.</p>}
       {notice ? <p role="status" className="notice">{notice}</p> : null}
       {riskEditing ? <RiskClassDialog name={riskEditing.name} current={riskEditing.current} proposal={riskEditing.proposal} onClose={() => setRiskEditing(null)}
-        onSave={async (value) => { await setRiskClass(riskEditing.key, value); announce(value ? "Krävd nivå är sparad." : "Krävd nivå återgick till Workflows förslag."); }} /> : null}
+        onSave={async (value) => { await setRiskClass(riskEditing.key, value); announce(value !== null ? "Krävd nivå är sparad." : "Krävd nivå återgick till Workflows förslag."); }} /> : null}
       {!editing && cards.length > 0 && !arranged.visible.length ? <p className="notice">Alla kort är dolda. Välj Anpassa för att visa dem igen.</p> : null}
       {editing ? (
         <DndContext sensors={sensors} collisionDetection={slotCollision} onDragEnd={onDragEnd} accessibility={{ screenReaderInstructions: { draggable: "Mellanslag lyfter kortet, piltangenterna flyttar det, mellanslag släpper det. Escape avbryter." } }}>

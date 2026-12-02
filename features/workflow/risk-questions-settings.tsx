@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowLeft, ArrowUp, ListChecks, Pencil, Plus, RotateCcw, Shuffle, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { PageHeader } from "@/components/page-shell";
@@ -60,8 +61,8 @@ export function RiskQuestionsSettings() {
     {error ? <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
     {!view ? (error ? null : <p className="text-sm text-muted-foreground">Läser…</p>)
       : family ? <Panel icon={ListChecks} keepOpen title="Uppgiftstypens frågor" description={own ? `${own.questions.length} av högst ${RISK_BANK_MAX} frågor.` : "Uppgiftstypen använder företagets frågor."}>
-        <label className="mb-4 flex items-center gap-2 text-sm"><input type="checkbox" data-testid="risk-step-off" checked={view.off.some((item) => item.family === family)} disabled={busy || !view.canEdit}
-          onChange={(event) => void change({ action: "risk_off", family, off: event.target.checked }, event.target.checked ? "Uppgiftstypen har ingen riskbedömning." : "Uppgiftstypen har riskbedömning igen.")} />Ingen riskbedömning för uppgiftstypen</label>
+        <label className="mb-4 flex items-center gap-2 text-sm"><Checkbox data-testid="risk-step-off" checked={view.off.some((item) => item.family === family)} disabled={busy || !view.canEdit}
+          onCheckedChange={(value) => void change({ action: "risk_off", family, off: value === true }, value === true ? "Uppgiftstypen har ingen riskbedömning." : "Uppgiftstypen har riskbedömning igen.")} />Ingen riskbedömning för uppgiftstypen</label>
         {own ? <div className="space-y-3">
           <BankList questions={own.questions} busy={busy} canEdit={view.canEdit} testId="risk-bank-own"
             onSave={(questions, done) => change({ action: "bank", family, questions }, done)} />
@@ -95,7 +96,7 @@ function DrawSettings({ view, busy, onSave }: { view: RiskQuestionsView; busy: b
   const changed = on !== view.draw.on || number !== view.draw.size;
   return <Panel icon={Shuffle} keepOpen title="Urval" description="Hur många frågor som ställs varje gång. Obligatoriska frågor ställs alltid och räknas in i antalet.">
     <form className="grid gap-3 sm:max-w-md" noValidate data-testid="risk-draw" onSubmit={(event) => { event.preventDefault(); if (!problem) void onSave({ on, size: number }); }}>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={on} disabled={!view.canEdit || busy} onChange={(event) => setOn(event.target.checked)} data-testid="risk-draw-on" />Välj frågor slumpvis varje gång</label>
+      <label className="flex items-center gap-2 text-sm"><Checkbox checked={on} disabled={!view.canEdit || busy} onCheckedChange={(value) => setOn(value === true)} data-testid="risk-draw-on" />Välj frågor slumpvis varje gång</label>
       {on ? <Field id="risk-draw-size" label="Antal frågor" value={size} onChange={setSize} disabled={!view.canEdit || busy} error={problem || undefined}
         help="Har uppgiftstypen färre frågor än så ställs alla." /> : <p className="text-xs text-muted-foreground">Alla frågor ställs varje gång.</p>}
       {view.canEdit ? <div><Button type="submit" disabled={busy || !changed} disabledReason={!changed ? "Inget är ändrat." : problem || undefined} data-testid="risk-draw-save">Spara urvalet</Button></div> : null}
@@ -232,7 +233,7 @@ function QuestionEditor({ value, isNew, busy, onClose, onSave }: { value: RiskQu
         help="Skriv som ett påstående som stämmer när allt är som det ska, så blir Ja det trygga svaret." />
       <Field id="risk-question-short" label="Kort namn" value={draft.short} onChange={(short) => set({ short: short.slice(0, 80) })} help="Visas i sammanfattningen och rapporten. Tomt = själva frågan." />
       <Field id="risk-question-type" label="Svarstyp" value={draft.type} options={[...RISK_QUESTION_TYPES]} optionLabels={RISK_QUESTION_TYPE_LABELS} onChange={(type) => setType(type as RiskQuestionType)} />
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.mandatory} onChange={(event) => set({ mandatory: event.target.checked })} data-testid="risk-question-mandatory" />Obligatorisk – ställs varje gång</label>
+      <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.mandatory} onCheckedChange={(value) => set({ mandatory: value === true })} data-testid="risk-question-mandatory" />Obligatorisk – ställs varje gång</label>
       <fieldset className="grid gap-3 rounded-lg border p-3" data-testid="risk-question-rule"><legend className="px-1 text-xs font-semibold text-muted-foreground">Vad svaren leder till</legend>
         {draft.type === "yesno" || draft.type === "yesnounsure" ? <div className="grid gap-3 sm:grid-cols-3">
           {outcomeField("risk-rule-yes", "Ja", outcomes.yes, (yes) => set({ outcomes: { ...outcomes, yes } }))}

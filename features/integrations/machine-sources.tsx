@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
-import { Ban, ChevronDown, CircleDot, Cpu, FileJson, KeyRound, ListTree, MapPin, Plus, RefreshCw, ScanSearch, Send, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { Ban, ChevronDown, CircleDot, Cpu, FileJson, KeyRound, ListTree, MapPin, Plus, RefreshCw, ScanSearch, Send, ShieldAlert, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,6 @@ import { AiMachineExplainSwitch } from "@/features/ai/sharing-policy-panel";
 import { MachinePartSelect, partOptions, usePartOptions } from "@/features/maintenance/part-picker";
 import { MachineSignalsPage } from "./machine-signals";
 import { MachineProfilesSection, MachineSamplesPage, useProfiles } from "./machine-profiles";
-import { MachineAlarmSection } from "./machine-alarm-responsibility";
 import { KeyCard, KeyCardFoot, KeyCardGrid, KeyCardMore, KeyFields } from "./key-card";
 import { MachineSimulatorButton } from "./machine-simulator-button";
 import { useModules } from "@/features/workflow/use-modules";
@@ -256,8 +256,11 @@ Content-Type: application/json`}</pre>
         onAlarm={(mode) => void setAlarm(source, mode)} onToggleEvents={() => toggleEvents(source.id)} />
     </li>)}
   </KeyCardGrid> : null}
-  {/* Integrationsmotorn E6: who is told of an alarm first, and when it goes further. */}
-  {sources?.length ? <MachineAlarmSection notify={notify} /> : null}
+  {/* Integrationsmotorn E6: who is told of an alarm first, and when it goes further – moved to Inställningar → Notiser
+      (2026-12-01); the way there stays here. */}
+  {sources?.length ? <Panel icon={ShieldAlert} title="Larmansvar" description="Vem som får ett maskinlarm först, när larmen får gå ut och SMS finns nu under Inställningar → Notiser." link>
+    <Button asChild variant="outline"><Link href="/?view=company_notices&section=recipients" className="stretched-link" data-testid="machine-alarm-moved"><ShieldAlert />Öppna Notiser</Link></Button>
+  </Panel> : null}
   <MachineProfilesSection data={profiles.data} reload={profiles.reload} notify={notify} />
   </>;
 }

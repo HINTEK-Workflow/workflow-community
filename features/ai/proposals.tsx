@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarPlus, LoaderCircle, ShieldPlus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
@@ -132,7 +133,7 @@ export function RiskMeasuresAssist({ title, taskId, risks, onApply, disabled }: 
           <p className="text-sm leading-6 text-muted-foreground">Välj de åtgärder som passar. De läggs i riskernas tomma fält och kan ändras där. Den kvarvarande risken bedömer du själv.</p>
           <ul className="max-h-[50vh] space-y-2 overflow-y-auto">{proposal.payload.measures.map((item) => <li key={item.riskId}>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-              <input type="checkbox" className="mt-1 size-4 accent-[var(--primary)]" checked={chosen.includes(item.riskId)} onChange={(event) => setChosen(event.target.checked ? [...chosen, item.riskId] : chosen.filter((id) => id !== item.riskId))} />
+              <Checkbox className="mt-1" checked={chosen.includes(item.riskId)} onCheckedChange={(value) => setChosen(value === true ? [...chosen, item.riskId] : chosen.filter((id) => id !== item.riskId))} />
               <span className="min-w-0"><span className="block text-xs text-muted-foreground">{item.hazard}</span><span className="mt-1 block leading-6">{item.measure}</span></span>
             </label>
           </li>)}</ul>
@@ -196,7 +197,7 @@ export function PlanningProposal({ projectId, disabled, onApplied }: { projectId
           <p className="text-sm leading-6 text-muted-foreground">Välj det som ska planeras. Aktiviteterna skapas utan ansvarig, och planerad tid är aldrig rapporterad tid.{proposal.payload.note ? ` ${proposal.payload.note}` : ""}</p>
           <ul className="max-h-[50vh] space-y-2 overflow-y-auto">{proposal.payload.activities.map((item, index) => <li key={`${item.taskId}-${item.startsAt}`}>
             <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm">
-              <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={chosen.includes(index)} onChange={(event) => setChosen(event.target.checked ? [...chosen, index] : chosen.filter((value) => value !== index))} />
+              <Checkbox checked={chosen.includes(index)} onCheckedChange={(value) => setChosen(value === true ? [...chosen, index] : chosen.filter((other) => other !== index))} />
               <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{dayText.format(new Date(item.startsAt))} · {timeText.format(new Date(item.startsAt))}–{timeText.format(new Date(item.endsAt))}</span>
             </label>

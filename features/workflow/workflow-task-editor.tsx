@@ -69,6 +69,7 @@ import { TaskScheduleFields } from "@/features/workflow/task-schedule-fields";
 import { formatTimerDuration, type StoppedTimer } from "@/lib/workflow/running-timer";
 import { clearMeasurements, copyFormValues, formApprovalTotals, formHasContent, formJudgesByLimits, formLeafBlocks, formRowsWithoutOrder, formOptionalSections, formResultText, formSectionActive, formJudgedYesNo, initialFormValues, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
 import { applyFormPrefill, customerPrefill, type FormPrefill, type FormPrefillSource } from "@/lib/workflow/form-prefill";
+import { jobHasUnsavedChange } from "@/lib/workflow/new-job-change";
 import { applyPreviousAnswers, formUsesPrevious, previousFormAnswers, protocolOf, selectPreviousProtocol, type PreviousAnswers } from "@/lib/workflow/form-previous";
 import { AssignmentPanel, useSelfInspectionWork } from "@/features/self-inspection/work";
 import { deviationFacts, NativeDeviationRows } from "@/features/self-inspection/deviation-links";
@@ -94,7 +95,7 @@ import { useTaskLive, type TaskChange } from "./use-task-live";
 import { WorkOrderField } from "./work-order-field";
 import { RoundHolderField, type RoundChoice } from "./round-holder-field";
 import { CommentThread } from "./comment-thread";
-import { roundHolderTitle, roundOfProtocolValues } from "@/lib/workflow/round-work-orders";
+import { roundHolderTitle, roundOfProtocolValues, roundRunningReason } from "@/lib/workflow/round-work-orders";
 import { roundSafetyOf, roundSafetyRefusal, roundSafetyRequired, roundSafetyState, type RoundSafety } from "@/lib/workflow/round-safety";
 import { ROUND_SAFETY_TARGET, RoundSafetyPanel } from "./round-safety-panel";
 import { WorkOrderChoice, withChosenWorkOrder } from "./work-order-choice";
@@ -897,6 +898,18 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Återkommande underhåll (2026-10-30): a plan's vilande work order is planned and moved, but not started until its day or Aktivera.
   const dormantReason = !local && task.kind === "WORK_ORDER" && isDormant({ maintenancePlanId: task.maintenancePlanId ?? null, maintenanceDue: task.maintenanceDue ?? null, maintenanceActivatedAt: task.maintenanceActivatedAt ?? null, status: task.status }, swedishDayKey(new Date()))
     ? `Arbetsordern vilar till ${task.maintenanceDue}. Aktivera den eller vänta till dagen.` : "";
+  // Ronden är arbetsordern (2026-12-01, issue #12): while the round's protocol in this work order is going, Signera and
+  // Färdigställ stay grey with "Ronden pågår" (lib/workflow/round-work-orders.ts roundRunningReason; the server refuses the same).
+  const roundOrderOpen = !preview && task.kind === "WORK_ORDER" && Boolean(task.id && task.roundScheduleId) && task.status !== "COMPLETED";
+  const [fetchedRoundRunning, setFetchedRoundRunning] = useState<string | null>(null);
+  useEffect(() => {
+    if (!roundOrderOpen || local) return;
+    let active = true;
+    api<{ tasks: LinkedTaskRow[] }>(`/api/workflow-tasks/work-order-links?linked=${encodeURIComponent(task.id)}`)
+      .then((result) => { if (active) setFetchedRoundRunning(roundRunningReason(result.tasks)); }).catch(() => { if (active) setFetchedRoundRunning(null); });
+    return () => { active = false; };
+  }, [roundOrderOpen, local, task.id, task.version]);
+  const roundRunning = !roundOrderOpen ? "" : local ? roundRunningReason(local.tasks.filter((item) => item.workOrderId === task.id).map((item) => ({ status: item.status, occurrence: roundOfProtocolValues(item.data)?.occurrence ?? null }))) ?? "" : fetchedRoundRunning ?? "";
   const frozenReason = cancelled ? `${docWord} har utgått. Återuppta ${isForm ? "det" : "den"} för att arbeta vidare.` : frozen ? `Projektet är ${selectedProject?.archivedAt ? "arkiverat" : "avslutat"}, så uppgiften kan inte ändras.` : "";
   // Help instead of a ban (UX-granskningen avsnitt 6, punkt 7): "Skriv en rubrik så kan du spara.", never "Ange en rubrik först.".
   const titleLabel = titleField && "label" in titleField ? titleField.label : undefined;
@@ -1210,7 +1223,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     // The level the task type requires (2026-10-07, "Krävd nivå" since 2026-10-09): amber for 2, red for 3; Workflow's proposal says so.
     // The lowest level as Workflow's proposal says nothing anyone needs to know, so it is left out, as on a new job (2026-10-12;
     // resa 2026-11-06: "Kräver nivå 1 (förslag)" on every new work order puzzled a new company and a technician).
-    ...(riskClass && !(riskClass.suggested && riskClass.value === 1) ? [{ icon: UserCheck, label: `Kräver nivå ${riskClass.value}${riskClass.suggested ? " (förslag)" : ""}`, title: `Krävd nivå för den som utför uppgiften: ${RISK_CLASS_TEXTS[riskClass.value]}.${riskClass.suggested ? " Förslag tills företaget sätter en egen." : ""}`, keep: true }] : []),
+    // Ingen nivå (value 0, 2026-12-01) shows no chip at all.
+    ...(riskClass && riskClass.value >= 1 && !(riskClass.suggested && riskClass.value === 1) ? [{ icon: UserCheck, label: `Kräver nivå ${riskClass.value}${riskClass.suggested ? " (förslag)" : ""}`, title: `Krävd nivå för den som utför uppgiften: ${RISK_CLASS_TEXTS[riskClass.value]}.${riskClass.suggested ? " Förslag tills företaget sätter en egen." : ""}`, keep: true }] : []),
     // The highest priority of the order's open maintenance items first; Akut in red (Underhåll, 2026-10-06).
     ...(priority ? [{ icon: Siren, label: `Prioritet: ${MAINTENANCE_PRIORITY_LABELS[priority]}`, keep: true, ...(priority === "URGENT" ? { tone: "danger" as const } : priority === "HIGH" ? { tone: "warning" as const } : {}) }] : []),
     ...(task.data.kind === "WORK_ORDER" ? [{ icon: Package, label: `${task.data.details.materials.filter((row) => !isExpenseRow(row)).length} material${task.data.details.materials.some(isExpenseRow) ? ` · ${countOf(task.data.details.materials.filter(isExpenseRow).length, "utgift", "utgifter")}` : ""}` }] : []),
@@ -1248,7 +1262,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // after Färdigställ must not stop the person on their way out (2026-10-09).
   // The saved status is read from the saved key (status is its third field), not from the baseline ref.
   const lockedFinished = task.status === "COMPLETED" && savedKey !== null && (JSON.parse(savedKey) as unknown[])[PERSON_FIELDS.indexOf("status")] === "COMPLETED";
-  const dirty = !preview && !lockedFinished && savedKey !== null && taskKey(savableTask(task, savedKey)) !== savedKey;
+  // R2-KTR-01: whether the person has done something in a new task (kept per task address and kind, so "Ny" to another
+  // type starts untouched without an effect resetting it). What a new task fills in by itself is no change until then
+  // (lib/workflow/new-job-change.ts): a round started on a phone asked "Kasta ändringarna?" before anything was done.
+  // A Local file's new task keeps saving itself as before (it autosaves without a touch and keeps no id on screen).
+  const touchedNew = touchedFor === touchKey;
+  const dirty = !preview && !lockedFinished && savedKey !== null && jobHasUnsavedChange({ saved: Boolean(taskId || task.id || local),
+    touched: touchedNew || draftRestored, differs: taskKey(savableTask(task, savedKey)) !== savedKey });
   // With autosave a link saves first instead of asking (the flush is defined below; the guard calls it later).
   // flushRef holds the latest flush, set by an effect after every render, before anything can call it.
   const guardFlush = !preview && !local && !nativeNew && task.status !== "COMPLETED" && !frozen && Boolean(task.title.trim()) && !titleFieldEmpty ? () => flushRef.current() : undefined;
@@ -1270,6 +1290,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   });
   // One save at a time: a manual save waits for an autosave under way, so both never send the same version.
   const inFlight = useRef<Promise<unknown> | null>(null);
+  /** Saves under way that create the job (save, below): a touch meanwhile is the press on Spara/Skapa itself. */
+  const creatingNew = useRef(0);
   /** The next autosave goes at once (a risk answer), not after the pause. */
   const saveSoon = useRef(false);
   const syncAfterSave = useRef<TaskChange | null>(null);
@@ -1281,6 +1303,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const [autoFailedKey, setAutoFailedKey] = useState<string | null>(null);
   /** `quiet`: the save is a step of something else (Starta tid), so "Uppgiften är sparad." is not said (2026-10-12). */
   async function save(status = task.status, time: CompletionTime | null = null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean } = {}): Promise<string | false> {
+    // A new job being created: the press on Spara/Skapa is no change of its own (the touch below waits for this), so the
+    // back guard does not put its extra entry in the history in the middle of the save and take the new address with it.
+    const creating = !latestTask.current.id;
+    if (creating) creatingNew.current += 1;
+    try { return await saveQueued(status, time, options); } finally { if (creating) creatingNew.current -= 1; }
+  }
+  async function saveQueued(status: WorkflowTaskStatus, time: CompletionTime | null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean }): Promise<string | false> {
     while (inFlight.current) await inFlight.current.catch(() => undefined);
     // A job not created yet: off the browser-back entry first, so the created job takes the form's own entry and the
     // guard never steps back from the new address (2026-10-13 natt: Local's first Spara lost the taskId).
@@ -1464,8 +1493,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Avbryt could no longer let it go).
   // R2-KTR-01: opening a new task never creates it. Prefilled fields and the form's name as title make it "dirty" at
   // once, so a new task is first autosaved after the person has typed, picked or tapped something.
-  // Kept per task address and kind, so "Ny" to another type starts untouched without an effect resetting it.
-  const touchedNew = touchedFor === touchKey;
+  // Kept per task address and kind (touchedNew, declared with dirty above).
   useEffect(() => {
     if (taskId || touchedNew || preview) return;
     const touch = (event: Event) => {
@@ -1474,7 +1502,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       if (event.type === "click" && !(event.target as HTMLElement | null)?.closest?.("button, select, label, [role=option], [role=checkbox], [role=radio], [role=switch]")) return;
       // After the event is handled: a re-render in the middle of the first input event (paste, dictation, autofill) would
       // put the controlled field back to its old value before React's own onChange has read the new one.
-      setTimeout(() => setTouchedFor(touchKey), 0);
+      // The press that creates the job is no touch: the guard would step in mid-save (samband.browser.cjs).
+      setTimeout(() => { if (!creatingNew.current) setTouchedFor(touchKey); }, 0);
     };
     const types = ["input", "change", "keydown", "click"] as const;
     for (const type of types) document.addEventListener(type, touch, true);
@@ -2220,7 +2249,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // A task in a work order is finished with "Uppgiften klar"; the work order itself with Färdigställ in its Utförande (
   // 2026-10-30, punkt 4) – on a computer there, beside Starta tid, Rapportera hinder and Utgår; on a phone at its last step.
   const doneWord = inOrder ? "Uppgiften klar" : "Färdigställ";
-  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}` : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
+  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason || roundRunning} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}` : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
   const completeInExecution = kind === "WORK_ORDER" && !native && !preview;
   const completeRow = <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
     <Button type="button" variant="outline" disabled={busy} disabledReason={unsavedReason ? "Historiken finns när uppgiften är sparad." : ""} aria-describedby={unsavedReason ? "task-history-reason" : undefined} onClick={() => setHistoryOpen(true)}><History />Historik</Button>
@@ -2738,7 +2767,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Rapportera hinder, Färdigställ, Utgår. The page's own buttons (Spara, Avbryt, Ta bort) keep their place top right. A phone
   // at level 1 has Starta tid on its Tid screen and Färdigställ at the last step, as before.
   const timerReason = completedReason || frozenReason || dormantReason || (local && !task.id ? "Spara arbetsordern så kan du starta tiden." : "");
-  const workReason = completeReason || dormantReason || (task.status === "COMPLETED" || cancelled ? "" : riskBlock || (completion.ready ? "" : `Kvar före färdigställande: ${completion.issues[0]?.message ?? ""}`));
+  const workReason = completeReason || dormantReason || roundRunning || (task.status === "COMPLETED" || cancelled ? "" : riskBlock || (completion.ready ? "" : `Kvar före färdigställande: ${completion.issues[0]?.message ?? ""}`));
   const orderLocked = busy || task.status === "COMPLETED" || frozen || Boolean(startBlock);
   const activateDormant = async () => {
     try { await api("/api/maintenance", { method: "POST", body: JSON.stringify({ action: "activate_order", id: task.id }) }); announce("Arbetsordern är aktiv."); await load(); }
@@ -2853,7 +2882,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       const workOrder = task.data.kind === "WORK_ORDER" ? task.data : null;
       const risk = task.data.kind === "RISK_ASSESSMENT" ? task.data : null;
       // The app's Utförande screen has Rapportera hinder and Utgår (Starta tid is on Tid, Färdigställ at the last step).
-      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} /> : null;
+      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} signBlock={roundRunning} /> : null;
       const riskPart = (part: "risks" | "approval") => risk ? <RiskFields part={part} data={risk} onChange={(data) => setTask((current) => ({ ...current, data }))} title={task.title} taskId={task.id || undefined} assist={!local && task.status !== "COMPLETED"} /> : null;
       switch (screen) {
         case "uppdraget": {
@@ -3106,7 +3135,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {/* Not one fieldset around it: the work buttons in Utförande keep saying why they cannot be used (a finished, cancelled
         or blocked job), so only the fields are locked (contentDisabled). */}
     {task.data.kind === "WORK_ORDER" ? <div className="min-w-0 space-y-6">
-      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} />
+      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning} />
       {workFirst ? <fieldset disabled={busy || task.status === "COMPLETED" || frozen} className="min-w-0"><div className="min-w-0 space-y-6">{planningPanels}</div></fieldset> : null}
     </div> : null}
     {summaryFoot ? null : attachmentsPanel}
@@ -3219,7 +3248,9 @@ function HistoryText({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 whitespace-pre-wrap text-sm">{value || "Inte angivet"}</p></div>;
 }
 
-function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled }: {
+function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled, signBlock = "" }: {
+  /** Ronden pågår (issue #12): why the work order cannot be signed yet; the confirmation is grey with the reason under it. */
+  signBlock?: string;
   /** Skapa inköp (2026-11-18): by the material actions; absent where purchases are off (module, Local, the right). */
   makePurchase?: { run: () => void; busy: boolean };
   /** The page's lock of the content (a level that does not reach the job): the fields only, never the work buttons. */
@@ -3418,7 +3449,7 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
           <div className="col-span-2 flex items-center justify-end md:col-span-1"><RemoveButton label="Ta bort utgift" onClick={() => removeRow(expense.id)} /></div>
         </div>;
   }
-  const signingPanel = <Panel icon={PenLine} keepOpen title="Signering och avslut" description="Signeringen ingår i arbetsorderns slutdokumentation."><div className="grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Namn på den som signerar<Input id="task-signature-name" value={shownSignerName} onChange={(e) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: e.target.value } } })} /></label><label className="flex h-10 items-center gap-2.5 self-end text-sm"><Checkbox id="task-signature-confirmed" checked={details.signature.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: details.signature.name || (checked === true ? shownSignerName : ""), confirmed: checked === true } } })} />Jag intygar att dokumentationen är granskad</label></div><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Avslutande kommentar<textarea aria-label="Avslutande kommentar" className="form-textarea" value={details.closeNotes} onChange={(e) => onChange({ ...data, details: { ...details, closeNotes: e.target.value } })} /></label><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Kundens kvittens, namn<Input id="task-customer-receipt" maxLength={160} value={details.customerReceipt?.name ?? ""} onChange={(e) => onChange({ ...data, details: { ...details, customerReceipt: { name: e.target.value, at: null } } })} data-testid="task-customer-receipt" /><span className="block font-normal">{details.customerReceipt?.at ? `Kvitterat ${formatSwedish(details.customerReceipt.at, { dateStyle: "short", timeStyle: "short" })}` : "Kunden skriver sitt namn. Tiden sätts när du sparar."}</span></label></Panel>;
+  const signingPanel = <Panel icon={PenLine} keepOpen title="Signering och avslut" description="Signeringen ingår i arbetsorderns slutdokumentation."><div className="grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Namn på den som signerar<Input id="task-signature-name" value={shownSignerName} onChange={(e) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: e.target.value } } })} /></label><label className="flex h-10 items-center gap-2.5 self-end text-sm"><Checkbox id="task-signature-confirmed" disabled={Boolean(signBlock) && !details.signature.confirmed} aria-describedby={signBlock ? "task-signature-reason" : undefined} checked={details.signature.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: details.signature.name || (checked === true ? shownSignerName : ""), confirmed: checked === true } } })} />Jag intygar att dokumentationen är granskad</label></div><DisabledReason id="task-signature-reason" reason={details.signature.confirmed ? "" : signBlock} className="mt-1" /><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Avslutande kommentar<textarea aria-label="Avslutande kommentar" className="form-textarea" value={details.closeNotes} onChange={(e) => onChange({ ...data, details: { ...details, closeNotes: e.target.value } })} /></label><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Kundens kvittens, namn<Input id="task-customer-receipt" maxLength={160} value={details.customerReceipt?.name ?? ""} onChange={(e) => onChange({ ...data, details: { ...details, customerReceipt: { name: e.target.value, at: null } } })} data-testid="task-customer-receipt" /><span className="block font-normal">{details.customerReceipt?.at ? `Kvitterat ${formatSwedish(details.customerReceipt.at, { dateStyle: "short", timeStyle: "short" })}` : "Kunden skriver sitt namn. Tiden sätts när du sparar."}</span></label></Panel>;
   if (part === "execution") return <Panel icon={Wrench} title="Utförande" description="Dokumentera utfört arbete och avvikelser.">{workButtons}{executionFields}</Panel>;
   if (nativeRows) {
     const open = rows.find((item) => item.id === params.get("item"));

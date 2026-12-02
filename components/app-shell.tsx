@@ -811,7 +811,7 @@ export function AppShell({
     <Dialog.Root open={mobileOpen} onOpenChange={setMobileOpen}>
     {confirmElement}
     {/* Anpassa menyn (2026-10-22): the same choices as the old Visa i menyn, in a popup opened from Mina inställningar. */}
-    {user ? <Modal open={customizeOpen} onOpenChange={setCustomizeOpen} title="Anpassa menyn" size="form" closeButton={false}>
+    {user ? <Modal open={customizeOpen} onOpenChange={setCustomizeOpen} title="Anpassa menyn" size="form" closeButton={false} autosaves>
       <MenuVisibilityChoices access={menuAccess} device={customizeDevice} onDevice={setCustomizeDevice} {...menuChoicesFor(chosen, customizeDevice)}
         onChange={(choices) => choose(menuChoicesPatch(customizeDevice, choices, chosen.profileStamp), "Menyn är sparad.")} />
       {/* Every choice is saved at once, so only Klart (as Artiklar's Klar), in the shared row. */}

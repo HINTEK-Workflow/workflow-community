@@ -203,7 +203,7 @@ test("demo: a draft is linked later; the standby round is held by one work order
   assert.equal(db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.roundScheduleId).length, 1, "reading Driftronder makes no work order");
   const summary = await call("GET", `/api/form-schedules?roundOrder=${encodeURIComponent(holder.id)}`);
   const round = summary.json.round as { round: { title: string }; period: { from: string; to: string } };
-  assert.equal(round.round.title, "Veckotillsyn reservkraft");
+  assert.equal(round.round.title, "Tillsyn reservkraft");
   assert.deepEqual(round.period, { from: holder.plannedStartDate, to: holder.dueDate });
   const draft = await call("POST", "/api/workflow-tasks", { action: "save", task: { version: 0, kind: "RISK_ASSESSMENT", title: "Utkast i demon", data: { kind: "RISK_ASSESSMENT", details: { risks: [], generalMeasures: "", approval: { name: "", confirmed: false, approvedAt: null } } } } });
   assert.equal(draft.status, 200, JSON.stringify(draft.json));

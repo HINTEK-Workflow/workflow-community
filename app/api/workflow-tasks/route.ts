@@ -23,6 +23,7 @@ import { closeTimeEntries, pauseOtherOwnTimers } from "@/lib/workflow/timer-serv
 import { assertTimeOpen } from "@/lib/workflow/time-period-lock";
 import { followWorkOrder, loadTimeOwner, requireFollowingLevels } from "@/lib/kfid/work-order-link-server";
 import { assertRoundHolder, roundProtocolWorkOrder } from "@/lib/kfid/round-work-orders-server";
+import { roundRunningRefusal } from "@/lib/kfid/rounds-server";
 import { roundOfProtocolValues, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { sharedBasicsChanged, taskIsSigned, WORK_ORDER_REQUIRED, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError } from "@/lib/workflow/work-order-link";
 import { applyRoundSafetyOnSave, requireOrderRoundSafety, requireRoundSafety, roundSafetyOnSave } from "@/lib/workflow/round-safety-server";
@@ -617,6 +618,15 @@ export async function POST(request: Request) {
     await applyRoundSafetyOnSave(ctx.organizationId, ctx.user, task);
     task.data = stampWorkflowTaskApproval(task.data, now.toISOString());
     if (task.status === "COMPLETED" && current?.status !== "COMPLETED") await requireRoundSafety(ctx.organizationId, { ...task, status: current?.status ?? "PLANNED" }, "complete");
+    // Ronden är arbetsordern (2026-12-01, issue #12): a round's work order is not signed or färdigställd while the round's
+    // protocol in it is going ("Ronden pågår").
+    if (current?.kind === "WORK_ORDER" && current.roundScheduleId && task.data.kind === "WORK_ORDER" && current.status !== "COMPLETED") {
+      const signing = task.data.details.signature.confirmed && !(current.data as { details?: { signature?: { confirmed?: boolean } } } | null)?.details?.signature?.confirmed;
+      if (task.status === "COMPLETED" || signing) {
+        const running = await roundRunningRefusal(ctx.organizationId, current.id);
+        if (running) throw new ApiError(409, running);
+      }
+    }
     // Driftrond i arbetsordern (punkt 3): the round a work order holds and its period (Start – Klart senast).
     const roundScheduleId = task.kind !== "WORK_ORDER" ? null : task.roundScheduleId === undefined ? current?.roundScheduleId ?? null : task.roundScheduleId;
     if (roundScheduleId && roundScheduleId !== current?.roundScheduleId) requireModule(ctx, "rounds");

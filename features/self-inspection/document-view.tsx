@@ -7,7 +7,7 @@ import { EDITOR_BUTTON, EditorActions, EditorBar, EditorMoreMenu, EditorRibbon, 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckField, DialogActions, Empty, Field, Modal, Panel } from "@/features/kfid/ui";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useFoldsDocument, useShowMoreNote } from "@/features/workflow/use-detail-level";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
@@ -69,7 +69,7 @@ export function ProgramTab({ view, busy, run, pdf, onDirtyChange, editing, onEdi
 
   const leaveEdits = useCallback(async () => {
     if (!dirty) return true;
-    if (!await confirm({ title: "Lämna redigeringen?", message: "Ändringar som inte har sparats går förlorade.", confirmLabel: "Lämna utan att spara", tone: "danger" })) return false;
+    if (!await confirm(DISCARD_QUESTION)) return false;
     setDirty(false);
     return true;
   }, [dirty, confirm]);
@@ -734,7 +734,7 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
     noUp: noSection || active === 0, noDown: noSection || active === state.sections.length - 1, noRemove: noSection || state.sections.length < 2,
   });
   const discard = async () => {
-    if (!dirty || !await confirm({ title: "Kasta ändringarna?", message: "Texten blir som i det sparade utkastet. Roller, personer och kompetens är redan sparade.", confirmLabel: "Kasta", tone: "danger" })) return;
+    if (!dirty || !await confirm({ ...DISCARD_QUESTION, message: "Texten blir som i det sparade utkastet. Roller, personer och kompetens är redan sparade." })) return;
     setState(stateOf(program)); setBase(program.revision);
   };
 
@@ -795,7 +795,7 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
       </article>
     </div>
     <EditorRibbonSheet groups={groups} label="Verktyg" icon={Wrench} description="Formatera texten där markören står, lägg till och flytta avsnitt, eller ändra programmets uppgifter." testId="self-inspection-tools-sheet" />
-    {factsOpen ? <Modal open onOpenChange={(open) => { if (!open) setFactsOpen(false); }} title="Programmets uppgifter" size="form">
+    {factsOpen ? <Modal open onOpenChange={(open) => { if (!open) setFactsOpen(false); }} title="Programmets uppgifter" size="form" autosaves>
       <div className="space-y-4" data-testid="self-inspection-facts-dialog">
         <FactsEditor state={state} setState={setState} />
         <p className="text-xs text-muted-foreground">Ändringarna hamnar i utkastet och sparas med Spara utkast.</p>

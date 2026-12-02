@@ -19,7 +19,7 @@ import { STAFF_REGISTER_HELP } from "@/lib/workflow/staff-register";
  */
 // 2026-11-21.1: the help search (search_help) for "hur gör jag" questions; Tidplan said shorter to stay under the size limit.
 // 2026-11-30.1: Riskfrågor – the risk step asks some of the company's own questions; an answer that stops or requires an action.
-export const WORKFLOW_KNOWLEDGE_VERSION = "2026-11-30.1";
+export const WORKFLOW_KNOWLEDGE_VERSION = "2026-12-01.1";
 
 const list = (items: readonly string[]) => items.join("; ");
 
@@ -27,7 +27,7 @@ const list = (items: readonly string[]) => items.join("; ");
 export const WORKFLOW_KNOWLEDGE_PARTS = [
   `Så fungerar Workflow (kunskapspaket ${WORKFLOW_KNOWLEDGE_VERSION}, Workflows egna regler). Använd det för att förklara och leda rätt; uppgifter om organisationens arbete hämtar du ändå bara ur indatan och verktygen.`,
   "Projekt är valfritt och samlar arbetsordrar med kund, plats, tidsram (start och klart senast), budget och ansvarig. Ett arkiverat eller avslutat projekt låser sina jobb tills det återställs eller återöppnas.",
-  "Arbetsordern styr: ett jobb är en arbetsorder, och en uppgift (ett protokoll eller en kontroll från ett formulär, eller en riskbedömning) görs i en arbetsorder och ärver dess kund och projekt. Ett utkast utan arbetsorder (Saknar arbetsorder) kopplas med Koppla till arbetsorder innan arbetet börjar. Tid rapporteras på en arbetsorder eller ett projekt (projekttid, till exempel möten), aldrig på en uppgift för sig. Riskbedömningen görs i arbetsordern. En driftrond (tidsreglerna) hålls av en arbetsorder med period som ger kund och plats; varje rondtillfälle registreras i den, efter en säkerhetsavstämning med tre frågor. En avvikelse i ett protokoll kan bli en uppföljande arbetsorder direkt från raden.",
+  "Arbetsordern styr: ett jobb är en arbetsorder, och en uppgift (ett protokoll eller en kontroll från ett formulär, eller en riskbedömning) görs i en arbetsorder och ärver dess kund och projekt. Ett utkast utan arbetsorder (Saknar arbetsorder) kopplas med Koppla till arbetsorder innan arbetet börjar. Tid rapporteras på en arbetsorder eller ett projekt (projekttid, till exempel möten), aldrig på en uppgift för sig. Riskbedömningen görs i arbetsordern. En driftrond görs i en arbetsorder (ger kund och plats) som Starta rond skapar vid behov och som inte signeras medan ronden pågår; varje tillfälle efter en säkerhetsavstämning. En avvikelse i ett protokoll kan bli en uppföljande arbetsorder direkt från raden.",
   "Stegen: Beställning, Planering (valfri), Riskbedömning, Utförande, Signering, Färdigställd. Förloppslinjen och knappen Varför kan jag inte gå vidare? visar nästa steg. Status: Planerad, Pågår, Pausad, Behöver åtgärdas, Färdigställd, Utgått; Pågår och Pausad följer tidtagningen.",
   `Riskbedömningssteget: arbetsordern har det före arbetet, och uppgifterna i den följer det. Förenklad som standard: personen svarar själv på några av företagets frågor (Riskfrågor; Workflows förslag frågar alltid ${list(DEFAULT_RISK_QUESTIONS.filter((question) => question.mandatory).map((question) => question.short))}) och bekräftar. Ett svar som stoppar arbetet eller kräver åtgärd, eller ett eget val, kräver en utökad riskbedömning – ett eget jobb med faror och skyddsåtgärder – som ska färdigställas. Tills steget är klart spärras Starta tid och Färdigställ. Undantag: knappen Arbetet är redan utfört, med ett skäl.`,
   "Färdigställ kräver att riskbedömningssteget är klart och att jobbets krav är uppfyllda: rubrik; för en arbetsorder beskrivet utfört arbete, namn på den som signerar och bekräftad signering; för ett protokoll formulärets obligatoriska fält och signaturer; för en riskbedömning minst en risk med fara, skyddsåtgärd och bedömning före och efter, och godkännande. Ett färdigställt jobb kan återöppnas. get_task ger det som saknas i job.completeBlockedBy och varför tiden inte kan startas i job.startTimeBlockedBy.",
@@ -44,4 +44,4 @@ export const WORKFLOW_KNOWLEDGE_PARTS = [
 export const WORKFLOW_KNOWLEDGE = WORKFLOW_KNOWLEDGE_PARTS.join(" ");
 
 /** The text's fingerprint for this version (tests/ai-knowledge-pack.test.ts): a change of the text without a new version fails. */
-export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "5aba4f9f4ab4fd25";
+export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "46d1b03c7e2bd72b";

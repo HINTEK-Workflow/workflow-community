@@ -21,7 +21,9 @@ export const tabIconClass = (here: boolean) => cn("size-4 shrink-0", here && "te
  * pills. Moved here from Egenkontroll with the same look. `SectionTabs` is built on `?view=` and router links, so a page
  * without the shell uses this. `idBase` ties the tabs to a `role="tabpanel"` with the id `<idBase>-panel`.
  */
-export function InPageTabs<K extends string>({ label, tabs, current, onSelect, idBase, testId }: { label: string; tabs: readonly InPageTab<K>[]; current: K; onSelect: (tab: K) => void; idBase?: string; testId?: string }) {
+export function InPageTabs<K extends string>({ label, tabs, current, onSelect, idBase, testId, tabTestId }: { label: string; tabs: readonly InPageTab<K>[]; current: K; onSelect: (tab: K) => void; idBase?: string; testId?: string;
+  /** A test id per tab (the machine card in Underhåll keeps its maintenance-tab-<name>, 2026-12-01). */
+  tabTestId?: (key: K) => string }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const move = (event: KeyboardEvent, index: number) => {
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
@@ -39,7 +41,7 @@ export function InPageTabs<K extends string>({ label, tabs, current, onSelect, i
       </select>
     </label>
     <div role="tablist" aria-label={label} className={cn("hidden sm:flex", TAB_PILLS_CLASS)}>
-      {tabs.map((tab, index) => <button key={tab.key} ref={(element) => { refs.current[index] = element; }} type="button" role="tab" id={idBase ? `${idBase}-tab-${tab.key}` : undefined} aria-controls={idBase ? `${idBase}-panel` : undefined} aria-selected={tab.key === current} tabIndex={tab.key === current ? 0 : -1} onClick={() => onSelect(tab.key)} onKeyDown={(event) => move(event, index)}
+      {tabs.map((tab, index) => <button key={tab.key} ref={(element) => { refs.current[index] = element; }} type="button" role="tab" id={idBase ? `${idBase}-tab-${tab.key}` : undefined} aria-controls={idBase ? `${idBase}-panel` : undefined} aria-selected={tab.key === current} tabIndex={tab.key === current ? 0 : -1} onClick={() => onSelect(tab.key)} onKeyDown={(event) => move(event, index)} data-testid={tabTestId?.(tab.key)}
         className={tabPillClass(tab.key === current)}>
         <tab.icon className={tabIconClass(tab.key === current)} aria-hidden="true" /><span className="min-w-0 truncate">{tab.label}</span>
       </button>)}

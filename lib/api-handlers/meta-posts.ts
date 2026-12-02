@@ -15,7 +15,7 @@ import { BODY_MAX, CAPTION_STORE_MAX, HASHTAG_STORE_MAX, HEADING_MAX, INSTAGRAM_
 import { linkedInView } from "@/lib/linkedin/server";
 import { newsletterMailSchema } from "@/lib/mail/post-newsletter-mail";
 import { actorOf, metaAdmin, metaRate, noStore } from "./meta";
-import { autoPublishInputSchema } from "@/lib/content-assignments/auto-publish";
+import { keyAutoPublishSchema } from "@/lib/content-assignments/auto-publish";
 
 /**
  * Inlägg (2026-11-10): the company's posts for Facebook and Instagram – drafts, the picture, Testpublicering and Publicera.
@@ -94,7 +94,7 @@ export async function GET(request: Request) {
     }
     const one = url.searchParams.get("id");
     if (one) return NextResponse.json({ post: await getPost(ctx.organizationId, id.parse(one)) }, { headers: noStore });
-    // Uppdrag via API (2026-11-25): the company's rule for approving API assignments automatically, and the keys it may name.
+    // Får publicera inlägg utan godkännande (2026-11-25; on each key under Kopplingar → API och MCP since 2026-12-01).
     if (url.searchParams.get("autopublish")) {
       await metaRate(ctx, "read");
       const { getAutoPublish } = await import("@/lib/content-assignments/server");
@@ -117,7 +117,8 @@ const fields = {
   instagramText: z.string().max(INSTAGRAM_TEXT_MAX + 50).optional(), campaignLinks: z.boolean().optional(), aiGenerated: z.boolean().optional(),
 };
 const requestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create"), ...fields }),
+  // Grupper (2026-12-01): a new post inside a group starts with the group's settings and joins it last.
+  z.object({ action: z.literal("create"), groupId: id.optional(), ...fields }),
   z.object({ action: z.literal("update"), id, ...fields }),
   z.object({ action: z.literal("delete"), id }),
   // Ta bort markerade (2026-11-29): many at once, at most DELETE_MANY_MAX; the published ones are skipped and counted.
@@ -139,9 +140,8 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("image-move"), id, imageId: id, step: z.union([z.literal(-1), z.literal(1)]) }),
   // Visa mejlet: the newsletter exactly as Publicera or the schedule would send it, and the recipients now.
   z.object({ action: z.literal("newsletter-preview"), id }),
-  // Uppdrag via API (2026-11-25): Spara the rule (turning it on needs a fresh sign-in) and its stop.
-  z.object({ action: z.literal("autopublish-save"), rule: autoPublishInputSchema }),
-  z.object({ action: z.literal("autopublish-stop") }),
+  // Får publicera inlägg utan godkännande, on one key (Kopplingar → API och MCP, 2026-12-01); turning it on needs a fresh sign-in.
+  z.object({ action: z.literal("autopublish-key"), rule: keyAutoPublishSchema }),
 ]);
 
 export async function POST(request: Request) {
@@ -190,7 +190,14 @@ export async function POST(request: Request) {
     if (input.action !== "preview" && input.action !== "newsletter-preview" && input.action !== "cancel-publish") requireModule(ctx, "web_posts");
     const actor = actorOf(ctx);
     switch (input.action) {
-      case "create": { const { action: _create, ...rest } = input; void _create; return NextResponse.json({ post: await createPost(actor, rest) }, { headers: noStore }); }
+      case "create": {
+        const { action: _create, groupId, ...rest } = input; void _create;
+        if (!groupId) return NextResponse.json({ post: await createPost(actor, rest) }, { headers: noStore });
+        const { groupPostStart, joinGroup } = await import("@/lib/schedule/groups-server");
+        const post = await createPost(actor, { ...(await groupPostStart(ctx.organizationId, groupId)), ...rest });
+        await joinGroup(actor, post.id, groupId);
+        return NextResponse.json({ post: await getPost(ctx.organizationId, post.id) }, { headers: noStore });
+      }
       case "update": { const { action: _update, id: postId, ...rest } = input; void _update; return NextResponse.json({ post: await updatePost(actor, postId, rest) }, { headers: noStore }); }
       case "delete": return NextResponse.json(await deletePost(actor, input.id), { headers: noStore });
       case "delete-many": return NextResponse.json(await deletePosts(actor, input.ids), { headers: noStore });
@@ -204,16 +211,12 @@ export async function POST(request: Request) {
       case "image-add": return NextResponse.json({ post: await addPostImage(actor, input.id, { url: input.url }) }, { headers: noStore });
       case "image-remove": return NextResponse.json({ post: await removePostImage(actor, input.id, input.imageId) }, { headers: noStore });
       case "image-move": return NextResponse.json({ post: await movePostImage(actor, input.id, input.imageId, input.step) }, { headers: noStore });
-      case "autopublish-save": {
-        // Never through a key or an agent: only a person in the app sets the rule.
-        if (ctx.integration) throw new ApiError(403, "Regeln ändras bara av en admin i Workflow.");
-        if (input.rule.enabled) { const { requireFreshAuth } = await import("@/lib/auth/fresh-auth"); await requireFreshAuth(ctx.user.id, ctx.auth); }
-        const { saveAutoPublish } = await import("@/lib/content-assignments/server");
-        return NextResponse.json(await saveAutoPublish(actor, input.rule), { headers: noStore });
-      }
-      case "autopublish-stop": {
-        const { stopAutoPublish } = await import("@/lib/content-assignments/server");
-        return NextResponse.json(await stopAutoPublish(actor), { headers: noStore });
+      case "autopublish-key": {
+        // Never through a key or an agent: only a person in the app sets it.
+        if (ctx.integration) throw new ApiError(403, "Inställningen ändras bara av en admin i Workflow.");
+        if (input.rule.on) { const { requireFreshAuth } = await import("@/lib/auth/fresh-auth"); await requireFreshAuth(ctx.user.id, ctx.auth); }
+        const { saveKeyAutoPublish } = await import("@/lib/content-assignments/server");
+        return NextResponse.json(await saveKeyAutoPublish(actor, input.rule), { headers: noStore });
       }
       case "newsletter-preview": {
         const { previewPostNewsletter, requireNewsletterRight } = await import("@/lib/mail/post-newsletter");

@@ -113,6 +113,7 @@ export default async function HomePage({
     "ai_admin",
     "company_settings",
     "company_features",
+    "company_notices",
     "quote_settings",
     "services",
     "landing_editor",

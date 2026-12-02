@@ -22,7 +22,12 @@ type Contact = { userId: string; name: string | null } | null;
 type ObjectRow = { id: string; name: string; isActive: boolean; customerName: string; customerDeleted: boolean; responsible: Contact; deputy: Contact; summary: string };
 type Data = { settings: { hours: AlarmHours; escalationMinutes: number }; people: Person[]; objects: ObjectRow[]; safety: string };
 
-export function MachineAlarmSection({ notify }: { notify: (text: string, error?: boolean) => void }) {
+/**
+ * Notiser (2026-12-01): the section moved from Kopplingar → Maskiner to Inställningar → Notiser, in two parts – `contacts`
+ * (Mottagare: ansvarig och ersättare per maskindel) and `hours` (Tysta tider: när larmen får gå ut, minuter per steg). `all`
+ * keeps the old card whole.
+ */
+export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: string, error?: boolean) => void; part?: "all" | "contacts" | "hours" }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,12 +52,17 @@ export function MachineAlarmSection({ notify }: { notify: (text: string, error?:
     if (await send({ action: "set_alarm_settings", hours: current.hours, escalationMinutes: Math.round(Number(current.minutes.replace(",", "."))) }, "Larmnotiserna är sparade.")) setDraft(null);
   };
   const label = "field-label text-xs font-medium";
+  const showHours = part !== "contacts";
+  const showContacts = part !== "hours";
+  const [title, description] = part === "hours"
+    ? ["Tider för maskinlarm", "När maskinlarm får gå ut med e-post, push och SMS, och hur länge varje steg väntar på Jag tar den."]
+    : ["Larmansvar", "Vem som får ett maskinlarm först, och när larmet går vidare om ingen kvitterar med Jag tar den."];
   // Ett eget kort (2026-11-12) under källornas kort, not a part inside the Maskiner card.
-  return <div data-testid="machine-alarm-section"><Panel icon={ShieldAlert} title="Larmansvar" description="Vem som får ett maskinlarm först, och när larmet går vidare om ingen kvitterar med Jag tar den.">
+  return <div data-testid={part === "hours" ? "machine-alarm-hours-section" : "machine-alarm-section"}><Panel icon={ShieldAlert} title={title} description={description}>
     <div className="space-y-3">
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : !data || !current ? <RowsSkeleton rows={2} dense label="Hämtar larmansvaret…" /> : <>
-      <form className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); void saveSettings(); }} data-testid="machine-alarm-settings">
-        <div className="grid gap-1.5"><label htmlFor={`${prefix}-hours`} className={label}>E-post och push för maskinlarm</label>
+      {showHours ? <form className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); void saveSettings(); }} data-testid="machine-alarm-settings">
+        <div className="grid gap-1.5"><label htmlFor={`${prefix}-hours`} className={label}>E-post, push och SMS för maskinlarm</label>
           <select id={`${prefix}-hours`} className="form-select" value={current.hours} disabled={busy} onChange={(event) => setDraft({ ...current, hours: event.target.value as AlarmHours })} data-testid="machine-alarm-hours">
             {ALARM_HOURS.map((hours) => <option key={hours} value={hours}>{ALARM_HOURS_LABELS[hours]}</option>)}
           </select></div>
@@ -60,8 +70,8 @@ export function MachineAlarmSection({ notify }: { notify: (text: string, error?:
           <Input id={`${prefix}-minutes`} inputMode="numeric" value={current.minutes} disabled={busy} onChange={(event) => setDraft({ ...current, minutes: event.target.value })} data-testid="machine-alarm-minutes" /></div>
         <Button type="submit" size="sm" disabled={busy || !changed} data-testid="machine-alarm-settings-save">Spara</Button>
         <p className="text-xs text-muted-foreground sm:col-span-3">{`Klockan i appen visar alltid larmet. Dygnet runt gäller bara den som själv sagt ja under Mina inställningar → Notiser. ${ESCALATION_MINUTES_MIN}–${ESCALATION_MINUTES_MAX} minuter.`}</p>
-      </form>
-      {!data.objects.length ? <Empty compact title="Ingen källa är kopplad till en maskindel än" description="Koppla en källa eller en signal till en maskindel först. Utan larmansvar får alla som får maskinlarm larmet direkt." />
+      </form> : null}
+      {!showContacts ? null : !data.objects.length ? <Empty compact title="Ingen källa är kopplad till en maskindel än" description="Koppla en källa eller en signal till en maskindel först. Utan larmansvar får alla som får maskinlarm larmet direkt." />
         : <ul className="divide-y rounded-lg border" aria-label="Larmansvar per maskindel">{data.objects.map((object) => <li key={object.id} className="p-3 text-sm" data-testid="machine-alarm-object">
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
             <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -76,7 +86,7 @@ export function MachineAlarmSection({ notify }: { notify: (text: string, error?:
           {editing === object.id ? <ContactEditor object={object} people={data.people} busy={busy} onCancel={() => setEditing(null)}
             onSave={async (responsibleUserId, deputyUserId) => { if (await send({ action: "set_alarm_contacts", partId: object.id, responsibleUserId, deputyUserId }, "Larmansvaret är sparat.")) setEditing(null); }} /> : null}
         </li>)}</ul>}
-      <p className="text-xs text-muted-foreground" data-testid="machine-alarm-safety">{data.safety}</p>
+      {showContacts ? <p className="text-xs text-muted-foreground" data-testid="machine-alarm-safety">{data.safety}</p> : null}
     </>}
     </div>
   </Panel></div>;

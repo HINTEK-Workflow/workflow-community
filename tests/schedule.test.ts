@@ -5,7 +5,6 @@ import { acceptedDraft, draftProblems, SERIES_DRAFT_INSTRUCTIONS, seriesDraftInp
 import { combineOutcomes, outcomeOfError } from "../lib/schedule/channels";
 import { runClaimed, runDueWith, type ScheduleRunDeps, type ScheduleStore } from "../lib/schedule/engine";
 import { LOCK_MS, MAX_ATTEMPTS, nextAttempt, parseScheduleTime, postContentHash, settle, STOPPED_HALF_WAY, websiteContentHash, type RunOutcome, type ScheduleItem } from "../lib/schedule/model";
-import { nextMonday, seriesEndDay, seriesPlanProblem, seriesSlots } from "../lib/schedule/series";
 import { OPERATOR_SITE } from "../lib/operator-site";
 import { proposeThemes, SERIES_THEMES, templateDraft, themeOf } from "../lib/schedule/themes";
 import { swedishParts } from "../lib/swedish-time";
@@ -221,37 +220,7 @@ test("a publisher that throws counts as a failure that may pass, and the rest of
   assert.equal(rows.get("b")!.status, "published");
 });
 
-// ---------- series ----------
-
-test("a series' default: a month from the start day, Monday, Wednesday and Friday at 08:00", () => {
-  assert.equal(seriesEndDay("2026-11-16", "1m"), "2026-12-15");
-  assert.equal(seriesEndDay("2027-01-31", "1m"), "2027-02-27", "31 January + a month is the last of February");
-  assert.equal(seriesEndDay("2026-11-16", "2w"), "2026-11-29");
-  const slots = seriesSlots({ startDay: "2026-11-16", endDay: "2026-12-15", weekdays: [0, 2, 4], time: "08:00" }, new Date("2026-11-11T12:00:00Z"));
-  assert.equal(slots.length, 13);
-  assert.equal(slots[0].day, "2026-11-16");
-  assert.equal(slots[0].at.toISOString(), "2026-11-16T07:00:00.000Z");
-  assert.ok(slots.every((slot) => [0, 2, 4].includes(slot.weekday) && swedishParts(slot.at).hour === 8 && swedishParts(slot.at).minute === 0));
-  assert.equal(slots.at(-1)!.day, "2026-12-14");
-});
-
-test("series slots keep 08:00 over the change to summer time and leave out the hour that does not exist", () => {
-  const now = new Date("2027-03-01T00:00:00Z");
-  const slots = seriesSlots({ startDay: "2027-03-22", endDay: "2027-04-04", weekdays: [0, 4], time: "08:00" }, now);
-  assert.deepEqual(slots.map((slot) => slot.at.toISOString()), ["2027-03-22T07:00:00.000Z", "2027-03-26T07:00:00.000Z", "2027-03-29T06:00:00.000Z", "2027-04-02T06:00:00.000Z"]);
-  const night = seriesSlots({ startDay: "2027-03-28", endDay: "2027-03-28", weekdays: [6], time: "02:30" }, now);
-  assert.equal(night.length, 0, "02:30 the night the clock is put forward");
-});
-
-test("past slots are left out, and a plan without weekdays or with a bad day is refused", () => {
-  const slots = seriesSlots({ startDay: "2026-11-09", endDay: "2026-11-15", weekdays: [0, 2, 4], time: "08:00" }, new Date("2026-11-11T12:00:00Z"));
-  assert.deepEqual(slots.map((slot) => slot.day), ["2026-11-13"]);
-  assert.match(seriesPlanProblem({ startDay: "2026-11-16", endDay: "2026-12-15", weekdays: [], time: "08:00" }) ?? "", /veckodag/);
-  assert.match(seriesPlanProblem({ startDay: "2026-02-30", endDay: "2026-03-15", weekdays: [0], time: "08:00" }) ?? "", /startdag/);
-  assert.match(seriesPlanProblem({ startDay: "2026-11-16", endDay: "2026-12-15", weekdays: [0], time: "8" }) ?? "", /klockslag/);
-  assert.equal(nextMonday(new Date("2026-11-11T12:00:00Z")), "2026-11-16");
-  assert.equal(nextMonday(new Date("2026-11-16T12:00:00Z")), "2026-11-23", "on a Monday: the next one");
-});
+// ---------- themes (the operator's own posts and the API drafts' rules) ----------
 
 test("one theme per slot, the catalogue round again, never the same twice in a row; the operator's website only when asked", () => {
   const themes = proposeThemes(30);

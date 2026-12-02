@@ -11,11 +11,12 @@ import { TrueWidth } from "@/components/true-width";
 import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorMoreMenu, EditorPanelEmpty, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup } from "@/components/editor-ribbon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { SidePanel } from "@/features/workflow/form-builder/dialogs";
 import { AdvancedFold } from "@/features/workflow/section-tabs";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { clientExtensions } from "@ee/client";
 import type { WebsiteAutoClient } from "@/lib/extensions/types";
@@ -252,12 +253,9 @@ export function WebsiteEditor() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
-  useEffect(() => {
-    if (!dirty) return;
-    const onLeave = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
-  }, [dirty]);
+  // Every way out with unsaved changes asks "Kasta ändringarna?" (2026-12-01): the menu, Hem, a link and Bakåt threw them away
+  // silently; only a closed tab asked. The guard also asks when the tab is closed.
+  useUnsavedGuard(dirty, confirm, undefined, { browserBack: true });
 
   // Changed in WordPress? Asked every other minute while the tab is shown, and when it is shown again.
   const knownModified = useRef<string | null>(null);
@@ -411,7 +409,7 @@ export function WebsiteEditor() {
   };
   const choosePage = async (id: number) => {
     if (id === pageId) return;
-    if (dirty && !(await confirm({ title: "Byta sida?", message: "Ändringar som inte är sparade försvinner.", confirmLabel: "Byt sida", tone: "danger" }))) return;
+    if (dirty && !(await confirm(DISCARD_QUESTION))) return;
     setMessage(null);
     setPageId(id);
   };
@@ -496,7 +494,7 @@ export function WebsiteEditor() {
           ...(publicLink ? [{ label: "Visa på webbplatsen", onSelect: () => window.open(publicLink, "_blank", "noopener"), className: "md:hidden" }] : []),
           { label: "Schemalägg publicering", onSelect: schedule.start, className: "md:hidden", disabled: !unpublished || busy || !current || conflict || remoteChanged },
           ...(wordpressUrl ? [{ label: "Öppna i WordPress", onSelect: () => window.open(wordpressUrl, "_blank", "noopener") }] : []),
-          { label: "Kasta osparade ändringar", onSelect: () => void (async () => { if (await confirm({ title: "Kasta ändringarna?", message: "Allt du ändrat sedan senaste sparning tas bort.", confirmLabel: "Kasta", tone: "danger" })) { try { setHistory({ states: [parseBlocks(savedMarkup)], index: 0 }); } catch { /* the saved markup was read before */ } setSeo(savedSeo); setStatus(null); setLarge(false); } })(), disabled: !dirty },
+          { label: "Kasta osparade ändringar", onSelect: () => void (async () => { if (await confirm({ ...DISCARD_QUESTION, message: "Allt du ändrat sedan senaste sparning tas bort." })) { try { setHistory({ states: [parseBlocks(savedMarkup)], index: 0 }); } catch { /* the saved markup was read before */ } setSeo(savedSeo); setStatus(null); setLarge(false); } })(), disabled: !dirty },
           { label: "Kasta utkastet", onSelect: () => void discardDraft(), disabled: !loaded?.hasDraft, danger: true },
           { label: "Kopiera alla externa bilder", onSelect: () => void copyImages(externalImages()), disabled: !externalImages().length || Boolean(copying) },
           { label: "Ladda om sidan", onSelect: reload },

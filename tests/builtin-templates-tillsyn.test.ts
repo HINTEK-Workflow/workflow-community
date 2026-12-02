@@ -39,8 +39,9 @@ test("registered under Ny uppgift and in the level proposals", () => {
   const picker = readFileSync(path.join(root, "features/workflow/task-type-picker.tsx"), "utf8");
   const order = /const BUILTIN_ORDER = \[([^\]]+)\]/.exec(picker)?.[1] ?? "";
   for (const { id } of NEW) assert.ok(order.includes(`"${id}"`), `${id} in BUILTIN_ORDER`);
-  assert.equal(proposedRiskClass({ kind: "FORM", formId: "hintek-trycksatta" }), 2);
-  for (const id of ["hintek-brandskydd", "hintek-lyft-fallskydd", "hintek-ventilation", "hintek-hiss"]) assert.equal(proposedRiskClass({ kind: "FORM", formId: id }), 1, id);
+  // Not electrical work: Workflow proposes Ingen nivå (2026-12-01).
+  assert.equal(proposedRiskClass({ kind: "FORM", formId: "hintek-trycksatta" }), 0);
+  for (const id of ["hintek-brandskydd", "hintek-lyft-fallskydd", "hintek-ventilation", "hintek-hiss"]) assert.equal(proposedRiskClass({ kind: "FORM", formId: id }), 0, id);
 });
 
 test("each template has its own release migration, one transaction, with the form's id", () => {

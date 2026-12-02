@@ -7,7 +7,7 @@ import { ExternalLink, GripVertical, Link2, Link2Off, Network, Pencil, Plus, Sav
 import { EditorMoreMenu, EDITOR_ICON_BUTTON, type EditorMenuItem } from "@/components/editor-ribbon";
 import { PageHeader } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Field, Modal } from "@/features/kfid/ui";
 import { useIsPhone } from "@/features/workflow/use-detail-level";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
@@ -397,7 +397,7 @@ export function OrgTreePart({ view, busy, run }: PartProps) {
 
   const begin = () => { const fresh = draftOf(view); setDraft(fresh); setStart(comparable(fresh)); setHistory([]); setEditing(true); setSelected(null); setOpen(null); };
   const leave = () => { setHistory([]); setEditing(false); setSelected(null); setOpen(null); setPending(null); setSelectedLink(null); };
-  const cancel = async () => { if (dirty && !await confirm({ title: "Kasta ändringarna?", message: "Allt du ändrat i schemat sedan du valde Redigera går förlorat.", confirmLabel: "Kasta ändringarna", tone: "danger" })) return; leave(); };
+  const cancel = async () => { if (dirty && !await confirm({ ...DISCARD_QUESTION, message: "Allt du ändrat i schemat sedan du valde Redigera går förlorat." })) return; leave(); };
   const save = async () => {
     if (!program || !draft) return;
     const ids = [...program.roles.map((role) => role.id), ...Object.keys(draft.newRoles)];

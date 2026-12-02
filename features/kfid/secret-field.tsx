@@ -19,7 +19,8 @@ const MANAGER_OFF = { "data-form-type": "other", "data-lpignore": "true", "data-
  * with the field on its own line first, never sideways.
  */
 export function KeyField({ id, label, hint, children, className, hintId }: { id: string; label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string; hintId?: string }) {
-  return <div className={cn("grid min-w-0 gap-1.5", className)} data-key-field={id}>
+  // content-start (2026-12-01): in a row of fields, a neighbour with a help line must not stretch this label and field apart.
+  return <div className={cn("grid min-w-0 content-start gap-1.5", className)} data-key-field={id}>
     <Label htmlFor={id} className="field-label text-xs font-medium">{label}</Label>
     <div className="flex min-w-0 flex-wrap items-center gap-2" data-key-field-row="">{children}</div>
     {hint ? <p id={hintId ?? `${id}-hint`} className="text-xs leading-5 text-muted-foreground" data-key-field-hint="">{hint}</p> : null}

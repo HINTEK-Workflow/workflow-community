@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { Building2, CheckCircle2, LoaderCircle, Mail } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { normalizePartyNumber } from "@/lib/kfid/org-number";
@@ -89,11 +90,11 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     </fieldset>
 
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="register-accept">
-      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+      <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} />
       <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
     </label>
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" checked={newsletter} onChange={(event) => setNewsletter(event.target.checked)} />
+      <Checkbox className="mt-0.5" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} />
       <span><span className="block">Ja, skicka nyheter om Workflow till min e-post</span><span className="block text-xs text-muted-foreground">Ändringar och förbättringar. Går att ändra under Mina inställningar.</span></span>
     </label>
 

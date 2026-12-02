@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applySelfInspectionAction, type DocumentActor } from "../lib/self-inspection/document";
 import {
-  checkLevel, directoryOfView, effectiveRiskClass, formRiskKey, isRiskClassKey, levelDirectory, levelOf, levelsView, proposedRiskClass, riskClassKey, toLevel, WORK_ORDER_RISK_KEY,
+  checkLevel, directoryOfView, effectiveRiskClass, formRiskKey, isRiskClass, isRiskClassKey, levelDirectory, levelOf, levelsView, proposedRiskClass, requiresLevel, riskClassKey, riskProposalText, toLevel, WORK_ORDER_RISK_KEY,
   type LevelDirectory, type RoleForLevels,
 } from "../lib/self-inspection/levels";
 import {
@@ -133,11 +133,21 @@ test("being assigned the responsibility is strictly by level: the supervisor mus
 });
 
 test("risk classes: the company's own before Workflow's proposal; the old risk assessment follows its form", () => {
-  assert.equal(proposedRiskClass({ kind: "WORK_ORDER" }), 1);
+  // Ingen nivå (2026-12-01): Workflow proposes no level for the work order and for everything that is not electrical work.
+  assert.equal(proposedRiskClass({ kind: "WORK_ORDER" }), 0);
   assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category: "ELECTRICAL" }), 2);
   assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category: "POWER" }), 3);
-  assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category: "ROUNDS" }), 1);
-  assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category: "OTHER" }), 1);
+  for (const category of ["ROUNDS", "PROPERTY", "SAFETY", "OTHER"]) assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category }), 0, category);
+  for (const formId of ["hintek-driftrond-vattenkraft", "hintek-reservkraft", "hintek-pumpstation", "hintek-truck-daglig", "hintek-skyddsrond", "hintek-brandskydd", "hintek-lyft-fallskydd", "hintek-ventilation", "hintek-trycksatta", "hintek-hiss"])
+    assert.equal(proposedRiskClass({ kind: "FORM", formId, category: "ELECTRICAL" }), 0, formId);
+  for (const formId of ["hintek-kontroll-fore-idrifttagning", "hintek-fortlopande-kontroll", "hintek-termografering"]) assert.equal(proposedRiskClass({ kind: "FORM", formId }), 2, formId);
+  for (const formId of ["hintek-isolationsmatning-ebr", "hintek-foljelinematning-ebr"]) assert.equal(proposedRiskClass({ kind: "FORM", formId }), 3, formId);
+  assert.deepEqual([isRiskClass(0), isRiskClass(3), isRiskClass(4), isRiskClass(-1)], [true, true, false, false]);
+  assert.deepEqual([requiresLevel({ value: 0 }), requiresLevel({ value: 1 }), requiresLevel(null)], [false, true, false]);
+  for (const action of ["assign", "start", "fill", "complete", "sign"] as const)
+    assert.deepEqual(checkLevel({ directory: company(), subject: { name: "Tillsyn", value: 0, suggested: false }, action, person: { id: "u-nobody" } }), { allowed: true, via: "free" }, `Ingen nivå lets anyone ${action}`);
+  assert.deepEqual([riskProposalText(0), riskProposalText(2)], ["Förslag från Workflow: ingen nivå", "Förslag från Workflow: nivå 2"]);
+  assert.deepEqual(effectiveRiskClass({ kind: "FORM", formId: "f-1", category: "ELECTRICAL", name: "Kontroll" }, { "form:f-1": 0 }), { key: "form:f-1", name: "Kontroll", value: 0, suggested: false }, "the company may choose Ingen nivå");
   assert.equal(proposedRiskClass({ kind: "FORM", formId: "f-1", category: null }), 1, "an unknown category is the lowest class");
   assert.equal(proposedRiskClass({ kind: "FORM", formId: RISK_FORM_ID, category: "SAFETY" }), 2, "the risk assessment is above the category's proposal");
   assert.equal(proposedRiskClass({ kind: "RISK_ASSESSMENT" }), 2);
@@ -247,8 +257,9 @@ test("risk classes are set by admins, one per task type; null goes back to Workf
   let doc = emptySelfInspectionDocument();
   await rejects(act(doc, { action: "set_risk_class", key: "form:f-1", riskClass: 3 }, member), 403);
   assert.throws(() => selfInspectionActionSchema.parse({ action: "set_risk_class", key: "somewhere", riskClass: 2 }), /Okänd uppgiftstyp/);
-  assert.throws(() => selfInspectionActionSchema.parse({ action: "set_risk_class", key: "form:f-1", riskClass: 4 }), /Krävd nivå är 1–3/);
-  assert.throws(() => selfInspectionActionSchema.parse({ action: "set_risk_class", key: "form:f-1", riskClass: 0 }), /Krävd nivå är 1–3/);
+  assert.throws(() => selfInspectionActionSchema.parse({ action: "set_risk_class", key: "form:f-1", riskClass: 4 }), /Krävd nivå är Ingen nivå eller 1–3/);
+  assert.throws(() => selfInspectionActionSchema.parse({ action: "set_risk_class", key: "form:f-1", riskClass: -1 }), /Krävd nivå är Ingen nivå eller 1–3/);
+  assert.equal(selfInspectionActionSchema.parse({ action: "set_risk_class", key: "form:f-1", riskClass: 0 }).action, "set_risk_class", "Ingen nivå is a choice");
   doc = await act(doc, { action: "set_risk_class", key: "form:f-1", riskClass: 3 });
   doc = await act(doc, { action: "set_risk_class", key: WORK_ORDER_RISK_KEY, riskClass: 2 });
   assert.deepEqual(doc.riskClasses, { "form:f-1": 3, [WORK_ORDER_RISK_KEY]: 2 });

@@ -2,7 +2,7 @@ import { formatFormulaValue } from "./form-formula";
 import type { FormDocument, FormLeafBlock, FormTableBlock } from "./form-document";
 
 /**
- * Rondprotokoll på papper (0.92.0), utan databas: när tjänsten inte nås ska ronden kunna fortsätta på papper. Från en driftrond
+ * Rondprotokoll på papper (0.92.0; en PDF sedan issue #12, 2026-12-01: lib/workflow/round-paper-pdf.ts), utan databas: när tjänsten inte nås ska ronden kunna fortsätta på papper. Från en driftrond
  * skrivs ett blad ut med rondens punkter – formulärets kontrollpunkter i ordning – med tomma rutor att kryssa, rader för värde och
  * kommentar, och datum och signatur längst ned. Har ronden flera punkter i platsträdet (som QR-etiketterna) får varje vald punkt
  * ett eget blad. Bara formulärets egna texter och gränser skrivs ut (de som företaget själv har lagt i formuläret), aldrig något
@@ -101,4 +101,15 @@ export function paperSheets<T extends { id: string }>(points: readonly T[], chos
 /** The footer's second line on every sheet, as the documents' footer has it: what the sheet is, "Blad n av N" and when it was printed. */
 export function paperFooterLine(input: { sheet: number; sheets: number; printedAt: string }): string {
   return [`Rondprotokoll på papper · Blad ${input.sheet} av ${input.sheets}`, `Utskrivet ${input.printedAt} i Workflow. För in resultatet i Workflow när tjänsten fungerar igen.`].join(" · ");
+}
+
+/**
+ * The address of the round's paper protocol as a PDF (issue #12, 2026-12-01): the chosen points' sheets; `open` shows it
+ * in the browser's or the phone's own viewer (inline), else it is downloaded.
+ */
+export function roundPaperPdfHref(roundId: string, points: readonly string[], open: boolean) {
+  const params = new URLSearchParams({ paper: roundId, format: "pdf" });
+  if (points.length) params.set("points", points.join(","));
+  if (open) params.set("inline", "1");
+  return `/api/form-schedules?${params}`;
 }

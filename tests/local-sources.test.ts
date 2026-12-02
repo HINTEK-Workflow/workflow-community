@@ -18,6 +18,7 @@ const ALLOWED = [
   "app.hintekwork.com", "workflow.hintek.se", // Workflow's own address (lib/instance-defaults.ts; the community edition replaces it) and the old one
   "github.com", // a link on Workflow's landing page
   "www.facebook.com", "www.linkedin.com", "www.instagram.com", // Workflow's own accounts, links in the landing page's footer (2026-11-11)
+  "x.com", // Dela i sociala medier (2026-11-30): the film pop-up's share links, opened by the visitor in a new tab; nothing is fetched
   "fontawesome.com", // the attribution the footer's brand icons require (CC BY 4.0), a comment in ee/landing/ui/footer-icons.tsx; never fetched
   "raw.githubusercontent.com", // the Community install command shown as text on Workflow's landing page (never loaded by the app)
   "chatgpt.com", // a link in the MCP instructions
@@ -54,6 +55,10 @@ const SERVER_ONLY = new Map<string, string[]>([
   ...["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"].map((host) => [host, ["lib/youtube/api.ts"]] as [string, string[]]),
   // Kontrollera nya versioner (K4.8, 2026-11-28): Community only and off from the start; the server reads the public list of releases.
   ["api.github.com", ["lib/updates/version-check-server.ts"]],
+  // SMS (2026-12-01): off from the start; only with the company's own provider key, sent by the server's adapters. The
+  // documentation hosts are the adapters' cited sources (comments), never fetched.
+  ...["api.46elks.com", "api.genericmobile.se", "messaging.gatewayapi.eu", "api.prosms.se", "46elks.se", "46elks.com", "gatewayapi.com", "docs.generic.se", "api.cpsms.dk"]
+    .map((host) => [host, ["lib/sms/providers/"]] as [string, string[]]),
 ]);
 // The commercial part's own outside hosts (2026-10-25: Workflow's key vault), named only in ee/, used only by its modules; a host
 // the core names too (api.github.com) keeps the core's modules beside ee/'s.

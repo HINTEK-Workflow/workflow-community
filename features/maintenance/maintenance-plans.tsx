@@ -6,7 +6,7 @@ import { CalendarClock, ListChecks, Pencil, Play, Plus, Repeat, Route } from "lu
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
-import { DialogActions, Field, Modal, RowsSkeleton } from "@/features/kfid/ui";
+import { CheckField, DialogActions, Field, Modal, RowsSkeleton } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { swedishDayKey } from "@/lib/swedish-time";
@@ -15,7 +15,8 @@ import { useLoadEffect } from "@/lib/use-load-effect";
 import { shortDay } from "@/lib/workflow/schedule";
 import { cn } from "@/lib/utils";
 import { INTERVAL_MODE_HINTS, INTERVAL_MODE_LABELS, INTERVAL_MODES, PLAN_CHECKLIST_MAX, PLAN_ROUND_LEAD_DAYS, PLAN_STATE_LABELS, PLAN_STATE_TONES, PLAN_UNIT_LABELS, PLAN_UNITS, type IntervalMode, type PlanOccurrenceState, type PlanUnit } from "@/lib/maintenance/plan-model";
-import { maintenanceGet, maintenancePost } from "./maintenance-api";
+import { pauseRemovalStep } from "@/lib/maintenance/removal";
+import { maintenanceGet, maintenancePost, removalOf } from "./maintenance-api";
 import { PlanFollowUpCard } from "./maintenance-follow-up";
 import { ChangeHistorySection } from "@/features/traceability/change-history";
 
@@ -63,9 +64,22 @@ export function PartPlans({ partId }: { partId: string }) {
   const activate = async (occurrence: Occurrence) => {
     try { await maintenancePost({ action: "activate_order", id: occurrence.id }); announce("Arbetsordern är aktiv."); await load(); } catch (cause) { announce((cause as Error).message, true); }
   };
+  // Ta bort säger det före (2026-12-01): a plan with history is offered Pausa in the question, never a red Ta bort that fails.
   const remove = async (plan: Plan) => {
-    if (!(await confirm({ title: `Ta bort ${plan.name}?`, message: "Planen tas bort med sina vilande arbetsordrar. En plan med historik kan inte tas bort. Pausa den i stället.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await maintenancePost({ action: "delete_plan", id: plan.id }); announce("Planen togs bort."); await load(); } catch (cause) { announce((cause as Error).message, true); }
+    try {
+      const step = pauseRemovalStep(plan, await removalOf("plan", plan.id), "Planen tas bort med sina vilande arbetsordrar. Det går inte att ångra.");
+      if (step.act === "blocked") { announce(step.reason, true); return; }
+      if (step.act === "keep") {
+        if (!(await confirm({ title: step.title, message: step.message, confirmLabel: step.confirmLabel, tone: "default" }))) return;
+        await maintenancePost({ action: "update_plan", id: plan.id, version: plan.version, plan: planBody(plan, { isActive: false }) });
+        announce(`${plan.name} är pausad.`);
+      } else {
+        if (!(await confirm({ title: step.title, message: step.message, confirmLabel: "Ta bort", tone: "danger" }))) return;
+        await maintenancePost({ action: "delete_plan", id: plan.id });
+        announce("Planen togs bort.");
+      }
+      await load();
+    } catch (cause) { announce((cause as Error).message, true); }
   };
   if (error) return <p role="alert" className="notice text-destructive">{error}</p>;
   if (!data) return <RowsSkeleton rows={3} label="Hämtar planerna…" />;
@@ -114,6 +128,13 @@ export function PartPlans({ partId }: { partId: string }) {
     {confirmElement}
   </div>;
 }
+
+/** A plan as it is saved, unchanged but for `change` (Pausa from the Ta bort question). */
+const planBody = (plan: Plan, change: { isActive: boolean }) => ({
+  partId: plan.partId, name: plan.name, description: plan.description, unit: plan.unit, every: plan.every, startDate: plan.startDate, firstRunHours: null,
+  assignedToUserId: plan.assignedToUserId, estimatedMinutes: plan.estimatedMinutes, isActive: change.isActive, checklist: plan.checklist ?? [], roundScheduleId: plan.round?.id ?? null,
+  intervalMode: plan.intervalMode ?? "FROM_DONE",
+});
 
 /** The checklist as the dialog edits it: one point per line. */
 const checklistLines = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -175,7 +196,7 @@ function PlanDialog({ partId, plan, members, rounds, onClose, onSaved }: { partI
           onChange={(roundScheduleId) => setDraft({ ...draft, roundScheduleId })} help={roundOptions.length ? undefined : "Inga driftronder än. Planera en rond under Driftronder för att göra underhållet i ronden."} />
       </div>
       <p className="text-xs text-muted-foreground" data-testid="maintenance-plan-help">{help}</p>
-      {plan ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: !event.target.checked })} />Pausad</label> : null}
+      {plan ? <CheckField id="plan-paused" label="Pausad" description="Inga nya tillfällen skapas. Historiken ligger kvar." checked={!draft.isActive} onChange={(paused) => setDraft({ ...draft, isActive: !paused })} testId="maintenance-plan-paused" /> : null}
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: plan ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…",
         disabledReason: !draft.name.trim() ? "Skriv vad som ska göras först." : points.length > PLAN_CHECKLIST_MAX ? `Checklistan kan ha högst ${PLAN_CHECKLIST_MAX} punkter.` : null, testId: "maintenance-plan-save" }} />
     </form>

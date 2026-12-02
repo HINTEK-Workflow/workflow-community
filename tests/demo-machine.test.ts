@@ -205,7 +205,7 @@ const walk = (folder: string): string[] => readdirSync(folder).flatMap((entry) =
 const imports = /features\/demo\/machine|demo\/machine\/|from "\.\/machine\//;
 
 test("the product never reaches the simulated AI: only the demo's own files and the demo-gated simulator page import it", () => {
-  const allowed = new Set(["features/demo/demo-app.tsx", "features/demo/demo-page.tsx", "features/demo/demo-backend.ts", "features/demo/demo-connections.ts", "features/plc-simulator/plc-simulator.tsx", "features/plc-simulator/desktop/connection-panel.tsx", "features/operator/demo-operator-app.tsx"]);
+  const allowed = new Set(["features/demo/demo-app.tsx", "features/demo/demo-page.tsx", "features/demo/demo-intro.tsx", "features/demo/demo-backend.ts", "features/demo/demo-connections.ts", "features/plc-simulator/plc-simulator.tsx", "features/plc-simulator/desktop/connection-panel.tsx", "features/operator/demo-operator-app.tsx"]);
   for (const folder of ["app", "components", "features", "lib", "ee", "proxy.ts"]) {
     if (!existsSync(folder)) continue;
     for (const file of statSync(folder).isDirectory() ? walk(folder) : [folder]) {

@@ -1,4 +1,4 @@
-import { addDays, addMonths, occurrenceLate, roundFormNotice, roundHref, roundOrderForDay, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
+import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
 import { tempPlaceOf, withTempPlace, type TempPlace } from "./temp-place";
 import type { RoundNotDone } from "./round-outcome";
 
@@ -187,7 +187,8 @@ export function roundProtocolOrder(round: { scheduleId: string; occurrence: stri
  * late too once the round's klockslag has passed (`now`, Swedish "HH:MM", 2026-10-28) – the same rule as Driftronder.
  */
 export function lateOccurrencesInPeriod(rule: FormScheduleRule, period: RoundPeriod, started: ReadonlySet<string>, today: string, limit = 20, now?: string | null) {
-  const last = occurrenceLate(rule, today, today, now) ? today : addDays(today, -1);
+  // Någon dag under veckan (issue #12): a week's occurrence is late only once its Sunday has passed (lastLateDay).
+  const last = lastLateDay(rule, today, now);
   const end = period.to < last ? period.to : last;
   if (end < period.from) return [];
   return scheduleOccurrences(rule, period.from, end, 2000).filter((day) => !started.has(day)).reverse().slice(0, limit);
@@ -248,9 +249,11 @@ export function roundOrderSummary(order: { id: string; status: string; roundSche
   const marked = notDone.filter((item) => period.from <= item.occurrence && item.occurrence <= period.to).sort((a, b) => b.occurrence.localeCompare(a.occurrence));
   const started = new Set([...registered, ...marked.map((item) => item.occurrence)]);
   const late = holder ? lateOccurrencesInPeriod(round.rule, period, started, today, 20, now) : [];
-  const todayDue = period.from <= today && today <= period.to && !started.has(today) && scheduleOccurrences(round.rule, today, today, 1).length > 0;
+  // Today's occurrence: the day, or this week's for "Någon dag under veckan" (issue #12).
+  const todayKey = occurrenceOn(round.rule, today);
+  const todayDue = Boolean(todayKey && period.from <= todayKey && todayKey <= period.to && !started.has(todayKey));
   const occurrence = !holder ? (order.roundOccurrence && !started.has(order.roundOccurrence) ? order.roundOccurrence : null)
-    : todayDue ? today : late[0] ?? nextOccurrenceInPeriod(round.rule, period, started, today);
+    : todayDue ? todayKey : late[0] ?? nextOccurrenceInPeriod(round.rule, period, started, today);
   return {
     round: { id: round.id, title: round.title, ruleText: scheduleRuleText(round.rule), time: round.rule.time ?? null },
     period, occurrence, late: late.map((date) => ({ date, href: link(date) })), notDone: marked,
@@ -266,13 +269,35 @@ export function roundOrderSummary(order: { id: string; status: string; roundSche
  * next one. Null when the round is paused, ended or its form cannot be started.
  */
 export function roundStartAction(schedule: Pick<FormSchedule, "id" | "templateId" | "title" | "active" | "templateMissing"> & Partial<Pick<FormSchedule, "assignedToUserId" | "assignedToName" | "legacyPlace">>
-  & { overview: { current: { date: string; taskId?: string; workOrderId?: string } | null; next: string | null; nextTaskId: string | null; upcoming: { date: string; workOrderId?: string }[] } }): { href: string; label: string; kind: "continue" | "start" | "create" } | null {
+  & { overview: { current: { date: string; taskId?: string; workOrderId?: string } | null; next: string | null; nextTaskId: string | null; upcoming: { date: string; workOrderId?: string }[] } }): { href: string; label: string; kind: "continue" | "start" | "create"; /** The occurrence it is for. */ date: string } | null {
   if (!schedule.active || schedule.templateMissing) return null;
   const current = schedule.overview.current;
   const target = current ? { date: current.date, taskId: current.taskId ?? null, workOrderId: current.workOrderId ?? null }
     : schedule.overview.next ? { date: schedule.overview.next, taskId: schedule.overview.nextTaskId, workOrderId: schedule.overview.upcoming.find((item) => item.date === schedule.overview.next)?.workOrderId ?? null } : null;
   if (!target) return null;
-  if (target.taskId) return { href: roundHref(schedule, target), label: "Fortsätt rond", kind: "continue" };
-  if (!target.workOrderId) return { href: newRoundHolderHref(schedule, target.date), label: "Skapa arbetsorder för ronden", kind: "create" };
-  return { href: roundHref(schedule, target), label: current ? "Starta rond" : "Starta nu", kind: "start" };
+  if (target.taskId) return { href: roundHref(schedule, target), label: "Fortsätt rond", kind: "continue", date: target.date };
+  if (!target.workOrderId) return { href: newRoundHolderHref(schedule, target.date), label: "Skapa arbetsorder för ronden", kind: "create", date: target.date };
+  return { href: roundHref(schedule, target), label: current ? "Starta rond" : "Starta nu", kind: "start", date: target.date };
+}
+
+/**
+ * Ronden är arbetsordern (2026-12-01, issue #12): while a round's protocol in the work order is going – registered with
+ * its day (`occurrence`) and neither färdigställt nor utgått – the work order cannot be signed or färdigställd. Signera and
+ * Färdigställ stay grey with this reason until the round's protocol is done. The same rule on the page, the server and the
+ * tests; rows are the work order's tasks (Uppgifter), a round protocol carries its occurrence. Null when nothing is going.
+ */
+export const ROUND_RUNNING_REASON = "Ronden pågår. Färdigställ rondens protokoll först, sedan kan arbetsordern signeras och färdigställas.";
+export function roundRunningReason(rows: readonly { status: string; occurrence?: string | null }[]): string | null {
+  return rows.some((row) => row.occurrence && row.status !== "COMPLETED" && row.status !== "CANCELLED") ? ROUND_RUNNING_REASON : null;
+}
+
+/**
+ * The period of the work order made when a round is started without one (issue #12: "arbetsordern är typen rond"): the
+ * occurrence's day – for "Någon dag under veckan" to the week's Sunday – and never into another work order of the round
+ * (`others`, its work orders), so the periods never overlap.
+ */
+export function startedRoundPeriod(rule: Pick<FormScheduleRule, "frequency" | "anyDay">, occurrence: string, others: readonly RoundOrderRef[] = []): RoundPeriod {
+  let to = occurrenceLastDay(rule, occurrence);
+  for (const order of others) if (order.status !== "CANCELLED" && !order.occurrence && order.from && order.from > occurrence && order.from <= to) to = addDays(order.from, -1);
+  return { from: occurrence, to };
 }

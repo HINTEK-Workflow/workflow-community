@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Camera, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { useConfirm } from "@/features/kfid/confirm";
 import { DEVIATION_PHOTO_LIMIT, DEVIATION_PHOTO_PHASES, type DeviationView } from "@/lib/self-inspection/model";
 
 /**
@@ -63,11 +64,19 @@ export function PhotoPicker({ files, onChange, disabled = false, label = "Bilder
   </div>;
 }
 
-/** The stored photos of an entry as miniatures, Före and Efter; a click opens the picture larger in a tab of its own. */
+/**
+ * The stored photos of an entry as miniatures, Före and Efter; a click opens the picture larger in a tab of its own.
+ * A stored photo cannot be brought back, so Ta bort asks first (2026-12-01: it was removed at once, with no question and no Ångra).
+ */
 export function PhotoStrip({ photos, api, canRemove, onRemove, busy = false }: { photos: NonNullable<DeviationView["attachments"]>; api: DeviationPhotosApi;
   canRemove?: (photo: NonNullable<DeviationView["attachments"]>[number]) => boolean; onRemove?: (photoId: string) => void; busy?: boolean }) {
+  const [confirm, confirmElement] = useConfirm();
   if (!photos.length) return null;
+  const remove = async (photo: { id: string; filename: string }) => {
+    if (await confirm({ title: "Ta bort fotot?", message: `”${photo.filename}” tas bort från avvikelsen. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" })) onRemove?.(photo.id);
+  };
   return <div className="mt-3 space-y-2" data-testid="deviation-photos">
+    {confirmElement}
     {(["BEFORE", "AFTER"] as const).map((phase) => {
       const shown = photos.filter((photo) => photo.phase === phase);
       return shown.length ? <div key={phase}>
@@ -77,7 +86,7 @@ export function PhotoStrip({ photos, api, canRemove, onRemove, busy = false }: {
             {/* eslint-disable-next-line @next/next/no-img-element -- a private picture behind the session, not a static asset */}
             <img src={api.href(photo.id)} alt={photo.filename} loading="lazy" className="size-20 rounded-md border object-cover" />
           </a>
-          {onRemove && canRemove?.(photo) ? <RemoveButton label={`Ta bort ${photo.filename}`} className="absolute -right-2 -top-2 bg-background" disabled={busy} onClick={() => onRemove(photo.id)} /> : null}
+          {onRemove && canRemove?.(photo) ? <RemoveButton label={`Ta bort ${photo.filename}`} className="absolute -right-2 -top-2 bg-background" disabled={busy} onClick={() => void remove(photo)} /> : null}
         </li>)}</ul>
       </div> : null;
     })}

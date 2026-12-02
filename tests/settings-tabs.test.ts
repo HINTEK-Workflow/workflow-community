@@ -13,8 +13,10 @@ const product = { landingEditor: true, pricing: true, ai: true, serverKeys: true
 const labels = (tabs: { label: string }[]) => tabs.map((tab) => tab.label);
 
 test("Inställningar: Mina inställningar and the company's pages (C2, 2026-10-22; Användare a tab, 2026-11-02; Min webbsida and Inlägg moved to Mer › Webb och inlägg 2026-11-20); a member keeps Mina inställningar", () => {
-  assert.deepEqual(labels(settingsTabDefs(admin)), ["Mina inställningar", "Företag", "Användare", "Arbetssätt", "Kopplingar"], "five tabs");
-  assert.deepEqual(settingsTabDefs(admin).map((tab) => tab.key), ["settings", "company", "administration", "company_features", "advanced"]);
+  // Notiser (2026-12-01): a tab of its own between Arbetssätt and Kopplingar, Cloud only.
+  assert.deepEqual(labels(settingsTabDefs(admin)), ["Mina inställningar", "Företag", "Användare", "Arbetssätt", "Notiser", "Kopplingar"], "six tabs");
+  assert.deepEqual(settingsTabDefs(admin).map((tab) => tab.key), ["settings", "company", "administration", "company_features", "company_notices", "advanced"]);
+  assert.deepEqual(labels(settingsTabDefs({ ...admin, integrations: false })), ["Mina inställningar", "Företag", "Användare", "Arbetssätt", "Notiser"], "Notiser without API och MCP");
   for (const gone of ["company_website", "company_posts"]) assert.equal(activeTab(settingsTabDefs(admin), gone), null, `${gone} is no tab of Inställningar`);
   for (const tab of settingsTabDefs(admin)) assert.equal(tab.sections.length, 1, `${tab.label}: no sub-pages`);
   assert.deepEqual(settingsTabDefs({ ...admin, admin: false }).map((tab) => tab.key), ["settings"], "a member: Mina inställningar; Hjälp is in the profile menu");
@@ -68,6 +70,7 @@ test("old addresses: every earlier page still opens, under its new tab and on it
     company_values: ["Arbetssätt", null],
     advanced: ["Kopplingar", null],
     integrations: ["Kopplingar", null],
+    company_notices: ["Notiser", null],
   };
   for (const [view, [tab, part]] of Object.entries(expected)) {
     assert.equal(activeTab(settings, view)?.tab.label, tab, view);

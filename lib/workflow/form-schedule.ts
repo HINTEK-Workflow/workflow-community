@@ -57,6 +57,12 @@ export const formScheduleRuleSchema = z.object({
    */
   time: z.string().regex(ROUND_TIME_PATTERN, "Ange klockslaget som TT:MM.").optional(),
   durationMinutes: z.number().int().min(1).max(ROUND_DURATION_MAX).optional(),
+  /**
+   * Någon dag under veckan (2026-12-01, issue #12): a weekly round that is not tied to a weekday. Each week (every N
+   * weeks) has one occurrence, keyed by its first day – the Monday, or the start date in the first week – shown from that day
+   * and due on the Sunday; it is late only once the week has ended. The weekdays are then not used. Absent: as before.
+   */
+  anyDay: z.boolean().optional(),
 }).refine((rule) => !rule.endDate || rule.endDate >= rule.startDate, { message: "Slutdatum kan inte vara före startdatum.", path: ["endDate"] })
   .refine((rule) => (rule.monthWeek === undefined) === (rule.monthWeekday === undefined), { message: "Ange både vilken vecka och vilken veckodag.", path: ["monthWeek"] });
 export type FormScheduleRule = z.infer<typeof formScheduleRuleSchema>;
@@ -118,6 +124,16 @@ const toDate = (time: number) => new Date(time).toISOString().slice(0, 10);
 export const addDays = (value: string, days: number) => toDate(toTime(value) + days * DAY);
 const isoWeekday = (value: string) => ((new Date(toTime(value)).getUTCDay() + 6) % 7) + 1;
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+/** The Monday of a day's week. */
+export const weekStartOf = (day: string) => addDays(day, 1 - isoWeekday(day));
+
+/** Whether a rule is "Någon dag under veckan": weekly, without a fixed weekday (issue #12). */
+export const ruleAnyDay = (rule: Partial<Pick<FormScheduleRule, "frequency" | "anyDay">>) => rule.frequency === "WEEKLY" && rule.anyDay === true;
+
+/** The last day an occurrence may be done on: the Sunday of its week for "Någon dag under veckan", else the day itself. */
+export function occurrenceLastDay(rule: Partial<Pick<FormScheduleRule, "frequency" | "anyDay">>, date: string) {
+  return ruleAnyDay(rule) ? addDays(weekStartOf(date), 6) : date;
+}
 
 /** The day of the month that is the `week`:th (1–4, or -1 for the last) ISO `weekday` of a month (month 0–11). */
 function monthWeekdayDay(year: number, month: number, week: MonthWeek, weekday: number) {
@@ -138,6 +154,17 @@ function occurrencesBetween(rule: FormScheduleRule, start: string, end: string, 
     const offset = Math.round((toTime(start) - toTime(rule.startDate)) / DAY);
     let day = addDays(rule.startDate, Math.ceil(offset / rule.interval) * rule.interval);
     for (; day <= end && out.length < limit; day = addDays(day, rule.interval)) out.push(day);
+    return out;
+  }
+  if (rule.frequency === "WEEKLY" && rule.anyDay) {
+    // Någon dag under veckan: one occurrence per week, keyed by the week's first day of the rule (the start date in its first week).
+    const firstMonday = weekStartOf(rule.startDate);
+    for (let monday = weekStartOf(start); monday <= end && out.length < limit; monday = addDays(monday, 7)) {
+      const week = Math.round((toTime(monday) - toTime(firstMonday)) / (7 * DAY));
+      if (week < 0 || week % rule.interval) continue;
+      const candidate = monday < rule.startDate ? rule.startDate : monday;
+      if (candidate >= start && candidate <= end) out.push(candidate);
+    }
     return out;
   }
   if (rule.frequency === "WEEKLY") {
@@ -206,8 +233,25 @@ export function roundTimeText(rule: Pick<FormScheduleRule, "time" | "durationMin
  * before. The reminder still goes out in the morning; only "försenad" waits for the klockslag. The same rule for the
  * Driftronder list, Planering, the round's work order and the bell.
  */
-export function occurrenceLate(rule: Pick<FormScheduleRule, "time">, date: string, today: string, now?: string | null) {
+export function occurrenceLate(rule: Pick<FormScheduleRule, "time"> & Partial<Pick<FormScheduleRule, "frequency" | "anyDay">>, date: string, today: string, now?: string | null) {
+  // Någon dag under veckan (issue #12): late only once the week has ended – never on a day inside it.
+  if (ruleAnyDay(rule)) return occurrenceLastDay(rule, date) < today;
   return date < today || (date === today && Boolean(rule.time && now && now > rule.time));
+}
+
+/**
+ * The occurrence a day belongs to: the day itself when the rule has one on it; for "Någon dag under veckan" the week's
+ * occurrence from its first day on (issue #12). Null when the day has none.
+ */
+export function occurrenceOn(rule: FormScheduleRule, day: string): string | null {
+  if (!ruleAnyDay(rule)) return scheduleOccurrences(rule, day, day, 1)[0] ?? null;
+  return scheduleOccurrences(rule, weekStartOf(day), day, 1)[0] ?? null;
+}
+
+/** The last day whose occurrence is late now (Driftronder, the round's work order): the same rule as occurrenceLate. */
+export function lastLateDay(rule: FormScheduleRule, today: string, now?: string | null) {
+  if (ruleAnyDay(rule)) return addDays(weekStartOf(today), -1);
+  return occurrenceLate(rule, today, today, now) ? today : addDays(today, -1);
 }
 const WEEKDAY_SHORT = ["mån", "tis", "ons", "tors", "fre", "lör", "sön"];
 /**
@@ -216,6 +260,12 @@ const WEEKDAY_SHORT = ["mån", "tis", "ons", "tors", "fre", "lör", "sön"];
  */
 export function roundDayLine(rule: FormScheduleRule, day: string) {
   const head = `${WEEKDAY_SHORT[isoWeekday(day) - 1]} ${ruleDayText(day)}`;
+  if (ruleAnyDay(rule)) {
+    // Någon dag under veckan (issue #12): the day belongs to its week's occurrence, done some day before the Sunday.
+    const key = occurrenceOn(rule, day);
+    if (!key) return `${head} · ingen rond den veckan`;
+    return [head, `någon dag ${shortDayText(key)}–${shortDayText(occurrenceLastDay(rule, key))}`, rule.time ? `kl. ${rule.time}` : "", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
+  }
   if (!scheduleOccurrences(rule, day, day, 1).length) return `${head} · ingen rond den dagen`;
   return [head, rule.time ? `kl. ${rule.time}` : "hela dagen", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
 }
@@ -288,7 +338,9 @@ function dayProtocols(rounds: readonly ScheduleRound[]) {
 export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[], today: string, options: { pastDays?: number; upcoming?: number; /** Swedish "HH:MM": today's occurrence is missed once the round's klockslag has passed (2026-10-28). */ now?: string | null; notDone?: readonly RoundNotDone[] } = {}, orders: readonly Omit<RoundOrderRef, "scheduleId">[] = []) {
   const byDay = dayProtocols(rounds);
   const notDone = new Map((options.notDone ?? []).map((item) => [item.occurrence, item]));
-  const past = scheduleOccurrences(rule, addDays(today, -(options.pastDays ?? 30)), addDays(today, -1));
+  // Today's occurrence: the day itself, or for "Någon dag under veckan" this week's from its first day on (issue #12).
+  const todayKey = occurrenceOn(rule, today);
+  const past = scheduleOccurrences(rule, addDays(today, -(options.pastDays ?? 30)), addDays(todayKey ?? today, -1));
   const state = (day: string, fallback: ScheduleOccurrenceState["state"]): ScheduleOccurrenceState => {
     const round = byDay.get(day);
     const order = roundOrderForDay(orders.map((item) => ({ ...item, scheduleId: "" })), "", day);
@@ -304,7 +356,7 @@ export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[]
     return { date: day, state: fallback, ...withOrder };
   };
   // Today's occurrence is due until the round's klockslag has passed, then missed (försenad) like a past one (2026-10-28).
-  const todayState = scheduleOccurrences(rule, today, today).length ? state(today, occurrenceLate(rule, today, today, options.now) ? "missed" : "due") : null;
+  const todayState = todayKey ? state(todayKey, occurrenceLate(rule, todayKey, today, options.now) ? "missed" : "due") : null;
   // Far enough ahead that a long interval (a control repeated every 24 or 36 months) still has a next date.
   const horizon = 400 + (rule.frequency === "MONTHLY" ? rule.interval * 31 : rule.frequency === "WEEKLY" ? rule.interval * 7 : rule.interval);
   const shown = options.upcoming ?? 5;
@@ -353,6 +405,7 @@ export function scheduleRuleText(rule: FormScheduleRule) {
   const clock = roundTimeText(rule) ? ` ${roundTimeText(rule)}` : "";
   const times = `${clock}${rule.count ? `, ${rule.count} gånger` : ""}`;
   if (rule.frequency === "DAILY") return every("Dagligen", "dag") + times;
+  if (ruleAnyDay(rule)) return `${every("Veckovis", "vecka")} någon dag${times}`;
   if (rule.frequency === "WEEKLY") return `${every("Veckovis", "vecka")} ${(rule.weekdays.length ? [...rule.weekdays].sort() : [isoWeekday(rule.startDate)]).map((day) => names[day - 1]).join(", ")}${times}`;
   const monthly = rule.monthWeek !== undefined && rule.monthWeekday !== undefined
     ? `${every("Månadsvis", "månad")} ${MONTH_WEEK_WORD[rule.monthWeek]} ${names[rule.monthWeekday - 1]}` : `${every("Månadsvis", "månad")} den ${Number(rule.startDate.slice(8, 10))}`;
@@ -362,6 +415,8 @@ export function scheduleRuleText(rule: FormScheduleRule) {
 const MONTH_WEEK_WORD: Record<MonthWeek, string> = { 1: "första", 2: "andra", 3: "tredje", 4: "fjärde", [-1]: "sista" } as Record<MonthWeek, string>;
 const WEEKDAY_NAMES = ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"];
 const MONTH_SHORT = ["jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec"];
+/** "30 nov" – a day without its year, for a week's span. */
+const shortDayText = (day: string) => `${Number(day.slice(8, 10))} ${MONTH_SHORT[Number(day.slice(5, 7)) - 1]}`;
 const MONTH_LONG = ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"];
 /** A Swedish ordinal: 1:a, 2:a, 3:e … 11:e, 12:e … 21:a, 22:a. */
 export const swedishOrdinal = (value: number) => `${value}:${value % 10 <= 2 && value % 10 >= 1 && value % 100 !== 11 && value % 100 !== 12 ? "a" : "e"}`;
@@ -388,6 +443,7 @@ export function scheduleRuleSentence(rule: FormScheduleRule) {
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   let what: string;
   if (rule.frequency === "DAILY") what = capital(every("dag"));
+  else if (ruleAnyDay(rule)) what = `Någon dag ${every("vecka")}`;
   else if (rule.frequency === "WEEKLY") {
     const days = ruleWeekdays(rule);
     what = rule.interval === 1 && days.join() === "1,2,3,4,5" ? "Varje vardag" : `${capital(every("vecka"))} på ${listWords(days.map((day) => WEEKDAY_NAMES[day - 1]!))}`;
@@ -418,18 +474,21 @@ export type SchedulePreset = (typeof SCHEDULE_PRESETS)[number]["id"];
 /** The quick choice a rule reads as (a saved rule opens on it), or Eget. */
 export function schedulePresetOf(rule: FormScheduleRule): SchedulePreset {
   if (rule.frequency === "DAILY") return rule.interval === 1 ? "day" : "custom";
-  if (rule.frequency === "WEEKLY") return rule.interval === 1 ? (ruleWeekdays(rule).join() === "1,2,3,4,5" ? "weekday" : "week") : rule.interval === 2 ? "biweekly" : "custom";
+  if (rule.frequency === "WEEKLY") return rule.interval === 1 ? (!rule.anyDay && ruleWeekdays(rule).join() === "1,2,3,4,5" ? "weekday" : "week") : rule.interval === 2 ? "biweekly" : "custom";
   return rule.interval === 1 ? "month" : rule.interval === 12 && rule.monthWeek === undefined ? "year" : "custom";
 }
 
 /** A rule with a quick choice applied: the start date and the end stay; a weekly choice keeps the chosen weekdays. */
 export function applySchedulePreset(rule: FormScheduleRule, preset: Exclude<SchedulePreset, "custom">): FormScheduleRule {
-  const base = { ...rule, monthWeek: undefined, monthWeekday: undefined };
+  const { anyDay: _anyDay, ...fixedDays } = rule;
+  void _anyDay;
+  const base = { ...fixedDays, monthWeek: undefined, monthWeekday: undefined };
   const weekdays = rule.frequency === "WEEKLY" && ruleWeekdays(rule).join() !== "1,2,3,4,5" ? ruleWeekdays(rule) : [isoWeekday(rule.startDate)];
   if (preset === "day") return { ...base, frequency: "DAILY", interval: 1, weekdays: [] };
   if (preset === "weekday") return { ...base, frequency: "WEEKLY", interval: 1, weekdays: [1, 2, 3, 4, 5] };
-  if (preset === "week" || preset === "biweekly") return { ...base, frequency: "WEEKLY", interval: preset === "week" ? 1 : 2, weekdays };
-  if (preset === "month") return { ...rule, frequency: "MONTHLY", interval: 1, weekdays: [], ...(rule.frequency === "MONTHLY" ? {} : { monthWeek: undefined, monthWeekday: undefined }) };
+  // A weekly choice keeps "Någon dag under veckan" when the rule had it (issue #12).
+  if (preset === "week" || preset === "biweekly") return { ...base, frequency: "WEEKLY", interval: preset === "week" ? 1 : 2, weekdays, ...(ruleAnyDay(rule) ? { anyDay: true } : {}) };
+  if (preset === "month") return { ...fixedDays, frequency: "MONTHLY", interval: 1, weekdays: [], ...(rule.frequency === "MONTHLY" ? {} : { monthWeek: undefined, monthWeekday: undefined }) };
   return { ...base, frequency: "MONTHLY", interval: 12, weekdays: [] };
 }
 
@@ -518,7 +577,8 @@ export function roundNotifications(views: ScheduleView[], user: { id: string; ad
       href: current.taskId ? `/?view=workflow_task&taskId=${encodeURIComponent(current.taskId)}&taskType=FORM` : current.workOrderId ? `/?view=workflow_task&taskId=${encodeURIComponent(current.workOrderId)}&taskType=WORK_ORDER` : "/?view=rounds",
       dueDate: current.date,
       // Late before today, or today once the round's klockslag has passed (2026-10-28); the reminder itself still comes in the morning.
-      deadline: current.date < today || occurrenceOverdue(current) ? "OVERDUE" as const : "DUE_SOON" as const,
+      // Någon dag under veckan (issue #12): the week's occurrence is not late before its Sunday has passed.
+      deadline: occurrenceLate(view.rule, current.date, today) || occurrenceOverdue(current) ? "OVERDUE" as const : "DUE_SOON" as const,
       needsAction: false,
     }];
   });

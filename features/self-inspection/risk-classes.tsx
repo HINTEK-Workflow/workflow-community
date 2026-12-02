@@ -8,7 +8,7 @@ import { selfInspectionHref } from "@/lib/self-inspection/tabs";
 import { Panel } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { FORM_CATEGORIES, formCategory } from "@/lib/workflow/form-publish";
-import { formRiskKey, proposedRiskClass, RISK_CLASS_TEXTS, RISK_CLASSES, WORK_ORDER_RISK_KEY, type RiskClass } from "@/lib/self-inspection/levels";
+import { formRiskKey, isRiskClass, proposedRiskClass, RISK_CLASS_TEXTS, RISK_CLASSES, riskProposalText, WORK_ORDER_RISK_KEY, type RiskClass } from "@/lib/self-inspection/levels";
 import type { SelfInspectionView } from "@/lib/self-inspection/model";
 import { Tag, type Run } from "./shared";
 
@@ -51,7 +51,7 @@ export function RiskClassesTab({ view, busy, run }: { view: SelfInspectionView; 
   return <div className="space-y-5" data-testid="self-inspection-risk-classes">
     <Panel icon={Layers} title="Krävd nivå per uppgiftstyp" description="Så avgör nivåerna vem som får arbeta i en uppgift.">
       <div className="space-y-3">
-        <p className="text-sm">Varje uppgiftstyp kräver en nivå (1–3). Ingen får arbeta i en uppgift över sin egen nivå.</p>
+        <p className="text-sm">Varje uppgiftstyp kräver en nivå (1–3) eller ingen nivå alls. Ingen får arbeta i en uppgift över sin egen nivå.</p>
         <details className="text-sm" data-testid="self-inspection-levels-more"><summary className="cursor-pointer text-primary">Så fungerar nivåerna</summary>
         <ul className="mt-2 list-disc space-y-1.5 pl-5">
           <li>Varje roll har en nivå (1–3). Personens nivå är den högsta bland rollerna.</li>
@@ -80,14 +80,14 @@ export function RiskClassesTab({ view, busy, run }: { view: SelfInspectionView; 
     {groups.map((group) => <Panel key={group.label} title={group.label} collapsible defaultCollapsed={false}>
       <ul className="divide-y" data-testid="self-inspection-risk-rows">{group.rows.map((row) => {
         const own = levels.riskClasses[row.key];
-        const value = RISK_CLASSES.includes(own as RiskClass) ? String(own) : "";
+        const value = isRiskClass(own) ? String(own) : "";
         return <li key={row.key} className="flex flex-wrap items-center justify-between gap-3 py-3" data-risk-key={row.key}>
           <div className="min-w-0">
             <p className="text-sm font-medium">{row.name}</p>
             {row.note ? <p className="text-xs text-muted-foreground">{row.note}</p> : null}
           </div>
           <select className="form-select w-full sm:w-72" value={value} disabled={busy} aria-label={`Krävd nivå för ${row.name}`} onChange={(event) => set(row.key, event.target.value)}>
-            <option value="">{`Förslag från Workflow: nivå ${row.proposal}`}</option>
+            <option value="">{riskProposalText(row.proposal)}</option>
             {RISK_CLASSES.map((item) => <option key={item} value={item}>{RISK_CLASS_TEXTS[item]}</option>)}
           </select>
         </li>;

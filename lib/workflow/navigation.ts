@@ -82,6 +82,8 @@ export const VIEW_LABEL = {
   ai_settings: "Workflow AI",
   company_values: "Värden och referenser",
   risk_questions: "Riskfrågor",
+  // Notiser (2026-12-01): the company's tab; the person's own choices stay under Mina inställningar.
+  company_notices: "Notiser",
   history_retention: "Historik och lagring",
   company: "Företag",
   // One page per tab since 2026-10-15 (lib/workflow/settings-tabs.ts): a tab's page carries the tab's name; an older

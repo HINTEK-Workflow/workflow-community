@@ -405,14 +405,67 @@ export function SplitPane({ list, children, chosen, testId }: { list: ReactNode;
  * Esc clears the marks.
  */
 export type SplitPaneSelection = { selected: readonly string[]; onChange: (next: string[]) => void; actions?: ReactNode };
-export function SplitPaneNav({ label, area, items, selection }: { label: string; area: PanelArea; items: { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null; selectId?: string }[];
-  selection?: SplitPaneSelection }) {
-  const ids = selection ? items.flatMap((item) => (item.selectId ? [item.selectId] : [])) : [];
+/** One row of a SplitPaneNav: the whole row the link. */
+export type SplitPaneNavItem = { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null; selectId?: string };
+/**
+ * A group in a SplitPaneNav (Inlägg, Grupper, 2026-12-01): a row that folds out to its own rows (`children`, drawn by the
+ * page – for example a list the person reorders by dragging, each row a `SplitPaneNavRow`). Its box marks every row of the group
+ * (`selectIds`); the row itself is a button that folds it, with the group's status as a row has it.
+ */
+export type SplitPaneNavGroup = { group: true; key: string; title: string; icon: LucideIcon; testId?: string; status?: HubCardStatus | null; open: boolean; onToggle: () => void; selectIds: readonly string[]; children: ReactNode };
+const isNavGroup = (item: SplitPaneNavItem | SplitPaneNavGroup): item is SplitPaneNavGroup => "group" in item;
+
+/** The pill width every row of one list shares, so the dates beside the pills stand in one line. */
+export function splitPanePillWidth(items: readonly { status?: HubCardStatus | null }[]): CSSProperties | undefined {
+  const chars = Math.max(0, ...items.map((item) => (item.status === undefined ? 0 : (item.status?.label ?? "Hämtar…").length)));
+  return chars ? { minWidth: `calc(${chars}ch + 1rem)` } : undefined;
+}
+
+function NavStatus({ status, pillWidth }: { status: HubCardStatus | null; pillWidth?: CSSProperties }) {
+  return <span className="mt-1 flex min-w-0 items-center gap-2 text-xs" data-testid="split-pane-status">
+    <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status?.tone ?? "neutral"))} style={pillWidth}>{status?.label ?? "Hämtar…"}</span>
+    {status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={status.detail}>{status.detail}</span> : null}
+  </span>;
+}
+
+/**
+ * One row of a SplitPaneNav, also for a page that draws a group's rows itself: the box (with `selection`), the link with the soft
+ * icon, the title, the status and the row arrow. `keepScroll`: opening the row keeps the page where it is (Inlägg,
+ * 2026-12-01). `handle` goes before the box (a drag handle), and `itemRef`/`style` let a sortable list move the row.
+ */
+export function SplitPaneNavRow({ item, area, selection, pillWidth, keepScroll = false, handle, itemRef, style, className, indent = false }: {
+  item: SplitPaneNavItem; area: PanelArea; selection?: SplitPaneSelection; pillWidth?: CSSProperties; keepScroll?: boolean;
+  handle?: ReactNode; itemRef?: (node: HTMLLIElement | null) => void; style?: CSSProperties; className?: string;
+  /** A row inside a group: drawn a step in. */
+  indent?: boolean;
+}) {
+  return <li ref={itemRef} style={style} className={cn((selection || handle) && "flex items-stretch", indent && "pl-3", className)}>
+    {handle}
+    {selection && item.selectId ? <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center pl-1.5" data-testid={item.testId ? `${item.testId}-select` : undefined}>
+      <Checkbox aria-label={`Markera ${item.title}`} checked={selection.selected.includes(item.selectId)} onCheckedChange={(value) => selection.onChange(toggleOne(selection.selected, item.selectId!, value === true))} />
+    </label> : null}
+    <Link href={item.href} scroll={keepScroll ? false : undefined} data-keep-scroll={keepScroll ? "" : undefined} aria-current={item.current ? "page" : undefined}
+      className={cn("touch-target flex items-center gap-3 px-3 py-2.5 transition-colors first:rounded-t-lg hover:bg-[var(--surface-hover)]", (selection || handle) && "min-w-0 flex-1 pl-1.5 first:rounded-t-none", item.current && "bg-secondary")} data-testid={item.testId}>
+      <AreaIcon area={area} icon={item.icon} className="shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className={cn("block truncate text-sm", item.current ? "font-semibold" : "font-medium")}>{item.title}</span>
+        {item.description ? <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="split-pane-description">{item.description}</span> : null}
+        {item.status !== undefined ? <NavStatus status={item.status} pillWidth={pillWidth} /> : null}
+      </span>
+      <RowChevron />
+    </Link>
+  </li>;
+}
+
+export function SplitPaneNav({ label, area, items, selection, keepScroll = false }: { label: string; area: PanelArea; items: (SplitPaneNavItem | SplitPaneNavGroup)[];
+  selection?: SplitPaneSelection;
+  /** Opening a row keeps the page where it is (no jump to the top). */
+  keepScroll?: boolean }) {
+  const ids = selection ? items.flatMap((item) => (isNavGroup(item) ? [...item.selectIds] : item.selectId ? [item.selectId] : [])) : [];
   const state = selection ? selectionState(selection.selected, ids) : "none";
   // Every pill as wide as the list's longest (2026-11-29): Utkast and Publicerat end at the same place, so the dates beside
   // them stand in one straight line.
-  const pillChars = Math.max(0, ...items.map((item) => (item.status === undefined ? 0 : (item.status?.label ?? "Hämtar…").length)));
-  const pillWidth = pillChars ? { minWidth: `calc(${pillChars}ch + 1rem)` } : undefined;
+  const pillWidth = splitPanePillWidth(items);
   return <nav aria-label={label} className="rounded-lg border bg-card" data-testid="split-pane-nav" onKeyDown={selection ? (event) => { if (event.key === "Escape" && selection.selected.length) selection.onChange([]); } : undefined}>
     {selection && ids.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5" role="group" aria-label="Markera" data-testid="split-pane-select">
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
@@ -422,26 +475,33 @@ export function SplitPaneNav({ label, area, items, selection }: { label: string;
       {selection.selected.length ? <div className="ml-auto flex flex-wrap items-center gap-2" role="status" aria-live="polite">{selection.actions}</div> : null}
     </div> : null}
     <ul className="divide-y">
-      {items.map((item) => <li key={item.href} className={selection ? "flex items-stretch" : undefined}>
-        {selection && item.selectId ? <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center pl-1.5" data-testid={item.testId ? `${item.testId}-select` : undefined}>
-          <Checkbox aria-label={`Markera ${item.title}`} checked={selection.selected.includes(item.selectId)} onCheckedChange={(value) => selection.onChange(toggleOne(selection.selected, item.selectId!, value === true))} />
-        </label> : null}
-        <Link href={item.href} aria-current={item.current ? "page" : undefined}
-          className={cn("touch-target flex items-center gap-3 px-3 py-2.5 transition-colors first:rounded-t-lg hover:bg-[var(--surface-hover)]", selection && "min-w-0 flex-1 pl-1.5 first:rounded-t-none", item.current && "bg-secondary")} data-testid={item.testId}>
-          <AreaIcon area={area} icon={item.icon} className="shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className={cn("block truncate text-sm", item.current ? "font-semibold" : "font-medium")}>{item.title}</span>
-            {item.description ? <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="split-pane-description">{item.description}</span> : null}
-            {item.status !== undefined ? <span className="mt-1 flex min-w-0 items-center gap-2 text-xs" data-testid="split-pane-status">
-              <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(item.status?.tone ?? "neutral"))} style={pillWidth}>{item.status?.label ?? "Hämtar…"}</span>
-              {item.status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={item.status.detail}>{item.status.detail}</span> : null}
-            </span> : null}
-          </span>
-          <RowChevron />
-        </Link>
-      </li>)}
+      {items.map((item) => isNavGroup(item) ? <NavGroupRow key={`group:${item.key}`} group={item} area={area} selection={selection} pillWidth={pillWidth} />
+        : <SplitPaneNavRow key={item.href} item={item} area={area} selection={selection} pillWidth={pillWidth} keepScroll={keepScroll} />)}
     </ul>
   </nav>;
+}
+
+function NavGroupRow({ group, area, selection, pillWidth }: { group: SplitPaneNavGroup; area: PanelArea; selection?: SplitPaneSelection; pillWidth?: CSSProperties }) {
+  const marked = selection ? selectionState(selection.selected, [...group.selectIds]) : "none";
+  const listId = `split-pane-group-${group.key}`;
+  return <li data-testid={group.testId ? `${group.testId}-item` : undefined}>
+    <div className={cn(selection && "flex items-stretch")}>
+      {selection && group.selectIds.length ? <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center pl-1.5" data-testid={group.testId ? `${group.testId}-select` : undefined}>
+        <Checkbox aria-label={`Markera alla i ${group.title}`} checked={marked === "all" ? true : marked === "some" ? "indeterminate" : false}
+          onCheckedChange={(value) => selection.onChange(toggleAllOnPage(selection.selected, [...group.selectIds], value === true || marked === "none"))} />
+      </label> : null}
+      <button type="button" aria-expanded={group.open} aria-controls={listId} onClick={group.onToggle}
+        className={cn("touch-target flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-hover)]", selection && "min-w-0 flex-1 pl-1.5")} data-testid={group.testId}>
+        <AreaIcon area={area} icon={group.icon} className="shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{group.title}</span>
+          {group.status !== undefined ? <NavStatus status={group.status} pillWidth={pillWidth} /> : null}
+        </span>
+        <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform", group.open && "rotate-90")} />
+      </button>
+    </div>
+    {group.open ? <div id={listId} className="border-t">{group.children}</div> : null}
+  </li>;
 }
 
 /**

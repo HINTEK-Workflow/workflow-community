@@ -290,7 +290,7 @@ function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, s
                 <span className="inline-flex h-[var(--control-h)] cursor-pointer items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-[var(--surface-hover)]"><ImagePlus className="size-4" aria-hidden="true" />Ladda upp bild</span>
               </label>
               <Button type="button" variant="outline" disabled={busy || uploading} onClick={() => setFraming(true)} data-testid="video-frame"><Film />Välj bildruta</Button>
-              {video.thumbnail ? <Button type="button" variant="ghost" className="text-destructive" disabled={busy || uploading} onClick={() => void act({ action: "thumbnail-remove" }, "Omslagsbilden är borttagen.")} data-testid="video-thumbnail-remove"><Trash2 />Ta bort bilden</Button> : null}
+              {video.thumbnail ? <Button type="button" variant="ghost" className="text-destructive" disabled={busy || uploading} onClick={() => void (async () => { if (await confirm({ title: "Ta bort omslagsbilden?", message: "Bilden tas bort från filmen i Workflow. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" })) await act({ action: "thumbnail-remove" }, "Omslagsbilden är borttagen."); })()} data-testid="video-thumbnail-remove"><Trash2 />Ta bort bilden</Button> : null}
             </div>
           </div>
         </Panel>

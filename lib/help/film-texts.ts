@@ -159,8 +159,8 @@ export const FILM_TEXTS: FilmText[] = [
   ] },
   { key: "driftrond", number: 9, title: "Driftrond och uppföljning", subtitle: "Från avläsning till akut eller planerad arbetsorder", recorded: true, page: "/?view=rounds", scenes: [
     ["", "En brist i en driftrond åtgärdas direkt, eller blir en akut eller planerad arbetsorder."],
-    ["", "Under Driftronder ser du alla ronder, hur ofta de görs, och vem som är ansvarig. Där startar du en rond."],
-    ["", "Med skrivaren skriver du ut ronden på papper, om Workflow inte går att nå på plats."],
+    ["", "Under Driftronder ser du alla ronder, hur ofta de görs, och vem som är ansvarig. Där startar du en rond. Ronden görs i en arbetsorder, som skapas när du startar den om den inte redan finns."],
+    ["", "Med skrivaren får du ronden som en PDF att skriva ut och fylla i för hand, om Workflow inte går att nå på plats."],
     ["", "Du fyller i värdena som du läser av på plats."],
     ["", "Sedan går du igenom checklistan. En punkt som inte är OK markerar du Ej OK."],
     ["", "Vid varje punkt som inte är OK klickar du på Registrera brist. Bristen hamnar under Avvikelser, där du beskriver den och väljer allvarlighet."],
@@ -476,7 +476,7 @@ export const FILM_TEXTS: FilmText[] = [
     ["", "Facebook, Instagram och LinkedIn kopplar du på samma ställe, med nycklar från varje tjänst."],
     ["", "Under Inlägg klickar du på Nytt inlägg. Du skriver rubriken på bilden, texten och länken, och ser direkt hur inlägget blir."],
     ["", "Inget publiceras förrän du klickar på Publicera eller Schemalägg."],
-    ["", "Med Ny serie planerar du flera inlägg i tur och ordning."],
+    ["", "Markera flera inlägg och klicka på Schemalägg, så blir de en grupp som publiceras i tur och ordning."],
   ] },
   { key: "mina-installningar", number: 29, title: "Mina inställningar", subtitle: "Tema, meny, visning, notiser och appen", recorded: false, page: "/?view=settings", scenes: [
     ["", "Varje val sparas direkt, och gäller bara dig."],

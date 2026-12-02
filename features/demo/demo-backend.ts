@@ -416,6 +416,9 @@ function formSchedules(ctx: Context, request: Request) {
   // Ej utfört (2026-10-28) is Cloud only: the demo does not offer it (no canMarkNotDone) and refuses it if asked.
   const asked = (request.body as { action?: unknown } | null)?.action;
   if (asked === "mark_not_done" || asked === "revoke_not_done") throw new DemoError(409, "Ej utfört finns inte i demon.");
+  // Starta rond's work order (issue #12) is Cloud only: the demo keeps "Skapa arbetsorder för ronden" (no canStartRound).
+  if (asked === "start_round") throw new DemoError(409, "I demon skapar du rondens arbetsorder med Skapa arbetsorder för ronden.");
+  if (asked !== "save" && asked !== "delete") throw new DemoError(400, "Okänd åtgärd.");
   const input = request.body as { action: "save"; schedule: unknown } | { action: "delete"; id: string };
   const currentId = input.action === "delete" ? input.id : (input.schedule as { id?: string } | null)?.id;
   const current = currentId ? ctx.db.schedules.find((schedule) => schedule.id === currentId) ?? null : null;

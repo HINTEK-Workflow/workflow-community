@@ -121,7 +121,7 @@ const safetyRound = (() => {
 })();
 
 // ---------------------------------------------------------------------------------------------------------------
-// Daglig tillsyn – vattenkraftstation (generell mall)
+// Tillsyn – vattenkraftstation (generell mall)
 // ---------------------------------------------------------------------------------------------------------------
 const hydropower = (() => {
   const b = builder("vk");
@@ -170,7 +170,7 @@ const hydropower = (() => {
       { id: "vk-summary", type: "summary", label: "Sammanfattning / avvikelser" },
       b.signature("kontrollant_sign", "Ronden utförd av", { role: "performer" }),
     ]),
-  ], b.limits, { limitObjectKey: "aggregat", report: { title: "Daglig tillsyn", code: "Vattenkraftstation", taskFacts: true } });
+  ], b.limits, { limitObjectKey: "aggregat", report: { title: "Tillsyn", code: "Vattenkraftstation", taskFacts: true } });
 })();
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -182,7 +182,7 @@ const standby = (() => {
     b.section("Aggregat och prov", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
       b.field("aggregat", "Aggregat", "text", { required: true, prefill: "facility" }),
-      b.field("provtyp", "Typ av prov", "choice", { options: ["Veckotillsyn (utan last)", "Provkörning med last"], required: true }),
+      b.field("provtyp", "Typ av prov", "choice", { options: ["Tillsyn (utan last)", "Provkörning med last"], required: true }),
       b.field("kontrollant", "Utfört av", "text", { prefill: "user" }),
     ]),
     b.section("Tillsyn", [
@@ -201,7 +201,7 @@ const standby = (() => {
       b.count("provtid", "Provets längd", "h"),
       b.count("timmar", "Drifttimräknare efter prov", "h"),
       b.checks("drift", "Under drift", ["Inga avvikande ljud, vibrationer eller rök"], ALL_OK),
-    ], { showIf: { key: "provtyp", op: "neq", value: "Veckotillsyn (utan last)" } }),
+    ], { showIf: { key: "provtyp", op: "neq", value: "Tillsyn (utan last)" } }),
     b.section("Avvikelser och signering", [
       b.deviations("Avvikelser", ["Observera", "Åtgärdas", "Akut"], ["Åtgärdas", "Akut"]),
       { id: "rk-summary", type: "summary", label: "Sammanfattning / avvikelser" },
@@ -522,13 +522,13 @@ export const ROUND_FORMS: BuiltinForm[] = [
     description: "Arbetsmiljörond: bedöm områdena, registrera brister och följ upp åtgärderna.",
   }) },
   { id: "hintek-driftrond-vattenkraft", document: hydropower, meta: formMetaSchema.parse({
-    name: "Daglig tillsyn – vattenkraft", icon: "gauge", color: "cyan", category: "ROUNDS",
+    name: "Tillsyn – vattenkraft", icon: "gauge", color: "cyan", category: "ROUNDS",
     description: "Generell mall: drift, nivåer, damm, turbin och säkerhet med gränsvärden per anläggning.",
   }) },
   { id: "hintek-reservkraft", document: standby, meta: formMetaSchema.parse({
     // Short enough for one line on a card at the narrowest width the cards are three across (card-titles-one-line).
     name: "Reservkraft – tillsyn och prov", icon: "zap", color: "violet", category: "ROUNDS",
-    description: "Veckotillsyn och provkörning med last: bränsle, batteri, larm, spänning och frekvens.",
+    description: "Tillsyn och provkörning med last: bränsle, batteri, larm, spänning och frekvens.",
   }) },
   { id: "hintek-pumpstation", document: pumpStation, meta: formMetaSchema.parse({
     name: "Tillsyn – pumpstation", icon: "wrench", color: "blue", category: "ROUNDS",

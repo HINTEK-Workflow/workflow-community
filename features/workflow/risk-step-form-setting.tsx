@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { announce } from "@/lib/workflow/toast";
@@ -35,7 +36,7 @@ export function RiskStepFormSetting({ family }: { family: string | null }) {
     finally { setBusy(false); }
   };
   return <div className="grid gap-2" data-testid="form-risk-step">
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="form-no-risk-step" checked={off} disabled={busy || !view.canEdit} onChange={(event) => void change(event.target.checked)} />Ingen riskbedömning</label>
+    <label className="flex items-center gap-2 text-sm"><Checkbox data-testid="form-no-risk-step" checked={off} disabled={busy || !view.canEdit} onCheckedChange={(value) => void change(value === true)} />Ingen riskbedömning</label>
     <p className="text-xs text-muted-foreground">{off
       ? "Protokollen har ingen riskbedömning före arbetet, och en arbetsorder med bara sådana protokoll har ingen heller. Gäller direkt för hela företaget."
       : "Protokollen följer arbetsorderns korta riskbedömning. Gäller direkt för hela företaget."}</p>

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { FormDocument, FormIssue } from "@/lib/workflow/form-document";
 import { createHistory, emptyEditorDocument, normalizeFormDocument, recordHistory, redoHistory, undoHistory, type EditorDocument, type EditorHistory } from "@/lib/workflow/form-editor";
 import type { ConfirmOptions } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION } from "@/lib/workflow/discard-question";
 import { emptyFormMeta, formMetaSchema, type FormMeta } from "@/lib/workflow/form-publish";
 
 export type Snapshot = { meta: FormMeta; document: EditorDocument };
@@ -310,7 +311,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     const current = latest.current;
     if (!current.dirty) return true;
     if (current.templateId && current.status.kind !== "conflict") return save({ autosave: true });
-    if (!(await confirm({ title: "Lämna formuläret?", message: "Formuläret är inte sparat än. Om du lämnar det försvinner ändringarna.", confirmLabel: "Lämna utan att spara", cancelLabel: "Stanna kvar", tone: "danger" }))) return false;
+    if (!(await confirm(DISCARD_QUESTION))) return false;
     clearRecovery();
     return true;
   }, [confirm, save]);

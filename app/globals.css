@@ -697,6 +697,22 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-film-jump { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: .375rem; padding: .5rem .875rem; border-radius: 999px; background: rgb(8 15 28 / .72); color: #ffffff; font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; animation: landing-film-jump 800ms ease-out forwards; }
 @keyframes landing-film-jump { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .landing-film-jump { animation: none; } }
+/* Dela's menu (2026-11-30): under the button, the same dark glass as the pop-up's buttons. */
+.landing-film-share-wrap { position: relative; }
+.landing-film-share-menu { position: absolute; top: calc(100% + .375rem); right: 0; z-index: 5; display: grid; min-width: 12rem; padding: .25rem; border: 1px solid rgb(255 255 255 / .2); border-radius: .75rem; background: rgb(8 15 28 / .95); box-shadow: 0 10px 30px rgb(0 0 0 / .45); }
+.landing-film-share-menu > a, .landing-film-share-menu > button { display: flex; align-items: center; gap: .5rem; min-height: 2.25rem; padding-inline: .625rem; border-radius: .5rem; color: #ffffff; font-size: .8125rem; font-weight: 500; text-align: left; white-space: nowrap; }
+.landing-film-share-menu > a:hover, .landing-film-share-menu > button:hover { background: rgb(255 255 255 / .12); }
+.landing-film-share-menu > a:focus-visible, .landing-film-share-menu > button:focus-visible { outline: 2px solid #ffffff; outline-offset: -2px; }
+.landing-film-share-menu svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+@media (orientation: landscape) and (max-height: 520px) { .landing-film-share-menu { top: 0; right: calc(100% + .375rem); } }
+/* Smaller buttons in the film pop-up (2026-11-30: "Gör reglage knapparna mindre"): 36 px instead of 44, a touch screen keeps 40 px. */
+.landing-film-dialog .landing-lightbox-button { height: 2.25rem; min-width: 2.25rem; padding-inline: .625rem; gap: .3rem; font-size: .8125rem; }
+.landing-film-dialog .landing-lightbox-button svg { width: 1rem; height: 1rem; }
+.landing-film-dialog .landing-film-skip { width: 2.25rem; padding-inline: 0; }
+@media (pointer: coarse) {
+  .landing-film-dialog .landing-lightbox-button { height: 2.5rem; min-width: 2.5rem; }
+  .landing-film-dialog .landing-film-skip { width: 2.5rem; }
+}
 .landing-film-dialog-controls[data-ended] .landing-film-next { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 /* A film opened by its own address (2026-11-24) waits invisibly until it plays; if the browser will not start it, it closes. */
 .landing-film-dialog[data-waiting] { opacity: 0; pointer-events: none; }
@@ -710,7 +726,7 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
   .landing-film-dialog-box { width: 100vw; min-width: 0; }
   .landing-film-dialog-bar, .landing-film-dialog-controls, .landing-film-share-manual { padding-inline: .75rem; }
   .landing-film-dialog-video { border-radius: 0; }
-  .landing-film-side-button { width: 2.75rem; padding-inline: 0; justify-content: center; flex-shrink: 0; }
+  .landing-film-side-button { width: 2.25rem; padding-inline: 0; justify-content: center; flex-shrink: 0; }
   .landing-film-side-button .landing-film-label { display: none; }
 }
 /* Mobilanpassad (2026-11-27: "I mobilen blir filmen inte mobilanpassad"). Upright phone: a line under the film says to turn it.
@@ -731,7 +747,7 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
   .landing-film-dialog-controls { grid-area: controls; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-inline: 0; }
   .landing-film-dialog-side, .landing-film-dialog-skip { flex-direction: column; }
   .landing-film-dialog-side:empty { display: none; }
-  .landing-film-side-button { width: 2.75rem; padding-inline: 0; justify-content: center; flex-shrink: 0; }
+  .landing-film-side-button { width: 2.25rem; padding-inline: 0; justify-content: center; flex-shrink: 0; }
   .landing-film-side-button .landing-film-label { display: none; }
   .landing-film-share-manual { grid-column: 1 / -1; padding-inline: 0; }
 }
@@ -1170,6 +1186,20 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
 .workspace-modal[data-modal-size="form"]:not([data-native-view]) .dialog-actions {
   position: sticky; bottom: 0; z-index: 2; margin-top: 1.25rem; padding-top: .75rem;
   border-top: 1px solid var(--border); background: var(--card);
+}
+/* Linjen över Avbryt/Spara bara när något ligger under knapparna (2026-12-01): the line follows the body's scroll. A body that
+   does not scroll has no active timeline, so the line is transparent; while there is more below it shows, and at the very end it goes.
+   A browser without scroll-driven animations keeps the line as before. */
+@supports (animation-timeline: scroll()) {
+  .workspace-modal[data-modal-size="form"]:not([data-native-view]) .dialog-actions {
+    border-top-color: transparent;
+    animation: dialog-actions-line linear both;
+    animation-timeline: scroll(nearest block);
+  }
+  @keyframes dialog-actions-line {
+    0%, 99% { border-top-color: var(--border); }
+    100% { border-top-color: transparent; }
+  }
 }
 /* Bred filmruta (Modal wide, 2026-11-30): demons introduktion får vara 720 px bred från 640 px, ett dokumenterat undantag
    från popuptaket på 520 px (POPUP_MAX) så att filmen syns ordentligt. Hela rutan är lika bred i alla steg, så att den inte hoppar. */

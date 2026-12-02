@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/features/kfid/ui";
 import { announce } from "@/lib/workflow/toast";
-import { formRiskKey, proposedRiskClass, RISK_CLASS_TEXTS, RISK_CLASSES, type RiskClass } from "@/lib/self-inspection/levels";
+import { formRiskKey, isRiskClass, proposedRiskClass, RISK_CLASS_TEXTS, RISK_CLASSES, riskProposalText, type RiskClass } from "@/lib/self-inspection/levels";
 import { useRiskLevels } from "./work";
 
 /**
@@ -13,7 +13,7 @@ import { useRiskLevels } from "./work";
  * version) and, together with the people's levels, decides who may be assigned, start, fill in, complete and sign.
  * Every change goes through the same action as Egenkontroll → Krävd nivå, so the server checks the admin right.
  */
-const OPTION_PROPOSAL = (proposal: RiskClass) => `Förslag från Workflow: nivå ${proposal}`;
+const OPTION_PROPOSAL = (proposal: RiskClass) => riskProposalText(proposal);
 
 /** The form builder's field: the form family's class; a new form has none until it is saved. */
 export function RiskClassSetting({ formId, category }: { formId: string | null; category: string }) {
@@ -24,7 +24,7 @@ export function RiskClassSetting({ formId, category }: { formId: string | null; 
   const own = levels?.riskClasses[key];
   const proposal = proposedRiskClass({ kind: "FORM", formId, category });
   return <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Krävd nivå
-    <select id="form-meta-riskClass" data-testid="form-risk-class" className="form-select" disabled={busy || !levels} value={RISK_CLASSES.includes(own as RiskClass) ? String(own) : ""}
+    <select id="form-meta-riskClass" data-testid="form-risk-class" className="form-select" disabled={busy || !levels} value={isRiskClass(own) ? String(own) : ""}
       onChange={async (event) => {
         setBusy(true);
         try { await set(key, event.target.value ? Number(event.target.value) : null); announce(event.target.value ? "Krävd nivå är sparad." : "Krävd nivå återgick till Workflows förslag."); }
@@ -33,7 +33,7 @@ export function RiskClassSetting({ formId, category }: { formId: string | null; 
       <option value="">{OPTION_PROPOSAL(proposal)}</option>
       {RISK_CLASSES.map((item) => <option key={item} value={item}>{RISK_CLASS_TEXTS[item]}</option>)}
     </select>
-    <span className="text-[11px] font-normal">Gäller direkt. Bara den vars nivå når upp till den får arbeta i protokollet.</span>
+    <span className="text-[11px] font-normal">Gäller direkt. Bara den vars nivå når upp till den får arbeta i protokollet; med Ingen nivå får alla det.</span>
   </label>;
 }
 
@@ -43,7 +43,7 @@ export function RiskClassDialog({ name, current, proposal, onSave, onClose }: { 
   const [busy, setBusy] = useState(false);
   return <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={`Krävd nivå – ${name}`} size="compact">
     <div className="space-y-4" data-testid="risk-class-dialog">
-      <p className="text-sm text-muted-foreground">Bara den vars nivå når upp till den krävda nivån får arbeta i uppgiften. Ändringen gäller direkt för hela företaget.</p>
+      <p className="text-sm text-muted-foreground">Bara den vars nivå når upp till den krävda nivån får arbeta i uppgiften; med Ingen nivå får alla det. Ändringen gäller direkt för hela företaget.</p>
       <div role="radiogroup" aria-label="Krävd nivå" className="grid gap-2">
         {[null, ...RISK_CLASSES].map((item) => <label key={item ?? "proposal"} className="flex items-center gap-2 text-sm">
           <input type="radio" name="risk-class" checked={value === item} onChange={() => setValue(item)} />

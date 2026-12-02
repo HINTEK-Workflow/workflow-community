@@ -19,6 +19,7 @@ import { cardChangeText, withChartOrder } from "./document";
 import { credentialKind, externalPeriodEnded, levelYearsOf, personLevel, STARTER_COMPETENCE_GROUPS, STARTER_EXPERIENCE_AREAS, treeRefusal } from "./structure";
 import { workContext, type WorkDocument } from "./work";
 import { formSubject, loadLevelDirectory, loadRiskClassMap, riskClassKeyExists, riskSubjectOf } from "./levels-server";
+import { riskClassWords } from "./levels";
 import { planningScope, type PlanningProtocol } from "./planning-scope";
 import { deleteCompetenceCards, deleteCredentialLines, recordCardVersion, removeStoredFiles } from "./credentials-server";
 import { TEMPLATE_ROLES, TEMPLATE_SECTIONS, SELF_INSPECTION_TEMPLATE_VERSION } from "./template";
@@ -527,7 +528,7 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
       if (!(await riskClassKeyExists(organizationId, input.key, tx))) throw new SelfInspectionError(404, "Uppgiftstypen hittades inte.");
       await tx.taskRiskClass.upsert({ where: { organizationId_key: { organizationId, key: input.key } }, create: { organizationId, key: input.key, riskClass: input.riskClass, updatedById: actorId },
         update: { riskClass: input.riskClass, updatedById: actorId } });
-      await tx.administrationEvent.create({ data: { actorId, organizationId, action: "risk_class_set", detail: `Krävd nivå för ${name} sattes till nivå ${input.riskClass}.` } });
+      await tx.administrationEvent.create({ data: { actorId, organizationId, action: "risk_class_set", detail: `Krävd nivå för ${name} sattes till ${riskClassWords(input.riskClass)}.` } });
       return;
     }
     // Kompetenskort (etapp 3, v2 2026-10-08): every save keeps a version of the whole card (recordCardVersion).

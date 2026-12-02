@@ -67,6 +67,8 @@ export async function erasePersonTx(tx: Tx, userId: string, options: { keepCompe
   await tx.noticePreference.deleteMany({ where: { userId } });
   await tx.pushSubscription.deleteMany({ where: { userId } });
   await tx.noticeDelivery.deleteMany({ where: { userId } });
+  // SMS (2026-12-01): the person's mobile numbers in every company.
+  await tx.memberPhone.deleteMany({ where: { userId } });
   // Kommentarer (2026-11-01): the text stays with the job, without the person's name; a mention of them in others' comments too.
   await tx.comment.updateMany({ where: { authorUserId: userId }, data: { authorUserId: null, authorName: ERASED_NAME } });
   // Säkerhet (2026-10-10): the person's security log, sessions and backup codes; the TOTP secret goes with the user update.
@@ -131,6 +133,8 @@ export async function removeMemberDataTx(tx: Tx, organizationId: string, userId:
   await tx.aiMemory.deleteMany({ where: { organizationId, scope: "USER", subject: { in: memoryPseudonyms(organizationId, userId) } } });
   await tx.oAuthAuthorizationCode.deleteMany({ where: { organizationId, userId } });
   await tx.oAuthGrant.deleteMany({ where: { organizationId, userId } });
+  // SMS (2026-12-01): the person's mobile number in this company goes when they leave it.
+  await tx.memberPhone.deleteMany({ where: { organizationId, userId } });
   await tx.integrationKey.updateMany({ where: { organizationId, OR: [{ createdById: userId }, { actingUserId: userId }], revokedAt: null }, data: { revokedAt: new Date() } });
   return files;
 }

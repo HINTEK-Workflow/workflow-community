@@ -46,6 +46,10 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   UserSession: excluded(secrets), AuthAccount: excluded(secrets), VerificationToken: excluded(secrets), PasswordResetToken: excluded(secrets),
   UserPreferences: excluded("A person's own settings."), NoticePreference: excluded("A person's own notice settings."),
   PushSubscription: excluded("A person's own device registration (push keys)."),
+  // SMS (2026-12-01): a person's own mobile number (and its one-time code's hash), and the company's SMS settings with the
+  // receipt token; the provider key itself is an IntegrationKey (secrets).
+  MemberPhone: excluded("A person's own mobile number for the company's SMS, with a one-time code's hash."),
+  OrganizationNoticeSettings: excluded("Settings for notices and SMS, with the provider receipt token."),
   SecurityEvent: excluded(log), RateLimitBucket: excluded("Technical rate-limit counter of the platform."),
   IdempotencyKey: excluded("Technical 24-hour guard against a create request sent twice: a key, a hash and the new record's id."),
   OrganizationInvitation: excluded("Invitations carry a one-time token; open invitations are not business data."),
@@ -86,6 +90,8 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   ScheduledPublish: excluded("Pending and past scheduled publications are working state for the publishing job (approved content snapshot, locks, retries); the posts and pages themselves are exported."),
   ContentSeries: excluded("A content series is a planning aid that produces ordinary posts; the posts are exported."),
   ContentSeriesItem: excluded("The slots of a content series point to ordinary posts, which are exported."),
+  // Grupper av inlägg (2026-12-01): the company's own grouping of its posts, with the group's rhythm and default sending settings.
+  PostGroup: archive("inlaggsgrupper", "The company's groups of posts: name, rhythm (weekdays and a clock time) and the default channels, hashtags and link; the posts name their group (inlagg)."),
   // Innehållsuppdrag (2026-11-25): an external system's instruction kept beside the draft it produced.
   ContentAssignment: excluded("An external system's instruction behind an API draft is working input; the post itself is exported (inlagg)."),
   AutoPublishSetting: excluded("The company's switch for approving API assignments automatically: a setting (channels, key ids, caps), no business content."),

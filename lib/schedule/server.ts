@@ -38,7 +38,7 @@ async function audit(actor: Actor, action: string, detail: string) {
 const when = (at: Date) => formatSwedish(at, { dateStyle: "medium", timeStyle: "short" });
 const itemSelect = {
   id: true, organizationId: true, kind: true, targetId: true, title: true, status: true, runAt: true, nextAttemptAt: true, attempts: true, contentHash: true,
-  payload: true, channels: true, scheduledById: true, lastError: true, failureMailedAt: true, seriesId: true, scheduledAt: true, result: true, publishedAt: true, updatedAt: true,
+  payload: true, channels: true, scheduledById: true, lastError: true, failureMailedAt: true, scheduledAt: true, result: true, publishedAt: true, updatedAt: true,
 } satisfies Prisma.ScheduledPublishSelect;
 type ItemRow = Prisma.ScheduledPublishGetPayload<{ select: typeof itemSelect }>;
 
@@ -46,9 +46,9 @@ type ItemRow = Prisma.ScheduledPublishGetPayload<{ select: typeof itemSelect }>;
 
 const KEEP_DONE_MS = 30 * 86_400_000;
 
-export async function listScheduled(organizationId: string, filter: { kind?: ScheduleKind; targetId?: string; seriesId?: string } = {}): Promise<ScheduledView[]> {
+export async function listScheduled(organizationId: string, filter: { kind?: ScheduleKind; targetId?: string } = {}): Promise<ScheduledView[]> {
   const rows = await prisma.scheduledPublish.findMany({
-    where: { organizationId, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { targetId: filter.targetId } : {}), ...(filter.seriesId ? { seriesId: filter.seriesId } : {}),
+    where: { organizationId, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { targetId: filter.targetId } : {}),
       OR: [{ status: { in: [...ACTIVE_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - KEEP_DONE_MS) } }] },
     orderBy: { runAt: "asc" }, take: 200, select: itemSelect,
   });
@@ -60,10 +60,13 @@ export async function listScheduled(organizationId: string, filter: { kind?: Sch
     if (await newsletterPending(row)) retry.add(row.id);
   // Innehållsuppdrag (2026-11-25): which items a key's rule approved automatically, shown in the list.
   const auto = await autoApprovalsFor(organizationId, rows.filter((row) => row.kind === "post").map((row) => row.id));
+  // Grupper (2026-12-01): the group of each post, so Schemalagt can name it.
+  const grouped = await prisma.socialPost.findMany({ where: { organizationId, id: { in: rows.filter((row) => row.kind === "post").map((row) => row.targetId) }, groupId: { not: null } }, select: { id: true, groupId: true } });
+  const groupOf = new Map(grouped.map((post) => [post.id, post.groupId]));
   return rows.map((row) => ({
     autoApproved: auto.get(row.id) ?? null,
     id: row.id, kind: row.kind as ScheduleKind, targetId: row.targetId, title: row.title, status: row.status as ScheduledView["status"],
-    runAt: row.runAt.toISOString(), nextAttemptAt: row.nextAttemptAt.toISOString(), attempts: row.attempts, channels: row.channels, seriesId: row.seriesId,
+    runAt: row.runAt.toISOString(), nextAttemptAt: row.nextAttemptAt.toISOString(), attempts: row.attempts, channels: row.channels, groupId: row.kind === "post" ? groupOf.get(row.targetId) ?? null : null,
     scheduledByName: nameOf.get(row.scheduledById) ?? null, scheduledAt: row.scheduledAt.toISOString(), lastError: row.lastError, result: row.result,
     publishedAt: row.publishedAt?.toISOString() ?? null,
     newsletterRetry: retry.has(row.id),
@@ -129,7 +132,7 @@ async function newsletterRight(actor: Actor, post: PostRow) {
 }
 
 /** Schemalägg (Inlägg): the admin's press approves the post as it is now, for the chosen Swedish time. */
-export async function schedulePost(actor: Actor, postId: string, value: string, options: { seriesId?: string | null } = {}) {
+export async function schedulePost(actor: Actor, postId: string, value: string) {
   const at = timeOf(value);
   const post = await postOf(actor.organizationId, postId);
   if (!post) throw new ApiError(404, "Inlägget finns inte.");
@@ -141,7 +144,7 @@ export async function schedulePost(actor: Actor, postId: string, value: string, 
     await replaceActive(tx, actor, "post", post.id);
     return tx.scheduledPublish.create({ data: {
       organizationId: actor.organizationId, kind: "post", targetId: post.id, title: post.heading.slice(0, 200), status: "scheduled", runAt: at, nextAttemptAt: at,
-      contentHash: postContentHash(post as unknown as Parameters<typeof postContentHash>[0]), channels, seriesId: options.seriesId ?? null, scheduledById: actor.userId,
+      contentHash: postContentHash(post as unknown as Parameters<typeof postContentHash>[0]), channels, scheduledById: actor.userId,
     }, select: { id: true } });
   });
   await audit(actor, "schedule_create", `Schemalade inlägget (id ${post.id}) till ${when(at)} (${channelText(channels)}).`);
@@ -186,7 +189,6 @@ export async function postChanged(organizationId: string, postId: string, remove
   if (!items.length) return;
   if (removed) {
     await prisma.scheduledPublish.updateMany({ where: { id: { in: items.map((item) => item.id) }, organizationId, status: { in: ["scheduled", "needs_approval"] } }, data: { status: "cancelled", cancelledAt: new Date(), result: "Inlägget togs bort." } });
-    await prisma.contentSeriesItem.deleteMany({ where: { postId, series: { organizationId } } });
     return;
   }
   const post = await postOf(organizationId, postId);

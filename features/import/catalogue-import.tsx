@@ -4,6 +4,7 @@ import { plural } from "@/lib/plural";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, LoaderCircle, Pencil, Search, Tags, Trash2, Upload } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { CollapsibleSection, Panel } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -337,7 +338,7 @@ export function CatalogueImportCard({ file, headers, mapping, preview, options, 
     {/* Detaljer (2026-10-14: "ingen hel uppsats"): how the file is read, the columns and the rows – folded for a known file. */}
     {preview && !rebateFile && !result ? <CollapsibleSection title="Detaljer" summary="Hur filen läses, prisexempel och raderna" open={detailsOpen ?? !verdict.known} onOpenChange={setDetailsOpen} testId="catalogue-details">
       {profileNote ? <p className="text-xs text-muted-foreground" data-testid="catalogue-profile-note">{profileNote}</p> : null}
-      {rebate ? <label className="flex items-center gap-2 text-xs" data-testid="catalogue-rebate"><input type="checkbox" checked={rebateAnyway} onChange={(event) => setRebateAnyway(event.target.checked)} data-testid="catalogue-rebate-anyway" />Det är en prislista – läs in den ändå</label> : null}
+      {rebate ? <label className="flex items-center gap-2 text-xs" data-testid="catalogue-rebate"><Checkbox checked={rebateAnyway} onCheckedChange={(value) => setRebateAnyway(value === true)} data-testid="catalogue-rebate-anyway" />Det är en prislista – läs in den ändå</label> : null}
       {format ? <div className="grid gap-3 sm:grid-cols-2" data-testid="catalogue-format">
         <p className="text-xs sm:col-span-2"><span className="font-medium">Så läses filen: </span>{format.kind === "xlsx" ? `Excel${format.sheet ? `, bladet ${format.sheet}` : ""}` : format.kind === "fixed" ? `text med fast kolumnbredd, ${format.lineLength} tecken per rad` : `text med kolumner åtskilda av ${format.separator === "\t" ? "tabb" : `”${format.separator}”`}`}{format.encoding ? ` · ${format.encoding === "windows-1252" ? "Windows-1252" : format.encoding.toUpperCase()}` : ""} · {format.hasHeader ? "första raden är rubriker" : "ingen rubrikrad"}</p>
         {format.kind !== "fixed" ? <label className="grid gap-1 text-xs font-medium">Rubrikrad
@@ -362,11 +363,11 @@ export function CatalogueImportCard({ file, headers, mapping, preview, options, 
             {PRICE_SCALES.map((value) => <option key={value} value={value}>{SCALE_LABEL[value]}</option>)}
           </select></label>
         {mapping.articleNo && !mapping.eNumber && !options.parse.eNumberRule ? <label className="flex items-start gap-2 text-xs sm:col-span-2">
-          <input type="checkbox" className="mt-0.5" checked={Boolean(options.parse.articleNoIsENumber)} onChange={(event) => replan({ parse: { articleNoIsENumber: event.target.checked } })} data-testid="catalogue-article-e" />
+          <Checkbox className="mt-0.5" checked={Boolean(options.parse.articleNoIsENumber)} onCheckedChange={(value) => replan({ parse: { articleNoIsENumber: value === true } })} data-testid="catalogue-article-e" />
           <span>Artikelnumret är E-nummer (sju siffror){eSuggested ? ` – ${Math.round(eSuggested.share * 100)} % har den formen` : ""}</span>
         </label> : null}
-        <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={saveProfile} onChange={(event) => setSaveProfile(event.target.checked)} />Spara valen för leverantören</label>
-        <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={updateNames} onChange={(event) => setUpdateNames(event.target.checked)} />Uppdatera benämning och enhet på befintliga artiklar</label>
+        <label className="flex items-center gap-2 text-xs sm:col-span-2"><Checkbox checked={saveProfile} onCheckedChange={(value) => setSaveProfile(value === true)} />Spara valen för leverantören</label>
+        <label className="flex items-center gap-2 text-xs sm:col-span-2"><Checkbox checked={updateNames} onCheckedChange={(value) => setUpdateNames(value === true)} />Uppdatera benämning och enhet på befintliga artiklar</label>
         {preview.sample?.length && (format.kind === "fixed" || !format.hasHeader) ? <div className="overflow-auto rounded-lg border sm:col-span-2" data-testid="catalogue-raw">
           <table className="w-full border-collapse text-xs">
             <thead><tr className="bg-[var(--panel-header)] text-left">{format.headers.map((header) => <th key={header} className="whitespace-nowrap border-b px-2 py-1.5 font-semibold">{header}</th>)}</tr></thead>
@@ -378,7 +379,7 @@ export function CatalogueImportCard({ file, headers, mapping, preview, options, 
       {guessed.length ? <div className={cn("rounded-lg border p-3 text-sm", indicatorBadge("warning"))} data-testid="catalogue-guessed">
         <p className="font-medium">Kolumner föreslagna från innehållet</p>
         <ul className="mt-1 space-y-0.5 text-xs">{guessed.map((item) => <li key={item.field}>{FIELD_LABEL[item.field] ?? item.field}: <strong>{item.column}</strong> – {item.reason}</li>)}</ul>
-        {needsCheck ? <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} data-testid="catalogue-guessed-ok" />Jag har kontrollerat kolumnerna</label> : null}
+        {needsCheck ? <label className="mt-2 flex items-center gap-2 text-xs"><Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} data-testid="catalogue-guessed-ok" />Jag har kontrollerat kolumnerna</label> : null}
       </div> : null}
 
       {preview.previous ? <p className="text-xs text-muted-foreground">Samma innehåll importerades {preview.previous.date} ({preview.previous.supplierName}). Oförändrade priser märks bara som bekräftade.</p> : null}

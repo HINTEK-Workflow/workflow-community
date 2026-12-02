@@ -8,6 +8,7 @@ import { Modal } from "@/features/kfid/ui";
 import { cn } from "@/lib/utils";
 import { demoDatabase } from "./demo-backend";
 import { DEMO_ADMIN_ID, type DemoUserId } from "./demo-data";
+import { usePhoneScreen } from "./machine/use-phone-screen";
 
 // Demons introduktion (2026-11-29: "alldeles för otydlig och intetsägande, särskilt i mobil"): en ruta över Demo-sidan
 // med tre steg – en kort film om hela Workflow, frågan om guidning och valet av roll. Den visas varje gång demon öppnas (varje
@@ -17,6 +18,9 @@ import { DEMO_ADMIN_ID, type DemoUserId } from "./demo-data";
 /** Filmen ligger på egen server bland landningssidans filer (public/landing), inget hämtas från tredje part. Undertexten är inbränd. */
 export const DEMO_INTRO_FILM = "/landing/demo-intro.mp4";
 export const DEMO_INTRO_POSTER = "/landing/demo-intro-poster.webp";
+/** The phone's own version (2026-11-30: "Filmen kan vara halva mobilens överdel"): the app in its phone view, 4:5 upright. */
+export const DEMO_INTRO_FILM_PHONE = "/landing/demo-intro-mobil.mp4";
+export const DEMO_INTRO_POSTER_PHONE = "/landing/demo-intro-mobil-poster.webp";
 
 /** En mening per roll i demon: vad man ser som den personen. Samma ordning som Visa som. */
 export const DEMO_ROLE_LINES: Record<DemoUserId, string> = {
@@ -79,19 +83,29 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
   const go = (next: number) => { moved.current = true; setStep(next); };
   const last = step === STEPS.length - 1;
   const users = demoDatabase().users;
-  return <div className="flex min-h-full flex-col gap-4" data-testid="demo-intro">
+  const phone = usePhoneScreen();
+  // One size for all three steps (2026-11-30: "Gör rutan lika stor så den inte hoppar i tre storlekar"): from 640 px the box has
+  // a fixed height and a step's content scrolls inside it; on a phone it fills the screen (fullOnPhone), the film the upper half.
+  return <div className="flex h-full min-h-full flex-col gap-4 sm:h-[min(38rem,calc(100dvh-9rem))] sm:min-h-0" data-testid="demo-intro">
     <div>
       <p className="text-xs font-medium text-primary" data-testid="demo-intro-step">Steg {step + 1} av {STEPS.length}</p>
       <div className="mt-1.5 grid grid-cols-3 gap-1.5" aria-hidden="true">
         {STEPS.map((name, index) => <span key={name} className={cn("h-1 rounded-full", index <= step ? "bg-primary" : "bg-muted")} />)}
       </div>
     </div>
+    <div className="min-h-0 flex-1 overflow-y-auto" data-testid="demo-intro-body">
     {step === 0 ? <section className="space-y-3" aria-labelledby="demo-intro-heading">
       <h2 id="demo-intro-heading" ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">Så fungerar Workflow</h2>
-      {/* Avstängt ljud från början, så att filmen får starta av sig själv; kontrollerna slår på ljudet. */}
-      <video src={DEMO_INTRO_FILM} poster={DEMO_INTRO_POSTER} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow"
-        className="aspect-video w-full rounded-md border bg-black object-contain" data-testid="demo-intro-film" />
-      <p className="text-sm leading-6 text-muted-foreground">Filmen är drygt en minut och har text i bilden. Ljudet slår du på med högtalaren i filmen.</p>
+      {/* Avstängt ljud från början, så att filmen får starta av sig själv; kontrollerna slår på ljudet. A phone gets its own upright
+          version over the upper half of the screen; when that file is missing the wide film plays there instead. */}
+      {phone
+        ? <video key="phone" poster={DEMO_INTRO_POSTER_PHONE} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow"
+          className="h-[48dvh] w-full rounded-md border bg-black object-contain" data-testid="demo-intro-film">
+          <source src={DEMO_INTRO_FILM_PHONE} type="video/mp4" /><source src={DEMO_INTRO_FILM} type="video/mp4" />
+        </video>
+        : <video key="wide" src={DEMO_INTRO_FILM} poster={DEMO_INTRO_POSTER} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow"
+          className="aspect-video max-h-[26rem] w-full rounded-md border bg-black object-contain" data-testid="demo-intro-film" />}
+      <p className="text-sm leading-6 text-muted-foreground">Drygt en minut, med text i bilden. Ljudet slår du på i filmen.</p>
     </section>
     : step === 1 ? <section className="space-y-3" aria-labelledby="demo-intro-heading">
       <h2 id="demo-intro-heading" ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">Vill du ha guidning?</h2>
@@ -109,8 +123,9 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
           title={user.name} badge={user.title} description={DEMO_ROLE_LINES[user.id]} />)}
       </div>
     </section>}
-    {/* Knapparna längst ner; på telefonen stannar raden kvar nederst medan stegets innehåll rullar. */}
-    <div className="sticky bottom-0 mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-card pt-3" data-testid="demo-intro-actions">
+    </div>
+    {/* Knapparna längst ner; stegets innehåll rullar ovanför dem, så raden står alltid på samma ställe. */}
+    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-card pt-3" data-testid="demo-intro-actions">
       <Button type="button" variant="ghost" onClick={onSkip} data-testid="demo-intro-skip">Hoppa över</Button>
       <div className="flex flex-wrap gap-2">
         {step > 0 ? <Button type="button" variant="outline" onClick={() => go(step - 1)} data-testid="demo-intro-back"><ArrowLeft />Tillbaka</Button> : null}

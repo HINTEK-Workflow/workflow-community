@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { formDocumentSchema } from "../lib/workflow/form-document";
-import { PAPER_FREE_TABLE_ROWS, paperFooterLine, paperModel, paperRange, paperSheets } from "../lib/workflow/round-paper";
+import { PAPER_FREE_TABLE_ROWS, paperFooterLine, paperModel, paperRange, paperSheets, roundPaperPdfHref } from "../lib/workflow/round-paper";
+import { createRoundPaperPdf, paperRuns, paperTable, ROUND_PAPER_KIND } from "../lib/workflow/round-paper-pdf";
+import path from "node:path";
 import { breadcrumbTrail, roundPaperHref, VIEW_LABEL } from "../lib/workflow/navigation";
 
 const text = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -83,8 +85,58 @@ test("round paper: its own page under Driftronder, read within the round's visib
   assert.match(server, /formSchedule\.findFirst\(\{ where: \{ id: roundId, organizationId: ctx\.organizationId/, "only the company's own round");
   assert.match(text("app/api/form-schedules/route.ts"), /params\.get\("paper"\)/);
   const page = text("features/workflow/round-paper.tsx");
-  assert.match(page, /body > \*:not\(\.round-paper-print\) \{ display: none !important; \}/, "only the sheets are printed");
-  assert.match(page, /data\.company\.legal/, "the documents' footer");
+  // A PDF since issue #12 (2026-12-01): opened in the browser's or phone's own viewer, or downloaded – no printed web page.
+  assert.match(page, /roundPaperPdfHref\(roundId, chosenIds, true\)/, "Öppna PDF");
+  assert.match(page, /roundPaperPdfHref\(roundId, chosenIds, false\)/, "Ladda ner PDF");
+  assert.doesNotMatch(page, /window\.print\(\)/, "no printing of the web page");
   assert.doesNotMatch(page, /https?:\/\//, "nothing from outside");
+  assert.match(text("app/api/form-schedules/route.ts"), /params\.get\("format"\) === "pdf"/);
+  assert.equal(roundPaperPdfHref("r 1", ["a", "b"], true), "/api/form-schedules?paper=r+1&format=pdf&points=a%2Cb&inline=1");
+  assert.equal(roundPaperPdfHref("r1", [], false), "/api/form-schedules?paper=r1&format=pdf");
   assert.match(text("features/workflow/form-rounds.tsx"), /roundPaperHref\(schedule\.id\)/, "reached from the round");
+});
+
+// Issue #12 (2026-12-01): the paper protocol is a PDF with the same head and footer as the other protocols.
+const fontBytes = () => {
+  const load = (name: string) => new Uint8Array(readFileSync(path.join(process.cwd(), "public/fonts", name)));
+  return { regular: load("Manrope-Regular.ttf"), bold: load("Manrope-Bold.ttf"), fallback: load("DejaVuSans.ttf") };
+};
+async function textOf(bytes: Uint8Array) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise;
+  let all = "";
+  for (let number = 1; number <= doc.numPages; number += 1) all += `${(await (await doc.getPage(number)).getTextContent()).items.map((item) => "str" in item ? item.str : "").join(" ")}\n`;
+  return { text: all.replace(/\s+/g, " "), pages: doc.numPages };
+}
+
+test("round paper PDF: runs of the same kind become hand-filled tables with boxes", () => {
+  const model = paperModel(form, "Pumptillsyn");
+  const runs = paperRuns(model.sections[1].rows);
+  assert.deepEqual(runs.map((run) => [run[0].kind, run.length]), [["check", 2], ["value", 1], ["yesno", 1], ["choice", 1]]);
+  const checks = paperTable(runs[0])!;
+  assert.deepEqual(checks.columns.map((column) => column.label), ["Nr", "Kontrollpunkt", "OK", "Brist", "Ej aktuellt", "Kommentar"]);
+  assert.deepEqual(checks.rows[0], [{ text: "1", muted: true }, "Inget läckage", { box: "off" }, { box: "off" }, { box: "off" }, ""]);
+  const values = paperTable(runs[1])!;
+  assert.deepEqual(values.columns.map((column) => column.label), ["Nr", "Mätpunkt", "Godkänt", "Värde", "Enhet", "Kommentar"]);
+  assert.equal((values.rows[0] as { text: string }[])[2].text, "2–5 bar", "the form's own interval, never one of ours");
+  const yesno = paperTable(runs[2])!;
+  assert.equal((yesno.rows[0] as unknown[])[4], "", "no Ej aktuellt box when the form does not allow it");
+  assert.equal(paperTable(runs[3]), null, "a choice is drawn as its own boxes, not a table");
+  const fixed = paperTable(paperRuns(model.sections[2].rows)[0])!;
+  assert.deepEqual(fixed.columns.map((column) => column.label), ["Rad", "Värde (A)"], "a fixed table keeps its row labels");
+  assert.equal(fixed.rows.length, 2);
+});
+
+test("round paper PDF: the protocols' head and footer, one sheet per chosen point", async () => {
+  const bytes = await createRoundPaperPdf({
+    identity: { company: "Driftbolaget AB" }, fontBytes: fontBytes(), createdAt: new Date("2026-12-01T09:00:00Z"),
+    round: { title: "Pumprond", ruleText: "Veckovis någon dag", workOrderTitle: "Pumprond 2026-12-01", assignedToName: "Anna" },
+    formName: "Pumptillsyn", paper: paperModel(form, "Pumptillsyn"),
+    sheets: [{ label: "Punkt", where: "Kund › Station 1" }, { label: "Punkt", where: "Kund › Station 2" }],
+  });
+  const { text: all, pages } = await textOf(bytes);
+  assert.ok(pages >= 2, "each chosen point starts its own sheet");
+  for (const expected of [ROUND_PAPER_KIND, "Pumprond", "Driftbolaget AB", "Station 1", "Station 2", "Inget läckage", "Kontrollpunkt", "Brist", "Godkänt", "Kontrollerad av", "Övriga anteckningar och brister", "Veckovis någon dag", "Sida 1 av"])
+    assert.ok(all.includes(expected), `the PDF says ${expected}`);
+  assert.ok(!all.includes("Dold i uppgiften"), "a field hidden in the task is not printed");
 });

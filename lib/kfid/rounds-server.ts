@@ -1,10 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
-import { ApiError, type Context } from "@/lib/kfid/server";
-import { formScheduleRuleSchema, parseScheduleReminders, roundLegacyPlace, scheduleViews, type FormSchedule } from "@/lib/workflow/form-schedule";
+import { ApiError, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
+import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, scheduleOccurrences, scheduleViews, type FormSchedule } from "@/lib/workflow/form-schedule";
+import { roundHolderDraft, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
+import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { planningRounds } from "@/lib/workflow/planning-rounds";
-import { placeSubtree } from "@/lib/workflow/customer-facility";
+import { placeName, placePath, placeSubtree, placeTree } from "@/lib/workflow/customer-facility";
 import { formPermissionArea, hasWorkflowPermission } from "@/lib/workflow/permissions";
 import type { RoundPlanState } from "@/lib/workflow/round-planning";
 import { addDays } from "@/lib/workflow/form-schedule";
@@ -14,7 +16,9 @@ import { swedishClock, swedishDayKey } from "@/lib/swedish-time";
 import { roundNotDoneOf } from "@/lib/workflow/round-outcome";
 import { formDocumentSchema } from "@/lib/workflow/form-document";
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
-import { paperModel } from "@/lib/workflow/round-paper";
+import { paperModel, paperSheets } from "@/lib/workflow/round-paper";
+import { createRoundPaperPdf } from "@/lib/workflow/round-paper-pdf";
+import { workflowReportFont, workflowReportIdentity } from "@/lib/workflow/report-server";
 import { companySenderOf } from "@/lib/kfid/company";
 import { senderLegal } from "@/lib/workflow/report-kit";
 
@@ -202,4 +206,87 @@ export async function loadPlanningRounds(ctx: RoundsContext, period: { from: str
   const orders = await loadRoundWorkOrders(ctx.organizationId, schedules.map((schedule) => schedule.id), period.from, prisma, { until: period.to });
   const notDone = await loadActiveNotDone(ctx.organizationId, schedules.map((schedule) => schedule.id), period.from, period.to);
   return planningRounds(schedules, marked.map((task) => ({ id: task.id, status: task.status, data: { details: { values: { round: task.round } } } })), period, today, undefined, orders, swedishClock(), notDone);
+}
+
+/**
+ * Starta rond (2026-12-01, issue #12: "driftronden är själva arbetsordern – arbetsordern är typen rond"): the work order
+ * for one occurrence of the round, so the round can be started at once. The round's work order that holds the day is used;
+ * without one a work order of the round is made here for the occurrence's day (the week up to its Sunday for "Någon dag under
+ * veckan", never into another work order of the round) with the round's name, responsible person and – for a round planned
+ * before 2026-10-27 kväll – its stored customer and place. Only within the round's visibility, for an active round whose form
+ * can be started and a day the rule has; making the work order needs the right to create work orders. Returns the link that
+ * starts the protocol in it.
+ */
+export async function startRound(ctx: Context, scheduleId: string, occurrence: string) {
+  const today = swedishDayKey(new Date());
+  const round = (await loadScheduleViews(ctx, today, { deviations: false, places: false })).find((schedule) => schedule.id === scheduleId);
+  if (!round) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
+  const notice = roundFormNotice(round);
+  if (notice) throw new ApiError(409, `${notice}. Publicera eller byt formuläret under Driftronder.`);
+  if (!round.active) throw new ApiError(409, "Ronden är pausad.");
+  if (!scheduleOccurrences(round.rule, occurrence, occurrence, 1).length) throw new ApiError(400, "Ronden har inget tillfälle den dagen.");
+  const orders = await loadRoundWorkOrders(ctx.organizationId, [round.id], occurrence, prisma, { places: false });
+  const holding = roundOrderForDay(orders, round.id, occurrence);
+  if (holding) return { workOrderId: holding.id, created: false, href: roundHref(round, { date: occurrence, workOrderId: holding.id }) };
+  requireWorkflowPermission(ctx, "work-order", "create");
+  // An older round's stored customer and place, only while they are still the company's.
+  const legacy = round.legacyPlace ?? null;
+  const [customer, facility] = await Promise.all([
+    legacy?.customerId ? prisma.customer.findFirst({ where: { id: legacy.customerId, organizationId: ctx.organizationId }, select: { id: true } }) : null,
+    legacy?.facilityId ? prisma.customerFacility.findFirst({ where: { id: legacy.facilityId, organizationId: ctx.organizationId, ...(legacy.customerId ? { customerId: legacy.customerId } : {}) }, select: { id: true } }) : null,
+  ]);
+  const period = startedRoundPeriod(round.rule, occurrence, orders);
+  const draft = roundHolderDraft(round, period, { projectOpen: false, place: { customerId: customer?.id ?? null, facilityId: customer && facility ? facility.id : null, tempPlace: legacy?.tempPlace ?? null } });
+  const task = workflowTaskInputSchema.parse({ ...draft, projectId: null });
+  const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+  try {
+    const created = await prisma.workflowTask.create({
+      data: {
+        organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: round.id,
+        kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
+        assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: period.to, plannedStartDate: period.from,
+        data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot: json(task), createdBy: ctx.user.id } },
+      },
+      select: { id: true },
+    });
+    return { workOrderId: created.id, created: true, href: roundHref(round, { date: occurrence, workOrderId: created.id }) };
+  } catch (error) {
+    // Two people started the round at the same time: the database refuses the second overlapping period – use the first one's.
+    const again = roundOrderForDay(await loadRoundWorkOrders(ctx.organizationId, [round.id], occurrence, prisma, { places: false }), round.id, occurrence);
+    if (again) return { workOrderId: again.id, created: false, href: roundHref(round, { date: occurrence, workOrderId: again.id }) };
+    throw error;
+  }
+}
+
+/**
+ * Ronden pågår (issue #12): the refusal while a round protocol registered in the work order is neither färdigställt nor utgått –
+ * the work order is then not signed or färdigställd (lib/workflow/round-work-orders.ts roundRunningReason). Every protocol in
+ * the work order is read, also those the person may not open. Null for a work order that holds no round.
+ */
+export async function roundRunningRefusal(organizationId: string, workOrderId: string) {
+  const rows = await prisma.$queryRaw<{ occurrence: string | null; status: string }[]>`
+    select t.data #>> '{details,values,round,occurrence}' as occurrence, t.status from "WorkflowTask" t
+    where t."organizationId" = ${organizationId} and t."workOrderId" = ${workOrderId} and t.kind = 'FORM'
+      and t.data #>> '{details,values,round,occurrence}' is not null and t.status not in ('COMPLETED', 'CANCELLED')
+    limit 1`;
+  return roundRunningReason(rows);
+}
+
+/**
+ * Rondprotokoll på papper som PDF (issue #12): the paper protocol of loadRoundPaper drawn with the report kit – the company's
+ * logo, report colours and legal line as on every other protocol – one sheet per chosen point (`points`, in the tree's order;
+ * none chosen: one for the round). The same visibility as the page; nothing is saved.
+ */
+export async function roundPaperPdf(ctx: Context, roundId: string, points: readonly string[]) {
+  const data = await loadRoundPaper(ctx, roundId);
+  const ordered = placeTree(data.places).map(({ place }) => place);
+  const chosen = paperSheets(ordered, new Set(points));
+  const sheets = chosen.map((point) => point
+    ? { label: "Punkt", where: [data.round.customerName, placePath(data.places, point.parentId ?? null), placeName(point)].filter(Boolean).join(" › ") }
+    : { label: "Plats", where: [data.round.customerName, data.round.facilityName].filter(Boolean).join(" › ") });
+  const [identity, fontBytes] = await Promise.all([workflowReportIdentity(ctx.organizationId, ctx.organization.name), workflowReportFont()]);
+  const bytes = await createRoundPaperPdf({ identity, fontBytes, formName: data.formName, paper: data.paper, sheets,
+    round: { title: data.round.title, ruleText: data.round.ruleText, workOrderTitle: data.round.workOrder?.title ?? "", assignedToName: data.round.assignedToName } });
+  const safe = (data.round.title || "Driftrond").replace(/[<>:"/\|?*\u0000-\u001f]+/g, "-").slice(0, 120);
+  return { bytes, filename: `${safe}-rondprotokoll.pdf` };
 }

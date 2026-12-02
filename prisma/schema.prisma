@@ -518,6 +518,7 @@ model Organization {
   socialPosts                    SocialPost[]
   scheduledPublishes             ScheduledPublish[]
   contentSeries                  ContentSeries[]
+  postGroups                     PostGroup[]
   postingRhythm                  PostingRhythm?
   autoPublishSetting             AutoPublishSetting?
   boards                         Board[]
@@ -532,6 +533,8 @@ model Organization {
   agentSettings                  AgentSetting[]
   idempotencyKeys                IdempotencyKey[]
   customerDocuments              CustomerDocument[]
+  memberPhones                   MemberPhone[]
+  noticeSettings                 OrganizationNoticeSettings?
 }
 
 model OrganizationMember {
@@ -2827,12 +2830,51 @@ model SocialPost {
   videoKeyExpiresAt      DateTime?
   /// Innehållsuppdrag (2026-11-25): the instruction an external system gave through the API, when the draft came from one.
   assignment             ContentAssignment?
+  /// Grupper (2026-12-01, lib/schedule/groups.ts): the group the post belongs to, and its place in the group's order (0 first).
+  /// Same company by the database itself; a group is removed only after its posts have left it (lib/schedule/groups-server.ts).
+  groupId                String?
+  groupPosition          Int               @default(0)
+  group                  PostGroup?        @relation(fields: [groupId, organizationId], references: [id, organizationId], onDelete: NoAction)
   createdById            String?
   updatedById            String?
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @default(now()) @updatedAt
 
   @@unique([organizationId, source, sourceRef])
+  @@unique([id, organizationId])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, groupId, groupPosition])
+}
+
+/// Grupper av inlägg (2026-12-01, lib/schedule/groups.ts): posts that are scheduled together by the group's rhythm and share
+/// default sending settings (channels, hashtags, link and its tagging, AI marking, template and logo) until a post changes them. A
+/// group lives in the same list as the posts on Inlägg; it is made, split and merged there. Existing content series became groups
+/// (migration 20261202100000_post_groups, the same ids).
+model PostGroup {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// The rhythm: 0 = Monday … 6 = Sunday, and HH:MM in Swedish time.
+  weekdays       Int[]
+  time           String
+  toFacebook     Boolean      @default(true)
+  toInstagram    Boolean      @default(true)
+  toLinkedIn     Boolean      @default(false)
+  hashtags       String       @default("")
+  link           String?
+  campaignLinks  Boolean      @default(true)
+  aiGenerated    Boolean      @default(false)
+  /// The look a new post in the group gets; null: the post's own default.
+  template       String?
+  logoVariant    String?
+  logoSize       String?
+  logoPlate      String?
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+  posts          SocialPost[]
+
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
 }
@@ -2857,6 +2899,8 @@ model ContentAssignment {
   /// Publicera uppdrag via API utan godkännande (2026-11-25): when and by which key the item was approved automatically.
   autoApprovedAt  DateTime?
   autoApprovedKey String?
+  /// The key's id (2026-12-01): the caps are counted per key.
+  autoApprovedKeyId String?
   createdById    String?
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @default(now()) @updatedAt
@@ -2866,8 +2910,8 @@ model ContentAssignment {
   @@index([organizationId, autoApprovedAt])
 }
 
-/// Publicera uppdrag via API utan godkännande (2026-11-25): the company's own rule, OFF unless an admin turns it on under
-/// Inlägg. Only for keys with the scope posts:autopublish that the rule names, only for its channels and within its caps; the
+/// Publicera uppdrag via API utan godkännande (2026-11-25): the company's own rule, OFF unless an admin turns it on – since
+/// 2026-12-01 on each key under Kopplingar → API och MCP (keyIds: the keys that are on; keyRules: their channels and caps). Only for keys with the scope posts:autopublish that the rule names, only for its channels and within its caps; the
 /// stop (stoppedAt) turns it off at once. Without the rule every assignment waits for Godkänn in Schemalagt.
 model AutoPublishSetting {
   organizationId String       @id
@@ -2877,8 +2921,10 @@ model AutoPublishSetting {
   channels       String[]     @default([])
   /// The integration keys (IntegrationKey.id) that may be approved automatically.
   keyIds         String[]     @default([])
-  /// Caps per channel: { "linkedin": { "day": 1, "week": 3 }, … }.
+  /// Caps per channel: { "linkedin": { "day": 1, "week": 3 }, … } (before 2026-12-01; read for a key without its own rule).
   caps           Json         @default("{}")
+  /// Per key (2026-12-01, set on the key under Kopplingar → API och MCP): { "<keyId>": { "channels": [...], "caps": {...} } }.
+  keyRules       Json         @default("{}")
   stoppedAt      DateTime?
   updatedById    String?
   updatedAt      DateTime     @default(now()) @updatedAt
@@ -2927,8 +2973,9 @@ model ScheduledPublish {
   /// What is published: for a page the markup and search values themselves.
   payload         Json           @default("{}")
   channels        String[]       @default([])
+  /// Before 2026-12-01 (content series, now groups): no longer written.
   seriesId        String?
-  /// Same company by the database itself; Ta bort serien clears the link first (lib/schedule/series-server.ts).
+  /// Same company by the database itself.
   series          ContentSeries? @relation(fields: [seriesId, organizationId], references: [id, organizationId], onDelete: NoAction)
   scheduledById   String
   scheduledAt     DateTime       @default(now())
@@ -3048,6 +3095,8 @@ model AgentRun {
 }
 
 /// Innehållsserie (2026-11-11): a period, a rhythm and channels; one post per slot with a theme from Workflow's own functions.
+/// Replaced by PostGroup (2026-12-01): every series became a group with the same id; nothing reads or writes these tables any more,
+/// and they are removed in a later round.
 model ContentSeries {
   id             String              @id @default(cuid())
   organizationId String
@@ -3528,7 +3577,72 @@ model NoticePreference {
   machineAlarmNight Boolean  @default(false)
   /// Notiser som kräver åtgärd (beslut 4, 2026-11-01) går med e-post och push från början; personen kan stänga av dem här.
   requiredNotices   Boolean  @default(true)
+  /// SMS (2026-12-01): personens eget ja till SMS för de valda sorterna, där företaget tillåter SMS och personen har ett
+  /// verifierat mobilnummer i företaget (MemberPhone). Av från början.
+  sms               Boolean  @default(false)
   updatedAt         DateTime @updatedAt
+}
+
+/// SMS (2026-12-01): a person's mobile number in one company (often a work number), in E.164, used only for the
+/// company's own SMS notices to its staff – never shown to anyone but the person (an admin sees only whether it is verified).
+/// A new number waits in `pendingE164` until the one-time code sent to it is entered; the code is kept only as a salted hash.
+/// Removed with the company (cascade), with the person (lib/auth/erasure.ts) and when the person leaves the company.
+model MemberPhone {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  /// The verified number (E.164), or null while none is verified.
+  e164           String?
+  verifiedAt     DateTime?
+  /// A number waiting for its code (E.164).
+  pendingE164    String?
+  /// HMAC-SHA-256 of the code with `codeSalt`; never the code itself.
+  codeHash       String?
+  codeSalt       String?
+  codeExpiresAt  DateTime?
+  /// Wrong codes for the current code; at the limit the code is void.
+  codeAttempts   Int          @default(0)
+  /// Codes sent in the current window (rate limit) and when the window began.
+  codesSent      Int          @default(0)
+  codeWindowAt   DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+/// Notiser och larm, företagets regler (2026-12-01): SMS through the company's OWN provider key (an IntegrationKey of
+/// kind EXTERNAL, provider "sms:<provider>"), which events the company allows per channel, and a monthly SMS cap. SMS is not
+/// included in Cloud; nothing here bills through HINTEK. Never in the Local (file) storage mode.
+model OrganizationNoticeSettings {
+  organizationId String       @id
+  smsOn          Boolean      @default(false)
+  /// lib/sms/settings.ts SMS_PROVIDERS.
+  smsProvider    String       @default("46elks")
+  /// The provider's account or API user name where it has one (not secret; 46elks API username).
+  smsUsername    String       @default("")
+  /// Alphanumeric sender (max 11) or an E.164 number.
+  smsSender      String       @default("")
+  /// Testläge: the provider's dry run where it has one (46elks dryrun), otherwise nothing leaves Workflow. On from the start.
+  smsTestMode    Boolean      @default(true)
+  /// SMS parts per calendar month; 0 = no SMS at all.
+  smsMonthlyCap  Int          @default(200)
+  /// The month ("2026-12") the 80 % and 100 % warnings were last recorded, so each is recorded once a month.
+  capWarnedMonth String?
+  capWarnedLevel Int          @default(0)
+  /// The random token in the receipt address the provider calls (lib/sms/receipt-server.ts).
+  receiptToken   String       @default("")
+  /// { kind: ["EMAIL","PUSH","SMS"] } – what the company allows per kind; a missing kind = the defaults (lib/sms/settings.ts).
+  allowed        Json         @default("{}")
+  /// The last Kontrollera: "ok", "failed" or null, and its words.
+  checkStatus    String?
+  checkMessage   String?
+  checkedAt      DateTime?
+  updatedAt      DateTime     @updatedAt
+  updatedBy      String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }
 
 /// A browser or device that said yes to web push (the Push API's subscription), one row per endpoint. The keys are the
@@ -3553,8 +3667,16 @@ model NoticeDelivery {
   userId         String
   /// The notice and the stage it was in (lib/workflow/notice-channels.ts noticeKey).
   key            String
-  /// "EMAIL" or "PUSH".
+  /// "EMAIL", "PUSH" or "SMS" (and the bell's own marks, e.g. "MACHINE_ALARM").
   channel        String
+  /// SMS only (2026-12-01): queued, sent, delivered or failed – the provider's state, normalised. Never the text or the number.
+  status         String?
+  /// SMS only: the number of SMS parts (what the provider charges for).
+  parts          Int?
+  /// SMS only: the provider's id of the message, to match its delivery receipt.
+  providerRef    String?
+  /// SMS only: true when sent in the company's test mode (not counted against the monthly cap).
+  test           Boolean  @default(false)
   createdAt      DateTime @default(now())
 
   @@unique([userId, channel, key])

@@ -13,6 +13,7 @@ import {
 } from "./plan-model";
 import { formScheduleRuleSchema, scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { audit, createItemAs, requireMaintenance, type Db } from "./server";
+import { PLAN_ORDERS_REFUSAL, PLAN_ROUND_REFUSAL, type Removal } from "./removal";
 import { planSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
 
@@ -490,6 +491,25 @@ export async function updatePlan(caller: MaintenanceCaller, id: string, version:
   return { id, version: version + 1 };
 }
 
+/**
+ * Ta bort's rule for a plan (./removal.ts): none of its work orders may have history (closed, started, or something hangs on it),
+ * and of its occurrences in a round only open ones nobody touched may go with it. Else it is paused.
+ */
+async function planRemovalOf(db: Db, organizationId: string, id: string) {
+  const rows = await db.workflowTask.findMany({ where: { organizationId, maintenancePlanId: id }, take: 2000, select: orderSelect });
+  const items = await db.maintenanceItem.findMany({ where: { organizationId, maintenancePlanId: id }, take: 2000, select: itemSelect });
+  const removal: Removal = rows.some((row) => row.status !== "PLANNED" || touched(row) || row.maintenanceActivatedAt) ? { kind: "history", text: PLAN_ORDERS_REFUSAL }
+    : items.some((row) => row.status !== "OPEN" || itemTouched(row)) ? { kind: "history", text: PLAN_ROUND_REFUSAL } : null;
+  return { rows, items, removal };
+}
+
+/** Ta bort's answer before the question (2026-12-01): only a plan of the caller's company (404 otherwise). */
+export async function planRemovalCheck(caller: MaintenanceCaller, id: string): Promise<{ removal: Removal }> {
+  requireMaintenance(caller, "read");
+  if (!(await prisma.maintenancePlan.findFirst({ where: { id, organizationId: caller.organizationId }, select: { id: true } }))) throw new ApiError(404, NOT_FOUND);
+  return { removal: (await planRemovalOf(prisma, caller.organizationId, id)).removal };
+}
+
 /** Ta bort: only while none of its work orders has history (closed, started, or something hangs on it); else pause it. */
 export async function deletePlan(caller: MaintenanceCaller, id: string) {
   requireMaintenance(caller, "edit");
@@ -497,11 +517,8 @@ export async function deletePlan(caller: MaintenanceCaller, id: string) {
     await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${`maintenance-plan:${id}`}))`;
     const plan = await tx.maintenancePlan.findFirst({ where: { id, organizationId: caller.organizationId }, select: { id: true, name: true } });
     if (!plan) throw new ApiError(404, NOT_FOUND);
-    const rows = await tx.workflowTask.findMany({ where: { organizationId: caller.organizationId, maintenancePlanId: id }, take: 2000, select: orderSelect });
-    if (rows.some((row) => row.status !== "PLANNED" || touched(row) || row.maintenanceActivatedAt)) throw new ApiError(409, "Planen har arbetsordrar med historik. Pausa den i stället.");
-    // Its occurrences in a round: only open ones nobody touched may go with it.
-    const items = await tx.maintenanceItem.findMany({ where: { organizationId: caller.organizationId, maintenancePlanId: id }, take: 2000, select: itemSelect });
-    if (items.some((row) => row.status !== "OPEN" || itemTouched(row))) throw new ApiError(409, "Planen har tillfällen med historik i driftronden. Pausa den i stället.");
+    const { rows, items, removal } = await planRemovalOf(tx, caller.organizationId, id);
+    if (removal) throw new ApiError(409, removal.text);
     if (items.length) await tx.maintenanceItem.deleteMany({ where: { organizationId: caller.organizationId, maintenancePlanId: id, status: "OPEN", version: 1 } });
     const removed = await removeOrders(tx, caller.organizationId, id, rows.map((row) => row.id));
     if (removed !== rows.length) throw new ApiError(409, "Planen har ändrats. Läs in den igen.");

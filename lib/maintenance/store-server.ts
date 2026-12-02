@@ -11,6 +11,7 @@ import {
   type MaintenanceCaller, type StoreLocationKind, type StoreLocationRow,
 } from "./model";
 import { audit, decimal, requireMaintenance, type Db } from "./server";
+import { locationRemoval, storeItemRemoval, type Removal } from "./removal";
 import { readPriceSettings } from "@/lib/quotes/server";
 import { rowSourceKey } from "@/lib/invoice-basis/model";
 import { publishTaskChange } from "@/lib/workflow/live-bus";
@@ -153,17 +154,37 @@ export async function updateLocation(caller: MaintenanceCaller, locationId: stri
   return { ok: true };
 }
 
+/** Ta bort's rule for a store place (./removal.ts); a zero balance does not count (it is removed with the place). */
+async function locationRemovalOf(db: Db, organizationId: string, locationId: string): Promise<Removal> {
+  const [children, homeItems, log, balances] = await Promise.all([
+    db.storeLocation.count({ where: { organizationId, parentId: locationId } }),
+    db.storeItem.count({ where: { organizationId, homeStoreId: locationId } }),
+    db.storeTransaction.count({ where: { organizationId, locationId } }),
+    db.storeBalance.count({ where: { organizationId, locationId, quantity: { not: 0 } } }),
+  ]);
+  return locationRemoval({ children, homeItems, log, balances });
+}
+
+/** Ta bort's answer before the question (2026-12-01): a store place or a store article of the caller's company (404 otherwise). */
+export async function storeRemovalCheck(caller: MaintenanceCaller, subject: "location" | "store_item", id: string): Promise<{ removal: Removal }> {
+  requireMaintenance(caller, "read");
+  if (subject === "location") {
+    if (!(await prisma.storeLocation.findFirst({ where: { id, organizationId: caller.organizationId }, select: { id: true } }))) throw new ApiError(404, LOCATION_NOT_FOUND);
+    return { removal: await locationRemovalOf(prisma, caller.organizationId, id) };
+  }
+  if (!(await prisma.storeItem.findFirst({ where: { id, organizationId: caller.organizationId }, select: { id: true } }))) throw new ApiError(404, NOT_FOUND);
+  return { removal: storeItemRemoval(await prisma.storeTransaction.count({ where: { organizationId: caller.organizationId, itemId: id } })) };
+}
+
 /** A location with a log is never removed (its rows would lose their place); it is paused. An empty, unused one goes. */
 export async function deleteLocation(caller: MaintenanceCaller, locationId: string) {
   requireMaintenance(caller, "edit");
   return prisma.$transaction(async (tx) => {
     const location = await tx.storeLocation.findFirst({ where: { id: locationId, organizationId: caller.organizationId }, select: { id: true, name: true } });
     if (!location) throw new ApiError(404, LOCATION_NOT_FOUND);
-    if (await tx.storeLocation.count({ where: { organizationId: caller.organizationId, parentId: locationId } })) throw new ApiError(409, "Ta bort eller flytta platserna under först.");
-    if (await tx.storeItem.count({ where: { organizationId: caller.organizationId, homeStoreId: locationId } })) throw new ApiError(409, "Artiklar har fått sina nummer från förrådet. Pausa det i stället.");
-    if (await tx.storeTransaction.count({ where: { organizationId: caller.organizationId, locationId } })) throw new ApiError(409, "Platsen har en logg. Pausa den i stället.");
+    const removal = await locationRemovalOf(tx, caller.organizationId, locationId);
+    if (removal) throw new ApiError(409, removal.text);
     await tx.storeBalance.deleteMany({ where: { organizationId: caller.organizationId, locationId, quantity: 0 } });
-    if (await tx.storeBalance.count({ where: { organizationId: caller.organizationId, locationId } })) throw new ApiError(409, "Platsen har saldo. Inventera den till noll först.");
     await tx.storeLocation.deleteMany({ where: { id: locationId, organizationId: caller.organizationId } });
     await audit(tx, caller, "maintenance_location_removed", `Förråd: tog bort förrådsplatsen ${location.name}.`);
     return { ok: true };
@@ -304,7 +325,8 @@ export async function deleteStoreItem(caller: MaintenanceCaller, itemId: string)
   return prisma.$transaction(async (tx) => {
     const item = await tx.storeItem.findFirst({ where: { id: itemId, organizationId: caller.organizationId }, select: { id: true, name: true } });
     if (!item) throw new ApiError(404, NOT_FOUND);
-    if (await tx.storeTransaction.count({ where: { organizationId: caller.organizationId, itemId } })) throw new ApiError(409, "Artikeln har en logg i förrådet och kan inte tas bort.");
+    const removal = storeItemRemoval(await tx.storeTransaction.count({ where: { organizationId: caller.organizationId, itemId } }));
+    if (removal) throw new ApiError(409, removal.text);
     await tx.storeItem.deleteMany({ where: { id: itemId, organizationId: caller.organizationId } });
     await audit(tx, caller, "maintenance_store_item_removed", `Förråd: tog bort ${item.name}.`);
     return { ok: true };

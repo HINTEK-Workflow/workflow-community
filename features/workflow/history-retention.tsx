@@ -4,6 +4,7 @@ import { plural } from "@/lib/plural";
 import { useCallback, useState } from "react";
 import { Check, Eye, History, ShieldAlert, ShieldCheck, ScrollText, Trash2, Info, Hourglass } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -118,7 +119,7 @@ export function HistoryRetention({ notify, embedded = false }: { notify: (text: 
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <label className="grid content-start gap-1.5 text-xs font-medium text-muted-foreground">Radera historik äldre än<Input type="date" value={before} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setBefore(event.target.value)} data-testid="purge-before" /></label>
         <fieldset className="grid gap-2"><legend className="mb-1 text-xs font-medium text-muted-foreground">Vad som raderas</legend>
-          {categories.map((category) => <label key={category.key} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={chosen.has(category.key)} onChange={(event) => setChosen((current) => { const next = new Set(current); if (event.target.checked) next.add(category.key); else next.delete(category.key); return next; })} />
+          {categories.map((category) => <label key={category.key} className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={chosen.has(category.key)} onCheckedChange={(value) => setChosen((current) => { const next = new Set(current); if (value === true) next.add(category.key); else next.delete(category.key); return next; })} />
             <span>{category.label}{counts ? <span className="ml-2 text-xs text-muted-foreground" data-testid={`purge-count-${category.key}`}>{counts[category.key]} st</span> : null}</span></label>)}
         </fieldset>
       </div>

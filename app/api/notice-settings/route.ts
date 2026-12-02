@@ -34,7 +34,7 @@ export async function GET() {
     ]);
     const kinds = availableNoticeKinds({ superadmin: user.role === "SUPERADMIN" });
     return NextResponse.json({
-      preference: { email: preference?.email ?? false, push: Boolean(preference?.push) && devices > 0, kinds: normalizeNoticeKinds(preference ? preference.kinds : UNSAVED_KINDS, kinds.map((kind) => kind.key)), machineAlarmNight: preference?.machineAlarmNight ?? false, requiredNotices: preference?.requiredNotices ?? true },
+      preference: { email: preference?.email ?? false, push: Boolean(preference?.push) && devices > 0, kinds: normalizeNoticeKinds(preference ? preference.kinds : UNSAVED_KINDS, kinds.map((kind) => kind.key)), machineAlarmNight: preference?.machineAlarmNight ?? false, requiredNotices: preference?.requiredNotices ?? true, sms: preference?.sms ?? false },
       kinds,
       // The choice is saved whatever the installation can do now; this says what happens with it.
       email: { available: mail.delivery.notices && !mail.blockedReason,
@@ -59,8 +59,10 @@ export async function PUT(request: Request) {
     // machine alarms at night – only ever the person's own row, and only when the request says so.
     const night = input.machineAlarmNight === undefined ? {} : { machineAlarmNight: input.machineAlarmNight };
     const required = input.requiredNotices === undefined ? {} : { requiredNotices: input.requiredNotices };
-    const saved = await prisma.noticePreference.upsert({ where: { userId: user.id }, update: { email: input.email, kinds, ...night, ...required }, create: { userId: user.id, email: input.email, kinds, ...night, ...required }, select: { machineAlarmNight: true, requiredNotices: true } });
-    return NextResponse.json({ email: input.email, kinds, machineAlarmNight: saved.machineAlarmNight, requiredNotices: saved.requiredNotices });
+    // SMS (2026-12-01): the person's own yes; it is used only where the company allows SMS and the number is verified.
+    const sms = input.sms === undefined ? {} : { sms: input.sms };
+    const saved = await prisma.noticePreference.upsert({ where: { userId: user.id }, update: { email: input.email, kinds, ...night, ...required, ...sms }, create: { userId: user.id, email: input.email, kinds, ...night, ...required, ...sms }, select: { machineAlarmNight: true, requiredNotices: true, sms: true } });
+    return NextResponse.json({ email: input.email, kinds, machineAlarmNight: saved.machineAlarmNight, requiredNotices: saved.requiredNotices, sms: saved.sms });
   } catch (error) {
     return failure(error);
   }

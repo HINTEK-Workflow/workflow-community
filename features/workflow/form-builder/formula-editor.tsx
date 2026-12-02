@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Code2, Plus, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formLeafBlocks, LIMIT_REFERENCE, type FormColumn, type FormDocument } from "@/lib/workflow/form-document";
@@ -104,7 +105,7 @@ export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKe
           </select>
           <OperandPicker label="Jämför med" operand={model.compare.right} names={names} onChange={(right) => update({ ...model, compare: { ...model.compare!, right } })} />
         </div>
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(model.result)} onChange={(event) => update({ ...model, result: event.target.checked ? { then: "Godkänd", otherwise: "Avvikelse" } : null })} />Visa text i stället för Ja/Nej</label>
+        <label className="flex items-center gap-2 text-xs"><Checkbox checked={Boolean(model.result)} onCheckedChange={(value) => update({ ...model, result: value === true ? { then: "Godkänd", otherwise: "Avvikelse" } : null })} />Visa text i stället för Ja/Nej</label>
         {model.result ? <div className="grid grid-cols-2 gap-1.5">
           <Input aria-label="Text när villkoret stämmer" className="h-9 text-xs" value={model.result.then} onChange={(event) => update({ ...model, result: { ...model.result!, then: event.target.value } })} />
           <Input aria-label="Text annars" className="h-9 text-xs" value={model.result.otherwise} onChange={(event) => update({ ...model, result: { ...model.result!, otherwise: event.target.value } })} />

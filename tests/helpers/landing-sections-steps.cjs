@@ -504,7 +504,8 @@ async function runLandingFilmsPanel(page) {
 }
 
 /**
- * The pop-up's controls (2026-11-22): one row right under the film – the 10 s buttons round, symbol only and in the middle,
+ * The pop-up's controls (2026-11-22; smaller, 2.25rem, 2026-11-30: "Gör reglage knapparna mindre"): one row right
+ * under the film – the 10 s buttons round, symbol only and in the middle,
  * named by their words; Nästa film on the same row, cut rather than wrapped – at 1280 × 720 and 390 × 844. ← → skip at once with
  * "+10 s" in the middle of the film, quick presses add up, and space neither closes the pop-up nor scrolls the page.
  */
@@ -517,7 +518,7 @@ async function runFilmControls(publicPage, dialog) {
     const back = await dialog.getByTestId("landing-film-back").boundingBox();
     const forward = await dialog.getByTestId("landing-film-forward").boundingBox();
     const next = await dialog.getByTestId("landing-film-next").boundingBox();
-    for (const [name, box] of [["back", back], ["forward", forward]]) assert.ok(Math.abs(box.width - box.height) < 1 && box.width >= 44, `${name} is a round button of at least 44 px at ${size.width} px`);
+    for (const [name, box] of [["back", back], ["forward", forward]]) assert.ok(Math.abs(box.width - box.height) < 1 && box.width >= 36, `${name} is a round button of at least 36 px at ${size.width} px`);
     assert.ok(Math.abs((back.x + forward.x + forward.width) / 2 - (video.x + video.width / 2)) < 2, `the 10 s buttons in the middle under the film at ${size.width} px`);
     for (const box of [back, forward, next]) assert.ok(Math.abs(box.y - back.y) < 2 && box.y >= video.y + video.height && box.y - (video.y + video.height) < 24, `one row right under the film at ${size.width} px`);
     assert.ok(next.x + next.width <= video.x + video.width + 1 && next.x >= forward.x + forward.width, `Nästa film to the right on the same row at ${size.width} px`);

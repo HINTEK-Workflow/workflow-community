@@ -11,7 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/features/kfid/api";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { SidePanel } from "@/features/workflow/form-builder/dialogs";
 import { pdfDocumentDef } from "@/lib/pdf-templates/catalog";
@@ -285,7 +285,7 @@ function PdfEditor({ view, section, contentLinks, notify, onSaved, onReload }: {
   useEffect(() => { saveRef.current = save; });
 
   const discard = async () => {
-    if (!dirty || !(await confirm({ title: "Kasta ändringarna?", message: "Allt du har ändrat sedan du sparade senast tas bort.", confirmLabel: "Kasta", tone: "danger" }))) return;
+    if (!dirty || !(await confirm({ ...DISCARD_QUESTION, message: "Allt du har ändrat sedan du sparade senast tas bort." }))) return;
     change(() => saved);
     setEditing(false);
   };

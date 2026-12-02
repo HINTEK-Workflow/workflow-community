@@ -373,9 +373,9 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
 
   // The latest weekly standby round, done, so Planering and Driftronder show a done occasion beside the coming ones.
   const lastMonday = todayIndex === 0 ? -7 : -todayIndex;
-  tasks.push(protocol("rond-reservkraft", "hintek-reservkraft", { title: "Veckotillsyn reservkraft", status: "COMPLETED", projectId: null, customerId: fasform.id, facilityId: stallverket.id,
+  tasks.push(protocol("rond-reservkraft", "hintek-reservkraft", { title: "Tillsyn reservkraft", status: "COMPLETED", projectId: null, customerId: fasform.id, facilityId: stallverket.id,
     assignedToUserId: "demo-elon", dueDate: dayKey(lastMonday), created: lastMonday, completed: lastMonday }, (answers) => {
-    answers.fields = { ...answers.fields, datum: dayKey(lastMonday), aggregat: `Reservkraftaggregat, ${stallverket.name}`, provtyp: "Veckotillsyn (utan last)", kontrollant: name("demo-elon"), bransle: 85, laddspanning: 27.2 };
+    answers.fields = { ...answers.fields, datum: dayKey(lastMonday), aggregat: `Reservkraftaggregat, ${stallverket.name}`, provtyp: "Tillsyn (utan last)", kontrollant: name("demo-elon"), bransle: 85, laddspanning: 27.2 };
     answers.checklists.motor = okAll("motor", 5);
     answers.tables.avvikelser = [];
     answers.signatures.sign = signed("demo-elon", lastMonday);
@@ -415,7 +415,7 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
       description: "Förberedelser för laddplatserna 7–12 i garaget.", data: { ...workOrder({}), riskStep: true, riskCheck: { level: "extended", answers: { deenergized: "yes", competence: "yes", height: "yes", others: "no", special: "yes" }, confirmedBy: name("demo-elna"), confirmedAt: rel(-2, 9), extendedTaskId: "demo-task-garage-etapp2-risk" } } as DemoTaskData }),
     task("ao-fortlopande-kontor", { kind: "WORK_ORDER", title: "Fortlöpande kontroll, kontorshuset", status: "COMPLETED", projectId: null, customerId: fasform.id, facilityId: kontorshuset.id, assignedToUserId: "demo-elon", dueDate: dayKey(-5), created: -6, completed: -5,
       data: workOrder({ executionNotes: "Fortlöpande kontroll utförd enligt protokollet.", signature: signed("demo-elon", -5) }) }),
-    { ...task("rond-reservkraft-ar", { kind: "WORK_ORDER", title: `Veckotillsyn reservkraft ${dayKey(-60)}–${dayKey(304)}`, status: "IN_PROGRESS", projectId: null, customerId: fasform.id, facilityId: stallverket.id, assignedToUserId: "demo-elon",
+    { ...task("rond-reservkraft-ar", { kind: "WORK_ORDER", title: `Tillsyn reservkraft ${dayKey(-60)}–${dayKey(304)}`, status: "IN_PROGRESS", projectId: null, customerId: fasform.id, facilityId: stallverket.id, assignedToUserId: "demo-elon",
       dueDate: dayKey(304), created: -60, updated: lastMonday,
       data: { ...workOrder({}), riskStep: true, riskCheck: { level: "simplified", answers: { deenergized: "yes", competence: "yes", height: "yes", others: "yes", special: "yes" }, confirmedBy: name("demo-elon"), confirmedAt: rel(-60, 8) } } as DemoTaskData }),
       plannedStartDate: dayKey(-60), roundScheduleId: "demo-schedule-reservkraft" },
@@ -601,10 +601,10 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
         source: "Företagets egen tabell, kabel i rör", reference: "Påhittad i demon", version: 1, updatedAt: rel(-30, 9), updatedByName: "Elna Strömtång" })),
     ].sort((a, b) => a.key.localeCompare(b.key, "sv")),
     // Driftronder are the time rules (2026-10-27 kväll): where they are done comes with the work order that holds them.
-    // Veckotillsyn reservkraft is held by its work order at Ställverket for a year; Skyddsrond garaget was planned before then
+    // Tillsyn reservkraft is held by its work order at Ställverket for a year; Skyddsrond garaget was planned before then
     // with its own place stored (`legacyPlace`) and has no work order yet – Driftronder offers to make one, filled in from it.
     schedules: [
-      { id: "demo-schedule-reservkraft", version: 1, title: "Veckotillsyn reservkraft", templateId: "hintek-reservkraft", templateName: "Reservkraft – tillsyn och prov",
+      { id: "demo-schedule-reservkraft", version: 1, title: "Tillsyn reservkraft", templateId: "hintek-reservkraft", templateName: "Reservkraft – tillsyn och prov",
         assignedToUserId: "demo-elon", assignedToName: name("demo-elon"), active: true, rule: { frequency: "WEEKLY", interval: 1, weekdays: [1], startDate: dayKey(-60), endDate: "" }, reminders: { bell: true, email: false } },
       { id: "demo-schedule-skyddsrond", version: 1, title: "Skyddsrond garaget", templateId: "hintek-skyddsrond", templateName: "Skyddsrond",
         assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "MONTHLY", interval: 1, weekdays: [], startDate: dayKey(-40), endDate: "" }, reminders: { bell: true, email: false },

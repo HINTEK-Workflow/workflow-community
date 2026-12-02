@@ -50,7 +50,12 @@ export const PART_STATUSES = ["IN_SERVICE", "SERVICE_SOON", "OUT_OF_SERVICE", "D
 export type PartStatus = (typeof PART_STATUSES)[number];
 export const PART_STATUS_LABELS: Record<PartStatus, string> = { IN_SERVICE: "I drift", SERVICE_SOON: "Service snart", OUT_OF_SERVICE: "Ur drift", DECOMMISSIONED: "Avvecklad" };
 export const PART_STATUS_TONES: Record<PartStatus, "success" | "warning" | "danger" | "neutral"> = { IN_SERVICE: "success", SERVICE_SOON: "warning", OUT_OF_SERVICE: "danger", DECOMMISSIONED: "neutral" };
-export const partStatusOf = (value: string): PartStatus => (PART_STATUSES as readonly string[]).includes(value) ? value as PartStatus : "IN_SERVICE";
+/**
+ * Pausad och Avvecklad är ett (2026-12-01): one word, Avveckla. The stored isActive follows the status (partIsActive) and an
+ * older part that was only paused reads as Avvecklad.
+ */
+export const partStatusOf = (value: string, isActive = true): PartStatus => !isActive ? "DECOMMISSIONED" : (PART_STATUSES as readonly string[]).includes(value) ? value as PartStatus : "IN_SERVICE";
+export const partIsActive = (status: PartStatus) => status !== "DECOMMISSIONED";
 
 /** As deep as the place tree draws (PLACE_MAX_DEPTH). */
 export const PART_MAX_DEPTH = 12;

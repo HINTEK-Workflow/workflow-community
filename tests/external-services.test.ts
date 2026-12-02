@@ -47,7 +47,7 @@ test("every outside host the app may call has an entry on the map", () => {
     .map(({ host }) => host);
   assert.deepEqual(missing, [], "add the service to lib/integrations/external-services.ts (or ee/integrations/external-services.ts)");
   // The allowed hosts are either a service or a plain link (shown as text, opened by the person).
-  const LINKS = new Set(["app.hintekwork.com", "workflow.hintek.se", "github.com", "raw.githubusercontent.com", "www.facebook.com", "www.linkedin.com", "www.instagram.com", "fontawesome.com", "www.gnu.org", "chatgpt.com", "www.google.com", "maps.apple.com", "creativecommons.org", "www.paxml.se", "www.anmalarbetsskada.se", "www.elsakerhetsverket.se", "www.av.se",
+  const LINKS = new Set(["app.hintekwork.com", "workflow.hintek.se", "github.com", "raw.githubusercontent.com", "www.facebook.com", "www.linkedin.com", "www.instagram.com", "x.com", "fontawesome.com", "www.gnu.org", "chatgpt.com", "www.google.com", "maps.apple.com", "creativecommons.org", "www.paxml.se", "www.anmalarbetsskada.se", "www.elsakerhetsverket.se", "www.av.se",
     // The Meta card's guide links to Meta's developer site (2026-11-12); opened by the person in a new tab, never fetched.
     "developers.facebook.com",
     // WordPress's name for its REST link, read in a company site's answer (Min webbsida); never fetched.

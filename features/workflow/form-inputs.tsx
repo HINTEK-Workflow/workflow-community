@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { announce } from "@/lib/workflow/toast";
 import { Camera, ImageIcon, LoaderCircle, MessageSquarePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { FIELD_LIMIT_MISSING, formLimitText, type FormBand, type FormLeafBlock, type FormLimitValue, type FormValues } from "@/lib/workflow/form-document";
@@ -152,7 +153,7 @@ export function FieldRemark({ label, value, readOnly, onChange }: { label: strin
   if (!open) return readOnly ? null : <button type="button" className="inline-flex w-fit items-center gap-1 text-xs font-medium text-primary hover:underline" onClick={() => setOpen(true)}><MessageSquarePlus className="size-3.5" />Kommentar eller avvikelse</button>;
   return <span className={cn("grid gap-1.5 rounded-lg border p-2", current.deviation ? indicatorBadge("danger") : "bg-muted/20")} data-testid="form-remark">
     <Input className="h-9" aria-label={`Kommentar: ${label}`} placeholder="Kommentar" value={current.comment} disabled={readOnly} maxLength={1000} onChange={(event) => onChange({ ...current, comment: event.target.value })} />
-    <label className="inline-flex w-fit items-center gap-2 text-xs font-medium"><input type="checkbox" className="size-4" checked={current.deviation} disabled={readOnly} onChange={(event) => onChange({ ...current, deviation: event.target.checked })} />Markera som avvikelse</label>
+    <label className="inline-flex w-fit items-center gap-2 text-xs font-medium"><Checkbox checked={current.deviation} disabled={readOnly} onCheckedChange={(next) => onChange({ ...current, deviation: next === true })} />Markera som avvikelse</label>
   </span>;
 }
 
@@ -168,7 +169,7 @@ export function SignatureBlock({ block, label, required, value, readOnly, onChan
   return <fieldset id={`form-${block.id}`} aria-label={block.label} className="grid min-w-0 items-end gap-x-4 gap-y-2 pb-4 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-testid="form-signature">
     <label className="space-y-2 text-xs font-medium text-muted-foreground">{label}{required}<Input placeholder={block.placeholder || undefined} value={shownName} disabled={readOnly} onChange={(event) => onChange({ ...signature, name: event.target.value })} /></label>
     <div className="relative">
-      <label className="flex min-h-10 items-center gap-2.5 text-sm"><input type="checkbox" className="size-4 shrink-0" disabled={readOnly} checked={signature.confirmed} onChange={(event) => onChange({ ...signature, name: signature.name || (event.target.checked ? shownName : ""), confirmed: event.target.checked, signedAt: event.target.checked ? new Date().toISOString() : null })} /><span className="leading-5">{block.statement || "Bekräftad"}</span></label>
+      <label className="flex min-h-10 items-center gap-2.5 text-sm"><Checkbox disabled={readOnly} checked={signature.confirmed} onCheckedChange={(next) => { const confirmed = next === true; onChange({ ...signature, name: signature.name || (confirmed ? shownName : ""), confirmed, signedAt: confirmed ? new Date().toISOString() : null }); }} /><span className="leading-5">{block.statement || "Bekräftad"}</span></label>
       {signature.confirmed && signature.signedAt ? <span className="absolute left-0 top-full pl-6.5 text-[11px] leading-4 text-muted-foreground">Bekräftad {formatSwedish(signature.signedAt, { dateStyle: "short", timeStyle: "short" })}</span> : null}
     </div>
   </fieldset>;

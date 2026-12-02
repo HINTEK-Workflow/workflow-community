@@ -1,5 +1,6 @@
 import { renderMailing, type MailingBlock, type MailingDocument } from "@/lib/mail/mailing-document";
 import { noticeStateText } from "@/lib/workflow/notice-channels";
+import { shortenToParts } from "@/lib/sms/segments";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 
 /**
@@ -44,6 +45,19 @@ export function buildNoticeDigest(input: { items: DigestItem[]; today: string; n
   const { html, text } = renderMailing(document, { name: input.name, footer, unsubscribe: null, webVersion: null });
   const subject = digestSubject(total, input.name);
   return { subject, document, html, text: `${subject}\n\n${text}` };
+}
+
+/**
+ * SMS (2026-12-01): one SMS per notice, kept to one part (160 GSM characters): the installation's name, the company when
+ * the person belongs to several, the notice's title and its state, and the way in. Never a comment's or a message's text, and
+ * never a customer's details beyond the title the bell already shows.
+ */
+export function buildSmsNotice(entry: DigestItem, today: string, name: string, options: { showCompany?: boolean } = {}): string {
+  const state = noticeStateText(entry.item, today);
+  const head = options.showCompany ? `${noticeText(name, 20)} (${noticeText(entry.organizationName, 30)})` : noticeText(name, 30);
+  const text = `${head}: ${noticeText(entry.item.title, 90) || "Påminnelse"}${state ? ` - ${state}` : ""}. Öppna Notiser i appen.`;
+  // Typographic dashes, quotes and … are not GSM characters and would make the SMS hold 70 characters instead of 160.
+  return shortenToParts(text.replace(/[–—]/g, "-").replace(/…/g, "...").replace(/[‘’]/g, "'").replace(/[“”]/g, "\""), 1);
 }
 
 /** What the service worker shows: a short title and text and where a tap leads (a path in the app, never an outside address). */

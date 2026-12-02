@@ -15,7 +15,9 @@ import { sendWebPush, type PushSubscriptionKeys } from "@/lib/push/web-push";
 import { parseScheduleReminders } from "@/lib/workflow/form-schedule";
 import { sendsFromTheStart } from "@/lib/workflow/notification-list";
 import { availableNoticeKinds, noticeKey, noticeKindsOf, normalizeNoticeKinds, noticesToSend, type NoticeChannel, type NoticeKind } from "@/lib/workflow/notice-channels";
-import { buildNoticeDigest, buildPushNotice, type DigestItem } from "@/lib/workflow/notice-digest";
+import { buildNoticeDigest, buildPushNotice, buildSmsNotice, type DigestItem } from "@/lib/workflow/notice-digest";
+import { channelAllowed, smsWanted } from "@/lib/sms/settings";
+import { realNoticeSms, SMS_OFF } from "@/lib/sms/notice-sms";
 import { notificationToday, type TaskNotification } from "@/lib/workflow/task-notifications";
 import { loadCloudNotifications } from "@/lib/workflow/task-notifications-server";
 
@@ -38,6 +40,11 @@ export type NoticeDeps = {
   email?: { enabled: boolean; send: (mail: NoticeEmail) => Promise<unknown>; roundRemindersMailed?: boolean };
   push?: { enabled: boolean; send: (subscription: PushSubscriptionKeys, payload: string) => Promise<{ status: number }> };
   /**
+   * SMS (2026-12-01): the third channel, through each company's own provider key (lib/sms/notice-sms.ts). When a test
+   * passes its own e-mail or push but no SMS, SMS is off – a test never reaches a real provider by accident.
+   */
+  sms?: NoticeSms;
+  /**
    * Integrationsmotorn E6 (machine:alarms): only these kinds, only these people, and only the notices `allow` lets through
    * now (the company's hours and the person's own yes to the night). Without it, everything as before.
    */
@@ -50,8 +57,21 @@ export type NoticeDeps = {
 };
 
 type Found = { organizationId: string; organizationName: string; item: TaskNotification };
-type NoticePerson = { userId: string; email: boolean; push: boolean; kinds: string[]; machineAlarmNight: boolean; requiredNotices: boolean };
-export type NoticeRun = { status: "disabled" } | { status: "done"; people: number; emails: number; pushes: number; notices: number; failed: number; skipped: number };
+type NoticePerson = { userId: string; email: boolean; push: boolean; sms?: boolean; kinds: string[]; machineAlarmNight: boolean; requiredNotices: boolean };
+export type NoticeRun = { status: "disabled" } | { status: "done"; people: number; emails: number; pushes: number; sms?: number; notices: number; failed: number; skipped: number };
+
+/** What the SMS channel needs per run; the real one reads the company's settings and the person's verified number. */
+export type NoticeSmsSendResult = { ok: true; id: string; parts: number; status: "queued" | "sent" | "failed"; test: boolean } | { ok: false; reason: string; message: string };
+export type NoticeSms = {
+  enabled: boolean;
+  /** Whether SMS can go out for the company now (its switch, key, sender; not the cap – the send says that). */
+  ready: (organizationId: string) => Promise<boolean>;
+  /** The person's verified number in the company, or null. */
+  phone: (organizationId: string, userId: string) => Promise<string | null>;
+  send: (input: { organizationId: string; to: string; message: string }) => Promise<NoticeSmsSendResult>;
+};
+/** At most this many SMS per person and run; the rest go at the next run (a burst of notices never becomes a burst of SMS). */
+export const SMS_PER_PERSON_PER_RUN = 3;
 
 const uniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
@@ -109,13 +129,14 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
   const email = deps.email ?? { enabled: mail.delivery.notices && !mail.blockedReason, send: sendSystemEmail, roundRemindersMailed: mail.delivery.roundReminders };
   const pushConfig = deps.push ? null : await loadPushConfig();
   const push = deps.push ?? { enabled: Boolean(pushConfig) && !mail.blockedReason, send: (subscription: PushSubscriptionKeys, payload: string) => sendWebPush(subscription, payload, { subject: pushConfig!.subject, keys: pushConfig!.keys }) };
-  if (!email.enabled && !push.enabled) return { status: "disabled" };
+  const sms: NoticeSms = deps.sms ?? (deps.email || deps.push ? SMS_OFF : realNoticeSms({ enabled: !mail.blockedReason }));
+  if (!email.enabled && !push.enabled && !sms.enabled) return { status: "disabled" };
   // The login rule is read from the database (it is otherwise refreshed by the app's own requests).
   await refreshRegistrationGate();
 
-  const wanted: Prisma.NoticePreferenceWhereInput[] = [...(email.enabled ? [{ email: true }] : []), ...(push.enabled ? [{ push: true }] : [])];
+  const wanted: Prisma.NoticePreferenceWhereInput[] = [...(email.enabled ? [{ email: true }] : []), ...(push.enabled ? [{ push: true }] : []), ...(sms.enabled ? [{ sms: true }] : [])];
   const only = deps.only;
-  if (only && !only.userIds.length) return { status: "done", people: 0, emails: 0, pushes: 0, notices: 0, failed: 0, skipped: 0 };
+  if (only && !only.userIds.length) return { status: "done", people: 0, emails: 0, pushes: 0, sms: 0, notices: 0, failed: 0, skipped: 0 };
   const preferences: NoticePerson[] = await prisma.noticePreference.findMany({ where: { OR: wanted, kinds: { isEmpty: false }, ...(only ? { userId: { in: [...only.userIds] } } : {}) }, orderBy: { userId: "asc" }, take: deps.limit ?? 5000 });
   // Not for a run of one kind (only): those are the machine alarm's own rules.
   if (!only) {
@@ -127,12 +148,24 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
     const others = await prisma.noticePreference.findMany({ where: { userId: { in: members.map((member) => member.userId).filter((userId) => !known.has(userId)) } } });
     const stored = new Map(others.map((preference) => [preference.userId, preference]));
     for (const { userId } of members) {
-      const person = stored.get(userId) ?? { userId, email: false, push: false, kinds: [], machineAlarmNight: false, requiredNotices: true };
+      const person = stored.get(userId) ?? { userId, email: false, push: false, sms: false, kinds: [], machineAlarmNight: false, requiredNotices: true };
       // Without a working channel for them there is nothing to read their notices for.
       if (!known.has(userId) && person.requiredNotices && (email.enabled || (push.enabled && person.push))) preferences.push(person);
     }
   }
-  const result = { people: 0, emails: 0, pushes: 0, notices: 0, failed: 0, skipped: 0 };
+  const result = { people: 0, emails: 0, pushes: 0, sms: 0, notices: 0, failed: 0, skipped: 0 };
+  // Vilka händelser (2026-12-01): what each company allows per kind and channel, read once per company and run.
+  const rules = new Map<string, unknown>();
+  const rulesOf = async (organizationIds: readonly string[]) => {
+    const missing = [...new Set(organizationIds)].filter((id) => !rules.has(id));
+    if (!missing.length) return;
+    const rows = await prisma.organizationNoticeSettings.findMany({ where: { organizationId: { in: missing } }, select: { organizationId: true, allowed: true } });
+    for (const id of missing) rules.set(id, rows.find((row) => row.organizationId === id)?.allowed ?? {});
+  };
+  // What the company allows on the channel; "Kräver åtgärd" from the start goes whatever the table says (beslut 4).
+  const companyAllows = (channel: NoticeChannel, required: boolean) => ({ organizationId, item }: Found) =>
+    (required && sendsFromTheStart(item)) || noticeKindsOf(item).some((kind) => channelAllowed(rules.get(organizationId), kind, channel));
+  const smsReady = new Map<string, Promise<boolean>>();
   const today = notificationToday(now);
   const instanceName = publicInstance().name;
   const appUrl = absoluteUrl("/");
@@ -143,7 +176,7 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
       if (!user?.isActive) { result.skipped++; continue; }
       const kinds = normalizeNoticeKinds(preference.kinds, availableNoticeKinds({ superadmin: user.role === "SUPERADMIN" }).map((kind) => kind.key));
       const required = !only && preference.requiredNotices;
-      const anyChosen = kinds.length > 0 && (preference.email || preference.push);
+      const anyChosen = kinds.length > 0 && (preference.email || preference.push || Boolean(preference.sms && sms.enabled));
       if (!anyChosen && !required) { result.skipped++; continue; }
       const all = await loadFor(user.id, user.role, now);
       const found = (only ? all.filter(({ organizationId, item }) => noticeKindsOf(item).some((kind) => only.kinds.includes(kind)) && (!only.allow || only.allow(organizationId, preference))) : all)
@@ -151,6 +184,7 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
         .filter(({ item }) => anyChosen || sendsFromTheStart(item));
       if (!found.length) continue;
       result.people++;
+      await rulesOf(found.map(({ organizationId }) => organizationId));
       const keys = found.map(({ item }) => noticeKey(item));
       const alreadySent = async (channel: NoticeChannel) => new Set((await prisma.noticeDelivery.findMany({ where: { userId: user.id, channel, key: { in: keys } }, select: { key: true } })).map((row) => row.key));
       const pick = (candidates: Found[], sent: Set<string>, channelChosen: boolean) => {
@@ -162,7 +196,7 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
       // E-post: one digest with what is new.
       if (email.enabled && (preference.email || required)) {
         const skipRounds = email.roundRemindersMailed ? await roundsMailedBySchedule(found) : new Set<string>();
-        const fresh = pick(found.filter(({ item }) => !skipRounds.has(item.id)), await alreadySent("EMAIL"), preference.email);
+        const fresh = pick(found.filter(({ item }) => !skipRounds.has(item.id)).filter(companyAllows("EMAIL", required)), await alreadySent("EMAIL"), preference.email);
         if (deps.dryRun) { if (fresh.length) { result.emails++; result.notices += fresh.length; } }
         const claimed = deps.dryRun || !fresh.length ? new Set<string>() : await claim(fresh.map(({ organizationId, item }) => ({ organizationId, userId: user.id, key: noticeKey(item), channel: "EMAIL" as const })));
         const toSend = fresh.filter(({ item }) => claimed.has(noticeKey(item)));
@@ -176,7 +210,7 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
       // Push: one short message to each of the person's devices.
       if (push.enabled && preference.push) {
         const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: user.id }, take: 20 });
-        const fresh = subscriptions.length ? pick(found, await alreadySent("PUSH"), true) : [];
+        const fresh = subscriptions.length ? pick(found.filter(companyAllows("PUSH", required)), await alreadySent("PUSH"), true) : [];
         if (deps.dryRun) { if (fresh.length) { result.pushes++; result.notices += fresh.length; } }
         const claimed = deps.dryRun || !fresh.length ? new Set<string>() : await claim(fresh.map(({ organizationId, item }) => ({ organizationId, userId: user.id, key: noticeKey(item), channel: "PUSH" as const })));
         const toSend = fresh.filter(({ item }) => claimed.has(noticeKey(item)));
@@ -198,6 +232,31 @@ export async function runNoticeDelivery(deps: NoticeDeps = {}): Promise<NoticeRu
             await prisma.pushSubscription.updateMany({ where: { id: { in: delivered } }, data: { lastSentAt: now } });
             result.pushes++; result.notices += toSend.length;
           } else { await release(user.id, "PUSH", claimed); result.failed++; }
+        }
+      }
+
+      // SMS (2026-12-01): one short SMS per notice, only for the kinds the person chose AND the company allows by SMS, only
+      // to the person's verified number in that company, at most SMS_PER_PERSON_PER_RUN a run. Never "Kräver åtgärd" by itself:
+      // SMS is always the person's own yes. A failed SMS keeps its mark with the state failed (no retry, so no SMS bill loops).
+      if (sms.enabled && preference.sms && kinds.length) {
+        const candidates = found.filter(({ organizationId, item }) => smsWanted({ itemKinds: noticeKindsOf(item), personKinds: kinds, companyAllowed: rules.get(organizationId) }));
+        const fresh = candidates.length ? pick(candidates, await alreadySent("SMS"), true).slice(0, SMS_PER_PERSON_PER_RUN) : [];
+        const companies = new Set(found.map(({ organizationId }) => organizationId));
+        for (const entry of fresh) {
+          if (!smsReady.has(entry.organizationId)) smsReady.set(entry.organizationId, sms.ready(entry.organizationId).catch(() => false));
+          if (!(await smsReady.get(entry.organizationId))) continue;
+          const to = await sms.phone(entry.organizationId, user.id);
+          if (!to) continue;
+          if (deps.dryRun) { result.sms++; result.notices++; continue; }
+          const key = noticeKey(entry.item);
+          const claimed = await claim([{ organizationId: entry.organizationId, userId: user.id, key, channel: "SMS" }]);
+          if (!claimed.has(key)) continue;
+          const message = buildSmsNotice({ organizationName: entry.organizationName, item: entry.item }, today, instanceName, { showCompany: companies.size > 1 });
+          const sent = await sms.send({ organizationId: entry.organizationId, to, message });
+          await prisma.noticeDelivery.updateMany({ where: { userId: user.id, channel: "SMS", key }, data: sent.ok
+            ? { status: sent.status, parts: sent.parts, providerRef: sent.id.slice(0, 120), test: sent.test }
+            : { status: "failed", parts: 0 } });
+          if (sent.ok && sent.status !== "failed") { result.sms++; result.notices++; } else result.failed++;
         }
       }
     } catch (error) {

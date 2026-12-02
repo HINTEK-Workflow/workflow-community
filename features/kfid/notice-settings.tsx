@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, BellRing, Mail } from "lucide-react";
+import { Bell, BellRing, Mail, MessageSquare } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { availableNoticeKinds, MACHINE_ALARM_NIGHT_HINT, MACHINE_ALARM_NIGHT_LABEL } from "@/lib/workflow/notice-channels";
 import { createNoticeSaveQueue, type NoticeChange } from "@/lib/workflow/notice-save-queue";
+import { MyPhone } from "@/features/notices/my-phone";
+import type { MyPhoneView } from "@/lib/sms/phone-server";
 import { Panel } from "./ui";
 import { api } from "./api";
 import { useWorkspaceData } from "./use-workspace-data";
@@ -12,7 +14,7 @@ import { useWorkspaceData } from "./use-workspace-data";
 type Kind = { key: string; label: string; description: string };
 type Data = {
   demo?: boolean;
-  preference: { email: boolean; push: boolean; kinds: string[]; machineAlarmNight?: boolean; requiredNotices?: boolean };
+  preference: { email: boolean; push: boolean; kinds: string[]; machineAlarmNight?: boolean; requiredNotices?: boolean; sms?: boolean };
   kinds: Kind[];
   email: { available: boolean; reason: string | null };
   push: { available: boolean; reason: string | null; publicKey: string; devices: number };
@@ -20,7 +22,7 @@ type Data = {
 /** What this browser can do: push needs a service worker, the Push API and notifications (on iPhone and iPad only for an installed app). */
 type Device = "checking" | "unsupported" | "blocked" | "off" | "on";
 
-const NOTICE_DESCRIPTION = "Notiserna kan också komma som e-post eller push. Det som kräver åtgärd kommer från början, resten väljer du själv. Sparas direkt.";
+const NOTICE_DESCRIPTION = "Notiserna kan också komma som e-post, push eller SMS. Det som kräver åtgärd kommer från början, resten väljer du själv. Sparas direkt.";
 const base64UrlToBytes = (value: string) => {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
@@ -49,6 +51,8 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   const data = read.data;
   const [device, setDevice] = useState<Device>("checking");
   const [busy, setBusy] = useState(false);
+  // SMS (2026-12-01): the person's verified number in the active company, read by MyPhone.
+  const [phone, setPhone] = useState<MyPhoneView | null>(null);
   // The saves go one at a time, in the order they were made: quick ticks sent side by side could reach the server the
   // other way round, and the last answer written (an older choice) lost the newer one (mail2, QA 2026-10-24). Each one
   // sends the latest choice as a whole, so a queued save never carries kinds from an older render.
@@ -87,7 +91,7 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   // Each queued save is the whole latest choice (createNoticeSaveQueue), never one built from this render's preference.
   const save = (change: NoticeChange) => {
     if (!data) return;
-    const { choice, done } = saving.change({ email: preference.email, kinds: preference.kinds, machineAlarmNight: Boolean(preference.machineAlarmNight), requiredNotices: preference.requiredNotices !== false }, change);
+    const { choice, done } = saving.change({ email: preference.email, kinds: preference.kinds, machineAlarmNight: Boolean(preference.machineAlarmNight), requiredNotices: preference.requiredNotices !== false, sms: Boolean(preference.sms) }, change);
     read.mutate((current) => current ? { ...current, preference: { ...current.preference, ...choice } } : data);
     done.catch(async (error: Error) => {
       notify(error.message, true);
@@ -100,6 +104,7 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   const toggleRequired = (on: boolean) => { save({ kind: "required", on }); notify(on ? "Det som kräver åtgärd kommer med e-post och push." : "Det som kräver åtgärd kommer bara i listan."); };
   // Integrationsmotorn E6: the person's own yes to machine alarms at night (off from the start; the company decides too).
   const toggleNight = (on: boolean) => { save({ kind: "night", on }); notify(on ? "Maskinlarm kan komma även på natten, när företaget valt dygnet runt." : "Maskinlarm kommer inte på natten."); };
+  const toggleSms = (on: boolean) => { save({ kind: "sms", on }); notify(on ? "Du får de valda notiserna som SMS där företaget tillåter det." : "Du får inga notiser som SMS."); };
   const toggleEmail = (on: boolean) => { save({ kind: "email", on }); notify(on ? "Du får de valda notiserna som e-post." : "Du får inga notiser som e-post."); };
 
   const togglePush = async (on: boolean) => {
@@ -134,7 +139,8 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   // Before the answer: the same rows, disabled and without their test ids (nothing to read or click yet).
   const id = (name: string) => loaded ? name : undefined;
   const chosen = new Set(preference.kinds);
-  const channelOn = preference.email || device === "on";
+  const channelOn = preference.email || device === "on" || Boolean(preference.sms);
+  const smsDisabled = !loaded || !phone?.verified || !phone.smsReady;
   const pushDisabled = !data || busy || !data.push.available || device === "unsupported" || device === "blocked" || device === "checking";
   return <Panel icon={Bell} title="Notiser" description={NOTICE_DESCRIPTION}>
     <div className="space-y-4" data-testid={id("notice-settings")} aria-busy={loaded ? undefined : true}>
@@ -153,12 +159,19 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
             {data && !data.push.available ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">{data.push.reason}</span>
               : device === "unsupported" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Den här webbläsaren stöder inte push. På iPhone och iPad fungerar det när Workflow är installerat som app på hemskärmen.</span>
                 : device === "blocked" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Webbläsaren blockerar notiser från den här sidan. Tillåt dem i webbläsarens inställningar för sidan.</span> : null}</span></label>
+        {/* SMS (2026-12-01): the third channel, through the company's own provider, to the person's verified number. */}
+        <label className={`flex items-start gap-3 ${smsDisabled ? "" : "cursor-pointer"}`}><Checkbox className="mt-0.5" checked={Boolean(preference.sms) && !smsDisabled} disabled={smsDisabled} onCheckedChange={(value) => toggleSms(value === true)} data-testid={id("notice-sms")} />
+          <span><span className="flex items-center gap-1.5 font-medium"><MessageSquare className="size-3.5" aria-hidden="true" />SMS</span>
+            <span className="block text-xs text-muted-foreground">Ett kort SMS per notis till ditt verifierade mobilnummer, bara för sorterna du väljer nedan och som företaget tillåter som SMS.</span>
+            {loaded && phone && !phone.smsReady ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Företaget har inte slagit på SMS.</span>
+              : loaded && phone && !phone.verified ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Lägg in och verifiera ditt mobilnummer först.</span> : null}</span></label>
+        {loaded ? <MyPhone notify={notify} onChange={setPhone} /> : null}
       </fieldset>
       <fieldset className="min-w-0 space-y-3 pt-2 text-sm" disabled={!loaded}>
         <legend className="sr-only">Vilka notiser</legend>
         <label className={`flex items-start gap-3 ${loaded ? "cursor-pointer" : ""}`}><Checkbox className="mt-0.5" checked={preference.requiredNotices !== false} disabled={!loaded} onCheckedChange={(value) => toggleRequired(value === true)} data-testid={id("notice-required")} />
           <span><span className="font-medium">Kräver åtgärd</span><span className="block text-xs text-muted-foreground">Hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. På från början.</span></span></label>
-        <p className="text-xs text-muted-foreground">Välj vilka notiser du vill få med e-post och push. Som medlem får du notiser om dina egna uppgifter, och som administratör om hela teamets.</p>
+        <p className="text-xs text-muted-foreground">Välj vilka notiser du vill få med e-post, push och SMS. Som medlem får du notiser om dina egna uppgifter, och som administratör om hela teamets.</p>
         {kinds.map((kind) => <div key={kind.key} className="space-y-2">
           <label className={`flex items-start gap-3 ${loaded ? "cursor-pointer" : ""}`}><Checkbox className="mt-0.5" checked={chosen.has(kind.key)} disabled={!loaded} onCheckedChange={(value) => toggleKind(kind.key, value === true)} data-testid={id(`notice-kind-${kind.key}`)} />
             <span><span className="font-medium">{kind.label}</span><span className="block text-xs text-muted-foreground">{kind.description}</span></span></label>

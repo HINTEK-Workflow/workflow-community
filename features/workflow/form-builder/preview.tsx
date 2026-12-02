@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, CircleAlert, Eraser, Monitor, Smartphone, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Segmented } from "@/components/list-filter-bar";
 import { cn } from "@/lib/utils";
 import { formCompletion, initialFormValues, type FormValues } from "@/lib/workflow/form-document";
@@ -55,7 +56,7 @@ export function ExecutionPreview({ document, meta, area, publisher, userName }: 
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document))}><Sparkles />Exempeldata</Button>
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document, { deviations: true }))}><CircleAlert />Med avvikelser</Button>
       <Button type="button" variant="ghost" onClick={() => load(initialFormValues(document))}><Eraser />Töm</Button>
-      <label className="ml-auto flex items-center gap-2 text-sm"><input type="checkbox" checked={showRequirements} onChange={(event) => setShowRequirements(event.target.checked)} />Visa krav för slutförande</label>
+      <label className="ml-auto flex items-center gap-2 text-sm"><Checkbox checked={showRequirements} onCheckedChange={(value) => setShowRequirements(value === true)} />Visa krav för slutförande</label>
     </div>
     {/* A strip above the editor, not a column beside it, so the editor keeps the page's full width like the real task. */}
     {showRequirements ? <aside aria-label="Krav för slutförande" className="rounded-xl border bg-card px-4 py-3 text-sm">

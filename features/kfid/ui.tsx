@@ -731,7 +731,13 @@ export function Modal({
   closeButton = true,
   fullOnPhone = false,
   wide = false,
+  autosaves = false,
 }: {
+  /**
+   * Everything in the box is saved the moment it is chosen, or lands in the page's own draft, and its only button is Klart
+   * (Visning per enhet, Workflow AI, Anpassa menyn, Programmets uppgifter): nothing is left to throw away, so no way out asks (2026-12-01).
+   */
+  autosaves?: boolean;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
@@ -772,7 +778,8 @@ export function Modal({
   const native = nativeDialogScreen({ native: nativeLook && !tabletApp, size, nativeScreen }) && open;
   // A screen only at level 1 on a phone; everywhere else a dialog, however large (plan 1O: large forms are FormPage).
   const view = native;
-  // A large dialog that edits something still asks before it is closed any other way than with Avbryt.
+  // A large dialog or a screen belongs to the page: it closes when the page changes, and Hem or a breadcrumb asks first. (Stäng,
+  // Esc and a click outside ask in every size, below.)
   const guarded = native || size === "view" || size === "form";
   const mode = native ? "view" : page.mode;
   const area = useVisibleArea(open);
@@ -792,14 +799,18 @@ export function Modal({
     // Deferred like the form page's: a re-render inside the first input event can swallow what was typed.
     return listenForTypedChange(body, () => setDirty(true));
   }, [open, body]);
-  // Only a view with something to save (its own primary action) asks: a calculator or a read-only view closes at once.
-  const savable = Boolean(actions?.primary);
-  const latest = useRef({ guarded, dirty, title, onOpenChange, savable });
-  useEffect(() => { latest.current = { guarded, dirty, title, onOpenChange, savable }; });
-  /** Stäng, Escape, Hem, Sök: a changed view asks first; Avbryt never does. */
+  // Only a view with something to save (its own primary action) asks: a calculator, a read-only view or a box whose choices
+  // are already saved (autosaves, only Klart) closes at once.
+  const savable = Boolean(actions?.primary) && !autosaves;
+  const latest = useRef({ dirty, onOpenChange, savable });
+  useEffect(() => { latest.current = { dirty, onOpenChange, savable }; });
+  /**
+   * Stäng, Escape, a click outside, Hem, Sök: a changed box asks first, in every size (2026-12-01: a small box with text
+   * fields closed on Esc without asking), and with the one question every way out asks (DISCARD_QUESTION, 2026-10-13).
+   */
   const requestClose = useCallback(async () => {
     const now = latest.current;
-    if (now.guarded && now.dirty && now.savable && !(await confirm({ title: `Stäng ${now.title.toLocaleLowerCase("sv")}?`, message: "Det du har ändrat här sparas inte.", confirmLabel: "Stäng utan att spara", cancelLabel: "Fortsätt redigera", tone: "danger" }))) return false;
+    if (now.dirty && now.savable && !(await confirm(DISCARD_QUESTION))) return false;
     now.onOpenChange(false);
     return true;
   }, [confirm]);
@@ -845,7 +856,7 @@ export function Modal({
     skip: leavingWithoutAsking,
   });
   return (
-    <Dialog.Root open={open} modal={!native} onOpenChange={(next) => { if (next) onOpenChange(true); else if (guarded) void requestClose(); else onOpenChange(false); }}>
+    <Dialog.Root open={open} modal={!native} onOpenChange={(next) => { if (next) onOpenChange(true); else void requestClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay data-dialog-overlay="" className={cn("fixed inset-0 z-40 bg-slate-950/30", native && "workspace-view-overlay")} />
         <Dialog.Content style={native ? nativeViewStyle(area) : dialogViewportStyle(area, place, false, !nativeLook)} data-modal={mode} data-modal-size={size === "form" ? "form" : undefined} data-native-view={native || undefined} data-full-on-phone={fullOnPhone || undefined} data-modal-wide={wide || undefined}

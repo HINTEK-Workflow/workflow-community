@@ -78,6 +78,8 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "company_features", label: "Arbetssätt", href: "/?view=company_features", keywords: "inställningar funktioner objektdata av på hintek ai", shown: (a) => a.admin },
   { id: "company_values", label: "Värden och referenser", href: "/?view=company_values", keywords: "inställningar arbetssätt gränsvärden gränsvärde gräns gränser gränsprofil gränsprofiler källa standard referens", shown: (a) => a.admin },
   { id: "risk_questions", label: "Riskfrågor", href: "/?view=risk_questions", keywords: "inställningar arbetssätt riskbedömning risk frågor riskfrågor slumpa obligatorisk", shown: (a) => a.admin && !a.local },
+  // Notiser (2026-12-01): the company's notice rules, its own SMS provider, recipients and times for machine alarms.
+  { id: "company_notices", label: "Notiser för företaget", href: "/?view=company_notices", keywords: "inställningar notiser sms larm maskinlarm larmansvar mottagare tysta tider jour 46elks generic gatewayapi prosms mobilnummer", shown: (a) => a.admin && !a.local },
   // The company's pages are the admin's (2026-10-07); a member finds Workflow AI's status in the AI panel.
   { id: "credits", label: "Abonnemang", href: "/?view=company&section=billing", keywords: "inställningar ai krediter köp abonnemang cloud faktura", shown: (a) => a.admin && (a.features.credits || a.features.billing) && !a.local },
   { id: "upgrade", label: "Uppgradera till Cloud", href: "/?view=company&section=billing", keywords: "inställningar cloud uppgradera", shown: (a) => a.admin && (a.features.credits || a.features.billing) && a.local },

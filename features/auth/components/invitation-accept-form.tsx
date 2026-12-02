@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { acceptInvitationAction } from "@/features/auth/actions";
@@ -68,7 +69,7 @@ export function InvitationAcceptForm({ token }: { token: string }) {
         />
       </div>
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-        <input type="checkbox" name="newsletter" className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" />
+        <Checkbox name="newsletter" className="mt-0.5" />
         <span>
           <span className="block font-medium">Ja, skicka nyheter om Workflow till min e-post</span>
           <span className="block text-xs text-muted-foreground">Ändringar och förbättringar i appen. Du kan ändra det när som helst under Mina inställningar.</span>

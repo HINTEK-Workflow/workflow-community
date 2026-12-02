@@ -29,6 +29,7 @@ import type { CentralKeysUi } from "@/lib/extensions/types";
 import { clientExtensions } from "@ee/client";
 import { KEY_STATUS, KeyCard, KeyCardActions, KeyCardGrid, KeyCardsGuard, KeyExpiryProvider, KeyExpiryScope, KeyFields, KeyTextField, type KeyCardStatus, type KeyExpiryDates } from "./key-card";
 import { expiryCounts } from "@/lib/secrets/key-expiry";
+import { KeyAutoPublish, KeyAutoPublishProvider } from "@/features/meta/auto-publish-settings";
 
 type KeyRow = {
   id: string; kind: "API" | "MCP" | "EXTERNAL"; name: string; provider: string | null; scopes: string[]; displayHint: string;
@@ -178,12 +179,14 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
         <p className="mt-0.5 text-xs text-muted-foreground">Skapad {date(key.createdAt)} av {key.createdBy} · {key.expiresAt ? `gäller till ${date(key.expiresAt)}` : "inget slutdatum"} · {key.lastUsedAt ? `senast använd ${date(key.lastUsedAt)}` : "aldrig använd"}</p>
       </div>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void revoke(key)}><Trash2 />Återkalla</Button>
+      {/* Får publicera inlägg utan godkännande (2026-12-01, moved here from Inlägg): the key's own channels and caps. */}
+      <KeyAutoPublish keyId={key.id} />
     </li>)}
   </ul> : <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Inga {kind === "API" ? "API-nycklar" : "MCP-nycklar"} ännu.</p>;
 
   return <div className="space-y-6">
     {confirmElement}
-    {part === "api" ? <>
+    {part === "api" ? <KeyAutoPublishProvider keys={keys.filter((key) => key.kind !== "EXTERNAL").map((key) => key.id).join(",")}>
     <div className="notice flex gap-3 text-sm"><ShieldCheck className="mt-0.5 size-5 shrink-0" /><p>En ny nyckel visas bara en gång. Den får personens behörigheter, men bara inom det du har valt för nyckeln.</p></div>
 
     <Panel title="API-nycklar" description="Nycklar för egna system och integrationer som läser eller skriver data i Workflow."
@@ -225,7 +228,7 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
       </div>
     </Panel>
 
-    </> : null}
+    </KeyAutoPublishProvider> : null}
 
     {/* A connection's pasted key (användartest 2026-10-31, F6: "Workflow använder dem inte ännu" was untrue for Fortnox): each row
         says what Workflow does with that service's key. */}

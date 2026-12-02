@@ -123,7 +123,8 @@ function TableForm({ initial }: { initial: TableDetail }) {
     } catch (error) { announce(error instanceof Error ? error.message : "Tabellen kunde inte sparas.", true); return false; }
     finally { setBusy(false); }
   };
-  useUnsavedGuard(dirty && !busy, confirm, initial.canEdit ? save : undefined);
+  // A Spara document asks instead of saving silently (2026-12-01): every way out with changes asks "Kasta ändringarna?", Bakåt too.
+  useUnsavedGuard(dirty && !busy, confirm, undefined, { browserBack: true });
   const remove = async () => {
     if (!(await confirm({ title: `Ta bort ${initial.name}?`, message: "Kort som visar tabellen säger att datakällan inte finns längre.", confirmLabel: "Ta bort", tone: "danger" }))) return;
     try { await boardsPost({ action: "delete_table", id: initial.id }); setDirty(false); router.push("/?view=boards&tab=tables"); }

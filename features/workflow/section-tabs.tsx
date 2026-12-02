@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Boxes, Factory, Film, Globe, Link2, Presentation, Megaphone, Monitor, Table2, Warehouse } from "lucide-react";
+import { BellRing, Boxes, Factory, Film, Globe, Link2, Presentation, Megaphone, Monitor, Table2, Warehouse } from "lucide-react";
 import { BOARDS_TAB_LABEL, type BoardsTab } from "@/lib/boards/tabs";
 import { Cpu, Building2, UserCog, Calculator, CalendarClock, ChevronDown, ClipboardCheck, ClipboardList, Clock, FileSpreadsheet, FileText, Gauge, GanttChart, Cloud, CreditCard, HelpCircle, KeyRound, PanelsTopLeft, ShieldCheck, Plug, Scale, Settings2, SlidersHorizontal, Sparkles, Tags, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ type Tab = SettingsTabDef & { icon: LucideIcon; testId?: string };
  */
 const TAB_ICON: Record<string, LucideIcon> = {
   settings: Settings2, company: Building2, administration: UserCog, quote_settings: Calculator, company_features: SlidersHorizontal,
-  company_values: Scale, ai_settings: Sparkles, credits: CreditCard, advanced: Plug, help: HelpCircle,
+  company_values: Scale, ai_settings: Sparkles, credits: CreditCard, company_notices: BellRing, advanced: Plug, help: HelpCircle,
   product_overview: Gauge, customer_companies: Building2, pricing_admin: Tags, ai_admin: Tags, landing_editor: PanelsTopLeft, mailings: PanelsTopLeft,
   login_settings: ShieldCheck, server_keys: KeyRound, pdf_templates: FileText, plc_devices: Cpu,
 };

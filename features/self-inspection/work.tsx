@@ -7,7 +7,7 @@ import { Field, Panel } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { announce } from "@/lib/workflow/toast";
 import type { ActivityTypeKey, SelfInspectionAction } from "@/lib/self-inspection/model";
-import { directoryOfView, levelOf, type LevelsView } from "@/lib/self-inspection/levels";
+import { directoryOfView, levelOf, requiresLevel, type LevelsView } from "@/lib/self-inspection/levels";
 import { assignmentWarnings, type WorkContext } from "@/lib/self-inspection/work";
 import { RiskClassMark } from "./risk-class-mark";
 import { Tag } from "./shared";
@@ -116,7 +116,8 @@ export function AssignmentPanel({ work, target, canEdit, inspectorInProtocol, re
   </Panel>;
   if (!context?.hasProgram) return null;
   const levels = context.levels;
-  const risk = target.kind === "task" ? context.riskClass : null;
+  // Ingen nivå (2026-12-01): a task type that requires no level shows nothing about levels.
+  const risk = target.kind === "task" && requiresLevel(context.riskClass) ? context.riskClass : null;
   const me = levels.me;
   const boss = responsibleId ? levelOf(directoryOfView(levels), responsibleId) : null;
   // Kompetenskort v2 (2026-10-08): the responsible person's card, when the reader may read it (an admin, or the person) – it informs, the level decides.

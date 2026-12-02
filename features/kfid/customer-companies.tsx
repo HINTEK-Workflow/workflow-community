@@ -13,6 +13,7 @@ import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/component
 import { ListGroup, ListRow } from "@/components/native/list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
@@ -371,7 +372,7 @@ export function CustomerCompanies() {
           } catch (cause) { setFormError((cause as Error).message); }
           finally { setBusy(false); }
         }}>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={creditForm.expiryEnabled} onChange={(event) => setCreditForm({ ...creditForm, expiryEnabled: event.target.checked })} /> Köpta krediter får gå ut</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={creditForm.expiryEnabled} onCheckedChange={(value) => setCreditForm({ ...creditForm, expiryEnabled: value === true })} /> Köpta krediter får gå ut</label>
           <div><label htmlFor="credit-expiry-override" className="mb-2 block text-xs font-medium">Individuellt slutdatum (valfritt)</label><Input id="credit-expiry-override" type="date" value={creditForm.expiryDate} onChange={(event) => setCreditForm({ ...creditForm, expiryDate: event.target.value })} /><p className="mt-1 text-xs text-muted-foreground">Datumet ligger kvar tills du ändrar eller tar bort det.</p></div>
           {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
           <Button busy={busy} busyLabel="Sparar…">Spara kreditregel</Button>

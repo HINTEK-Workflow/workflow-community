@@ -29,6 +29,8 @@ const html = (element: Parameters<typeof renderToStaticMarkup>[0]) => renderToSt
 
 test("the required-level mark: neutral for every level; a proposal says so; an admin's mark is a button", () => {
   assert.match(html(h(RiskClassMark, { value: 1 })), /data-risk-class="1"[^>]*>.*Kräver nivå 1/);
+  assert.equal(html(h(RiskClassMark, { value: 0 })), "", "Ingen nivå shows no mark");
+  assert.match(html(h(RiskClassMark, { value: 0, suggested: true, onClick: () => undefined })), /<button[^>]*aria-label="Ingen krävd nivå \(förslag\)\. Ändra krävd nivå\."[^>]*>.*Ingen nivå · förslag/, "the admin sees the choice");
   assert.match(html(h(RiskClassMark, { value: 2, suggested: true })), /data-suggested="true".*Kräver nivå 2 · förslag/);
   assert.doesNotMatch(html(h(RiskClassMark, { value: 3 })), /border-red-300|border-amber-300/, "a level is about the person, not a danger");
   assert.doesNotMatch(html(h(RiskClassMark, { value: 2 })), /<button/);
@@ -71,7 +73,7 @@ test("Riskklasser: the work order first, proposals marked, the state of the rule
   assert.match(tab, /1 person har en roll\./);
   assert.match(tab, /data-risk-key="kind:WORK_ORDER"/);
   assert.match(tab, /<select[^>]*aria-label="Krävd nivå för Arbetsorder"[^>]*>[\s\S]*?<option value="2" selected/, "the company's own class is chosen");
-  assert.match(tab, /Förslag från Workflow: nivå 1/, "the work order's proposal");
+  assert.match(tab, /Förslag från Workflow: ingen nivå/, "the work order's proposal");
   assert.match(tab, /data-testid="self-inspection-levels-unplaced"[\s\S]*Ada Admin/, "the admin has no role: told, so nobody is locked out by surprise");
   const quiet = await selfInspectionView(await act(emptySelfInspectionDocument(), { action: "create_program" }), { me: { id: "u-admin", name: "Ada Admin" }, admin: true, company: "Bolaget", people });
   const calm = html(h(RiskClassesTab, { view: quiet, busy: false, run: async () => null }));
@@ -96,8 +98,11 @@ test("the panel on a task: the class, the reader's level, supervision and the re
   assert.match(panel("u-admin", { id: null, name: "" }), /Du har ingen roll/);
   assert.doesNotMatch(mine, /Utförande|Kontrollerande/, "no performer or inspector to choose");
   assert.match(mine, /Verksamhetstyp/);
-  const none = workContext(await act(emptySelfInspectionDocument(), { action: "create_program" }), { taskId: "t-1", me: { id: "u-mats" }, subject: { kind: "WORK_ORDER" } });
+  const none = workContext(await act(emptySelfInspectionDocument(), { action: "create_program" }), { taskId: "t-1", me: { id: "u-mats" }, subject: { kind: "FORM", formId: "f-1", category: "ELECTRICAL" } });
   assert.match(html(h(AssignmentPanel, { work: { context: none, reload: async () => undefined, act: async () => undefined }, target: { kind: "task", id: "t-1" }, canEdit: true })), /spärrar ingenting/);
+  // Ingen nivå (2026-12-01): the work order proposes no level, so the panel says nothing about levels.
+  const free = workContext(await act(emptySelfInspectionDocument(), { action: "create_program" }), { taskId: "t-1", me: { id: "u-mats" }, subject: { kind: "WORK_ORDER" } });
+  assert.doesNotMatch(html(h(AssignmentPanel, { work: { context: free, reload: async () => undefined, act: async () => undefined }, target: { kind: "task", id: "t-1" }, canEdit: true })), /self-inspection-level-facts|Kräver nivå/);
 });
 
 test("the form builder's field: a new form has none until it is saved", () => {

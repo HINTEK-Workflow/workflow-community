@@ -16,6 +16,7 @@ import {
 } from "@/lib/maintenance/plan-model";
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
+import { PART_CHILDREN_REFUSAL } from "@/lib/maintenance/removal";
 import type { DemoDatabase, DemoMaintenanceItem, DemoTask, DemoUser } from "./demo-data";
 
 /**
@@ -681,7 +682,7 @@ function savePart(ctx: MaintenanceContext, s: State, id: string | null, version:
   if (parentId && !s.parts.some((part) => part.id === parentId)) fail(422, "Den överordnade delen hittades inte.");
   if (id && parentId && subtreeIds(shape(s), id).includes(parentId)) fail(422, "En del kan inte ligga under sig själv.");
   const status = partStatusOf(String(input.status ?? "IN_SERVICE"));
-  const values = { name, partType: text(input.partType, 80), marking: text(input.marking, 80), status: (PART_STATUSES as readonly string[]).includes(status) ? status : "IN_SERVICE" as PartStatus, notes: text(input.notes, 2000), isActive: input.isActive !== false, parentId };
+  const values = { name, partType: text(input.partType, 80), marking: text(input.marking, 80), status: (PART_STATUSES as readonly string[]).includes(status) ? status : "IN_SERVICE" as PartStatus, notes: text(input.notes, 2000), isActive: status !== "DECOMMISSIONED", parentId };
   if (id) {
     const part = s.parts.find((row) => row.id === id);
     if (!part) return fail(404, "Delen hittades inte.");
@@ -990,6 +991,8 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "kpi": return figuresAnswer(s, id, Number(params.get("days")) || DEFAULT_KEY_FIGURE_PERIOD);
       case "follow_up": return followUpAnswer(ctx, s, params.get("scope") ?? "place", id);
       case "history": return historyAnswer(ctx, s, id);
+      // Ta bort säger det före (2026-12-01): the demo keeps no history that blocks, only parts under a part.
+      case "removal": return { removal: params.get("kind") === "part" && s.parts.some((part) => part.parentId === id) ? { kind: "blocked", text: PART_CHILDREN_REFUSAL } : null };
       default: return fail(400, "Okänd begäran.");
     }
   }

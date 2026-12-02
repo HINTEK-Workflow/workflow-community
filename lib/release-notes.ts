@@ -27,6 +27,33 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.96.0",
+    date: "2026-12-02",
+    summary: "Inlägg i grupper med egen rytm, maskiner på en egen sida under Underhåll, uppgifter utan nivåkrav och en tydligare demo.",
+    items: [
+      "Under Inlägg kryssar du i de inlägg som ska ut och trycker Schemalägg. De blir en grupp med eget namn, och gruppens kanaler, rytm, hashtaggar och länk gäller alla dess inlägg.",
+      "Grupperna står under Schemalagt som kort eller rader, ordningen ändrar du genom att dra, och Avbryt markerade gör flera inlägg till utkast på en gång. Sidan hoppar inte längre till toppen när du väljer ett inlägg.",
+      "Om inlägg från ett annat system får publiceras utan ditt godkännande ställer du nu in på varje nyckel under Kopplingar.",
+      "Ny och Redigera maskin öppnas på en egen sida med kartan bredvid fälten, och maskinkortet har flikar, bland dem en ny för dokument. Knappen Maskinerna på karta visas bara en gång.",
+      "Pausad och Avvecklad är nu samma sak: Avveckla. Går en del, plan, plats eller förrådsplats inte att ta bort säger Workflow varför innan du trycker, och erbjuder Avveckla eller Pausa i stället.",
+      "En uppgiftstyp kan nu sakna nivåkrav. Ronder, fastighet, arbetsmiljö, truck och arbetsordern föreslås utan nivå, så att elektriker, mekaniker och vaktmästare kan dela på uppgifterna. Elmallarna har kvar sina nivåer.",
+      "Tillsynsmallarna heter nu Tillsyn – vattenkraft och Tillsyn reservkraft, utan dag- eller veckonamn. Daglig tillsyn – truck heter som förut.",
+      "Alla rutor frågar Kasta ändringarna? innan något osparat försvinner, och rutor där allt redan är sparat frågar inte. Kryssrutorna ser likadana ut i hela appen och klipps inte längre av.",
+      "Kontrollera och synka går snabbare, fälten på nyckelkorten står i jämna rader, och under Ny uppgift står nivå och kategori på samma ställe på varje kort.",
+      "Demon har en ny film som visar Workflow i full bild, och i mobilen en egen stående version. Rundturen tar mindre plats och kan läsas upp, och på datorn provar du maskinkopplingen steg för steg.",
+      "Filmerna på webbplatsen kan delas till Facebook, LinkedIn, X och e-post, och knapparna under filmen är mindre.",
+      "När du startar en rond i mobilen frågar Workflow inte längre om du vill kasta ändringarna innan du har gjort något.",
+      "Notiser kan gå som SMS. Under Inställningar › Notiser väljer administratören SMS-tjänst med företagets egen nyckel, vilka händelser som får gå som SMS, larmansvar och ett månadstak. Var och en lägger in och bekräftar sitt mobilnummer under Mina inställningar.",
+      "Driftronder: Starta rond skapar själv rondens arbetsorder, som går att signera först när ronden är klar. En rond kan göras någon dag under veckan, och pappersbladet för ronderna är nu en PDF som också öppnas i mobilen.",
+    ],
+    highlights: [
+      "Inlägg i grupper",
+      "Maskinen på egen sida",
+      "Uppgifter utan nivåkrav",
+      "Ny film i demon",
+    ],
+  },
+  {
     version: "0.95.0",
     date: "2026-11-30",
     summary: "Fem nya mallar för tillsyn och kontroll, egna riskfrågor och snabbare dagliga ronder.",

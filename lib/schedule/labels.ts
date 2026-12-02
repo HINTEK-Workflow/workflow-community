@@ -31,7 +31,9 @@ export const channelText = (channels: readonly string[]) => channels.map((channe
 /** One scheduled item as the page shows it. */
 export type ScheduledView = {
   id: string; kind: ScheduleKind; targetId: string; title: string; status: ScheduleStatus; runAt: string; nextAttemptAt: string;
-  attempts: number; channels: string[]; seriesId: string | null; scheduledByName: string | null; scheduledAt: string;
+  attempts: number; channels: string[];
+  /** Grupper (2026-12-01): the post's group, or null. */
+  groupId: string | null; scheduledByName: string | null; scheduledAt: string;
   lastError: string | null; result: string | null; publishedAt: string | null;
   /** A failed post whose channels went out but whose newsletter did not: Skicka nyhetsbrevet runs that part alone. */
   newsletterRetry?: boolean;

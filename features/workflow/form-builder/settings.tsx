@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BAND_TONES, COLUMN_INPUTS, FIELD_INPUTS, FIELD_PREFILLS, formBlockCanBeNarrow, formLeafBlocks, FORM_WIDTH_LABEL, FORM_WIDTHS, LABEL_PLACEMENTS, type FormBand, type FormColumn, type FormFieldBlock, type FormIssue, type FormLeafBlock, type FormSection, type FormTableBlock } from "@/lib/workflow/form-document";
@@ -43,7 +44,7 @@ function TextSetting({ label, value, onChange, area, mono, max, placeholder, id 
   </label>;
 }
 const Check = ({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) =>
-  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />{label}</label>;
+  <label className="flex items-center gap-2 text-sm"><Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onChange(value === true)} />{label}</label>;
 const Select = ({ label, value, onChange, children }: { label: string; value: string | number; onChange: (value: string) => void; children: ReactNode }) =>
   <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">{label}<select className="form-select" value={value} onChange={(event) => onChange(event.target.value)}>{children}</select></label>;
 

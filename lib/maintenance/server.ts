@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, type Context } from "@/lib/kfid/server";
 import {
-  canEditItem, canReadItem, canWithdraw, itemFieldsSchema, itemInputSchema, itemTimeProblem, itemTotal, isLow, maintenanceAccess, moveProblem, PART_LIMIT, partDepth, partInputSchema, partPath, partStatusOf, rootOf,
+  canEditItem, canReadItem, canWithdraw, itemFieldsSchema, itemInputSchema, itemTimeProblem, itemTotal, isLow, maintenanceAccess, moveProblem, PART_LIMIT, partDepth, partInputSchema, partIsActive, partPath, partStatusOf, rootOf,
   subtreeIds, type ItemFields, type PartListItem, type ItemSource, type ItemStatus, type MaintenanceCaller,
 } from "./model";
 import { maintenanceDowntimeMinutes } from "@/lib/workflow/maintenance";
@@ -17,6 +17,7 @@ import { recordChange } from "@/lib/traceability/record-changes-server";
 import { plantTemplate, plantTemplateNotes } from "./plant-templates";
 import { capRefusal, effectiveCap, MACHINE_CAP_DEFAULT } from "./caps";
 import { machinePosition, nextPosition } from "./location";
+import { partRemoval, type Removal } from "./removal";
 
 /**
  * Underhåll (2026-10-30) on the server: the machine tree and the maintenance items. The store is ./store-server.ts,
@@ -78,7 +79,7 @@ export async function partsOf(db: Db, organizationId: string) {
   }), reportedPerPart(db, organizationId)]);
   const parts = rows.slice(0, PART_LIMIT).map((row): PartListItem => ({
     id: row.id, parentId: row.parentId, placeId: row.placeId, customerId: row.customerId, ownerName: customerTitle(row.customer), name: row.name, partType: row.partType,
-    marking: row.marking, status: partStatusOf(row.status), isActive: row.isActive, mainImageId: row.images[0]?.id ?? null, openItems: row._count.maintenanceItems, reported: reported.get(row.id) ?? 0,
+    marking: row.marking, status: partStatusOf(row.status, row.isActive), isActive: row.isActive, mainImageId: row.images[0]?.id ?? null, openItems: row._count.maintenanceItems, reported: reported.get(row.id) ?? 0,
     latitude: row.parentId ? null : row.latitude, longitude: row.parentId ? null : row.longitude,
   }));
   return { parts, truncated: rows.length > PART_LIMIT };
@@ -129,7 +130,7 @@ export async function createPart(caller: MaintenanceCaller, raw: unknown) {
     const position = nextPosition({ latitude: null, longitude: null }, input, !input.parentId);
     const row = await tx.machinePart.create({
       data: { organizationId: caller.organizationId, parentId: input.parentId, ...position, placeId: input.parentId ? null : input.placeId ?? null, customerId: input.parentId ? null : input.customerId, name: input.name, partType: input.partType, marking: input.marking,
-        status: input.status, notes: input.notes, runHours: input.runHours ?? null, runHoursAt: input.runHours === null || input.runHours === undefined ? null : new Date(), runHoursOrigin: input.runHours === null || input.runHours === undefined ? null : "person", isActive: input.isActive, createdById: caller.userId, updatedById: caller.userId },
+        status: input.status, notes: input.notes, runHours: input.runHours ?? null, runHoursAt: input.runHours === null || input.runHours === undefined ? null : new Date(), runHoursOrigin: input.runHours === null || input.runHours === undefined ? null : "person", isActive: partIsActive(input.status), createdById: caller.userId, updatedById: caller.userId },
       select: { id: true, version: true },
     });
     if (!input.parentId) await audit(tx, caller, "maintenance_tree_created", `Underhåll: ny maskin ${input.name}.`);
@@ -154,7 +155,7 @@ export async function createPartFromTemplate(caller: MaintenanceCaller, template
     if (count + 1 + template.parts.length > PART_LIMIT) throw new ApiError(422, `Högst ${PART_LIMIT} delar per företag.`);
     const row = await tx.machinePart.create({
       data: { organizationId: caller.organizationId, parentId: null, placeId: input.placeId ?? null, customerId: input.customerId, name: input.name, partType: input.partType || template.name, marking: input.marking,
-        status: input.status, notes: input.notes || plantTemplateNotes(template), isActive: input.isActive, createdById: caller.userId, updatedById: caller.userId },
+        status: input.status, notes: input.notes || plantTemplateNotes(template), isActive: partIsActive(input.status), createdById: caller.userId, updatedById: caller.userId },
       select: { id: true, version: true },
     });
     for (const [position, name] of template.parts.entries()) {
@@ -168,7 +169,9 @@ export async function createPartFromTemplate(caller: MaintenanceCaller, template
 
 export async function updatePart(caller: MaintenanceCaller, id: string, version: number, raw: unknown) {
   requireMaintenance(caller, "edit");
-  const input = partInputSchema.parse(raw);
+  // Avveckla (2026-12-01): isActive follows the status, whatever an older page sends.
+  const parsed = partInputSchema.parse(raw);
+  const input = { ...parsed, isActive: partIsActive(parsed.status) };
   return prisma.$transaction(async (tx) => {
     const current = await readPart(tx, caller.organizationId, id);
     // A save that names no place keeps the one it has; a part moved in under another leaves its place, it follows its machine.
@@ -190,7 +193,7 @@ export async function updatePart(caller: MaintenanceCaller, id: string, version:
     // Ändringshistorik (K3.2, 2026-11-27): the machine's fields before and after, in the save's transaction.
     await recordChange(tx, { organizationId: caller.organizationId, entityType: "MACHINE", entityId: id, actorId: caller.userId, action: "UPDATED", before: partSnapshot(current),
       after: partSnapshot({ ...current, parentId: input.parentId, placeId, customerId: input.parentId ? null : input.customerId, name: input.name, partType: input.partType, marking: input.marking, status: input.status, notes: input.notes, runHours, isActive: input.isActive }) });
-    if (current.isActive !== input.isActive) await audit(tx, caller, "maintenance_part_paused", `Underhåll: ${input.name} ${input.isActive ? "aktiv igen" : "pausad"}.`);
+    if (current.isActive !== input.isActive) await audit(tx, caller, "maintenance_part_paused", `Underhåll: ${input.name} ${input.isActive ? "i drift igen" : "avvecklad"}.`);
     if (moved) await audit(tx, caller, "maintenance_part_moved", `Underhåll: flyttade ${input.name}.`);
     // Hours are never lowered in silence, also not by a person. A new counter: each plan on run hours keeps the hours it has left.
     if (current.runHours !== null && runHours !== null && runHours < current.runHours) {
@@ -203,7 +206,7 @@ export async function updatePart(caller: MaintenanceCaller, id: string, version:
 
 /**
  * A part is removed only when nothing hangs on it: nothing under it, no maintenance items, no store log rows, no work orders.
- * Otherwise it is paused (isActive false), so its history stays. Its pictures go with it.
+ * Otherwise it is avvecklad (status Avvecklad, isActive false), so its history stays. Its pictures go with it.
  */
 export async function deletePart(caller: MaintenanceCaller, id: string): Promise<{ removedFiles: string[] }> {
   requireMaintenance(caller, "edit");
@@ -217,17 +220,33 @@ export async function deletePart(caller: MaintenanceCaller, id: string): Promise
 
 /** Ta bort's rule, in words, or null: what hangs on the part. Also lib/maintenance/remove-unplaced.ts goes by it. */
 export async function partRemovalRefusal(db: Db, organizationId: string, id: string): Promise<string | null> {
-  if (await db.machinePart.count({ where: { organizationId, parentId: id } })) return "Ta bort eller flytta delarna under först.";
-  return partHistoryRefusal(db, organizationId, id);
+  return (await partRemovalOf(db, organizationId, id))?.text ?? null;
 }
 
-export async function partHistoryRefusal(db: Db, organizationId: string, id: string): Promise<string | null> {
+/** The same rule with its kind (./removal.ts): parts under it block; history means Avveckla. Read before the question (?part=removal). */
+export async function partRemovalOf(db: Db, organizationId: string, id: string): Promise<Removal> {
+  const [children, history] = await Promise.all([db.machinePart.count({ where: { organizationId, parentId: id } }), partHistoryCounts(db, organizationId, id)]);
+  return partRemoval({ children, ...history });
+}
+
+async function partHistoryCounts(db: Db, organizationId: string, id: string) {
   const [items, moves, orders] = await Promise.all([
     db.maintenanceItem.count({ where: { organizationId, partId: id } }),
     db.storeTransaction.count({ where: { organizationId, machinePartId: id } }),
     db.workflowTask.count({ where: { organizationId, machinePartId: id } }),
   ]);
-  return items || moves || orders ? "Delen har historik (poster, uttag eller arbetsordrar). Pausa den i stället." : null;
+  return { items, moves, orders };
+}
+
+export async function partHistoryRefusal(db: Db, organizationId: string, id: string): Promise<string | null> {
+  return partRemoval({ children: 0, ...(await partHistoryCounts(db, organizationId, id)) })?.text ?? null;
+}
+
+/** Ta bort's answer before the question (2026-12-01): only a part of the caller's company (404 otherwise). */
+export async function partRemovalCheck(caller: MaintenanceCaller, id: string): Promise<{ removal: Removal }> {
+  requireMaintenance(caller, "read");
+  await readPart(prisma, caller.organizationId, id);
+  return { removal: await partRemovalOf(prisma, caller.organizationId, id) };
 }
 
 /** The removal itself, after the rule: the row (its pictures' rows follow it), the company's history line, and the files to remove afterwards. */
@@ -305,7 +324,7 @@ export async function getPart(caller: MaintenanceCaller, id: string) {
   return {
     part: {
       id: part.id, parentId: part.parentId, placeId: part.placeId, customerId: part.customerId, ownerName: customerTitle(part.customer), name: part.name, partType: part.partType, marking: part.marking,
-      status: partStatusOf(part.status), notes: part.notes, runHours: part.runHours, runHoursAt: iso(part.runHoursAt), runHoursOrigin: part.runHoursOrigin === "machine" ? "machine" as const : "person" as const,
+      status: partStatusOf(part.status, part.isActive), notes: part.notes, runHours: part.runHours, runHoursAt: iso(part.runHoursAt), runHoursOrigin: part.runHoursOrigin === "machine" ? "machine" as const : "person" as const,
       /** The signal that feeds the hours, and a machine value it does not use (only while the signal still feeds them). */
       runHoursFeed: feed ? { signalName: signalLabel(feed), sourceName: feed.source.name } : null,
       runHoursHeld: feed && part.runHoursHeld !== null ? { value: part.runHoursHeld, reason: part.runHoursHeldReason ?? "lower", at: iso(part.runHoursHeldAt) } : null,

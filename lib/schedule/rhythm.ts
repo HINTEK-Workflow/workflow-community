@@ -12,6 +12,8 @@ import { addSwedishDays, formatSwedish, fromSwedishDateTimeInput, NONEXISTENT_TI
  */
 export type Rhythm = { weekdays: number[]; time: string };
 export const DEFAULT_RHYTHM: Rhythm = { weekdays: [0, 2, 4], time: "08:00" };
+/** The weekdays' short names, 0 = Monday (the rhythm's day buttons). */
+export const WEEKDAY_SHORT = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"] as const;
 /** The quick clock times in the dialog; any other time can be typed. */
 export const COMMON_TIMES = ["08:00", "12:00", "17:00"] as const;
 /** Two posts closer than this count as the same slot. */

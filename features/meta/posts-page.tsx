@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Ban, CalendarRange, Film, Heart, ImagePlus, Images, ListOrdered, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Ban, CalendarClock, Film, Group, Heart, ImagePlus, Images, Layers, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, Ungroup, X } from "lucide-react";
 import { MediaLibraryDialog } from "@/features/website/media-picker";
 import { ExtraImagesField, extraImageHref } from "./post-images";
 import { PostVideoField, postVideoHref } from "./post-video-field";
@@ -13,28 +13,32 @@ import { PostScheduleButton } from "@/features/schedule/post-schedule";
 import { PostNewsletterFields, type PostNewsletterInfo } from "./post-newsletter-fields";
 import { PostLookFields, type LogoAvailability } from "./post-look-fields";
 import { HashtagField } from "./hashtag-field";
+import { ChannelChoices } from "./channel-choice";
 import { VideoLinkPicker } from "@/features/youtube/video-link-picker";
 import { postPlan, ScheduledPanel, useScheduled } from "@/features/schedule/scheduled-list";
-import { QueuePage } from "@/features/schedule/queue-page";
-import type { SchedulePlan } from "@/features/schedule/schedule-dialog";
-import { SeriesPage } from "@/features/schedule/series-page";
+import { GroupScheduleDialog, type GroupSchedulePlan, type SchedulePlan } from "@/features/schedule/schedule-dialog";
+import { GroupsOverview, SortableGroupPosts } from "@/features/schedule/post-groups";
 import type { ScheduledView } from "@/lib/schedule/labels";
-import { PageHeader, SplitPane, SplitPaneNav } from "@/components/page-shell";
+import type { GroupView } from "@/lib/schedule/groups-server";
+import { GROUP_STATE_LABEL } from "@/lib/schedule/groups";
+import { PageHeader, SplitPane, SplitPaneNav, splitPanePillWidth, type SplitPaneNavGroup, type SplitPaneNavItem } from "@/components/page-shell";
+import { useListPrefs, ViewToggle } from "@/components/list-filter-bar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
+import { notice } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
 import type { LinkedInView } from "@/lib/linkedin/server";
 import type { MetaView, PostView } from "@/lib/meta/server";
 import { FORMAT_LABEL, PURPOSE_LABEL, type AssignmentView } from "@/lib/content-assignments/model";
-import { AutoPublishSettings } from "./auto-publish-settings";
 import {
   BODY_MAX, CAPTION_STORE_MAX, captionLimit, deleteManyMessage, deleteManyQuestion, facebookCaption, HEADING_MAX, INSTAGRAM_TEXT_MAX, instagramCaption, GRID_CROP, IMAGE_WIDTH, LINKEDIN_COMMENTARY_MAX, linkedInCommentary, postProblem, VERSION_TOKEN,
 } from "@/lib/meta/text";
@@ -47,10 +51,17 @@ import { currentAppVersion } from "@/lib/release-notes";
  * a template, the post's text, the channels, and a preview of exactly how it will look on each. Testpublicering tries the
  * whole way without anything becoming public. Each channel needs the company's switch under Kopplingar; the server refuses
  * otherwise.
+ *
+ * Grupper (2026-12-01): a group of posts is a row in the same list that folds out to its posts (in order by dragging). Ticking
+ * posts and pressing Schemalägg asks first for the group's name (or an existing group) and spreads them by the group's rhythm; Slå
+ * ihop and Dela upp work on the ticked posts. The groups stand first in Schemalagt, each with its own Inställningar. Ny serie, I tur
+ * och ordning, the header's rhythm button and the panel for API assignments are gone (the setting is on each key under Kopplingar → API och
+ * MCP). Opening a post keeps the page where it is, unsaved changes ask Kasta ändringarna? before another post opens, and Spara says Sparat.
  */
 export const POSTS_VIEW = "/?view=company_posts";
 const postHref = (id: string) => `${POSTS_VIEW}&post=${encodeURIComponent(id)}`;
 const CONNECTIONS = "/?view=advanced&section=web";
+const GROUP_SORTS = ["name"] as const;
 
 const STATUS: Record<string, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
   draft: { label: "Utkast", tone: "neutral" }, publishing: { label: "Publiceras", tone: "info" }, published: { label: "Publicerat", tone: "success" },
@@ -88,8 +99,15 @@ export function linkedInBlock(linkedin: LinkedInView | null): string | null {
 const draftBlock = (draft: Pick<Draft, "toFacebook" | "toInstagram" | "toLinkedIn">, meta: string | null, linkedin: string | null) =>
   ((draft.toFacebook || draft.toInstagram) && meta) || (draft.toLinkedIn && linkedin) || null;
 
-export function PostsPage({ post: chosen, series, queue }: { post: string | null; /** Innehållsserie (2026-11-11): "new" or a series' id. */ series?: string | null; /** Schemalägg i tur och ordning (2026-11-12). */ queue?: string | null }) {
+/** The open group dialog: the posts it schedules, the group chosen from the start, and whether the group is fixed (a group's own card). */
+type GroupDialog = { postIds: string[]; groupId: string | null; fixed: boolean };
+
+export function PostsPage({ post: chosen, personId = "" }: { post: string | null; /** For the remembered Rader | Kort of the groups. */ personId?: string }) {
   const router = useRouter();
+  const params = useSearchParams();
+  // Ny serie and I tur och ordning are gone (2026-12-01): their old addresses lead to the post list.
+  const legacy = Boolean(params?.get("series") || params?.get("queue"));
+  useEffect(() => { if (legacy) router.replace(POSTS_VIEW, { scroll: false }); }, [legacy, router]);
   const [posts, setPosts] = useState<PostView[] | null>(null);
   const [connection, setConnection] = useState<MetaView | null>(null);
   const [linkedin, setLinkedin] = useState<LinkedInView | null>(null);
@@ -107,58 +125,152 @@ export function PostsPage({ post: chosen, series, queue }: { post: string | null
     } catch (cause) { setError((cause as Error).message); }
   }, []);
   useLoadEffect(load);
+  // Schemalagt (2026-11-11): the company's scheduled posts and pages, above the list; the groups come with it (2026-12-01).
+  const scheduled = useScheduled();
+  const groups = useMemo(() => scheduled.groups ?? [], [scheduled.groups]);
+  const groupOf = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
+  const reloadAll = useCallback(async () => { await Promise.all([load(), scheduled.reload()]); }, [load, scheduled]);
+  const prefs = useListPrefs("post-groups", personId, { sorts: GROUP_SORTS });
   const [creating, setCreating] = useState(false);
   const metaBlock = publishBlock(connection);
   const liBlock = linkedInBlock(linkedin);
-  const create = async () => {
+  const [confirm, confirmElement] = useConfirm();
+  // Kasta ändringarna? (2026-12-01): the open post tells whether it has unsaved changes.
+  const dirtyRef = useRef(false);
+  const trackDirty = useCallback((dirty: boolean) => { dirtyRef.current = dirty; }, []);
+  const mayLeave = async () => !dirtyRef.current || (await confirm(DISCARD_QUESTION)) === true;
+  const create = async (group?: GroupView) => {
+    if (!(await mayLeave())) return;
     setCreating(true);
     try {
       // A new post goes where publishing works: Facebook (and Instagram when the page has it) unless only LinkedIn is ready, and LinkedIn when it is.
+      // In a group (2026-12-01) it starts with the group's settings instead.
       const channels = { toFacebook: !metaBlock || Boolean(liBlock), toInstagram: Boolean(connection?.instagram) && (!metaBlock || Boolean(liBlock)), toLinkedIn: !liBlock };
-      const result = await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "create", ...channels }) });
+      const result = await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify(group ? { action: "create", groupId: group.id } : { action: "create", ...channels }) });
+      dirtyRef.current = false;
       setPosts((current) => [result.post, ...(current ?? [])]);
-      router.push(postHref(result.post.id));
+      if (group) { setFolded((current) => ({ ...current, [group.id]: true })); void scheduled.reload(); }
+      router.push(postHref(result.post.id), { scroll: false });
     } catch (cause) { setError((cause as Error).message); } finally { setCreating(false); }
   };
   const open = posts?.find((item) => item.id === chosen) ?? null;
   // Innehållsuppdrag (2026-11-25): a change's answer has no assignment; the one read with the list stays on the post.
   const replace = useCallback((next: PostView) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? { ...next, assignment: next.assignment ?? item.assignment } : item))), []);
-  const remove = (id: string) => { setPosts((current) => (current ?? []).filter((item) => item.id !== id)); setSelected((current) => current.filter((one) => one !== id)); router.push(POSTS_VIEW); void scheduled.reload(); };
-  // Schemalagt (2026-11-11): the company's scheduled posts and pages, above the list.
-  const scheduled = useScheduled();
+  const remove = (id: string) => { dirtyRef.current = false; setPosts((current) => (current ?? []).filter((item) => item.id !== id)); setSelected((current) => current.filter((one) => one !== id)); router.push(POSTS_VIEW, { scroll: false }); void scheduled.reload(); };
   // Ta bort markerade (2026-11-28): a box per row and Markera alla in the list; the server skips what is published.
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<{ text: string; error: boolean } | null>(null);
-  const [confirm, confirmElement] = useConfirm();
+  const marked = selected.filter((one) => posts?.some((item) => item.id === one));
+  const markedPosts = (posts ?? []).filter((item) => marked.includes(item.id));
+  const markedGroups = [...new Set(markedPosts.flatMap((item) => (item.groupId ? [item.groupId] : [])))];
+  const markedLoose = markedPosts.filter((item) => !item.groupId).length;
   const removeMarked = async () => {
-    const ids = selected.filter((one) => posts?.some((item) => item.id === one));
-    if (!ids.length) return;
-    if (!(await confirm({ title: deleteManyQuestion(ids.length), message: "Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    if (!marked.length) return;
+    if (!(await confirm({ title: deleteManyQuestion(marked.length), message: "Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
     setBulkBusy(true); setBulkMessage(null);
     try {
-      const result = await api<{ removed: number; skipped: number }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "delete-many", ids }) });
+      const result = await api<{ removed: number; skipped: number }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "delete-many", ids: marked }) });
       setBulkMessage(deleteManyMessage(result.removed, result.skipped));
       setSelected([]);
-      await load();
-      void scheduled.reload();
-      if (chosen && ids.includes(chosen) && result.removed) router.push(POSTS_VIEW);
+      await reloadAll();
+      if (chosen && marked.includes(chosen) && result.removed) router.push(POSTS_VIEW, { scroll: false });
     } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
   };
+  // Grupper (2026-12-01): Dela upp and Slå ihop on the ticked posts.
+  const groupAction = async (action: "group-split" | "group-merge", question: { title: string; message: string; confirmLabel: string }, done: (answer: Record<string, number>) => string) => {
+    if (!(await confirm({ ...question, cancelLabel: "Avbryt" }))) return;
+    setBulkBusy(true); setBulkMessage(null);
+    try {
+      const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify({ action, postIds: marked }) });
+      setSelected([]);
+      await reloadAll();
+      notice(done(answer));
+    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
+  };
+  const split = () => groupAction("group-split", { title: "Dela upp?", message: "De markerade inläggen tas ur sina grupper. En grupp där alla inlägg är markerade tas bort. Inläggen och deras tider finns kvar.", confirmLabel: "Dela upp" },
+    (answer) => [answer.dissolved ? `${answer.dissolved} ${answer.dissolved === 1 ? "grupp delades upp" : "grupper delades upp"}.` : "", answer.out ? `${answer.out} inlägg togs ur sin grupp.` : ""].filter(Boolean).join(" ") || "Klart.");
+  const merge = () => groupAction("group-merge", { title: "Slå ihop till en grupp?", message: "Grupperna och de markerade inläggen utanför blir en grupp, i den ordning de är planerade. Tiderna ändras inte.", confirmLabel: "Slå ihop" },
+    (answer) => `Grupperna är ihopslagna (${answer.count ?? 0} inlägg).`);
+  // Schemalägg with ticked posts, or a group's own Schemalägg: the group dialog.
+  const [groupDialog, setGroupDialog] = useState<GroupDialog | null>(null);
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const scheduleMarked = () => {
+    const ids = markedPosts.filter((item) => item.status !== "published" && item.status !== "publishing").map((item) => item.id);
+    if (!ids.length) { setBulkMessage({ text: "De markerade inläggen är redan publicerade.", error: true }); return; }
+    setGroupError(null);
+    setGroupDialog({ postIds: ids, groupId: markedGroups.length === 1 && !markedLoose ? markedGroups[0] : null, fixed: false });
+  };
+  const scheduleGroup = (group: GroupView) => {
+    const ids = group.postIds.filter((id) => { const item = posts?.find((one) => one.id === id); return item && item.status !== "published" && item.status !== "publishing"; });
+    setGroupError(null);
+    setGroupDialog({ postIds: ids, groupId: group.id, fixed: true });
+  };
+  const confirmGroup = async (plan: GroupSchedulePlan) => {
+    setGroupBusy(true); setGroupError(null);
+    try {
+      const answer = await api<{ groupId: string; scheduled: number; skipped: string[] }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "group-schedule", ...plan, confirm: true }) });
+      setGroupDialog(null); setSelected([]);
+      await reloadAll();
+      setFolded((current) => ({ ...current, [answer.groupId]: true }));
+      if (answer.skipped.length) setBulkMessage({ text: `${answer.scheduled} inlägg schemalades. Inte: ${answer.skipped.join(" ")}`, error: true });
+      else notice(`${answer.scheduled} ${answer.scheduled === 1 ? "inlägg är schemalagt" : "inlägg är schemalagda"}.`);
+    } catch (cause) { setGroupError((cause as Error).message); } finally { setGroupBusy(false); }
+  };
+  // Dra och släpp (2026-12-01): the group's new order; its planned times follow it.
+  const [ordering, setOrdering] = useState(false);
+  const reorder = async (group: GroupView, order: string[]) => {
+    setOrdering(true); setBulkMessage(null);
+    try {
+      const answer = await api<{ moved: number }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "group-reorder", groupId: group.id, postIds: order }) });
+      await scheduled.reload();
+      notice(answer.moved ? `Ordningen är sparad. ${answer.moved} inlägg fick nya tider.` : "Ordningen är sparad.");
+    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); await scheduled.reload(); } finally { setOrdering(false); }
+  };
+  // Which groups are folded out: the open post's group unless the person closed it.
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const isOpen = (group: GroupView) => folded[group.id] ?? (open?.groupId === group.id);
 
   const newButton = <Button type="button" onClick={() => void create()} disabled={creating || !posts} data-testid="post-new"><Plus />Nytt inlägg</Button>;
-  const seriesButton = <Button type="button" variant="outline" asChild><Link href={`${POSTS_VIEW}&series=new`} data-testid="post-series-new"><CalendarRange />Ny serie</Link></Button>;
-  const queueButton = <Button type="button" variant="outline" asChild><Link href={`${POSTS_VIEW}&queue=new`} data-testid="post-queue-new"><ListOrdered />I tur och ordning</Link></Button>;
-  if (queue) return <QueuePage onChanged={async () => { await load(); await scheduled.reload(); }} />;
-  if (series) return <SeriesPage id={series} connection={connection} linkedin={linkedin} logos={logos} onChanged={async () => { await load(); await scheduled.reload(); }} />;
-  // Sidans huvudåtgärder (2026-11-15): Ny serie, I tur och ordning och Nytt inlägg står alltid uppe till höger, också
-  // medan ett inlägg är öppet; det öppna inläggets egna knappar (Ta bort, Spara, Schemalägg, Publicera) står i dess rad.
-  const mainActions = <>{seriesButton}{queueButton}{newButton}</>;
-  if (error && !posts) return <div className="space-y-4"><PageHeader title="Webb och inlägg" actions={mainActions} /><p className="notice text-destructive" role="alert">{error}</p></div>;
+  // Sidans huvudåtgärd (2026-11-15, 2026-12-01): only Nytt inlägg stands up to the right, also while a post is open; the open
+  // post's own buttons (Ta bort, Spara, Schemalägg, Publicera) stand in its row.
+  if (error && !posts) return <div className="space-y-4"><PageHeader title="Webb och inlägg" actions={newButton} /><p className="notice text-destructive" role="alert">{error}</p></div>;
   // The page's notice: only when no channel can be used (LinkedIn's reason once LinkedIn is connected, else Meta's).
   const block = metaBlock && liBlock ? (linkedin?.connected ? liBlock : metaBlock) : null;
+  const rowOf = (item: PostView): SplitPaneNavItem => ({
+    href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: item.video ? Film : Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id, selectId: item.id,
+    status: { label: STATUS[item.status]?.label ?? item.status, tone: STATUS[item.status]?.tone ?? "neutral", detail: [SOURCE[item.source], formatSwedish(item.publishedAt ?? item.createdAt, { dateStyle: "medium" })].filter(Boolean).join(" · ") },
+  });
+  // The list: each group where its newest post would stand, folding out to its posts in the group's order; the loose posts as before.
+  const byId = new Map((posts ?? []).map((item) => [item.id, item]));
+  const pillWidth = splitPanePillWidth([...(posts ?? []).map(rowOf), ...groups.map((group) => ({ status: { label: GROUP_STATE_LABEL[group.state].label, tone: GROUP_STATE_LABEL[group.state].tone } }))]);
+  const listItems: (SplitPaneNavItem | SplitPaneNavGroup)[] = [];
+  const shownGroups = new Set<string>();
+  for (const item of posts ?? []) {
+    const group = item.groupId ? groupOf.get(item.groupId) : null;
+    if (!group) { listItems.push(rowOf(item)); continue; }
+    if (shownGroups.has(group.id)) continue;
+    shownGroups.add(group.id);
+    const children = group.postIds.flatMap((id) => { const child = byId.get(id); return child ? [rowOf(child)] : []; });
+    const state = GROUP_STATE_LABEL[group.state];
+    listItems.push({ group: true, key: group.id, title: group.name, icon: Layers, testId: `post-group-${group.id}`, open: isOpen(group), selectIds: children.flatMap((child) => (child.selectId ? [child.selectId] : [])),
+      onToggle: () => setFolded((current) => ({ ...current, [group.id]: !isOpen(group) })),
+      status: { label: state.label, tone: state.tone, detail: `${group.count} inlägg${group.next ? ` · nästa ${formatSwedish(group.next, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}` },
+      children: <SortableGroupPosts groupId={group.id} items={children} keepScroll pillWidth={pillWidth} disabled={ordering}
+        selection={{ selected, onChange: setSelected }} onMove={(order) => void reorder(group, order)} onNewPost={group.count < 60 ? () => void create(group) : undefined} /> });
+  }
+  const host = campaignHosts.find((one) => !one.startsWith("app.") && !one.startsWith("www.")) ?? campaignHosts[0] ?? null;
+  const dialogPosts = groupDialog ? groupDialog.postIds.flatMap((id) => { const item = byId.get(id); return item ? [{ id, title: item.heading.trim() || "Utan rubrik" }] : []; }) : [];
+  const openGroup = open?.groupId ? groupOf.get(open.groupId) ?? null : null;
+  const selectionActions = <>
+    <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={scheduleMarked} data-testid="posts-schedule-marked"><CalendarClock />Schemalägg ({marked.length})</Button>
+    {markedGroups.length > 1 || (markedGroups.length === 1 && markedLoose) ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void merge()} data-testid="posts-merge-marked"><Group />Slå ihop</Button> : null}
+    {markedGroups.length ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void split()} data-testid="posts-split-marked"><Ungroup />Dela upp</Button> : null}
+    <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void removeMarked()} data-testid="posts-delete-marked"><Trash2 />Ta bort markerade ({marked.length})</Button>
+  </>;
   return <div className="space-y-4" data-testid="posts-page">
-    <PageHeader title="Webb och inlägg" description="Inlägg till Facebook, Instagram och LinkedIn. Inget publiceras förrän du trycker Publicera eller Schemalägg." actions={mainActions} />
+    <PageHeader title="Webb och inlägg" description="Inlägg till Facebook, Instagram och LinkedIn. Inget publiceras förrän du trycker Publicera eller Schemalägg." actions={newButton} />
     {block && connection ? <div className="notice flex flex-wrap items-center gap-3" data-testid="posts-guard">
       <p className="min-w-0 flex-1">{block}</p>
       <Button type="button" variant="outline" size="sm" asChild><Link href={CONNECTIONS} data-testid="posts-open-connections"><Plug />Öppna Kopplingar</Link></Button>
@@ -167,21 +279,24 @@ export function PostsPage({ post: chosen, series, queue }: { post: string | null
       <p className="min-w-0 flex-1">{!metaBlock && connection?.status === "action" ? connection.statusMessage : `LinkedIn: ${linkedin?.statusMessage}`}</p>
       <Button type="button" variant="outline" size="sm" asChild><Link href={CONNECTIONS}><Plug />Öppna Kopplingar</Link></Button>
     </div> : null}
-    <ScheduledPanel items={scheduled.items} error={scheduled.error} rhythm={scheduled.rhythm} onRhythmChanged={scheduled.setRhythm} onChanged={async () => { await scheduled.reload(); await load(); }} />
-    <AutoPublishSettings />
+    <ScheduledPanel items={scheduled.items} error={scheduled.error} rhythm={scheduled.rhythm} onChanged={reloadAll} selectable groupNames={Object.fromEntries(groups.map((group) => [group.id, group.name]))}
+      actions={groups.length ? <ViewToggle value={prefs.view} onChange={prefs.setView} testId="post-groups-view" /> : undefined}>
+      <GroupsOverview groups={groups} view={prefs.view} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} campaignHost={host}
+        actions={{ onSchedule: scheduleGroup, onNewPost: (group) => void create(group), onChanged: reloadAll }} />
+    </ScheduledPanel>
     {confirmElement}
+    <GroupScheduleDialog open={Boolean(groupDialog)} title={groupDialog?.fixed ? "Schemalägg gruppen" : "Schemalägg inläggen"} posts={dialogPosts} groups={groups} defaultGroupId={groupDialog?.groupId ?? null} fixedGroup={groupDialog?.fixed}
+      rhythm={scheduled.rhythm} taken={postPlan(scheduled.items, scheduled.rhythm, groupDialog?.postIds ?? []).taken} busy={groupBusy} error={groupError}
+      onCancel={() => setGroupDialog(null)} onConfirm={(plan) => void confirmGroup(plan)} />
     {bulkMessage ? <p className={cn("notice", bulkMessage.error && "text-destructive")} role="status" data-testid="posts-bulk-message">{bulkMessage.text}</p> : null}
     {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton> :<SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length
-      ? <SplitPaneNav label="Inlägg" area="tools" selection={{ selected, onChange: setSelected,
-        actions: <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void removeMarked()} data-testid="posts-delete-marked"><Trash2 />Ta bort markerade ({selected.length})</Button> }}
-        items={posts.map((item) => ({
-        href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: item.video ? Film : Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id, selectId: item.id,
-        status: { label: STATUS[item.status]?.label ?? item.status, tone: STATUS[item.status]?.tone ?? "neutral", detail: [SOURCE[item.source], formatSwedish(item.publishedAt ?? item.createdAt, { dateStyle: "medium" })].filter(Boolean).join(" · ") },
-      }))} />
+      ? <SplitPaneNav label="Inlägg" area="tools" keepScroll selection={{ selected, onChange: setSelected, actions: selectionActions }} items={listItems} />
       : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>
       {open ? <PostEditor key={open.id} post={open} connection={connection} linkedin={linkedin} newsletter={newsletter} logos={logos} campaignHosts={campaignHosts} metaBlock={metaBlock} linkedInBlock={liBlock} onSaved={replace} onRemoved={remove}
         scheduled={scheduled.items?.find((item) => item.kind === "post" && item.targetId === open.id && ["scheduled", "needs_approval", "running"].includes(item.status)) ?? null}
-        plan={postPlan(scheduled.items, scheduled.rhythm, open.id)}
+        plan={postPlan(scheduled.items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}
+        onDirty={trackDirty}
+        markedCount={marked.length} onScheduleMarked={scheduleMarked}
         onScheduleChanged={async () => { await scheduled.reload(); }} />
         : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj ett inlägg i listan.</div>}
     </SplitPane>}
@@ -192,10 +307,17 @@ function Counter({ value, max }: { value: string; max: number }) {
   return <span className={cn("text-xs tabular-nums", value.length > max ? "text-destructive" : "text-muted-foreground")}>{value.length}/{max}</span>;
 }
 
-function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, scheduled, plan, onScheduleChanged }: {
+function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, scheduled, plan, group, onDirty, markedCount, onScheduleMarked, onScheduleChanged }: {
   post: PostView; connection: MetaView | null; linkedin: LinkedInView | null; newsletter: PostNewsletterInfo; logos: LogoAvailability | null; campaignHosts: string[]; metaBlock: string | null; linkedInBlock: string | null;
   onSaved: (post: PostView) => void; onRemoved: (id: string) => void;
-  scheduled: ScheduledView | null; plan: SchedulePlan; onScheduleChanged: () => Promise<void>;
+  scheduled: ScheduledView | null; plan: SchedulePlan;
+  /** Grupper (2026-12-01): the post's group, or null. */
+  group: GroupView | null;
+  /** Kasta ändringarna? (2026-12-01): told whenever the post gets or loses unsaved changes. */
+  onDirty: (dirty: boolean) => void;
+  /** Ticked posts in the list: Schemalägg then schedules them as a group (the page's group dialog). */
+  markedCount: number; onScheduleMarked: () => void;
+  onScheduleChanged: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(post));
   const [saved, setSaved] = useState<Draft>(() => draftOf(post));
@@ -210,6 +332,10 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   const showProgress = Boolean(progress && (running || startedHere || (progress.finishedAt && openedAt - Date.parse(progress.finishedAt) < RECENT_RUN_MS)));
   const locked = post.status === "published" || post.status === "publishing" || running;
   const dirty = !same(draft, saved);
+  // Kasta ändringarna? (2026-12-01): another post, a link or Nytt inlägg asks first while something is unsaved.
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  useUnsavedGuard(dirty && !locked, confirm);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   // Film i inlägg (0.93.0): the film's own checks per channel are part of the reason Publicera is greyed.
   const film = post.video;
@@ -240,7 +366,7 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
     return () => { stopped = true; window.clearInterval(timer); window.removeEventListener("beforeunload", warn); };
   }, [running, post.id]);
 
-  const save = async (): Promise<PostView | null> => {
+  const save = async (options: { announce?: boolean } = {}): Promise<PostView | null> => {
     setBusy(true); setMessage(null);
     try {
       const answer = await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "update", id: post.id, ...draft, link: draft.link?.trim() || null,
@@ -248,6 +374,8 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
         ...(newsletter ? {} : { toNewsletter: undefined, newsletterMail: undefined }) }) });
       onSaved(answer.post); setSaved(draftOf(answer.post)); setDraft(draftOf(answer.post));
       if (scheduled) void onScheduleChanged();
+      // Spara says Sparat (2026-12-01; the short message of beslut 12).
+      if (options.announce) notice(scheduled ? "Sparat. Ändringen behöver godkännas under Schemalagt." : "Sparat");
       return answer.post;
     } catch (cause) { setMessage({ text: (cause as Error).message, error: true }); return null; } finally { setBusy(false); }
   };
@@ -301,14 +429,17 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
       {running ? <Button type="button" variant="outline" disabled={progress?.cancelRequested} onClick={() => void cancelRun()} data-testid="post-cancel"><Ban />{progress?.cancelRequested ? "Avbryter…" : "Avbryt"}</Button> : <>
         <Button type="button" variant="ghost" className="text-destructive" disabled={busy || post.status === "publishing"} onClick={() => void remove()} data-testid="post-delete"><Trash2 />Ta bort</Button>
         <Button type="button" variant="outline" {...disabledReasonProps({ reason: busy ? null : testReason, describedBy: "post-publish-reason", onClick: () => void publish("test") })} disabled={busy} data-testid="post-test"><ShieldCheck />Testpublicering</Button>
-        <Button type="button" variant="outline" disabled={busy || locked || !dirty} onClick={() => void save()} data-testid="post-save"><Save />Spara</Button>
-        <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={scheduled} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} />
+        <Button type="button" variant="outline" disabled={busy || locked || !dirty} onClick={() => void save({ announce: true })} data-testid="post-save"><Save />Spara</Button>
+        {/* Grupper (2026-12-01): with posts ticked in the list, Schemalägg asks for the group and schedules the ticked posts. */}
+        {markedCount ? <Button type="button" variant="outline" disabled={busy} onClick={() => void (async () => { if (!dirty || (await save())) onScheduleMarked(); })()} data-testid="post-schedule"><CalendarClock />Schemalägg ({markedCount})</Button>
+          : <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={scheduled} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} />}
         <Button type="button" {...disabledReasonProps({ reason: busy ? null : publishReason, describedBy: "post-publish-reason", onClick: () => void publish("live") })} disabled={busy} data-testid="post-publish"><Send />Publicera</Button>
       </>}
     </div>
     {running ? null : <DisabledReason id="post-publish-reason" reason={publishReason} className="text-right" />}
     {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid="post-message">{message.text}</p> : null}
     {showProgress && progress ? <PublishProgressPanel progress={progress} /> : null}
+    {group ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="post-group"><Layers className="size-3.5" aria-hidden="true" />I gruppen {group.name}. Gruppens inställningar gäller tills du ändrar dem här.</p> : null}
     {scheduled ? <p className="text-xs text-muted-foreground" data-testid="post-scheduled">{scheduled.status === "needs_approval" ? "Ändrat efter schemaläggningen – godkänn under Schemalagt" : "Schemalagt"} till {formatSwedish(scheduled.runAt, { dateStyle: "medium", timeStyle: "short" })}.</p> : null}
     {post.status !== "draft" && !showProgress ? <p className="text-xs text-muted-foreground" data-testid="post-state">
       {STATUS[post.status]?.label ?? post.status}{post.publishedAt ? ` ${formatSwedish(post.publishedAt, { dateStyle: "medium", timeStyle: "short" })}` : ""}{post.lastError ? `. ${post.lastError}` : "."}
@@ -362,14 +493,8 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
               <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.campaignLinks} aria-describedby="post-campaign-help" onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="post-campaign-links" />Märk länkarna per kanal</label>
               <p id="post-campaign-help" className="text-xs text-muted-foreground">Länkar till {host} får ?via=facebook, ?via=instagram eller ?via=linkedin. Då visar Beteendeanalys vilken kanal besöket kom från.</p>
             </div> : null}
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.toFacebook} onCheckedChange={(value) => set("toFacebook", value === true)} data-testid="post-to-facebook" />Facebook{connection?.page ? ` (${connection.page.name})` : ""}</label>
-              <label className={cn("flex min-h-11 cursor-pointer items-center gap-2 text-sm", !connection?.instagram && "text-muted-foreground")}><Checkbox checked={draft.toInstagram} disabled={!connection?.instagram && !draft.toInstagram} onCheckedChange={(value) => set("toInstagram", value === true)} data-testid="post-to-instagram" />Instagram{connection?.instagram?.username ? ` (@${connection.instagram.username})` : connection?.page ? " (inget konto kopplat)" : ""}</label>
-              {/* LinkedIn (2026-11-11): greyed with the reason until it is connected and publishing is on; a chosen box can always be unticked. */}
-              <label className={cn("flex min-h-11 items-center gap-2 text-sm", liBlock && !draft.toLinkedIn ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")} title={liBlock && !draft.toLinkedIn ? liBlock : undefined}>
-                <Checkbox checked={draft.toLinkedIn} disabled={Boolean(liBlock) && !draft.toLinkedIn} aria-describedby={liBlock ? "post-linkedin-reason" : undefined} onCheckedChange={(value) => set("toLinkedIn", value === true)} data-testid="post-to-linkedin" />
-                LinkedIn{linkedin?.author ? ` (${linkedin.author.name})` : ""}</label>
-            </div>
+            {/* Kanalerna (2026-11-11; 2026-12-01): a channel that cannot be used is greyed with its reason and Slå på under Kopplingar beside it. */}
+            <ChannelChoices value={draft} onChange={(key, on) => set(key, on)} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} prefix="post" />
             <div className="field-stack" data-testid="post-story">
               <label className={cn("flex min-h-11 items-center gap-2 text-sm", !storyChannels && !draft.toStory ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
                 <Checkbox checked={draft.toStory} disabled={!storyChannels && !draft.toStory} aria-describedby="post-story-help" onCheckedChange={(value) => set("toStory", value === true)} data-testid="post-to-story" />Även som story</label>
@@ -379,7 +504,6 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
             <PostNewsletterFields info={newsletter} post={{ heading: draft.heading, body: draft.body, caption: draft.caption, link: draft.link?.trim() || null }} postId={post.id} disabled={locked}
               checked={draft.toNewsletter} mail={draft.newsletterMail} onToggle={(value) => set("toNewsletter", value)} onMail={(value) => set("newsletterMail", value as Draft["newsletterMail"])}
               beforePreview={async () => !dirty || Boolean(await save())} />
-            {liBlock ? <p id="post-linkedin-reason" className="text-xs text-muted-foreground" data-testid="post-linkedin-reason">LinkedIn: {liBlock}</p> : null}
             {film && (draft.toFacebook || draft.toInstagram) && connection?.page && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-video-local">Facebook och Instagram hämtar filmen från Workflows adress, och den här servern nås inte från internet. Testa med bara LinkedIn här.</p>
               : draft.toInstagram && connection?.instagram && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa med bara Facebook här.</p> : null}
           </fieldset>

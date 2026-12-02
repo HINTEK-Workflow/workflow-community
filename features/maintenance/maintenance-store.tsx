@@ -23,7 +23,8 @@ import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { announce } from "@/lib/workflow/toast";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { partDepth, quantityText, storeLevelName, storeLocationProblem, subtreeIds } from "@/lib/maintenance/model";
-import { maintenanceGet, maintenancePost, type Store, type StoreItemRow, type StoreLocationRow } from "./maintenance-api";
+import { pauseRemovalStep } from "@/lib/maintenance/removal";
+import { maintenanceGet, maintenancePost, removalOf, type Store, type StoreItemRow, type StoreLocationRow } from "./maintenance-api";
 import { MaintenanceHeader, NEW_BUTTON_WIDTH } from "./maintenance-header";
 import { StoreArticlePane, StorePlacePane, STORE_TAB_ARTICLES, type StoreTab } from "./store-cards";
 import { AddItemDialog, LocationDialog } from "./store-dialogs";
@@ -88,11 +89,21 @@ export function StoreView() {
   const selectPlace = (id: string) => setQuery({ store: id === "all" ? null : id, article: null });
   const remove = async () => {
     if (!chosenRow) return;
-    if (!(await confirm({ title: `Ta bort ${chosenRow.label}?`, message: "En plats som har saldo, logg eller platser under sig kan inte tas bort. Pausa den i stället.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    // Ta bort säger det före (2026-12-01): places under it or a balance give the reason at once; a log offers Pausa in the question.
     try {
-      await maintenancePost({ action: "delete_location", id: chosenRow.id });
-      announce("Förrådsplatsen togs bort.");
-      setQuery({ store: chosenRow.parentId, article: null });
+      const row = chosenRow;
+      const step = pauseRemovalStep({ name: row.label, isActive: row.isActive }, await removalOf("location", row.id), "Förrådsplatsen tas bort. Det går inte att ångra.");
+      if (step.act === "blocked") { announce(step.reason, true); return; }
+      if (step.act === "keep") {
+        if (!(await confirm({ title: step.title, message: step.message, confirmLabel: step.confirmLabel, tone: "default" }))) return;
+        await maintenancePost({ action: "update_location", id: row.id, location: { name: row.label, kind: row.kind, isActive: false, parentId: row.parentId } });
+        announce(`${row.label} är pausad.`);
+      } else {
+        if (!(await confirm({ title: step.title, message: step.message, confirmLabel: "Ta bort", tone: "danger" }))) return;
+        await maintenancePost({ action: "delete_location", id: row.id });
+        announce("Förrådsplatsen togs bort.");
+        setQuery({ store: row.parentId, article: null });
+      }
       await reload();
     } catch (cause) { announce((cause as Error).message, true); }
   };

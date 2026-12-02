@@ -5,7 +5,8 @@ import { RISK_FORM_ID } from "../workflow/builtin-originals";
  * routes), Local, the demo and the screen, so every place answers the same way. No database code here.
  *
  * - A programme role has a level 1–3; a person's level is the highest level among the person's roles.
- * - Every task type has a risk class 1–3 that the company's admin sets (Workflow only proposes).
+ * - Every task type has a risk class 1–3, or Ingen nivå (0: anyone may do it), that the company's admin sets (Workflow only
+ *   proposes; 2026-12-01: Workflow proposes Ingen nivå for everything that is not electrical work).
  * - A person may not be assigned, start, fill in, complete or sign a task whose risk class is above the person's level.
  * - Supervision: a person who works under supervision may do a task one class above their level when the task's
  *   responsible person is a supervisor whose own level reaches the task's class.
@@ -15,10 +16,18 @@ import { RISK_FORM_ID } from "../workflow/builtin-originals";
 
 export const LEVELS = [1, 2, 3] as const;
 export type Level = (typeof LEVELS)[number];
-export type RiskClass = Level;
+/** "Ingen nivå" (2026-12-01): the task type requires no level, so anyone may be assigned, start, fill in, complete and sign it. */
+export const NO_LEVEL = 0 as const;
+export type RiskClass = typeof NO_LEVEL | Level;
 export const toLevel = (value: unknown, fallback: Level = 1): Level => value === 1 || value === 2 || value === 3 ? value : fallback;
-export const RISK_CLASSES = LEVELS;
-export const isRiskClass = (value: unknown): value is RiskClass => value === 1 || value === 2 || value === 3;
+export const RISK_CLASSES = [NO_LEVEL, ...LEVELS] as const;
+export const isRiskClass = (value: unknown): value is RiskClass => value === 0 || value === 1 || value === 2 || value === 3;
+/** A class that requires a level (1–3); Ingen nivå and no class at all require nothing, so nothing about a level is shown. */
+export const requiresLevel = (risk: { value: number } | null | undefined): boolean => Boolean(risk && risk.value >= 1);
+/** A class in short words: "nivå 2", or "ingen nivå". */
+export const riskClassWords = (value: number) => value >= 1 ? `nivå ${value}` : "ingen nivå";
+/** The empty choice in the pickers: Workflow's proposal. */
+export const riskProposalText = (proposal: number) => `Förslag från Workflow: ${riskClassWords(proposal)}`;
 
 /** What a level and a risk class mean, in short words for the pickers (no standard is quoted). */
 export const LEVEL_TEXTS: Record<Level, string> = {
@@ -27,6 +36,7 @@ export const LEVEL_TEXTS: Record<Level, string> = {
   3: "Nivå 3 – uppgifter med högre risk och kontroller",
 };
 export const RISK_CLASS_TEXTS: Record<RiskClass, string> = {
+  0: "Ingen nivå – alla får göra uppgiften",
   1: "Nivå 1 – enklare uppgifter",
   2: "Nivå 2 – självständigt arbete",
   3: "Nivå 3 – krävande uppgifter och kontroller",
@@ -51,16 +61,18 @@ export const isRiskClassKey = (key: string) => KEY_PATTERN.test(key);
  * Workflow's proposal per category of form and for the work order. It is only a proposal: it applies until the company's
  * admin sets a class of their own, and every place that shows it says so. Nothing here is a limit from a standard.
  */
-const PROPOSAL_BY_CATEGORY: Record<string, RiskClass> = { ELECTRICAL: 2, POWER: 3, INDUSTRY: 2, ROUNDS: 1, PROPERTY: 1, SAFETY: 1, OTHER: 1 };
+const PROPOSAL_BY_CATEGORY: Record<string, RiskClass> = { ELECTRICAL: 2, POWER: 3, INDUSTRY: 2, ROUNDS: 0, PROPERTY: 0, SAFETY: 0, OTHER: 0 };
 /** Workflow's own forms by id, so a place that does not know a form's category (Local, a protocol of a form since deleted) proposes the same. */
 const PROPOSAL_BY_FORM: Record<string, RiskClass> = {
   "hintek-kontroll-fore-idrifttagning": 2, "hintek-planering-kravbestamning": 2, [RISK_FORM_ID]: 2, "hintek-fortlopande-kontroll": 2, "hintek-termografering": 2,
   "hintek-isolationsmatning-ebr": 3, "hintek-foljelinematning-ebr": 3,
-  "hintek-driftrond-vattenkraft": 1, "hintek-reservkraft": 1, "hintek-pumpstation": 1, "hintek-truck-daglig": 1, "hintek-skyddsrond": 1,
-  "hintek-brandskydd": 1, "hintek-lyft-fallskydd": 1, "hintek-ventilation": 1, "hintek-trycksatta": 2, "hintek-hiss": 1,
+  // Not electrical work: no level (2026-12-01).
+  "hintek-driftrond-vattenkraft": 0, "hintek-reservkraft": 0, "hintek-pumpstation": 0, "hintek-truck-daglig": 0, "hintek-skyddsrond": 0,
+  "hintek-brandskydd": 0, "hintek-lyft-fallskydd": 0, "hintek-ventilation": 0, "hintek-trycksatta": 0, "hintek-hiss": 0,
 };
 export function proposedRiskClass(subject: RiskSubject): RiskClass {
-  if (subject.kind === "WORK_ORDER") return 1;
+  // The work order itself is not electrical work; the protocols in it carry their own class (2026-12-01).
+  if (subject.kind === "WORK_ORDER") return NO_LEVEL;
   const formId = subject.kind === "RISK_ASSESSMENT" ? RISK_FORM_ID : subject.formId ?? "";
   return PROPOSAL_BY_FORM[formId] ?? PROPOSAL_BY_CATEGORY[subject.category ?? ""] ?? 1;
 }
@@ -157,7 +169,7 @@ export function checkLevel(input: {
   responsible?: { id: string; name?: string } | null;
 }): LevelDecision {
   const { directory, subject, person } = input;
-  if (!directory.enforced || !subject) return { allowed: true, via: "free" };
+  if (!directory.enforced || !subject || !requiresLevel(subject)) return { allowed: true, via: "free" };
   const level = levelOf(directory, person.id);
   if (level.level >= subject.value) return { allowed: true, via: "level" };
   const supervisor = input.responsible && input.responsible.id !== person.id ? levelOf(directory, input.responsible.id) : null;

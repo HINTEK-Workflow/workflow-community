@@ -49,7 +49,9 @@ export function useUnsavedGuard(active: boolean, ask: Ask, flush?: () => Promise
         event.preventDefault();
         event.stopPropagation();
         const href = anchor.href;
-        void mayLeave().then((ok) => { if (ok) router.push(href.slice(location.origin.length)); });
+        // A list row that keeps the page where it is (data-keep-scroll, Inlägg 2026-12-01) keeps it also after the question.
+        const keepScroll = anchor.hasAttribute("data-keep-scroll");
+        void mayLeave().then((ok) => { if (ok) router.push(href.slice(location.origin.length), keepScroll ? { scroll: false } : undefined); });
       }
     };
     if (!canFlush) window.addEventListener("beforeunload", handler);

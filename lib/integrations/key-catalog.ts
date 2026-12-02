@@ -33,8 +33,9 @@ export const KEY_SCOPES = {
     { key: "posts:write", label: "Skapa utkast till inlägg" },
     // Innehållsuppdrag (2026-11-25): Workflow AI writes the draft and spends the company's credits, so a scope of its own.
     { key: "posts:assign", label: "Ge innehållsuppdrag (Workflow AI skriver utkast, kostar krediter)" },
-    // Publicera uppdrag via API utan godkännande (2026-11-25): only with this scope AND the company's own rule under Inlägg naming the key.
-    { key: "posts:autopublish", label: "Uppdrag får godkännas automatiskt (om regeln under Inlägg tillåter)" },
+    // Publicera uppdrag via API utan godkännande (2026-11-25): only with this scope AND the key's own setting (Får publicera inlägg utan
+    // godkännande, on the key under API och MCP since 2026-12-01, which gives and takes this scope).
+    { key: "posts:autopublish", label: "Får publicera inlägg utan godkännande (kanaler och tak ställs in på nyckeln)" },
     { key: "releases:read", label: "Läsa versionsnyheter" },
     { key: "films:read", label: "Läsa filmerna på filmsidan" },
     { key: "analytics:read", label: "Läsa besöksstatistik (installationens eget företag)" },
@@ -72,9 +73,15 @@ export const EXTERNAL_PROVIDERS = [
   { key: "payroll-sftp", label: "Lönesystem – SFTP", offered: false, connection: "payroll", use: "Används inte. Lönefilerna hämtas och lämnas för hand. Ta bort den när den inte behövs." },
   { key: "payroll-api", label: "Lönesystem – API", offered: false, connection: "payroll", use: "Används inte. Lönefilerna hämtas och lämnas för hand. Ta bort den när den inte behövs." },
   { key: "other", label: "Annan tjänst", offered: false, connection: null, use: "Används inte – ta bort när den inte behövs." },
+  // SMS (2026-12-01): the company's own SMS provider key, added, replaced and removed on its card under Inställningar → Notiser
+  // (lib/sms/server.ts), not in the list here – so it is never one of Övriga nycklar.
+  { key: "sms:46elks", label: "SMS – 46elks", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
+  { key: "sms:generic", label: "SMS – Generic Mobile", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
+  { key: "sms:gatewayapi", label: "SMS – GatewayAPI", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
+  { key: "sms:prosms", label: "SMS – proSMS", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
 ] as const satisfies readonly { key: string; label: string; offered: boolean; connection: KeyConnection | null; use: string }[];
-/** The areas of Kopplingar that hold a pasted key. */
-export type KeyConnection = "accounting" | "payroll" | "ai";
+/** The areas of Kopplingar that hold a pasted key (and the cards elsewhere: AI under Arbetssätt, SMS under Notiser). */
+export type KeyConnection = "accounting" | "payroll" | "ai" | "sms";
 /** The providers a new external key may be added for (the API refuses the others). */
 export const OFFERED_EXTERNAL_PROVIDERS = EXTERNAL_PROVIDERS.filter((item) => item.offered).map((item) => item.key);
 export type ExternalProvider = (typeof EXTERNAL_PROVIDERS)[number]["key"];

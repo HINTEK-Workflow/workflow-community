@@ -51,7 +51,10 @@ export function FormTypeCardContent({ form, corner, children, meta }: { form: Fo
   return <>
     <div className="flex items-start justify-between gap-3">
       <span className={cn("flex size-11 items-center justify-center rounded-xl", formColorClass(form.color))}><FormIcon icon={form.icon} className="size-5" /></span>
-      <span className="relative z-10 flex flex-wrap items-center justify-end gap-1.5">
+      {/* The marks stand in a column at the top right (2026-12-01: a long category wrapped onto a second row on some
+          cards and not on others): the level first, the category under it – the same place on every card, and two rows fit the
+          icon's height so the title does not move. */}
+      <span className="relative z-10 flex min-w-0 flex-col items-end gap-1">
         {form.risk ? <RiskClassMark value={form.risk.value} suggested={form.risk.suggested} onClick={form.onRiskClass} /> : null}
         {form.origin === "companyVersion" ? <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="form-origin">Er version</Badge> : null}
         {corner ?? (form.origin === "companyVersion" ? null : <Badge variant="outline">{formCategoryLabel(form.category)}</Badge>)}

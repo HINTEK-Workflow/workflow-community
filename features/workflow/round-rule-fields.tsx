@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { NativeMonthGrid } from "@/components/native";
 import { cn } from "@/lib/utils";
 import { monthStart } from "@/lib/workflow/month-grid";
-import { MONTH_WEEKS, ROUND_DURATION_CHOICES, ROUND_DURATION_MAX, ROUND_TIME_PATTERN, SCHEDULE_COUNT_MAX, SCHEDULE_PRESETS, addDays, applySchedulePreset, monthWeekOf, roundDayLine, roundDurationText,
-  ruleWeekdays, scheduleOccurrences, schedulePresetOf, scheduleRuleSentence, swedishOrdinal, upcomingOccurrences, weekdayOf, type FormScheduleRule, type MonthWeek, type SchedulePreset } from "@/lib/workflow/form-schedule";
+import { MONTH_WEEKS, ROUND_DURATION_CHOICES, ROUND_DURATION_MAX, ROUND_TIME_PATTERN, SCHEDULE_COUNT_MAX, SCHEDULE_PRESETS, addDays, applySchedulePreset, monthWeekOf, occurrenceLastDay, occurrenceOn, roundDayLine, roundDurationText,
+  ruleAnyDay, ruleWeekdays, scheduleOccurrences, schedulePresetOf, scheduleRuleSentence, swedishOrdinal, upcomingOccurrences, weekdayOf, type FormScheduleRule, type MonthWeek, type SchedulePreset } from "@/lib/workflow/form-schedule";
 import { Segmented } from "./work-list";
 
 const WEEKDAY_LETTERS = ["M", "T", "O", "T", "F", "L", "S"];
@@ -90,6 +90,8 @@ export function RoundRuleFields({ rule, onChange, today, holder = null }: {
   const onWeekday = rule.monthWeek !== undefined && rule.monthWeekday !== undefined;
   const showMonthMode = rule.frequency === "MONTHLY" && !(preset === "year");
   const showWeekdays = rule.frequency === "WEEKLY";
+  // Någon dag under veckan (2026-12-01, issue #12): the week's round is done some day before Sunday, not on a fixed weekday.
+  const anyDay = ruleAnyDay(rule);
   const noDetails = preset !== "custom" && !showWeekdays && !showMonthMode;
   const period = holder?.from && holder.to ? { from: holder.from, to: holder.to } : null;
   const outside = (day: string) => Boolean(period && (day < period.from || day > period.to));
@@ -99,9 +101,11 @@ export function RoundRuleFields({ rule, onChange, today, holder = null }: {
     const first = monthStart(anchor);
     // Six weeks from the month's first Monday: the grid always shows six rows (fixedWeeks).
     const days = scheduleOccurrences(rule, addDays(first, -7), addDays(first, 42), 60);
-    return Object.fromEntries(days.map((day) => [day, outside(day) ? 2 : 1]));
+    // Någon dag under veckan: every day of the occurrence's week is marked, from its first day to the Sunday.
+    const marked = days.flatMap((day) => { const out = [day]; for (let next = addDays(day, 1); next <= occurrenceLastDay(rule, day); next = addDays(next, 1)) out.push(next); return out.map((item) => [item, day] as const); });
+    return Object.fromEntries(marked.map(([item, day]) => [item, outside(day) ? 2 : 1]));
   }, [rule, anchor]); // eslint-disable-line react-hooks/exhaustive-deps -- `outside` follows the holder's period, read on every render
-  const selectedIsOccurrence = Boolean(selected && scheduleOccurrences(rule, selected, selected, 1).length);
+  const selectedIsOccurrence = Boolean(selected && occurrenceOn(rule, selected));
 
   return <div className="grid gap-4" data-testid="round-rule">
     {/* Room for three lines on a phone and two on a wider screen, so a longer sentence never pushes the rows below. */}
@@ -113,9 +117,13 @@ export function RoundRuleFields({ rule, onChange, today, holder = null }: {
         <Input className="w-20" type="number" min={1} max={366} value={rule.interval} aria-label={`Var … ${unit}`} data-testid="round-interval"
           onChange={(event) => change({ interval: Math.max(1, Math.min(366, Number(event.target.value) || 1)) })} />
         <select className="form-select w-32" aria-label="Enhet" value={rule.frequency} data-testid="round-unit"
-          onChange={(event) => { const frequency = event.target.value as FormScheduleRule["frequency"]; change({ frequency, weekdays: frequency === "WEEKLY" ? weekdays : [], monthWeek: undefined, monthWeekday: undefined }); }}>
+          onChange={(event) => { const frequency = event.target.value as FormScheduleRule["frequency"]; change({ frequency, weekdays: frequency === "WEEKLY" ? weekdays : [], monthWeek: undefined, monthWeekday: undefined, ...(frequency === "WEEKLY" ? {} : { anyDay: undefined }) }); }}>
           <option value="DAILY">Dagar</option><option value="WEEKLY">Veckor</option><option value="MONTHLY">Månader</option></select></span> : null}
-      {showWeekdays ? <div className="grid w-full max-w-[22rem] grid-cols-7 gap-1 sm:w-auto" role="group" aria-label="Veckodagar" data-testid="round-weekdays">{WEEKDAY_LETTERS.map((letter, index) => { const weekday = index + 1; const on = weekdays.includes(weekday);
+      {showWeekdays ? <Segmented label="Vilken dag i veckan" value={anyDay ? "any" : "fixed"} testId="round-week-kind"
+        options={[{ value: "fixed", label: "Valda dagar" }, { value: "any", label: "Någon dag under veckan" }]}
+        onChange={(kind) => change({ anyDay: kind === "any" ? true : undefined })} /> : null}
+      {showWeekdays && anyDay ? <span className={cn("flex items-center text-sm text-muted-foreground", ROW)} data-testid="round-any-day">Syns från måndag och ska vara gjord senast söndag.</span> : null}
+      {showWeekdays && !anyDay ? <div className="grid w-full max-w-[22rem] grid-cols-7 gap-1 sm:w-auto" role="group" aria-label="Veckodagar" data-testid="round-weekdays">{WEEKDAY_LETTERS.map((letter, index) => { const weekday = index + 1; const on = weekdays.includes(weekday);
         // A weekday pressed changes the days; the last one cannot be taken away (a weekly round is done on some day).
         return <Button key={weekday} type="button" className={cn("min-w-0 px-0 sm:min-w-11", chip)} variant={on ? "default" : "outline"} aria-pressed={on} aria-label={WEEKDAY_NAMES[index]} title={WEEKDAY_NAMES[index]}
           onClick={() => { const nextDays = on ? weekdays.filter((item) => item !== weekday) : [...weekdays, weekday].sort((a, b) => a - b); if (nextDays.length) change({ weekdays: nextDays }); }}>{letter}</Button>; })}</div> : null}

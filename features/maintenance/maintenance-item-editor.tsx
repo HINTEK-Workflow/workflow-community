@@ -6,6 +6,7 @@ import { Check, ClipboardList, ListChecks, PackageMinus, Plus, Undo2, Wrench } f
 import { PageBackButton, PageHeader, PageSkeleton, usePageHeading } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DialogActions, Field, Modal, Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { MaintenanceFields } from "@/features/workflow/maintenance-fields";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -78,9 +79,9 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
     <div className="grid gap-3" data-testid="maintenance-item-work">
       {item.instruction ? <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]" data-testid="maintenance-item-instruction">{item.instruction}</p> : null}
       {checklist.length ? <ul className="grid gap-1" data-testid="maintenance-item-checklist">{checklist.map((row, index) => <li key={index}>
-        <label className="touch-target flex min-h-11 items-start gap-3 rounded-md px-1 py-2 hover:bg-muted">
-          <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={ticked[index] ?? false} disabled={!item.canEdit || item.status !== "OPEN"} data-testid="maintenance-item-check"
-            onChange={(event) => setTicked((current) => current.map((done, at) => at === index ? event.target.checked : done))} />
+        <label className="flex min-h-11 items-start gap-3 rounded-md px-1 py-2 hover:bg-muted">
+          <Checkbox className="mt-0.5 size-5" checked={ticked[index] ?? false} disabled={!item.canEdit || item.status !== "OPEN"} data-testid="maintenance-item-check"
+            onCheckedChange={(value) => setTicked((current) => current.map((done, at) => at === index ? value === true : done))} />
           <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.text}
             {row.done && row.doneAt && ticked[index] ? <span className="block text-xs text-muted-foreground">{[row.doneByName, when(row.doneAt)].filter(Boolean).join(" · ")}</span> : null}</span>
         </label>

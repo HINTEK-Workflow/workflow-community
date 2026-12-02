@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { assignChoice, type AssignMember } from "@/lib/workflow/assign-work-order";
@@ -67,7 +68,7 @@ export function AssignWorkOrderDialog({ open, onOpenChange, members, currentId, 
       {canBookMore && others.length ? <div className="space-y-2">
         <p className="text-xs font-medium text-muted-foreground">Fler personer</p>
         <div className="divide-y rounded-lg border" data-testid="task-assign-more">{others.map((member) => <label key={member.id} className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm">
-          <input type="checkbox" className="size-5 shrink-0 accent-[var(--primary)]" checked={more.includes(member.id)} onChange={() => toggle(member.id)} />{member.name}</label>)}</div>
+          <Checkbox className="size-5" checked={more.includes(member.id)} onCheckedChange={() => toggle(member.id)} />{member.name}</label>)}</div>
         <p className="text-xs text-muted-foreground">Fler personer bokas i Planering, där du väljer tiden.</p>
       </div> : null}
       {error ? <p role="alert" className="text-sm text-destructive" data-testid="task-assign-error">{error}</p> : null}

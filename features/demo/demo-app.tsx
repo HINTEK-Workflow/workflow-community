@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Home, Info, X } from "lucide-react";
+import { ArrowLeft, Home, Info, Volume2, X } from "lucide-react";
 import { ListGroup, ListRow, NativeActions, NativePage } from "@/components/native";
 import { AppShell, type View } from "@/components/app-shell";
 import { WorkspaceActionsProvider } from "@/components/workspace-actions";
@@ -22,6 +22,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { DEMO_PAGE_HREF } from "@/lib/demo";
 import { installDemoMachineHub } from "./machine/hub";
 import { DemoPage } from "./demo-page";
+import { useTourVoice } from "./tour-voice";
+import { cn } from "@/lib/utils";
 import { closeDemoIntro, DemoIntro, type DemoIntroChoice } from "./demo-intro";
 import { useTaskNotificationFeed } from "@/features/workflow/task-notifications";
 import { effectiveWorkProfile, readWorkProfile } from "@/lib/workflow/work-profile";
@@ -34,17 +36,20 @@ function demoWorkProfile(permissions: unknown) {
   return { admin, effective: effectiveWorkProfile(admin, null) };
 }
 
-type TourStep = { view: View; href: string; title: string; text: string; asAdmin?: boolean };
+export type TourStep = { view: View; href: string; title: string; text: string; asAdmin?: boolean };
 // Guided tour (2026-09-26): Översikt, Uppgifter, a project, Planering's Kalender, Tid and the company page (names as the menu, 2026-10-23).
-const tour: TourStep[] = [
-  { view: "stats", href: "/?view=stats", title: "Översikt", text: "Nyckeltalen visar hur teamet ligger till den här veckan. Under dem finns de mest brådskande uppgifterna och projekten. Belysningsbytet hos Fas & Form är förfallet. Byt person under Visa som på sidan Demo för att se arbetsytan som medarbetare eller arbetsledare." },
-  { view: "tasks", href: "/?view=tasks", title: "Uppgifter", text: "Här ser var och en sitt eget arbete: arbetsordrar, riskbedömningar och kontroller före idrifttagning. Öppna en uppgift för att dokumentera, ta tid eller signera och slutföra den." },
-  { view: "project", href: "/?view=project&projectId=demo-project-laddplatser", title: "Projekt", text: "Projektet håller ihop allt: tidsram, kund, anläggning, uppgifter av alla tre typer, planering, tid och beslutslogg. Laddplatserna följer tidsramen. Kontrollen står på 95 % tills den är slutförd. Revision ställverk S1 ligger efter, och Ny elcentral är klar att avsluta." },
-  { view: "planning", href: "/?view=planning", title: "Planering", text: "Kalendern under Planering visar teamets planerade arbete, med en färg per person. På onsdag är Elis dubbelbokad med byggmötet. Krocken ger en varning men stoppar inget, och den syns både i kalendern och under Kapacitet. Det går inte att planera utanför projektets tidsram. Dra en aktivitet till en annan dag för att flytta den." },
-  { view: "time", href: "/?view=time", title: "Tid", text: "Registrera tid direkt, eller med start och paus i uppgiften. För kontroller fylls tiden i för hand. Min vecka jämför den rapporterade tiden med veckomålet. En företagsadministratör ser teamets tid och kan rätta den med kommentar och historik." },
-  { view: "customers", href: "/?view=customers&customerId=demo-customer-fasform", title: "Kundkort", text: "Kundkortet samlar kundens projekt, uppgifter, anläggningar och kontaktuppgifter. Fas & Form har två anläggningar: kontorshuset och ställverket." },
-  { view: "administration", href: "/?view=administration", title: "Användare", text: "Företagsadministratören styr användarna och deras behörigheter per modul. Elis och Elon har Utföra arbete, och Elin har Läsa och rapportera med Teamet. Rundturen är klar. Utforska vidare eller avsluta demon.", asAdmin: true },
+// Short texts (2026-11-30: "Guiden tar för stor plats framför allt i mobil"): two short sentences per step. Each text is also
+// read aloud by "Läs upp" (tour-voice.ts); a changed text needs its sound made again (public/demo-tour, Filmer\rundtur-rost).
+export const DEMO_TOUR: TourStep[] = [
+  { view: "stats", href: "/?view=stats", title: "Översikt", text: "Översikt visar hur teamet ligger till den här veckan. Under nyckeltalen finns det som brådskar mest." },
+  { view: "tasks", href: "/?view=tasks", title: "Uppgifter", text: "Här ser var och en sitt eget arbete. Öppna en uppgift för att dokumentera, ta tid och signera." },
+  { view: "project", href: "/?view=project&projectId=demo-project-laddplatser", title: "Projekt", text: "Projektet håller ihop kund, anläggning, uppgifter, planering och tid. Här ser du direkt vad som ligger efter." },
+  { view: "planning", href: "/?view=planning", title: "Planering", text: "Kalendern visar teamets vecka, med en färg per person. Dra en aktivitet till en annan dag för att flytta den." },
+  { view: "time", href: "/?view=time", title: "Tid", text: "Tiden registreras direkt, eller med start och paus i uppgiften. Min vecka jämför tiden med veckomålet." },
+  { view: "customers", href: "/?view=customers&customerId=demo-customer-fasform", title: "Kundkort", text: "Kundkortet samlar kundens projekt, uppgifter, anläggningar och kontakter på ett ställe." },
+  { view: "administration", href: "/?view=administration", title: "Användare", text: "Här styr administratören vilka som finns och vad de får göra. Rundturen är klar, nu kan du klicka runt själv.", asAdmin: true },
 ];
+const tour = DEMO_TOUR;
 
 // One thing at a time (2026-10-07: the demo opened with four layers at once): the tour only when the visitor starts it from
 // Rundtur on the Demo page.
@@ -85,21 +90,31 @@ function exitDemo() {
 
 function TourCard({ onGo }: { onGo: (step: TourStep) => void }) {
   const step = useTourStep();
-  if (step === null) return null;
-  const current = tour[step];
+  const current = step === null ? null : tour[step];
+  const { on: voiceOn, toggle: toggleVoice, word, available } = useTourVoice(step, current?.text ?? null);
+  if (step === null || !current) return null;
   const last = step === tour.length - 1;
+  const words = current.text.split(/\s+/);
+  // Smaller on a phone and a tablet (2026-11-30: "Guiden tar för stor plats framför allt i mobil men även i padda"): a narrow
+  // strip over the bottom menu on a phone, a smaller card in the corner on a tablet, the same card as before on a computer.
   return (
-    <section aria-labelledby="demo-tour-title" className="fixed inset-x-3 bottom-24 z-40 rounded-xl border bg-card p-4 shadow-lg sm:inset-x-auto sm:right-6 sm:w-96 lg:bottom-6" data-testid="demo-tour">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+    <section aria-labelledby="demo-tour-title" className="fixed inset-x-2 bottom-24 z-40 rounded-xl border bg-card p-3 shadow-lg sm:inset-x-auto sm:right-4 sm:w-80 lg:bottom-6 lg:right-6 lg:w-96 lg:p-4" data-testid="demo-tour">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-primary">Rundtur · steg {step + 1} av {tour.length}</p>
-          <h2 id="demo-tour-title" className="mt-0.5 text-base font-semibold">{current.title}</h2>
+          <h2 id="demo-tour-title" className="mt-0.5 text-sm font-semibold lg:text-base">{current.title}</h2>
         </div>
-        <IconButton label="Hoppa över rundturen" onClick={() => setTourStep(null)}><X /></IconButton>
+        <div className="flex shrink-0 items-center gap-1">
+          {available ? <IconButton label={voiceOn ? "Stäng av uppläsningen" : "Läs upp"} aria-pressed={voiceOn} className={voiceOn ? "bg-primary/10 text-primary" : undefined} onClick={toggleVoice} data-testid="demo-tour-voice"><Volume2 /></IconButton> : null}
+          <IconButton label="Hoppa över rundturen" onClick={() => setTourStep(null)}><X /></IconButton>
+        </div>
       </div>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">{current.text}</p>
-      <div className="mt-3 h-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${((step + 1) / tour.length) * 100}%` }} /></div>
-      <div className="mt-3 flex items-center justify-between gap-2">
+      {/* Uppläsningen markerar ordet som läses (2026-11-30), som undertexten i filmerna. */}
+      <p className="mt-1.5 text-sm leading-5 text-muted-foreground lg:mt-2 lg:leading-6" data-testid="demo-tour-text">
+        {words.map((text, index) => <Fragment key={index}><span className={cn("rounded-sm transition-colors", voiceOn && index === word && "bg-amber-200 text-foreground dark:bg-amber-400/40")} data-word={index}>{text}</span>{index < words.length - 1 ? " " : null}</Fragment>)}
+      </p>
+      <div className="mt-2 hidden h-1 overflow-hidden rounded-full bg-muted sm:block lg:mt-3"><div className="h-full rounded-full bg-primary" style={{ width: `${((step + 1) / tour.length) * 100}%` }} /></div>
+      <div className="mt-2 flex items-center justify-between gap-2 lg:mt-3">
         <Button type="button" size="sm" variant="ghost" onClick={() => setTourStep(null)}>Hoppa över</Button>
         <div className="flex gap-2">
           {step > 0 ? <Button type="button" size="sm" variant="outline" onClick={() => { setTourStep(step - 1); onGo(tour[step - 1]); }}><ArrowLeft />Föregående</Button> : null}

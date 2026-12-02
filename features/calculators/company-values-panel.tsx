@@ -7,7 +7,7 @@ import { useNativeTopBar } from "@/components/native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel } from "@/features/kfid/ui";
 import { AMPACITY_MAX_ROWS, AMPACITY_SLOTS, CABLE_TYPE_MAX_ROWS, CABLE_TYPE_NAME_MAX, DEVICE_LABEL, DEVICE_MAX_ROWS, DEVICE_TYPES, type AmpacityMaterial, type DeviceType } from "@/lib/calculators/company-data";
 import { freeSlot, mergeRows, modelFromValues, parsePastedRows, sameModel, saveInputs, SINGLE_FIELDS, type CableTypeDraft, type DeviceRowDraft, type PanelModel, type RowDraft, type TableDraft } from "@/lib/calculators/company-values-edit";
@@ -58,7 +58,7 @@ export function CalculatorValuesPanel({ values, canEdit, onSave, screen }: { val
   useNativeTopBar(screen ? {
     title: screen.title,
     cancel: { onClick: () => void (async () => {
-      if (dirty && !await confirm({ title: "Kasta ändringarna?", message: "Det du har skrivit sedan skärmen öppnades sparas inte.", confirmLabel: "Kasta", cancelLabel: "Fortsätt redigera", tone: "danger" })) return;
+      if (dirty && !await confirm({ ...DISCARD_QUESTION, message: "Det du har skrivit sedan skärmen öppnades sparas inte." })) return;
       screen.onClose();
     })() },
     // A disabled Spara still answers (no dead button): with nothing changed it says so.

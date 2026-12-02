@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Boxes, ChevronsDownUp, ChevronsUpDown, ClipboardList, Cog, Factory, Gauge, ImageIcon, Layers, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Rows3, Trash2, Wallet, type LucideIcon,
+  Activity, Boxes, ChevronsDownUp, ChevronsUpDown, ClipboardList, Cog, Factory, FileText, Gauge, History, ImageIcon, Layers, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Repeat, Rows3, Trash2, Wallet, type LucideIcon,
 } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { IconActionBar } from "@/components/icon-action-bar";
@@ -17,7 +17,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components/native/list";
-import { DialogActions, Empty, Field, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
+import { DialogActions, Empty, Field, FormPage, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
+import { DocumentsSection } from "@/features/documents/documents-panel";
+import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
 import { useConfirm } from "@/features/kfid/confirm";
 import { PartMachineEvents, PartMachineKeyFigures } from "@/features/integrations/machine-status";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -31,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { formatDowntime, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPE_LABELS, type MaintenancePriority, type MaintenanceType } from "@/lib/workflow/maintenance";
 import {
-  ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, PART_STATUS_LABELS, PART_STATUS_TONES, PART_STATUSES, partPath, quantityText, rootsOf, subtreeIds, type PartListItem, type PartStatus,
+  ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, PART_STATUS_LABELS, PART_STATUS_TONES, PART_STATUSES, partIsActive, partPath, quantityText, rootOf, rootsOf, subtreeIds, type PartListItem, type PartStatus,
 } from "@/lib/maintenance/model";
 import {
   childLevelName, machinesAt, nextPlaceLevel, partLevelName, partRollups, PLACE_ALL, placeChoice, PLACE_LEVEL_LABELS, PLACE_NONE, placeLevelsUnder, placePath, placeProblem, placeRollups, placeSubtree, rollupBadges,
@@ -41,7 +43,8 @@ import { filterPartTree, PART_FILTER_LABEL, PART_FILTERS, type PartFilter } from
 import { moveBody, placesHolding, planTreeDrop, treeAncestors, wholeTreeParent, type WholeTreeItem } from "@/lib/maintenance/tree-move";
 import { runHoursHeldText } from "@/lib/machine/run-hours";
 import { PLANT_TEMPLATES, plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
-import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
+import { PART_CHILDREN_REFUSAL, partRemovalStep } from "@/lib/maintenance/removal";
+import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, removalOf, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
 import { MaintenanceItemEditor, NewItemDialog, WithdrawDialog } from "./maintenance-item-editor";
 import { MaintenanceHeader, NEW_BUTTON_WIDTH, type MaintenanceView } from "./maintenance-header";
 import { StoreView } from "./maintenance-store";
@@ -62,10 +65,16 @@ import { aboveOf, MachinePositionCard, MachinePositionFields, MachinesMap, usePo
  * row follow Projekt (2026-10-31): ./maintenance-header.tsx and the shared ListFilterBar.
  */
 // Historik (2026-11-27): everything that happened on the part and below in one list, next to the overview.
-const TABS = ["Översikt", "Historik", "Delar", "Bilder", "Händelser", "Reservdelar", "Underhållsposter", "Planer", "Kostnad"] as const;
+// Dokument (2026-12-01): the owner's documents beside the pictures. The row is the shared InPageTabs (role="tab", arrow keys).
+const TABS = ["Översikt", "Historik", "Delar", "Bilder", "Dokument", "Händelser", "Reservdelar", "Underhållsposter", "Planer", "Kostnad"] as const;
 type Tab = (typeof TABS)[number];
+const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Historik: History, Delar: ListTree, Bilder: ImageIcon, Dokument: FileText, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Planer: Repeat, Kostnad: Wallet };
+const PART_TABS: readonly InPageTab<Tab>[] = TABS.map((key) => ({ key, label: key, icon: TAB_ICONS[key] }));
+/** Ny maskin, Ny del and Redigera are a page of their own (2026-12-01: the popup was too narrow for the map): `&machine=`. */
+const MACHINE_FORMS = ["new", "child", "edit"] as const;
+type MachineForm = (typeof MACHINE_FORMS)[number];
+const machineFormOf = (value: string | null): MachineForm | null => (MACHINE_FORMS as readonly string[]).includes(value ?? "") ? value as MachineForm : null;
 const when = (value: string) => formatSwedish(value, { dateStyle: "short", timeStyle: "short" });
-const chip = (on: boolean) => cn("touch-target h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-sm", on ? "border-primary/30 bg-secondary font-medium" : "text-muted-foreground hover:text-foreground");
 const asTreeItem = (part: PartListItem) => ({ ...part, customerId: part.customerId ?? "", address: "", postalCode: "", city: "", description: "", objectType: part.partType });
 type TreeItem = ReturnType<typeof asTreeItem>;
 const partIcon = (part: Pick<TreeItem, "name" | "partType">, level: PlaceTreeLevel): LucideIcon => /linje/i.test(part.partType) ? Rows3 : placeIcon({ name: part.name, objectType: part.partType }, level === "address" ? "object" : level);
@@ -99,13 +108,13 @@ export function MaintenancePage() {
   const setQuery = useSetQuery();
   if (itemId) return <MaintenanceItemEditor key={itemId} itemId={itemId} onClose={(partId) => { setQuery({ item: null, part: partId ?? search.get("part") }); }} />;
   return <PanelAreaProvider area="maintenance"><div data-testid="maintenance-page">
-    {view === "store" ? <StoreView /> : <MachinesView partId={search.get("part")} placeParam={search.get("place")} />}
+    {view === "store" ? <StoreView /> : <MachinesView partId={search.get("part")} placeParam={search.get("place")} form={machineFormOf(search.get("machine"))} />}
   </div></PanelAreaProvider>;
 }
 
 // ---------- Anläggning: the two trees ----------
 
-function MachinesView({ partId, placeParam }: { partId: string | null; placeParam: string | null }) {
+function MachinesView({ partId, placeParam, form }: { partId: string | null; placeParam: string | null; form: MachineForm | null }) {
   const native = useNativeMode();
   const setQuery = useSetQuery();
   const [tree, setTree] = useState<Tree | null>(null);
@@ -114,7 +123,9 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
   const [filterFolded, setFilterFolded] = useState<ReadonlySet<string>>(EMPTY_SET);
   const [q, setQ] = useEntryState("maintenance.q", "");
   const [filter, setFilter] = useEntryState<PartFilter>("maintenance.status", "all");
-  const [editing, setEditing] = useState<{ mode: "machine" | "child" | "edit" } | { mode: "place" | "edit-place" } | { mode: "move" } | null>(null);
+  const [editing, setEditing] = useState<{ mode: "place" | "edit-place" } | { mode: "move" } | null>(null);
+  // Ny maskin, Ny del and Redigera open the form's own page (a new entry, so Bakåt and Avbryt lead back here).
+  const openForm = useCallback((mode: MachineForm) => setQuery({ machine: mode }, true), [setQuery]);
   const [detail, setDetail] = useState<PartDetail | null>(null);
   const [confirm, confirmElement] = useConfirm();
   const loadTree = useCallback(async () => {
@@ -174,19 +185,35 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
   const canEdit = Boolean(tree?.canEdit);
   const part = detail?.part.id === chosen ? detail : null;
   const pathOf = (place: string | null) => placePath(places, place);
+  // Ta bort on a part (2026-12-01): parts under it make the button grey with the reason; history is said before, and the
+  // question offers Avveckla (it stays with its history, as Avvecklad) instead of a red Ta bort that fails after the click.
+  const partHasChildren = Boolean(part && parts.some((row) => row.parentId === part.part.id));
   const removePart = async () => {
     if (!part) return;
-    if (!(await confirm({ title: `Ta bort ${part.part.name}?`, message: "Den tas bort med sina bilder. Har den historik går den inte att ta bort. Pausa den i stället.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    const { part: row } = part;
     try {
-      await maintenancePost({ action: "delete_part", id: part.part.id });
-      announce(`${part.part.name} togs bort.`);
-      setQuery({ part: part.part.parentId });
+      const step = partRemovalStep(row, await removalOf("part", row.id));
+      if (step.act === "blocked") { announce(step.reason, true); return; }
+      if (step.act === "keep") {
+        if (!(await confirm({ title: step.title, message: step.message, confirmLabel: step.confirmLabel, tone: "default" }))) return;
+        await maintenancePost({ action: "update_part", id: row.id, version: row.version, part: { ...moveBody(row, { parentId: row.parentId, placeId: row.placeId }), status: "DECOMMISSIONED", isActive: false } });
+        announce(`${row.name} är avvecklad.`);
+        await reload();
+        return;
+      }
+      if (!(await confirm({ title: step.title, message: step.message, confirmLabel: "Ta bort", tone: "danger" }))) return;
+      await maintenancePost({ action: "delete_part", id: row.id });
+      announce(`${row.name} togs bort.`);
+      setQuery({ part: row.parentId });
       await loadTree();
     } catch (cause) { announce((cause as Error).message, true); }
   };
+  // Ta bort on a place (2026-12-01: "kan inte ta bort"): with places or machines under it the button is grey with the reason
+  // beforehand (never a dead button), instead of a question that says no and still offers Ta bort. The server keeps the same rule.
+  const placeHasContent = Boolean(realPlace && (places.some((item) => item.parentId === realPlace.id) || parts.some((item) => item.placeId === realPlace.id)));
   const removePlace = async () => {
     if (!realPlace) return;
-    if (!(await confirm({ title: `Ta bort ${realPlace.name}?`, message: "En plats som har maskiner eller platser under sig kan inte tas bort. Flytta dem först.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    if (!(await confirm({ title: `Ta bort ${realPlace.name}?`, message: "Platsen tas bort. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
     try {
       await maintenancePost({ action: "delete_place", id: realPlace.id });
       announce(`${realPlace.name} togs bort.`);
@@ -233,7 +260,7 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
   // back leads to them. The screen has the part's name as its heading, no view choice and no filter row.
   const partScreen = native && Boolean(partId) && (!tree || Boolean(chosen));
   const top = partScreen ? null : <>
-    <MaintenanceHeader view="machines" action={<Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => setEditing({ mode: "machine" })}
+    <MaintenanceHeader view="machines" action={<Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
       disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>} />
     <ListFilterBar testId="maintenance-tree-filter"
       chips={{ label: "Driftstatus", chips: PART_FILTERS.map((value) => ({ value, label: PART_FILTER_LABEL[value], count: tree ? listed.counts[value] : null })), value: filter, onChange: setFilter, testId: "maintenance-status-filter" }}
@@ -251,12 +278,12 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
       [
         { key: "new-place", label: "Ny plats", icon: MapPin, testId: "maintenance-new-place", disabledReason: noEdit, onClick: () => setEditing({ mode: "place" }) },
         // Ny maskin is the head's (one template for page tops, 2026-11-02); here what goes under the chosen machine or part.
-        { key: "new-part", label: part ? newLabel : "Ny del", icon: Plus, testId: "maintenance-new-part", disabledReason: noEdit ?? (part ? null : "Välj en maskin eller del först."), onClick: () => setEditing({ mode: "child" }) },
+        { key: "new-part", label: part ? newLabel : "Ny del", icon: Plus, testId: "maintenance-new-part", disabledReason: noEdit ?? (part ? null : "Välj en maskin eller del först."), onClick: () => openForm("child") },
       ],
       [
         { key: "move", label: "Flytta", icon: Move, testId: "maintenance-move", disabledReason: noEdit ?? (part ? null : "Välj en maskin eller del först."), onClick: () => setEditing({ mode: "move" }) },
-        { key: "edit", label: "Redigera", icon: Pencil, testId: "maintenance-edit", disabledReason: noEdit ?? partPending ?? (part || realPlace ? null : "Välj en plats, maskin eller del först."), onClick: () => setEditing(part ? { mode: "edit" } : { mode: "edit-place" }) },
-        { key: "delete", label: "Ta bort", icon: Trash2, tone: "danger", testId: "maintenance-delete", disabledReason: noEdit ?? partPending ?? (part || realPlace ? null : "Välj en plats, maskin eller del först."), onClick: () => void (part ? removePart() : removePlace()) },
+        { key: "edit", label: "Redigera", icon: Pencil, testId: "maintenance-edit", disabledReason: noEdit ?? partPending ?? (part || realPlace ? null : "Välj en plats, maskin eller del först."), onClick: () => { if (part) openForm("edit"); else setEditing({ mode: "edit-place" }); } },
+        { key: "delete", label: "Ta bort", icon: Trash2, tone: "danger", testId: "maintenance-delete", disabledReason: noEdit ?? partPending ?? (part || realPlace ? null : "Välj en plats, maskin eller del först.") ?? (!part && realPlace && placeHasContent ? "Platsen har platser eller maskiner under sig. Flytta dem först med Flytta." : null) ?? (partHasChildren ? PART_CHILDREN_REFUSAL : null), onClick: () => void (part ? removePart() : removePlace()) },
       ],
     ]}
     end={[
@@ -284,31 +311,25 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
   const dialog = !editing ? null
     : editing.mode === "place" || editing.mode === "edit-place" ? <PlaceDialog place={editing.mode === "edit-place" ? realPlace : null} parent={editing.mode === "place" ? realPlace : null} places={places} onClose={() => setEditing(null)}
       onSaved={async (id) => { setEditing(null); setQuery({ place: id, part: null }); await reload(); }} />
-    : editing.mode === "move" ? part ? <MovePartDialog detail={part} parts={parts} places={places} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} /> : null
-    : <PartDialog mode={editing.mode} detail={part} place={realPlace} owners={tree.owners} places={places} onClose={() => setEditing(null)}
-      onSaved={async (id) => { setEditing(null); if (id) setQuery({ part: id }); await reload(); }} />;
+    : part ? <MovePartDialog detail={part} parts={parts} places={places} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} /> : null;
   const placePane = <PlacePane choice={choice} place={realPlace} sum={placeSums.get(choice)} name={choiceName} path={realPlace ? pathOf(realPlace.parentId) : []} native={native} empty={!places.length && !parts.length}
-    map={<MachinesMap key={choice} machines={machinesAt(parts, places, choice)} places={places} label={`Maskinerna på karta: ${choiceName}`} />} />;
+    map={<MachinesMap key={`map-${choice}`} machines={machinesAt(parts, places, choice)} places={places} label={`Maskinerna på karta: ${choiceName}`} />} />;
 
-  if (native) {
-    if (!partScreen) return <div className={rootClass} data-testid="maintenance-explorer">
+  const view = native ? (!partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
       {top}
       <ListGroup title="Platser och maskiner"><div role="listitem"><nav aria-label="Platser och maskiner" className="p-2">{placeTree}</nav></div></ListGroup>
       {placePane}
       {canEdit ? <NativeActions>
         <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "place" })} data-testid="maintenance-new-place"><MapPin />Ny plats</Button>
-        <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "machine" })} data-testid="maintenance-new-root"><Factory />Ny maskin</Button>
+        <Button type="button" variant="ghost" onClick={() => openForm("new")} data-testid="maintenance-new-root"><Factory />Ny maskin</Button>
         {realPlace ? <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "edit-place" })} data-testid="maintenance-edit"><Pencil />Redigera {realPlace.name}</Button> : null}
       </NativeActions> : null}
       {dialog}{confirmElement}
-    </div>;
-    return <div className="space-y-2" data-testid="maintenance-part-screen">
+    </div> : <div className="space-y-2" data-testid="maintenance-part-screen">
       <PageHeader title={part?.part.name ?? "Maskin"} />
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} native onChanged={reload} onOpenPart={selectPart} onEdit={() => setEditing({ mode: "edit" })} onMove={() => setEditing({ mode: "move" })} onNewChild={() => setEditing({ mode: "child" })} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} native onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
       {dialog}{confirmElement}
-    </div>;
-  }
-  return <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className="place-explorer">
+    </div>) : <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className="place-explorer">
     <div className="place-explorer-bar">{bar}</div>
     <div className="place-explorer-tree">
       <Panel icon={ListTree} title="Platser och maskiner" className="place-tree-panel">
@@ -317,12 +338,23 @@ function MachinesView({ partId, placeParam }: { partId: string | null; placePara
       </Panel>
     </div>
     <div className="place-pane">
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} onChanged={reload} onOpenPart={selectPart} onEdit={() => setEditing({ mode: "edit" })} onMove={() => setEditing({ mode: "move" })} onNewChild={() => setEditing({ mode: "child" })} />
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} />
         : chosen ? <Panel icon={Cog} title="Hämtar delen…"><RowsSkeleton rows={4} label="Hämtar delen…" /></Panel>
         : placePane}
     </div>
     {dialog}{confirmElement}
   </div></div></div>;
+  if (!form) return view;
+  // The form's page (2026-12-01, docs/ui-system.md Popupstorlek): Avbryt goes one step back, Spara to the machine.
+  const backHref = `/?${new URLSearchParams({ view: "maintenance", ...(chosen ? { part: chosen } : placeParam ? { place: placeParam } : {}) })}`;
+  const needsPart = form !== "new";
+  const formTitle = form === "new" ? "Ny maskin" : !part ? "Hämtar delen…" : form === "child" ? `Ny ${childLevelName(part.part.depth).toLowerCase()} under ${part.part.name}` : `Redigera ${part.part.name}`;
+  return <FormPage title={formTitle} back={backHref} behind={view} testId="maintenance-part-page">
+    {(controls) => !canEdit ? <p role="status" className="text-sm text-muted-foreground">Du får inte ändra i Underhåll.</p>
+      : needsPart && !part ? <RowsSkeleton rows={4} label="Hämtar delen…" />
+      : <PartForm mode={form === "new" ? "machine" : form} detail={part} place={realPlace} owners={tree.owners} places={places} onCancel={controls.cancel}
+        onSaved={async (id) => { controls.done(`/?view=maintenance&part=${encodeURIComponent(id)}`); await reload(); }} />}
+  </FormPage>;
 }
 
 /** The second line of a row: a short text, and the worst status from what is under it (Felanmäld with its count). */
@@ -374,12 +406,15 @@ function PlaceDialog({ place, parent, places, onClose, onSaved }: { place: Place
   </Modal>;
 }
 
-/** Ny maskin (on the chosen place), Ny komponent or Ny del (under the chosen part) and Redigera – one form, the same fields. */
-function PartDialog({ mode, detail, place, owners, places, onClose, onSaved }: { mode: "machine" | "child" | "edit"; detail: PartDetail | null; place: PlaceListItem | null; owners: Tree["owners"]; places: PlaceListItem[]; onClose: () => void; onSaved: (id: string | null) => Promise<void> }) {
+/**
+ * Ny maskin (on the chosen place), Ny komponent or Ny del (under the chosen part) and Redigera – one form, the same fields. A page of
+ * its own (2026-12-01): full width, the map beside the fields from 1024 px. Pausad is gone: Status Avvecklad is the one word.
+ */
+function PartForm({ mode, detail, place, owners, places, onCancel, onSaved }: { mode: "machine" | "child" | "edit"; detail: PartDetail | null; place: PlaceListItem | null; owners: Tree["owners"]; places: PlaceListItem[]; onCancel: () => void; onSaved: (id: string) => Promise<void> }) {
   const current = mode === "edit" ? detail?.part ?? null : null;
   const [draft, setDraft] = useState({
     name: current?.name ?? "", partType: current?.partType ?? "", marking: current?.marking ?? "", status: (current?.status ?? "IN_SERVICE") as PartStatus,
-    notes: current?.notes ?? "", runHours: current?.runHours === null || current?.runHours === undefined ? "" : String(current.runHours), customerId: current?.customerId ?? "", isActive: current?.isActive ?? true,
+    notes: current?.notes ?? "", runHours: current?.runHours === null || current?.runHours === undefined ? "" : String(current.runHours), customerId: current?.customerId ?? "",
     placeId: current?.placeId ?? place?.id ?? "",
     latitude: current?.latitude ?? null, longitude: current?.longitude ?? null,
   });
@@ -399,43 +434,43 @@ function PartDialog({ mode, detail, place, owners, places, onClose, onSaved }: {
   const machine = mode === "machine" || (mode === "edit" && !current?.parentId);
   const parentId = mode === "child" ? detail?.part.id ?? null : current?.parentId ?? null;
   const level = mode === "machine" ? "Maskin" : mode === "child" ? childLevelName(detail?.part.depth ?? 0) : partLevelName(current?.depth ?? 0);
-  const title = mode === "machine" ? "Ny maskin" : mode === "child" ? `Ny ${level.toLowerCase()} under ${detail?.part.name ?? ""}` : `Redigera ${current?.name ?? ""}`;
   const save = async () => {
     const runHours = draft.runHours.trim() === "" ? null : Number(draft.runHours.replace(",", "."));
     if (runHours !== null && !(Number.isFinite(runHours) && runHours >= 0)) { announce("Drifttimmar ska vara ett tal.", true); return; }
     setBusy(true);
     try {
       const hoursEdited = draft.runHours.trim() !== (current?.runHours === null || current?.runHours === undefined ? "" : String(current.runHours));
-      const body = { parentId, placeId: machine ? draft.placeId || null : null, customerId: machine && draft.customerId ? draft.customerId : null, name: draft.name, partType: draft.partType, marking: draft.marking, status: draft.status, notes: draft.notes, ...(hoursEdited ? { runHours } : {}), isActive: draft.isActive,
+      const body = { parentId, placeId: machine ? draft.placeId || null : null, customerId: machine && draft.customerId ? draft.customerId : null, name: draft.name, partType: draft.partType, marking: draft.marking, status: draft.status, notes: draft.notes, ...(hoursEdited ? { runHours } : {}), isActive: partIsActive(draft.status),
         // Kartnål (0.92.0): only a machine; null = Samma som platsen.
         ...(machine ? { latitude: draft.latitude, longitude: draft.longitude } : {}) };
-      if (current) { await maintenancePost({ action: "update_part", id: current.id, version: current.version, part: body }); await onSaved(current.id); announce(`${level}en är sparad.`); }
-      else if (template) { const made = await maintenancePost<{ id: string }>({ action: "create_from_template", template: template.key, part: body }); await onSaved(made.id); announce(`${level}en är skapad med ${template.parts.length} delar.`); }
-      else { const made = await maintenancePost<{ id: string }>({ action: "create_part", part: body }); await onSaved(made.id); announce(`${level}en är skapad.`); }
+      if (current) { await maintenancePost({ action: "update_part", id: current.id, version: current.version, part: body }); announce(`${level}en är sparad.`); await onSaved(current.id); }
+      else if (template) { const made = await maintenancePost<{ id: string }>({ action: "create_from_template", template: template.key, part: body }); announce(`${level}en är skapad med ${template.parts.length} delar.`); await onSaved(made.id); }
+      else { const made = await maintenancePost<{ id: string }>({ action: "create_part", part: body }); announce(`${level}en är skapad.`); await onSaved(made.id); }
     } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
-  return <Modal open onOpenChange={(next) => { if (!next) onClose(); }} title={title} size="form">
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-part-form">
-      {mode === "machine" ? <Field id="mp-template" label="Mall" value={templateKey} options={["", ...PLANT_TEMPLATES.map((item) => item.key)]}
-        optionLabels={Object.fromEntries([["", "Ingen mall"], ...PLANT_TEMPLATES.map((item) => [item.key, item.name])])} onChange={chooseTemplate}
-        help={template ? `${template.description} Delarna ${template.parts.join(", ")} läggs under maskinen. Gränsvärden och intervall anger ni själva.` : "Välj en anläggning för att få förslag på delar och rondpunkter."} /> : null}
-      <Field id="mp-name" label="Namn" required value={draft.name} placeholder={machine ? "Till exempel Press 4" : "Till exempel Hydraulpump"} onChange={(name) => setDraft({ ...draft, name })} />
-      {machine ? <Field id="mp-place" label="Plats" value={draft.placeId} options={["", ...places.map((row) => row.id)]} optionLabels={Object.fromEntries([["", "Utan plats"], ...places.map((row) => [row.id, placePath(places, row.id).join(" › ")])])} onChange={(placeId) => setDraft({ ...draft, placeId })} /> : null}
-      {/* A company without a customer register never sees the owner: its machines are its own. */}
-      {machine && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
-        onChange={(customerId) => setDraft({ ...draft, customerId })} help="Kunden ser inte maskinen." /> : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="mp-type" label="Typ" value={draft.partType} placeholder="Pump, Motor, Fläkt …" suggestions={["Press", "Pump", "Motor", "Fläkt", "Kompressor", "Transportband", "Växellåda", "Ventil", "Värmeväxlare", "Transformator", "Givare"]} onChange={(partType) => setDraft({ ...draft, partType })} />
-        <Field id="mp-marking" label="Märkning" value={draft.marking} placeholder="Till exempel P4-HP1" onChange={(marking) => setDraft({ ...draft, marking })} />
-        <Field id="mp-status" label="Status" value={draft.status} options={[...PART_STATUSES]} optionLabels={PART_STATUS_LABELS} onChange={(status) => setDraft({ ...draft, status: status as PartStatus })} />
-        <Field id="mp-hours" label="Drifttimmar" value={draft.runHours} type="text" placeholder="Valfritt" onChange={(runHours) => setDraft({ ...draft, runHours })} help={detail?.part.runHoursFeed && current ? `Följer ${detail.part.runHoursFeed.signalName}. Det du skriver gäller från nu.` : undefined} />
-      </div>
-      <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
-      {machine ? <MachinePositionFields value={draft} onChange={(next) => setDraft((state) => ({ ...state, ...next }))} places={places} placeId={draft.placeId || null} name={draft.name} /> : null}
-      {current ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: !event.target.checked })} />Pausad</label> : null}
-      <DialogActions cancel={{ onClick: onClose }} primary={{ label: current ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…", disabledReason: draft.name.trim() ? null : "Skriv ett namn först.", testId: "maintenance-part-save" }} />
-    </form>
-  </Modal>;
+  const fields = <div className="grid content-start gap-4">
+    {mode === "machine" ? <Field id="mp-template" label="Mall" value={templateKey} options={["", ...PLANT_TEMPLATES.map((item) => item.key)]}
+      optionLabels={Object.fromEntries([["", "Ingen mall"], ...PLANT_TEMPLATES.map((item) => [item.key, item.name])])} onChange={chooseTemplate}
+      help={template ? `${template.description} Delarna ${template.parts.join(", ")} läggs under maskinen. Gränsvärden och intervall anger ni själva.` : "Välj en anläggning för att få förslag på delar och rondpunkter."} /> : null}
+    <Field id="mp-name" label="Namn" required value={draft.name} placeholder={machine ? "Till exempel Press 4" : "Till exempel Hydraulpump"} onChange={(name) => setDraft({ ...draft, name })} />
+    {machine ? <Field id="mp-place" label="Plats" value={draft.placeId} options={["", ...places.map((row) => row.id)]} optionLabels={Object.fromEntries([["", "Utan plats"], ...places.map((row) => [row.id, placePath(places, row.id).join(" › ")])])} onChange={(placeId) => setDraft({ ...draft, placeId })} /> : null}
+    {/* A company without a customer register never sees the owner: its machines are its own. */}
+    {machine && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
+      onChange={(customerId) => setDraft({ ...draft, customerId })} help="Kunden ser inte maskinen." /> : null}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field id="mp-type" label="Typ" value={draft.partType} placeholder="Pump, Motor, Fläkt …" suggestions={["Press", "Pump", "Motor", "Fläkt", "Kompressor", "Transportband", "Växellåda", "Ventil", "Värmeväxlare", "Transformator", "Givare"]} onChange={(partType) => setDraft({ ...draft, partType })} />
+      <Field id="mp-marking" label="Märkning" value={draft.marking} placeholder="Till exempel P4-HP1" onChange={(marking) => setDraft({ ...draft, marking })} />
+      <Field id="mp-status" label="Status" value={draft.status} options={[...PART_STATUSES]} optionLabels={PART_STATUS_LABELS} onChange={(status) => setDraft({ ...draft, status: status as PartStatus })}
+        help={draft.status === "DECOMMISSIONED" ? "Den ligger kvar med sin historik, och planerna skapar inga nya tillfällen." : undefined} />
+      <Field id="mp-hours" label="Drifttimmar" value={draft.runHours} type="text" placeholder="Valfritt" onChange={(runHours) => setDraft({ ...draft, runHours })} help={detail?.part.runHoursFeed && current ? `Följer ${detail.part.runHoursFeed.signalName}. Det du skriver gäller från nu.` : undefined} />
+    </div>
+    <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
+  </div>;
+  return <form className={cn("grid gap-6", machine && "lg:grid-cols-2")} onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-part-form">
+    {fields}
+    {machine ? <MachinePositionFields value={draft} onChange={(next) => setDraft((state) => ({ ...state, ...next }))} places={places} placeId={draft.placeId || null} name={draft.name} /> : null}
+    <DialogActions className={machine ? "lg:col-span-2" : undefined} cancel={{ onClick: onCancel }} primary={{ label: current ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…", disabledReason: draft.name.trim() ? null : "Skriv ett namn först.", testId: "maintenance-part-save" }} />
+  </form>;
 }
 
 /**
@@ -495,7 +530,8 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map }: { cho
     {place?.notes ? <p className="whitespace-pre-wrap text-sm">{place.notes}</p> : null}
     {map}
     {choice === PLACE_NONE ? <p className="text-sm text-muted-foreground" data-testid="maintenance-none-help">Maskiner som inte står på någon plats. Välj en och flytta den med Flytta, eller ta bort den.</p> : null}
-    <PlanFollowUpCard key={choice} scope="place" id={choice} />
+    {/* Its own key: the map beside it is keyed by the place too, and two siblings with one key left a map button behind on every choice (2026-12-01). */}
+    <PlanFollowUpCard key={`plan-${choice}`} scope="place" id={choice} />
     <CostBody cost={cost} error={costError} scopeText="Allt på platsen och under den." />
   </div>;
   if (native) return <div className="native-group p-4">{content}</div>;
@@ -525,7 +561,6 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
   const facts = <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" data-testid="maintenance-part-facts">
     <Badge variant="outline" className={indicatorBadge(PART_STATUS_TONES[part.status])} data-testid="maintenance-part-status">{PART_STATUS_LABELS[part.status]}</Badge>
     {ownBadges.map((badge) => <Badge key={badge.label} variant="outline" className={indicatorBadge(badge.tone)} data-testid="maintenance-part-reported">{badge.label}</Badge>)}
-    {part.isActive ? null : <Badge variant="outline" className={indicatorBadge("neutral")}>Pausad</Badge>}
     <span data-testid="maintenance-part-level">{levelName}</span>
     <span className="inline-flex flex-wrap items-center gap-x-1" data-testid="maintenance-part-way">
       <span>{part.placePath.length ? part.placePath.join(" › ") : "Utan plats"}</span>
@@ -546,6 +581,7 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
     : tab === "Historik" ? <PartHistoryTab partId={part.id} />
     : tab === "Delar" ? <PartsTab detail={detail} parts={parts} onOpenPart={onOpenPart} onNewChild={onNewChild} />
     : tab === "Bilder" ? <Images detail={detail} onChanged={onChanged} onOpen={setBigImage} />
+    : tab === "Dokument" ? <PartDocuments parts={parts} partId={part.id} native={native} />
     : tab === "Händelser" ? <PartMachineEvents partId={part.id} />
     : tab === "Reservdelar" ? <Spares detail={detail} onChanged={onChanged} />
     : tab === "Underhållsposter" ? <Items detail={detail} onChanged={onChanged} />
@@ -582,10 +618,8 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
     <div data-testid="maintenance-part">
       <div className="mb-3">{facts}</div>
       <div className="mb-4">{mainImage}</div>
-      <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Delens flikar">
-        {TABS.map((item) => <button key={item} type="button" aria-current={tab === item ? "true" : undefined} onClick={() => setTab(item)} className={chip(tab === item)} data-testid={`maintenance-tab-${item}`}>{item}</button>)}
-      </div>
-      <div className="min-h-80" data-testid="maintenance-part-content">{content}</div>
+      <InPageTabs label="Delens flikar" tabs={PART_TABS} current={tab} onSelect={setTab} idBase="maintenance-part" testId="maintenance-tabs" tabTestId={(key) => `maintenance-tab-${key}`} />
+      <div className="min-h-80" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
     </div>
     {big}
   </Panel>;
@@ -668,6 +702,24 @@ function Images({ detail, onChanged, onOpen }: { detail: PartDetail; onChanged: 
     </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga bilder än.</p>}
     {detail.canEdit ? <PhotoPicker files={[]} onChange={(files) => void add(files)} disabled={busy} label="Lägg till" /> : null}
     <p className="text-xs text-muted-foreground">Företagets egna bilder. Klicka på en bild för att se den större.</p>
+  </div>;
+}
+
+/**
+ * Dokument (2026-12-01): the documents of the machine's owner (the customer under Ägare), the same list and upload as on the
+ * customer card (features/documents/), so a file is stored once. A part shows its machine's. A machine of the company's own has no
+ * documents yet: Dokument belong to a customer until a document can be tied to a machine of its own.
+ */
+function PartDocuments({ parts, partId, native }: { parts: readonly PartListItem[]; partId: string; native: boolean }) {
+  const machine = parts.find((row) => row.id === rootOf(parts, partId)) ?? null;
+  const documentsOn = useModuleOn("customers");
+  if (!documentsOn) return <p className="text-sm text-muted-foreground" data-testid="maintenance-documents-off">Dokument finns i modulen Kunder, som inte är påslagen för företaget.</p>;
+  if (!machine?.customerId) return <div className="space-y-2" data-testid="maintenance-documents-own">
+    <p className="text-sm text-muted-foreground">{machine?.id === partId ? "Maskinen" : `Maskinen ${machine?.name ?? ""}`.trim()} är företagets egen. Dokumenten hör till en kund, så välj kunden som Ägare under Redigera för att se och ladda upp kundens dokument här.</p>
+  </div>;
+  return <div className="space-y-2" data-testid="maintenance-documents">
+    <DocumentsSection customerId={machine.customerId} variant={native ? "native" : "inline"} title={`Dokument hos ${machine.ownerName || "kunden"}`} />
+    <p className="text-xs text-muted-foreground">Samma dokument som på kundkortet. En fil som laddas upp här sparas en gång, hos kunden.</p>
   </div>;
 }
 

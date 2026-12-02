@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckField, Empty, Field, Panel } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { formatSwedish, fromSwedishDateTimeInput, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { describeNextDraft, WEEKDAYS } from "@/lib/mail/release-newsletter";
 import { ChoiceCard } from "@/components/ui/choice-card";
@@ -14,6 +14,7 @@ import { useInstance } from "@/components/instance-provider";
 import { MailingEditor } from "@/features/workflow/mailing-editor";
 import { mailingProblems, starterMailing, type MailingDocument } from "@/lib/mail/mailing-document";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { PageHeader } from "@/components/page-shell";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { DownloadButton } from "@/components/ui/download-button";
@@ -60,8 +61,14 @@ export function Mailings({ notify, embedded = false, header }: {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [audience, setAudience] = useState<Audience>("NEWSLETTER");
-  const [subject, setSubject] = useState("");
-  const [document, setDocument] = useState<MailingDocument>(starterMailing);
+  const [start] = useState(() => ({ subject: "", document: starterMailing() }));
+  const [subject, setSubject] = useState(start.subject);
+  const [document, setDocument] = useState<MailingDocument>(start.document);
+  // What the editor held when it was last emptied, opened or saved (2026-12-01): anything else is a change that a way out
+  // (Nytt utskick, a link, Hem, Bakåt, a closed tab) asks about with the one question, "Kasta ändringarna?".
+  const [baseline, setBaseline] = useState(() => JSON.stringify(start));
+  const dirty = JSON.stringify({ subject, document }) !== baseline;
+  const settle = (next: { subject: string; document: MailingDocument }) => setBaseline(JSON.stringify({ subject: next.subject, document: next.document }));
   const instance = useInstance();
   const [busy, setBusy] = useState<"" | "test" | "send" | "schedule" | "weekly" | "draft" | "make" | "approve">("");
   // Veckobrev (2026-10-06): the version notes a newsletter in the editor carries, and the time to send it.
@@ -71,13 +78,14 @@ export function Mailings({ notify, embedded = false, header }: {
   const [sendAt, setSendAt] = useState("");
   const [weekly, setWeekly] = useState<Weekly | null>(null);
   const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(dirty, confirm, undefined, { browserBack: true });
   const load = useCallback(async () => {
     try { const next = await api<Data>("/api/superadmin/mailings", { cache: "no-store" }); setData(next); setWeekly((current) => current ?? next.weekly); setError(""); }
     catch (cause) { setError((cause as Error).message); }
   }, []);
   useLoadEffect(load);
 
-  const clearEditor = () => { setSubject(""); setDocument(starterMailing()); setReleaseVersion(null); setSendAt(""); setDraftId(null); };
+  const clearEditor = () => { const empty = starterMailing(); setSubject(""); setDocument(empty); settle({ subject: "", document: empty }); setReleaseVersion(null); setSendAt(""); setDraftId(null); };
   const post = (path: string, input: unknown) => api<Record<string, unknown>>(path, { method: "POST", body: JSON.stringify(input) });
 
   const run = async (action: "test" | "send" | "schedule") => {
@@ -100,7 +108,7 @@ export function Mailings({ notify, embedded = false, header }: {
 
   // Nytt utskick empties the editor; what was written in a new one is asked about first (an open draft stays stored).
   const startNew = async () => {
-    if (!draftId && subject.trim() && !(await confirm({ title: "Börja på ett nytt utskick?", message: "Det du har skrivit här sparas inte.", confirmLabel: "Börja om", tone: "danger" }))) return;
+    if (dirty && !(await confirm(DISCARD_QUESTION))) return;
     clearEditor();
   };
   const newMailing = <Button type="button" disabled={!data || Boolean(busy)} onClick={() => void startNew()} data-testid="mailing-new"><Plus />Nytt utskick</Button>;
@@ -114,7 +122,7 @@ export function Mailings({ notify, embedded = false, header }: {
   const fillDraft = async () => {
     if (!draft) return;
     if (subject.trim() && !(await confirm({ title: "Ersätta utkastet?", message: "Ämnet och blocken i det nya utskicket ersätts av veckobrevet.", confirmLabel: "Ersätt" }))) return;
-    setAudience("NEWSLETTER"); setSubject(draft.subject); setDocument(draft.document); setReleaseVersion(draft.version); setDraftId(null);
+    setAudience("NEWSLETTER"); setSubject(draft.subject); setDocument(draft.document); settle(draft); setReleaseVersion(draft.version); setDraftId(null);
     notify(`Veckobrevet är ifyllt med ${versionsText(draft.versions)}. Redigera det och skicka eller schemalägg.`);
   };
   const saveWeekly = async () => {
@@ -134,15 +142,17 @@ export function Mailings({ notify, embedded = false, header }: {
   };
   // "Läs och redigera": the draft opens in the editor below, where it can be changed, tried on yourself and approved.
   const openDraft = async (item: StoredDraft) => {
-    if (draftId !== item.id && subject.trim() && !(await confirm({ title: "Ersätta det du skriver?", message: "Ämnet och blocken i det nya utskicket ersätts av utkastet.", confirmLabel: "Ersätt" }))) return;
-    setAudience("NEWSLETTER"); setSubject(item.subject); setDocument(item.document); setReleaseVersion(item.releaseVersion); setDraftId(item.id);
+    if (draftId !== item.id && dirty && !(await confirm({ title: "Ersätta det du skriver?", message: "Ämnet och blocken i det nya utskicket ersätts av utkastet.", confirmLabel: "Ersätt" }))) return;
+    setAudience("NEWSLETTER"); setSubject(item.subject); setDocument(item.document); settle(item); setReleaseVersion(item.releaseVersion); setDraftId(item.id);
     notify("Utkastet är öppet i redigeraren. Inget skickas förrän du godkänner det.");
   };
   const saveAsDraft = async () => {
     setBusy("draft");
+    const saving = { subject, document };
     try {
       if (draftId) { await post("/api/superadmin/mailings/draft", { action: "save", id: draftId, subject, document }); notify("Utkastet är sparat."); }
       else { const created = await post("/api/superadmin/mailings/draft", { action: "create", subject, document, releaseVersion }); setDraftId(String(created.id)); notify("Utkastet är sparat. Det väntar på ditt godkännande."); }
+      settle(saving);
       await load();
     } catch (cause) { notify((cause as Error).message, true); } finally { setBusy(""); }
   };

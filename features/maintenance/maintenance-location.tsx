@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckField } from "@/features/kfid/ui";
 import { PlaceMap, useMapStatus, type MapPoint } from "@/features/workflow/map-view";
 import { usePlaceLocationFields } from "@/features/workflow/place-location-fields";
 import { machinePins, machinePositionText, placePositionUp, type MachinePosition, type Positioned, type PositionedPlace } from "@/lib/maintenance/location";
@@ -45,10 +45,9 @@ export function MachinePositionFields({ value, onChange, places, placeId, name }
   const above = found ? { latitude: found.latitude, longitude: found.longitude, label: `Platsen: ${found.placeName}` } : null;
   const { positionFieldset } = usePositionFieldset({ value, onChange, above, name, testIdPrefix: "maintenance-machine", pinLabel: name || "Maskinen", mapLabel: "Karta för maskinens position" });
   return <div className="space-y-3" data-testid="maintenance-machine-position">
-    <label className="flex items-start gap-2 text-sm">
-      <Checkbox checked={same} onCheckedChange={(checked) => { const on = checked === true; setSame(on); if (on) onChange({ latitude: null, longitude: null }); }} data-testid="maintenance-machine-same-place" />
-      <span>Samma position som platsen<span className="block text-xs text-muted-foreground">{found ? `Maskinen visas där ${found.placeName} är på kartan.` : placeId ? "Platsen har ingen kartnål än. Sätt en på platsen eller på maskinen." : "Maskinen står inte på någon plats. Sätt en egen kartnål om den ska synas på kartan."}</span></span>
-    </label>
+    <CheckField id="maintenance-machine-same-place" label="Samma position som platsen" checked={same} testId="maintenance-machine-same-place"
+      onChange={(on) => { setSame(on); if (on) onChange({ latitude: null, longitude: null }); }}
+      description={found ? `Maskinen visas där ${found.placeName} är på kartan.` : placeId ? "Platsen har ingen kartnål än. Sätt en på platsen eller på maskinen." : "Maskinen står inte på någon plats. Sätt en egen kartnål om den ska synas på kartan."} />
     {same ? null : positionFieldset}
   </div>;
 }

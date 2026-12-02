@@ -1,4 +1,4 @@
-import { addDays, occurrenceLate, roundFormNotice, roundHref, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleRuleText, taskRound, type FormSchedule, type RoundOrderRef, type ScheduleOccurrenceState } from "./form-schedule";
+import { addDays, occurrenceLate, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleRuleText, taskRound, type FormSchedule, type RoundOrderRef, type ScheduleOccurrenceState } from "./form-schedule";
 import { swedishDate, swedishDayKey } from "@/lib/swedish-time";
 import type { CapacityActivity } from "./capacity-summary";
 import { bookingOnCancelledJob } from "./task-cancel";
@@ -87,7 +87,7 @@ export function planningRounds(schedules: FormSchedule[], tasks: { id: string; s
       // A protocol set to Utgår does not handle the day (2026-10-28: it showed as started): "cancelled", still open.
       const going = protocol && protocol.status !== "CANCELLED" ? protocol : null;
       const state: PlanningRound["state"] = going ? (going.status === "COMPLETED" ? "done" : "started") : closedOrder ? "done" : marked.has(key) ? "not_done" : protocol ? "cancelled"
-        : occurrenceLate(schedule.rule, date, today, now) ? "missed" : date === today ? "due" : "upcoming";
+        : occurrenceLate(schedule.rule, date, today, now) ? "missed" : occurrenceOn(schedule.rule, today) === date ? "due" : "upcoming";
       rounds.push({
         key, scheduleId: schedule.id, title: schedule.title, templateName: schedule.templateName ?? "", ruleText, date, time: schedule.rule.time ?? null, durationMinutes: schedule.rule.durationMinutes ?? null, state, taskId: going?.taskId ?? null, workOrderId: order?.id ?? null,
         href: formNotice && !going ? "/?view=rounds" : roundHref(schedule, { date, taskId: going?.taskId ?? null, workOrderId: order?.id ?? null }), formNotice,

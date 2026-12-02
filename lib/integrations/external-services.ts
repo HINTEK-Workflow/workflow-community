@@ -201,6 +201,17 @@ export const EXTERNAL_SERVICES: readonly ExternalService[] = [
     modules: ["lib/push/web-push.ts", "lib/workflow/notice-delivery.ts"],
   },
   {
+    // SMS (2026-12-01): each company's OWN provider key – not included in Cloud, nothing billed through Workflow.
+    id: "sms", name: "SMS (46elks, Generic Mobile, GatewayAPI, proSMS)", group: "messages", direction: "both",
+    purpose: "Maskinlarm och andra notiser som SMS till företagets personal, via företagets egen leverantör.",
+    key: { owner: "company", label: "Företagets SMS-nyckel", company: "sms:46elks" },
+    admin: [{ label: "Inställningar → Notiser → Leverantör och nyckel", at: "/?view=company_notices" }],
+    usedBy: [{ label: "Mina inställningar → Notiser", at: "/?view=settings" }],
+    incoming: ["/api/sms/receipt"],
+    hosts: ["api.46elks.com", "api.genericmobile.se", "messaging.gatewayapi.eu", "api.prosms.se", "46elks.se", "46elks.com", "gatewayapi.com", "docs.generic.se", "api.cpsms.dk"],
+    modules: ["lib/sms/"],
+  },
+  {
     id: "fortnox", name: "Fortnox", group: "accounting", direction: "out",
     purpose: FORTNOX_CONNECTION_READY ? "Skickar fakturaunderlag som faktura till företagets Fortnox." : "Fakturaunderlag som faktura till företagets Fortnox. Inte i den här versionen (dolt).",
     key: { owner: "company", label: "Företagets Fortnox-nyckel", company: "fortnox" },

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/features/kfid/ui";
@@ -54,8 +55,8 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
         <label className={label}>Namn under Ny uppgift<Input id="form-meta-displayName" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
         <label className={label}>Kategori<select id="form-meta-category" className="form-select" value={meta.category} onChange={(event) => set("category")(event.target.value as FormMeta["category"])}>{FORM_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
         <fieldset className="grid content-start gap-1.5"><legend className="mb-1.5 text-xs font-medium text-muted-foreground">Får användas</legend>
-          <label className="flex items-center gap-2 text-sm"><input id="form-meta-allowStandalone" type="checkbox" checked={meta.allowStandalone} onChange={(event) => set("allowStandalone")(event.target.checked)} />Utan projekt</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={meta.allowInProject} onChange={(event) => set("allowInProject")(event.target.checked)} />I projekt</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} />Utan projekt</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} />I projekt</label>
         </fieldset>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
@@ -93,9 +94,9 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
         <label className={label}>Rubrik för ett nytt protokoll<Input value={settings.task.newTitle} maxLength={120} placeholder={`Nytt protokoll: ${meta.name || "formulärets namn"}`} onChange={(event) => onSettings({ task: { ...settings.task, newTitle: event.target.value } }, "task:newTitle")} /></label>
         <label className={label}>Text under rubriken tills protokollet är sparat<Input value={settings.task.tagline} maxLength={200} placeholder="Uppgiften läggs i arbetsordern." onChange={(event) => onSettings({ task: { ...settings.task, tagline: event.target.value } }, "task:tagline")} /></label>
         <div className="grid content-start gap-2 md:col-span-2 xl:col-span-4 xl:grid-cols-3">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.report.taskFacts} onChange={(event) => onSettings({ report: { ...settings.report, taskFacts: event.target.checked } }, "report:taskFacts")} />Uppgiftens fakta (projekt, kund, ansvarig, status) först i PDF:en</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.moments.requireOne} onChange={(event) => onSettings({ moments: { ...settings.moments, requireOne: event.target.checked } }, "moments:requireOne")} />Minst ett moment måste väljas</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.task.requiredMarks} onChange={(event) => onSettings({ task: { ...settings.task, requiredMarks: event.target.checked } }, "task:requiredMarks")} />Visa * vid obligatoriska fält</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.report.taskFacts} onCheckedChange={(value) => onSettings({ report: { ...settings.report, taskFacts: value === true } }, "report:taskFacts")} />Uppgiftens fakta (projekt, kund, ansvarig, status) först i PDF:en</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.moments.requireOne} onCheckedChange={(value) => onSettings({ moments: { ...settings.moments, requireOne: value === true } }, "moments:requireOne")} />Minst ett moment måste väljas</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.task.requiredMarks} onCheckedChange={(value) => onSettings({ task: { ...settings.task, requiredMarks: value === true } }, "task:requiredMarks")} />Visa * vid obligatoriska fält</label>
         </div>
       </fieldset>
       </details>

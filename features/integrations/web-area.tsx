@@ -62,8 +62,8 @@ export function WebArea({ notify, onStatus }: { notify: (text: string, error?: b
                 : <ConnectionCard key={`${website.siteUrl}:${website.baseUrl}:${website.username ?? ""}`} connection={website} onChanged={setWebsite} notify={notify}
                   after={website.configured ? <KeyCardLink href={WEBSITE_HREF} icon={Globe} testId="web-open-website">Öppna Min webbsida</KeyCardLink> : null} />}
           </li>
-          <li className="min-w-0" data-testid="web-area-meta"><MetaCard notify={notify} onChanged={setMeta} /></li>
-          <li className="min-w-0" data-testid="web-area-linkedin"><LinkedInCard notify={notify} onChanged={setLinkedin} /></li>
+          <li id="web-area-meta" className="min-w-0 scroll-mt-20" data-testid="web-area-meta"><MetaCard notify={notify} onChanged={setMeta} /></li>
+          <li id="web-area-linkedin" className="min-w-0 scroll-mt-20" data-testid="web-area-linkedin"><LinkedInCard notify={notify} onChanged={setLinkedin} /></li>
           <li className="min-w-0" data-testid="web-area-youtube"><YouTubeCard notify={notify} onChanged={setYoutube} /></li>
         </KeyCardGrid>
       </div>

@@ -9,13 +9,13 @@ import { partMachineEvents, partMachineKeyFigures } from "@/lib/maintenance/mach
 import { parseKeyFigurePeriod } from "@/lib/machine/key-figures-server";
 import { maintenanceAccess } from "@/lib/maintenance/model";
 import { machineAlarmsOverview } from "@/lib/maintenance/machine-alarms-server";
-import { activateOrder, createPlan, deletePlan, listPlans, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
+import { activateOrder, createPlan, deletePlan, listPlans, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
 import { partHistory, planFollowUpOf } from "@/lib/maintenance/follow-up-server";
 import {
-  callerOf, createItem, createPart, createPartFromTemplate, deleteItem, deletePart, getItem, getPart, itemsOfWorkOrder, jobPartCard, listParts, ownerChoices, removeImage, reportFault, setMainImage, updateItem, updatePart,
+  callerOf, createItem, createPart, createPartFromTemplate, deleteItem, deletePart, getItem, getPart, itemsOfWorkOrder, jobPartCard, listParts, ownerChoices, partRemovalCheck, removeImage, reportFault, setMainImage, updateItem, updatePart,
 } from "@/lib/maintenance/server";
 import {
-  addStoreItem, assignStoreNumber, count, createLocation, deleteLocation, deleteStoreItem, getStore, linkSparePart, orderItem, receive, returnWithdrawal, storeArticleCard, storeLog, storePlaceCard, unlinkSparePart, updateLocation, updateStoreItem, withdraw,
+  addStoreItem, assignStoreNumber, count, createLocation, deleteLocation, deleteStoreItem, getStore, linkSparePart, orderItem, receive, returnWithdrawal, storeArticleCard, storeLog, storeRemovalCheck, storePlaceCard, unlinkSparePart, updateLocation, updateStoreItem, withdraw,
 } from "@/lib/maintenance/store-server";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +59,14 @@ export async function GET(request: Request) {
       case "follow_up": return json(await planFollowUpOf(caller, url.searchParams.get("scope") === "part" ? { partId: param("id") } : { placeChoice: param("id") }));
       // Historik (2026-11-27): everything that happened on the part and below, newest first.
       case "history": return json(await partHistory(caller, param("id")));
+      // Ta bort säger det före (2026-12-01): &kind=part|plan|location|store_item&id= gives null, blocked with the reason, or history (Avveckla/Pausa instead).
+      case "removal": {
+        const kind = url.searchParams.get("kind");
+        if (kind === "part") return json(await partRemovalCheck(caller, param("id")));
+        if (kind === "plan") return json(await planRemovalCheck(caller, param("id")));
+        if (kind === "location" || kind === "store_item") return json(await storeRemovalCheck(caller, kind, param("id")));
+        return NextResponse.json({ error: "Okänd begäran." }, { status: 400 });
+      }
       // Maskinlarm (2026-11-21): the latest alarms, the ones still raised and the rules' open observations; &id= for one part and below.
       case "alarms": return json(await machineAlarmsOverview(caller, { partId: url.searchParams.get("id") ? param("id") : null, days: Number(url.searchParams.get("days")) || undefined }));
       default: return NextResponse.json({ error: "Okänd begäran." }, { status: 400 });

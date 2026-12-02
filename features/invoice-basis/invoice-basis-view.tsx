@@ -241,6 +241,7 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
   const close = () => { closing.current = true; setLineId(null); onClose(); };
   const leave = () => { if (listFirst) backToList(); else close(); };
   // The browser's or the phone's Bakåt with unsaved changes asks first, like every other way out (QA 2026-10-10).
+  // Avbryt, a link and Hem ask through the page (changed below, 2026-12-01: they threw the changes away without asking).
   useBrowserBackGuard(open && state.dirty, {
     // The view is the page "fakturaunderlag"; a page opened from it (Lägg till artiklar) is waited for.
     page: "fakturaunderlag",
@@ -256,7 +257,7 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
     : isNewTarget(current) || proposal || state.basis?.blank ? (native ? "Nytt underlag" : "Nytt fakturaunderlag")
     : state.basis ? (native ? `Underlag ${state.basis.label}` : `Fakturaunderlag ${state.basis.label}`) : "Fakturaunderlag";
   const created = (id: string) => setCurrent({ id });
-  return <DialogPage pageKey="fakturaunderlag" width="wide" panelTitle={false} header={false} guardBack={false} untracked open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Jobbet" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
+  return <DialogPage pageKey="fakturaunderlag" width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Jobbet" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
     <div className="space-y-5" data-testid="invoice-basis-view">
       {confirmElement}
       {!current ? <NativeBasisList summary={summary ?? null} onOpen={(next) => setCurrent({ id: next })} onCreate={subject ? () => setCurrent({ proposal: subject }) : undefined} />

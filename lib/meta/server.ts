@@ -293,6 +293,8 @@ const postSelect = {
   images: { select: { id: true, position: true, source: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
   // Film i inlägg (0.93.0): the film's stored key (never shown), name, size, what was read from it and where it came from.
   videoKey: true, videoName: true, videoSize: true, videoMeta: true, videoSource: true, videoUpload: true,
+  // Grupper (2026-12-01): the post's group and its place in the group's order.
+  groupId: true, groupPosition: true,
 } satisfies Prisma.SocialPostSelect;
 type PostRow = Prisma.SocialPostGetPayload<{ select: typeof postSelect }>;
 /** The post's film as the page sees it: never the stored key or an upload in progress. */
@@ -322,7 +324,11 @@ const postViewOf = (post: Omit<PostRow, "videoKey" | "videoUpload" | "videoName"
 export type PostView = ReturnType<typeof postOut>;
 
 export async function listPosts(organizationId: string) {
-  const posts = await prisma.socialPost.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 100, select: postSelect });
+  const latest = await prisma.socialPost.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 100, select: postSelect });
+  // Grupper (2026-12-01): a group's older posts come too, so the group folds out to all of them.
+  const groupIds = [...new Set(latest.flatMap((post) => (post.groupId ? [post.groupId] : [])))];
+  const older = groupIds.length ? await prisma.socialPost.findMany({ where: { organizationId, groupId: { in: groupIds }, id: { notIn: latest.map((post) => post.id) } }, orderBy: { createdAt: "desc" }, take: 200, select: postSelect }) : [];
+  const posts = [...latest, ...older];
   const assignments = await assignmentsFor(organizationId, posts.filter((post) => post.source === "api").map((post) => post.id));
   return posts.map((post) => ({ ...postOut(post), assignment: assignments.get(post.id) ?? null }));
 }
@@ -426,6 +432,8 @@ export async function deletePost(actor: Actor, id: string) {
   if (post.status === "publishing" || progressOf(post.publishProgress)?.running) throw new ApiError(409, "Inlägget publiceras just nu.");
   await prisma.socialPost.deleteMany({ where: { id: post.id, organizationId: actor.organizationId } });
   await scheduleChanged(actor.organizationId, post.id, true);
+  // Grupper (2026-12-01): a group whose last post went is removed with it.
+  if (post.groupId) await prisma.postGroup.deleteMany({ where: { organizationId: actor.organizationId, id: post.groupId, posts: { none: {} } } });
   await removeStored(actor.organizationId, post.videoKey).catch(() => undefined);
   await audit(actor, "meta_post", `Tog bort inlägget (id ${post.id}) från Workflow.`);
   return { ok: true };
@@ -456,12 +464,12 @@ export async function deletePosts(actor: Actor, ids: readonly string[]): Promise
     const gone = await tx.socialPost.findMany({ where: { organizationId, id: { in: chosenIds }, status: { in: REMOVABLE } }, select: { id: true } });
     const goneIds = gone.map((post) => post.id);
     await tx.socialPost.deleteMany({ where: { organizationId, id: { in: goneIds }, status: { in: REMOVABLE } } });
-    // As postChanged(removed) for one post: the active schedule is cancelled and the series forgets the post.
+    // As postChanged(removed) for one post: the active schedule is cancelled.
     await tx.scheduledPublish.updateMany({ where: { organizationId, kind: "post", targetId: { in: goneIds }, status: { in: ["scheduled", "needs_approval"] } }, data: { status: "cancelled", cancelledAt: new Date(), result: "Inlägget togs bort." } });
-    await tx.contentSeriesItem.deleteMany({ where: { postId: { in: goneIds }, series: { organizationId } } });
     await tx.administrationEvent.createMany({ data: goneIds.map((id) => ({ actorId: actor.userId, organizationId, action: "meta_post", detail: `Tog bort inlägget (id ${id}) från Workflow.` })) });
     return chosen.filter((post) => goneIds.includes(post.id));
   });
+  if (removed.length) await prisma.postGroup.deleteMany({ where: { organizationId, posts: { none: {} } } });
   for (const post of removed) await removeStored(organizationId, post.videoKey).catch(() => undefined);
   return { removed: removed.length, skipped: unique.length - removed.length };
 }

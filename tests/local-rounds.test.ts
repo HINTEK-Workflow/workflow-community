@@ -22,7 +22,7 @@ test("an older file without profiles and schedules opens, and a new one round-tr
   assert.deepEqual(opened.formLimitProfiles, []);
   assert.deepEqual(opened.formSchedules, []);
   const withProfile = saveLocalFormLimitProfile(workspace, { templateId: "vattenkraft", facilityId, objectName: "", values: { lagertemp: { low: null, high: 80, warnLow: null, warnHigh: 70, source: "Tillverkaren" } } }, "vattenkraft", "Ägaren");
-  const { workspace: withSchedule, id } = saveLocalFormSchedule(withProfile, { title: "Daglig tillsyn", templateId: "vattenkraft", facilityId, assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: "2026-09-28", endDate: "" } } as Parameters<typeof saveLocalFormSchedule>[1], "Daglig tillsyn – vattenkraft");
+  const { workspace: withSchedule, id } = saveLocalFormSchedule(withProfile, { title: "Daglig tillsyn", templateId: "vattenkraft", facilityId, assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: "2026-09-28", endDate: "" } } as Parameters<typeof saveLocalFormSchedule>[1], "Tillsyn – vattenkraft");
   const again = parseLocalWorkspace(JSON.parse(JSON.stringify(withSchedule)), "org-local");
   assert.equal(again.formLimitProfiles[0].values.lagertemp.high, 80);
   assert.equal(again.formSchedules[0].id, id);

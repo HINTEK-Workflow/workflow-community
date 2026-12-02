@@ -5,6 +5,7 @@ import { Dialog } from "radix-ui";
 import { AlertTriangle, CheckCircle2, History, Rocket, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { DialogActions, focusDialogNotFieldOnTouch, ShowMore, useMobileDialogViewport } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
@@ -159,7 +160,7 @@ function PublishBody({ onOpenChange, meta, document, detail, busy, onPublish, on
       {checks.errors.length ? null : <p className={cn("flex items-center gap-2 rounded-lg border p-3", indicatorBadge("success"))}><CheckCircle2 className="size-4" />Formuläret kan publiceras.</p>}
       <IssueList title="Måste rättas" issues={checks.errors} tone="danger" onSelect={(issue) => { onOpenChange(false); onSelectIssue(issue); }} />
       <IssueList title="Varningar" issues={checks.warnings} tone="warning" onSelect={(issue) => { onOpenChange(false); onSelectIssue(issue); }} />
-      {checks.warnings.length && !checks.errors.length ? <label className="flex items-center gap-2"><input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />Jag har läst varningarna och vill publicera ändå.</label> : null}
+      {checks.warnings.length && !checks.errors.length ? <label className="flex items-center gap-2"><Checkbox checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} />Jag har läst varningarna och vill publicera ändå.</label> : null}
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="grid content-start gap-4">
           <section aria-label="Ändringar"><h3 className="text-sm font-semibold">{detail?.latest ? `Ändringar sedan version ${detail.latest.version}` : "Första versionen"}</h3>

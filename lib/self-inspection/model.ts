@@ -354,7 +354,7 @@ export const selfInspectionDocumentSchema = z.object({
   cardVersions: z.array(cardVersionSchema).max(20_000).default([]),
   instruments: z.array(instrumentSchema).max(500).default([]),
   /** Riskklasser (2026-10-07): the company's own class per task type (key → 1–3); a type without one uses Workflow's proposal. */
-  riskClasses: z.record(z.string().max(120), z.number().int().min(1).max(3)).default({}),
+  riskClasses: z.record(z.string().max(120), z.number().int().min(0).max(3)).default({}),
   /** Ny struktur (2026-11-24): the company's experience areas and its hired staff. */
   experienceAreas: z.array(experienceAreaSchema).max(100).optional(),
   externalPeople: z.array(externalPersonSchema).max(500).optional(),
@@ -471,7 +471,7 @@ export const selfInspectionActionSchema =z.discriminatedUnion("action", [
   // (roles are given in advance with a level, 2026-10-07).
   z.object({ action: z.literal("set_assignment"), target: z.enum(["project", "task"]), targetId: id, activityType: z.enum(ACTIVITY_KEYS).nullable().default(null) }),
   // Riskklasser (2026-10-07): the company's own class for a task type; null goes back to Workflow's proposal. Admins only.
-  z.object({ action: z.literal("set_risk_class"), key: z.string().min(1).max(120).refine(isRiskClassKey, "Okänd uppgiftstyp."), riskClass: z.number().int().min(1, "Krävd nivå är 1–3.").max(3, "Krävd nivå är 1–3.").nullable() }),
+  z.object({ action: z.literal("set_risk_class"), key: z.string().min(1).max(120).refine(isRiskClassKey, "Okänd uppgiftstyp."), riskClass: z.number().int().min(0, "Krävd nivå är Ingen nivå eller 1–3.").max(3, "Krävd nivå är Ingen nivå eller 1–3.").nullable() }),
   z.object({ action: z.literal("save_credential"), credential: z.object({ id: id.optional(), personId: id, name: z.string().trim().max(160).default(""),
     title: z.string().trim().min(1, "Ange utbildningen eller intyget.").max(160), provider: z.string().trim().max(160).default(""),
     issuedAt: day.nullable().default(null), validUntil: day.nullable().default(null), note: z.string().trim().max(1000).default(""),
