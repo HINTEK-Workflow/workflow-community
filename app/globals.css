@@ -1207,8 +1207,9 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   .workspace-modal[data-modal-wide]:not([data-native-view]) { width: min(calc(100% - 2rem), 45rem); max-width: 45rem; }
 }
 /* Hela skärmen på telefon (Modal fullOnPhone, demons introduktion 2026-11-29; motiverad variant): under 640 px fyller rutan
-   skärmen och respekterar telefonens kanter; den är fortfarande en modal ruta med Esc och fokus kvar inne. Över 640 px en vanlig ruta. */
-@media (max-width: 639px) {
+   skärmen och respekterar telefonens kanter; den är fortfarande en modal ruta med Esc och fokus kvar inne. Över 640 px en vanlig ruta.
+   En telefon på sidan (liggande, högst 520 px hög, 2026-12-02) får också hela skärmen: en ruta på 250 px höjd rymmer ingenting. */
+@media (max-width: 639px), (orientation: landscape) and (max-height: 520px) {
   .workspace-modal[data-full-on-phone]:not([data-native-view]) {
     top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none; height: 100dvh; max-height: 100dvh !important;
     margin: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; --tw-translate-x: 0; --tw-translate-y: 0;
@@ -1217,6 +1218,31 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-close { top: 0; right: 0; }
   .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-content { min-height: 100%; display: flex; flex-direction: column; }
   .workspace-modal[data-full-on-phone]:not([data-native-view]) .workspace-modal-content > * { flex: 1; }
+}
+/* Demons introduktion (features/demo/demo-intro.tsx, 2026-12-02: "rutan känns buggig i mobilvy"). Lika hög i alla tre stegen:
+   hela skärmen på telefon, en fast höjd i rutan från 640 px; stegets innehåll rullar och knapparna står kvar längst ner. */
+.workspace-modal-content:has(> .demo-intro-steps) { height: 100%; min-height: 0; }
+.demo-intro-steps { display: flex; flex-direction: column; gap: 1rem; height: 100%; min-height: 0; }
+@media (min-width: 640px) { .workspace-modal-content:has(> .demo-intro-steps) { height: auto; } .demo-intro-steps { height: min(38rem, calc(100dvh - 9rem)); } }
+@media (max-width: 639px), (orientation: landscape) and (max-height: 520px) {
+  .workspace-modal-content:has(> .demo-intro-steps) { height: 100%; }
+  .demo-intro-steps { height: 100%; }
+}
+/* Knapparna: den gemensamma DialogActions med samma linje ovanför i alla steg. Hoppa över till vänster, Tillbaka och huvudknappen som
+   ett par till höger; räcker inte bredden går paret ner på en egen rad, till höger, likadant i alla steg. */
+.demo-intro-actions.dialog-actions { flex-shrink: 0; margin-top: auto; align-items: center; row-gap: .5rem; padding-top: .75rem; border-top: 1px solid var(--border); background: var(--card); }
+.demo-intro-actions .demo-intro-actions-end { display: flex; flex-wrap: nowrap; gap: .5rem; margin-left: auto; }
+.demo-intro-actions .demo-intro-main { min-width: 8.5rem; }
+/* På en telefon står knapparna utan ikon, så att alla tre ryms på en rad också i 360 px. */
+@media (max-width: 639px) { .demo-intro-actions .demo-intro-actions-end svg { display: none; } .demo-intro-actions .demo-intro-main { min-width: 7.5rem; } }
+/* Filmen fyller bredden i sina egna proportioner, utan svarta kanter: 16:9, eller telefonens stående 4:5 som får högst drygt halva skärmen. */
+.demo-intro-film { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: .375rem; background: #000000; object-fit: contain; }
+.demo-intro-film-wide { aspect-ratio: 16 / 9; }
+.demo-intro-film-upright { aspect-ratio: 4 / 5; width: min(100%, calc(55dvh * 4 / 5)); margin-inline: auto; }
+/* Telefonen på sidan (2026-11-30: filmen i helskärm på telefon och surfplatta): filmen täcker hela skärmen, svart runt om, tills
+   telefonen vänds tillbaka. Webbläsarens egen helskärm används när den tillåter det. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .demo-intro-film { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none; margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
 }
 .workspace-view-overlay { background: color-mix(in srgb, var(--foreground) 12%, transparent); backdrop-filter: none; }
 /*

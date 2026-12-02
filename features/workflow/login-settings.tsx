@@ -7,7 +7,7 @@ import Link from "next/link";
 import { LogIn, Search, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceCard } from "@/components/ui/choice-card";
-import { parseLoginList, ruleAllows, type LoginAccessMode } from "@/lib/auth/login-rule";
+import { parseBetaList, parseLoginList, ruleAllows, type LoginAccessMode } from "@/lib/auth/login-rule";
 import { api } from "@/features/kfid/api";
 import { Panel } from "@/features/kfid/ui";
 import { KeyField, SecretField } from "@/features/kfid/secret-field";
@@ -16,7 +16,7 @@ import { KEY_STATUS, KeyCard, KeyExpiryLine, type KeyCardStatus } from "@/featur
 import { WARN_DAYS, expiryDateProblem } from "@/lib/secrets/key-expiry";
 import type { MicrosoftSettingsView } from "@/features/workflow/microsoft-settings";
 
-type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; chosen: boolean; pilotCount: number; owner: string | null };
+type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; beta?: string[]; chosen: boolean; pilotCount: number; owner: string | null };
 type Settings = { me: string; loginAccess: LoginAccess; googleSignIn: boolean; googleConfigured: boolean; googleAvailable: boolean; registrationOpen: boolean; companyLookup: { configured: boolean; keyHint: string | null; updatedAt: string | null; updatedBy: string | null; validUntil: string | null } };
 
 const MODES: { value: LoginAccessMode; title: string; text: string }[] = [
@@ -65,6 +65,25 @@ function LoginAccessSettings({ settings, busy, save }: { settings: Settings; bus
   </div>;
 }
 
+/**
+ * Betatestare (2026-12-02): whole addresses, one per line. They may create an account on Skapa konto although new accounts are
+ * closed, and sign in whatever the rule above says; their company becomes a beta company. Saved with the button.
+ */
+function BetaTesters({ saved, busy, save }: { saved: string[]; busy: boolean; save: (text: string) => Promise<void> }) {
+  const [text, setText] = useState(saved.join("\n"));
+  const parsed = parseBetaList(text);
+  const changed = parsed.entries.join("\n") !== saved.join("\n");
+  return <div className="mb-3 space-y-2 rounded-lg border p-3" data-testid="beta-testers">
+    <label className="block space-y-1.5 text-sm">
+      <span className="block font-medium">Betatestare{parsed.entries.length ? ` (${parsed.entries.length})` : ""}</span>
+      <span className="block text-xs text-muted-foreground">En hel e-postadress per rad. Adresserna får skapa konto och logga in även när nya konton inte tillåts eller bara vissa får logga in. Företaget blir ett betaföretag: betan är gratis och ingen betalning krävs, och betavillkoren gäller i stället för tjänstevillkoren. Att ta bort en adress ändrar inte ett befintligt företag; betan avslutas på företagets sida under Kundföretag.</span>
+      <textarea className="form-textarea min-h-24 bg-card font-mono text-xs" value={text} disabled={busy} spellCheck={false} onChange={(event) => setText(event.target.value)} placeholder="namn@exempel.se" data-testid="beta-testers-list" />
+    </label>
+    {parsed.invalid.length ? <p role="alert" className="text-xs text-destructive">Raderna kan inte tolkas: {parsed.invalid.slice(0, 5).join(", ")}. Skriv en hel e-postadress per rad, inte en domän.</p> : null}
+    <Button type="button" disabled={busy || !changed || parsed.invalid.length > 0} onClick={() => void save(text)} data-testid="beta-testers-save">Spara betatestare</Button>
+  </div>;
+}
+
 /** Inloggning (2026-10-03): switch "Fortsätt med Google" on the login page on or off; saved at once. */
 export function LoginSettings({ notify }: { notify: (text: string, error?: boolean) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -85,6 +104,13 @@ export function LoginSettings({ notify }: { notify: (text: string, error?: boole
       notify("Vem som får logga in är sparat.");
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
   };
+  const saveBeta = async (betaTesters: string) => {
+    setBusy(true);
+    try {
+      setSettings(await api<Settings>("/api/superadmin/login-settings", { method: "POST", body: JSON.stringify({ betaTesters }) }));
+      notify("Listan över betatestare är sparad.");
+    } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
+  };
   return <Panel title="Inloggning" description="Här väljer du vem som får logga in och skapa konto, och på vilket sätt. Inloggning med e-post och lösenord finns alltid."
     icon={LogIn}>
     {settings ? <LoginAccessSettings key={JSON.stringify(settings.loginAccess)} settings={settings} busy={busy} save={saveAccess} /> : null}
@@ -92,6 +118,7 @@ export function LoginSettings({ notify }: { notify: (text: string, error?: boole
       <Checkbox className="mt-0.5" checked={settings.registrationOpen} disabled={busy} onCheckedChange={(value) => void change({ registrationOpen: value === true })} aria-label="Tillåt nya konton" />
       <span><span className="block font-medium">Tillåt nya konton</span><span className="block text-xs text-muted-foreground">På: ”Skapa konto” visas och nya företag börjar gratis. Av: bara inbjudna får konto. Sparas direkt.</span></span>
     </label> : null}
+    {settings ? <BetaTesters key={(settings.loginAccess.beta ?? []).join()} saved={settings.loginAccess.beta ?? []} busy={busy} save={saveBeta} /> : null}
     {!settings ? <p className="text-sm text-muted-foreground">Hämtar…</p> : !settings.googleAvailable ? <p className="text-sm text-muted-foreground">Google-inloggning finns inte i den här installationen.</p> : <div className="space-y-3" data-testid="login-settings">
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
         <Checkbox className="mt-0.5" checked={settings.googleSignIn} disabled={busy} onCheckedChange={(value) => void change({ googleSignIn: value === true })} aria-label="Fortsätt med Google" />

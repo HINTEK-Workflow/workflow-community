@@ -204,6 +204,7 @@ export async function eraseCompany(organizationId: string, actorId: string) {
       UNION ALL SELECT "storagePath" FROM "OperatorFaultPhoto" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "BoardImage" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "CustomerDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL
+      UNION ALL SELECT "storagePath" FROM "IssueReportImage" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL
       UNION ALL SELECT "logoPath" FROM "WorkspaceSettings" WHERE "organizationId" = ${organizationId} AND "logoPath" IS NOT NULL
       UNION ALL SELECT "logoOnDarkPath" FROM "WorkspaceSettings" WHERE "organizationId" = ${organizationId} AND "logoOnDarkPath" IS NOT NULL
       UNION ALL SELECT "logoOnLightPath" FROM "WorkspaceSettings" WHERE "organizationId" = ${organizationId} AND "logoOnLightPath" IS NOT NULL

@@ -57,7 +57,9 @@ test("an external key is encrypted with authentication and shown only as its las
   assert.equal(decryptExternalKey(stored, secret), value);
   assert.throws(() => decryptExternalKey(stored, "another-server-secret-that-is-long"));
   const [version, iv, tag, body] = stored.split(".");
-  assert.throws(() => decryptExternalKey([version, iv, tag, `${body.slice(0, -2)}AA`].join("."), secret), "tampering is detected");
+  // The first character always carries data (the last ones may be padding or already "AA"), so changing it always tampers.
+  const tampered = `${body[0] === "A" ? "B" : "A"}${body.slice(1)}`;
+  assert.throws(() => decryptExternalKey([version, iv, tag, tampered].join("."), secret), "tampering is detected");
   assert.equal(externalHint(value), "••••1234");
   assert.equal(externalHint("short"), "••••");
 });

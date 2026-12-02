@@ -1,6 +1,6 @@
 import { instanceAdminEmail } from "@/lib/instance-server";
 import { isInvitedMember, registrationAllowsEmail, registrationGateOpen } from "@/lib/auth/registration-gate";
-import { loginRule, ruleAllows } from "@/lib/auth/login-rule";
+import { isBetaTester, loginRule, ruleAllows } from "@/lib/auth/login-rule";
 
 // Temporary private test: only the installation's owner account (INSTANCE_ADMIN_EMAIL) may sign in.
 // Change deliberately when opening registration.
@@ -100,6 +100,8 @@ export function mayAuthenticate(email: string | null | undefined): boolean {
   if (!normalized) return false;
   if (isTestEmail(normalized)) return true;
   const rule = loginRule();
+  // A beta tester on the list (2026-12-02) may sign in whatever the rule and although new accounts are closed.
+  if (isBetaTester(rule, normalized) && registrationAllowsEmail(normalized)) return true;
   if (rule.mode) return registrationAllowsEmail(normalized) && ruleAllows(rule, normalized);
   // Once "Tillåt nya konton" is on (2026-10-03), everyone with an account may sign in.
   if (registrationGateOpen() && registrationAllowsEmail(normalized)) return true;

@@ -141,7 +141,7 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
           data-testid={depth === 0 ? "place-address" : "place-object"} data-place-id={place.id}>
           <span className="place-icon" aria-hidden="true"><Icon /></span>
           <span className="place-text">
-            <span className="place-name">{placeName(place)}{place.isActive ? null : <span className="place-paused"> · Pausad</span>}</span>
+            <span className="place-name">{placeName(place)}{place.isActive ? null : <span className="place-paused"> · Avvecklad</span>}</span>
             {line ? <span className="place-meta">{line}</span> : null}
           </span>
         </button>

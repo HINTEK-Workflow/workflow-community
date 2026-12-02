@@ -27,6 +27,23 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.97.0",
+    date: "2026-12-02",
+    summary: "Workflow kan nu testas som betatestare, gratis och utan betalning.",
+    items: [
+      "Är du inbjuden som betatestare skapar du ett konto under Skapa konto med din e-postadress eller med Google. Betan är gratis och ingen betalning krävs, och du godkänner korta betavillkor i stället för tjänstevillkoren.",
+      "Under Abonnemang står Beta och ditt betaid. Det du skickar med Rapportera fel eller förslag märks med betaidet, så att vi ser att det kommer från betan.",
+      "Organisationsnumret kan du som betatestare fylla i senare. När betan slutar väljer du själv om du vill fortsätta som kund med allt kvar, eller exportera och avsluta.",
+      "Är du inloggad kan du bifoga upp till tre bilder när du rapporterar ett fel eller ett förslag. Bilderna stannar i Workflow och skickas inte vidare.",
+      "Demons välkomstruta fungerar bättre i mobilen. Filmen fyller bredden och visas i helskärm när du vänder telefonen, och knapparna står på samma plats i alla steg.",
+      "En ny sida berättar hur ni tar bort kopplingen till Facebook, Instagram och LinkedIn och vad som då raderas. Guiden för Meta visar adressen att fylla i hos Meta.",
+      "Kortet för Facebook och Instagram varnar inte längre i onödan. Sidans koppling går inte ut, och bara Instagram behöver kopplas om efter 90 dagar.",
+    ],
+    highlights: [
+      "Testa Workflow som betatestare",
+    ],
+  },
+  {
     version: "0.96.0",
     date: "2026-12-02",
     summary: "Inlägg i grupper med egen rytm, maskiner på en egen sida under Underhåll, uppgifter utan nivåkrav och en tydligare demo.",

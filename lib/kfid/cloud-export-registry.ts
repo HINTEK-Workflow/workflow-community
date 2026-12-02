@@ -50,6 +50,7 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   // receipt token; the provider key itself is an IntegrationKey (secrets).
   MemberPhone: excluded("A person's own mobile number for the company's SMS, with a one-time code's hash."),
   OrganizationNoticeSettings: excluded("Settings for notices and SMS, with the provider receipt token."),
+  IssueReportImage: excluded("Pictures attached to a report to the product administration, kept on its side; not the company's own records."),
   SecurityEvent: excluded(log), RateLimitBucket: excluded("Technical rate-limit counter of the platform."),
   IdempotencyKey: excluded("Technical 24-hour guard against a create request sent twice: a key, a hash and the new record's id."),
   OrganizationInvitation: excluded("Invitations carry a one-time token; open invitations are not business data."),

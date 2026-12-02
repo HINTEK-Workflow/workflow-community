@@ -21,11 +21,13 @@ export async function runMetaAlerts(options: { now?: Date; link: string; brand: 
   for (const { organizationId } of rows) {
     const allowed = await hitRateLimit(RATE_RULES.metaRead, `meta-read:${organizationId}`).then((hit) => hit.allowed).catch(() => true);
     if (allowed) { await checkMeta(organizationId).catch(() => undefined); checked++; }
-    const row = await prisma.metaConnection.findUnique({ where: { organizationId }, select: { status: true, userTokenExpiresAt: true, dataAccessExpiresAt: true, pageName: true, userTokenCipher: true } });
-    if (!row?.userTokenCipher) continue;
+    const found = await prisma.metaConnection.findUnique({ where: { organizationId }, select: { status: true, userTokenExpiresAt: true, dataAccessExpiresAt: true, pageName: true, userTokenCipher: true, pageTokenCipher: true, instagramId: true } });
+    if (!found?.userTokenCipher) continue;
+    // The page's token is what publishing uses (lib/meta/alerts.ts): with a page chosen, the user token's 60 days are not told.
+    const row = { ...found, pageChosen: Boolean(found.pageTokenCipher), instagram: Boolean(found.instagramId) };
     const state = metaAlertState(row, now);
     if (!state) continue;
-    const action = metaAlertAction(organizationId, state, row.userTokenCipher);
+    const action = metaAlertAction(organizationId, state, found.userTokenCipher);
     if (await prisma.administrationEvent.findFirst({ where: { organizationId, action }, select: { id: true } })) continue;
     const admins = await prisma.organizationMember.findMany({
       where: { organizationId, isActive: true, role: { in: ["OWNER", "ADMIN"] }, user: { isActive: true } },

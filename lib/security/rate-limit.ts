@@ -45,6 +45,8 @@ export const RATE_RULES = {
   mailAccount: { name: "mail-account", limit: 3, windowSeconds: 60 * 60 },
   mailIp: { name: "mail-ip", limit: 20, windowSeconds: 60 * 60 },
   register: { name: "register-ip", limit: 10, windowSeconds: 60 * 60 },
+  // Betatestare (2026-12-02): which documents apply to the address typed on Skapa konto; asked as the person types.
+  registerDocuments: { name: "register-documents-ip", limit: 60, windowSeconds: 60 * 60 },
   // Följ nyhetsbrevet (2026-11-12): five tries an hour per (hashed) address on the landing page, and a ceiling for the whole
   // installation on confirmation mails an hour and a day, so a flood of invented addresses never becomes a flood of mail.
   newsletterIp: { name: "newsletter-ip", limit: 5, windowSeconds: 60 * 60 },
@@ -55,6 +57,8 @@ export const RATE_RULES = {
   reportIp: { name: "report-ip", limit: 5, windowSeconds: 60 * 60 },
   reportUser: { name: "report-user", limit: 10, windowSeconds: 24 * 60 * 60 },
   reportDay: { name: "report-day", limit: 50, windowSeconds: 24 * 60 * 60 },
+  // Bilder i rapporten (2026-12-02): pictures per signed-in person and hour.
+  reportImage: { name: "report-image", limit: 20, windowSeconds: 60 * 60 },
   companyLookup: { name: "lookup-ip", limit: 30, windowSeconds: 60 * 60 },
   // Signed-in administrators (2026-10-07): more than a sign-up needs, never enough to walk the register.
   companyLookupUser: { name: "lookup-user", limit: 60, windowSeconds: 60 * 60 },

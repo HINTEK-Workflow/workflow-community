@@ -35,7 +35,8 @@ export function outcomeOfError(error: unknown, fallback = "Något gick fel."): R
 const meta: PostPublisher = {
   key: "meta",
   // Även som story (2026-11-13): the stories are channels of their own, so the list and the errors say where it went wrong.
-  channels: (post) => [post.toFacebook ? "facebook" : null, post.toInstagram ? "instagram" : null,
+  // LinkedIn (2026-12-02): publishPost publishes it too, so it is named here – the list shows it, and its failure is reported and retried.
+  channels: (post) => [post.toFacebook ? "facebook" : null, post.toInstagram ? "instagram" : null, post.toLinkedIn === true ? "linkedin" : null,
     // Film i inlägg (0.93.0): a post with a film has no stories.
     post.toStory === true && !post.videoKey && post.toFacebook ? "facebook_story" : null, post.toStory === true && !post.videoKey && post.toInstagram ? "instagram_story" : null].filter((value): value is string => Boolean(value)),
   async publish(actor, postId) {
@@ -46,7 +47,8 @@ const meta: PostPublisher = {
       // The newsletter has its own publisher below, so a channel's retry never touches it.
       const result = await publishPost(actor, postId, "live", { newsletter: false });
       const failures = [result.facebook?.ok === false ? `Facebook: ${result.facebook.message}` : null, result.instagram?.ok === false ? `Instagram: ${result.instagram.message}` : null,
-        result.facebookStory?.ok === false ? `Story på Facebook: ${result.facebookStory.message}` : null, result.instagramStory?.ok === false ? `Story på Instagram: ${result.instagramStory.message}` : null].filter(Boolean).join(" ");
+        result.facebookStory?.ok === false ? `Story på Facebook: ${result.facebookStory.message}` : null, result.instagramStory?.ok === false ? `Story på Instagram: ${result.instagramStory.message}` : null,
+        result.linkedin?.ok === false ? `LinkedIn: ${result.linkedin.message}` : null].filter(Boolean).join(" ");
       if (!failures) return { kind: "published", message: result.message };
       // A token that stopped working fails at once (it needs a new one); anything else is tried again.
       const connection = await metaView(actor.organizationId).catch(() => null);

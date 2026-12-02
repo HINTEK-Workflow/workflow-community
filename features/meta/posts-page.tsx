@@ -296,7 +296,6 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
         scheduled={scheduled.items?.find((item) => item.kind === "post" && item.targetId === open.id && ["scheduled", "needs_approval", "running"].includes(item.status)) ?? null}
         plan={postPlan(scheduled.items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}
         onDirty={trackDirty}
-        markedCount={marked.length} onScheduleMarked={scheduleMarked}
         onScheduleChanged={async () => { await scheduled.reload(); }} />
         : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj ett inlägg i listan.</div>}
     </SplitPane>}
@@ -307,7 +306,7 @@ function Counter({ value, max }: { value: string; max: number }) {
   return <span className={cn("text-xs tabular-nums", value.length > max ? "text-destructive" : "text-muted-foreground")}>{value.length}/{max}</span>;
 }
 
-function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, scheduled, plan, group, onDirty, markedCount, onScheduleMarked, onScheduleChanged }: {
+function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, scheduled, plan, group, onDirty, onScheduleChanged }: {
   post: PostView; connection: MetaView | null; linkedin: LinkedInView | null; newsletter: PostNewsletterInfo; logos: LogoAvailability | null; campaignHosts: string[]; metaBlock: string | null; linkedInBlock: string | null;
   onSaved: (post: PostView) => void; onRemoved: (id: string) => void;
   scheduled: ScheduledView | null; plan: SchedulePlan;
@@ -315,8 +314,6 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   group: GroupView | null;
   /** Kasta ändringarna? (2026-12-01): told whenever the post gets or loses unsaved changes. */
   onDirty: (dirty: boolean) => void;
-  /** Ticked posts in the list: Schemalägg then schedules them as a group (the page's group dialog). */
-  markedCount: number; onScheduleMarked: () => void;
   onScheduleChanged: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(post));
@@ -430,9 +427,8 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
         <Button type="button" variant="ghost" className="text-destructive" disabled={busy || post.status === "publishing"} onClick={() => void remove()} data-testid="post-delete"><Trash2 />Ta bort</Button>
         <Button type="button" variant="outline" {...disabledReasonProps({ reason: busy ? null : testReason, describedBy: "post-publish-reason", onClick: () => void publish("test") })} disabled={busy} data-testid="post-test"><ShieldCheck />Testpublicering</Button>
         <Button type="button" variant="outline" disabled={busy || locked || !dirty} onClick={() => void save({ announce: true })} data-testid="post-save"><Save />Spara</Button>
-        {/* Grupper (2026-12-01): with posts ticked in the list, Schemalägg asks for the group and schedules the ticked posts. */}
-        {markedCount ? <Button type="button" variant="outline" disabled={busy} onClick={() => void (async () => { if (!dirty || (await save())) onScheduleMarked(); })()} data-testid="post-schedule"><CalendarClock />Schemalägg ({markedCount})</Button>
-          : <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={scheduled} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} />}
+        {/* The open post schedules itself; ticked posts are scheduled from the list bar only (2026-12-02: no repeated buttons). */}
+        <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={scheduled} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} />
         <Button type="button" {...disabledReasonProps({ reason: busy ? null : publishReason, describedBy: "post-publish-reason", onClick: () => void publish("live") })} disabled={busy} data-testid="post-publish"><Send />Publicera</Button>
       </>}
     </div>

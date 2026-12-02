@@ -16,7 +16,7 @@ import { clientExtensions } from "@ee/client";
 
 const { FunnelBeacon, RegisterPriceNote } = clientExtensions;
 
-type Document = { id: string; title: string; version: string; contentHash: string; href: string };
+type Document = { id: string; title: string; version: string; contentHash: string; href: string; label?: string };
 
 /**
  * Skapa konto (2026-10-03): a low threshold – the organisation number, the company's name, the person and one
@@ -40,7 +40,24 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
   const [busy, setBusy] = useState<"email" | "google" | null>(null);
   const [error, setError] = useState(initialError ?? "");
   const [done, setDone] = useState<string | null>(null);
-  useEffect(() => { void fetch("/api/register", { cache: "no-store" }).then((response) => response.json()).then((data: { documents: Document[] }) => setDocuments(data.documents)).catch(() => setDocuments([])); }, []);
+  // Betatestare (2026-12-02): once the address is typed the page asks which documents apply to it; an address on the beta testers
+  // list gets the beta terms instead of the terms, and the box must be ticked again when the documents change.
+  const [beta, setBeta] = useState(false);
+  const [betaError, setBetaError] = useState("");
+  const typedEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? email.trim().toLowerCase() : "";
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void fetch(typedEmail ? `/api/register?email=${encodeURIComponent(typedEmail)}` : "/api/register", { cache: "no-store" }).then((response) => response.json())
+        .then((data: { documents?: Document[]; beta?: boolean; error?: string }) => {
+          if (!active) return;
+          const next = data.documents ?? [];
+          setDocuments((current) => { if (current && current.map((item) => item.id).join() !== next.map((item) => item.id).join()) setAccepted(false); return next; });
+          setBeta(Boolean(data.beta)); setBetaError(data.error ?? "");
+        }).catch(() => { if (active) setDocuments([]); });
+    }, typedEmail ? 400 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [typedEmail]);
 
   const orgNumber = details.organizationNumber;
   const companyName = details.name;
@@ -54,7 +71,8 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     if (!response.ok) throw new Error((data as { error?: string }).error || "Kontot kunde inte skapas.");
     return data as { email?: string };
   };
-  const companyReady = numberOk && companyName.trim().length >= 2 && accepted;
+  // A beta tester may leave the number and the name empty (2026-12-02); the server decides from the list, this only lets the button on.
+  const companyReady = (numberOk || (beta && !orgNumber.trim())) && (companyName.trim().length >= 2 || (beta && !companyName.trim())) && accepted;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -89,9 +107,11 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
       {showAddress ? null : <button type="button" className="text-xs font-medium text-primary underline underline-offset-4" onClick={() => setAddressOpen(true)} data-testid="register-add-address">Lägg till adress (valfritt)</button>}
     </fieldset>
 
+    {beta ? <p className="rounded-lg border p-3 text-sm" data-testid="register-beta-note">Du är inbjuden som betatestare. Betan är gratis och ingen betalning krävs, och du godkänner betavillkoren i stället för tjänstevillkoren. Organisationsnummer och företagsnamn kan du lämna tomma och fylla i senare.</p> : null}
+    {betaError ? <p role="alert" className="text-sm text-destructive" data-testid="register-beta-error">{betaError}</p> : null}
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="register-accept">
       <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} />
-      <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
+      <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.label ?? document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
     </label>
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
       <Checkbox className="mt-0.5" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} />
@@ -114,7 +134,7 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     </fieldset>
     <Button type="submit" className="w-full" disabled={!companyReady || Boolean(busy)} data-testid="register-submit">{busy === "email" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto</Button>
     {/* A new company starts in Cloud (2026-11-20); the Local note of 2026-11-01 is gone with the Local start. */}
-    {RegisterPriceNote ? <RegisterPriceNote /> : null}
+    {beta ? null : RegisterPriceNote ? <RegisterPriceNote /> : null}
     <p className="text-center text-xs text-muted-foreground">Kontot är gratis. Har du redan ett konto? <Link href="/login" className="font-medium text-primary underline underline-offset-4">Logga in</Link></p>
   </form>;
 }

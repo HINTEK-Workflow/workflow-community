@@ -93,6 +93,10 @@ test("the schedule: the story is part of the approved content only when ticked, 
   assert.deepEqual(meta.channels({ ...post, toStory: true }), ["facebook", "instagram", "facebook_story", "instagram_story"]);
   assert.deepEqual(meta.channels({ ...post, toInstagram: false, toStory: true }), ["facebook", "facebook_story"]);
   assert.deepEqual(meta.channels({ ...post, toFacebook: false, toInstagram: false, toStory: true }), [], "no story without its channel");
+  // LinkedIn (2026-12-02): publishPost sends it too, so the schedule names it – and a LinkedIn-only post can be scheduled.
+  assert.deepEqual(meta.channels({ ...post, toLinkedIn: true }), ["facebook", "instagram", "linkedin"]);
+  assert.deepEqual(meta.channels({ ...post, toFacebook: false, toInstagram: false, toLinkedIn: true }), ["linkedin"]);
+  assert.equal(postContentHash({ ...post, toLinkedIn: true }), before, "the LinkedIn tick does not change an earlier approval");
   assert.equal(channelText(["facebook", "instagram_story"]), "Facebook, Story på Instagram");
   assert.equal(CHANNEL_LABEL.facebook_story, "Story på Facebook");
 });

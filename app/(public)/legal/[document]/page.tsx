@@ -6,7 +6,7 @@ import { LegalLinks } from "@/components/legal-links";
 import { publicInstance } from "@/lib/instance";
 import { appHref, startHref } from "@/lib/public-site";
 import { getCurrentUser } from "@/lib/auth/session";
-import { shownLegalDocument as documentFor } from "@/lib/legal/shown-document";
+import { BETA_KEY, shownLegalDocument as documentFor } from "@/lib/legal/shown-document";
 import { indexablePublicSite } from "@/lib/seo/server";
 import { publicDocumentMetadata } from "@/lib/site-metadata";
 import { serverExtensions } from "@/lib/extensions/server";
@@ -18,7 +18,8 @@ export async function generateMetadata({ params }: { params: Promise<{ document:
   const shown = await documentFor(document);
   // On the public site, while the landing page is published, a document with a text may be found (Sökmotorer, 2026-11-10;
   // robots.txt and the sitemap name it); on the app's address it stays out of search like the rest of the app.
-  const open = shown?.kind === "text" ? await indexablePublicSite() : null;
+  // The beta terms (2026-12-02) are reached only from the beta link and stay out of search.
+  const open = shown?.kind === "text" && document !== BETA_KEY ? await indexablePublicSite() : null;
   if (shown && open) return publicDocumentMetadata(publicInstance().name, open.site.siteOrigin, document, shown.title);
   // The layout's template adds " | <name>"; the title here is the document's own.
   return { title: shown ? shown.title : "Juridiskt dokument" };

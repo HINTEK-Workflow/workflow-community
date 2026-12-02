@@ -5,7 +5,7 @@ import { RowChevron } from "@/components/row-chevron";
 import { formatSwedish } from "@/lib/swedish-time";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2, ClipboardList, Coins, CreditCard, History, Pause, Pencil, Play, Plus, ScrollText, ShieldCheck, Users, UserX } from "lucide-react";
+import { Building2, ClipboardList, Coins, CreditCard, FlaskConical, History, Pause, Pencil, Play, Plus, ScrollText, ShieldCheck, Users, UserX } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { AiUsagePanel } from "@/features/ai/ai-usage-panel";
 import { useEntryState } from "@/components/history-nav";
@@ -77,6 +77,8 @@ type CustomerCompany = {
   machineDailyOrderCap?: number;
   /** Justerbart tak i Underhåll (0.92.0): null = förvalet. */
   maintenanceMachineCap?: number | null; maintenancePlaceCap?: number | null;
+  /** Betaföretag (2026-12-02): since when; null = not a beta company. betaEndedAt: when the beta was ended. */
+  betaSince?: string | null; betaEndedAt?: string | null; betaId?: string | null;
 };
 
 type CustomerAuditEvent = { id: string; label: string; createdAt: string };
@@ -205,6 +207,18 @@ export function CustomerCompanies() {
       setRevision((value) => value + 1);
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
+  /** Betaföretag: on = free under the beta terms from now; Avsluta betan = the ordinary terms and a 30-day trial from now. */
+  const setCompanyBeta = async (company: CustomerCompany, beta: boolean) => {
+    if (!(await confirmCard(beta
+      ? { title: "Gör till betaföretag?", message: `${company.name} testar Workflow gratis under betan. Ingen betalning krävs och betavillkoren gäller i stället för tjänstevillkoren.`, confirmLabel: "Gör till betaföretag" }
+      : { title: "Avsluta betan?", message: `Vanliga villkor och priser gäller för ${company.name} från nu, med en provperiod på 30 dagar. Ägaren godkänner tjänstevillkoren vid nästa inloggning och väljer själv om företaget ska fortsätta som kund eller exportera och raderas. Ingen data raderas.`, confirmLabel: "Avsluta betan" }))) return;
+    setBusy(true); setError("");
+    try {
+      await api("/api/superadmin/customer-companies", { method: "PATCH", body: JSON.stringify({ action: "set_beta", organizationId: company.id, beta }) });
+      setNotice(beta ? `${company.name} är betaföretag.` : `Betan är avslutad för ${company.name}.`);
+      setRevision((value) => value + 1);
+    } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
+  };
   const usersText = (company: CustomerCompany) => `${company.memberCount} användare${company.invitationCount ? ` · ${company.invitationCount} inbjudna` : ""}`;
   /** Återkalla: a sent invitation's link stops working at once, and a new one can then be prepared with the right address. */
   async function revokeOwnerInvitation(company: CustomerCompany, sent: boolean) {
@@ -246,7 +260,7 @@ export function CustomerCompanies() {
                 <Button type="button" variant="outline" onClick={() => { setGrantCompany({ id: item.id, name: item.name }); setGrantForm({ credits: "100", reason: "" }); setFormError(""); }}><Coins />Ge krediter</Button></> : null}
                 <Button type="button" variant="outline" disabled={busy} data-testid="company-pause" onClick={() => void setCompanyActive(item, !item.isActive)}>{item.isActive ? <><Pause />Pausa</> : <><Play />Återaktivera</>}</Button>
         </> : undefined}>
-        {item ? <div className="mt-3"><CompanyStatus active={item.isActive} /></div> : null}
+        {item ? <div className="mt-3 flex flex-wrap gap-2"><CompanyStatus active={item.isActive} />{item.betaSince ? <Badge variant="outline" data-testid="company-beta-badge">Beta</Badge> : null}</div> : null}
       </PageHeader> : <PageHeader title="Kundföretag" description={features.billing ? "Kundföretag, abonnemang och krediter." : "Företagen i installationen."} actions={<>
           {features.credits ? <Button type="button" variant="outline" onClick={() => { setGrantCompany({ id: "self", name: "ditt eget företag" }); setGrantForm({ credits: "100", reason: "" }); setFormError(""); }}><Coins /> Ge krediter till det egna företaget</Button> : null}
           <Button onClick={() => setCreateOpen(true)}><Plus /> Förbered företag</Button>
@@ -285,6 +299,14 @@ export function CustomerCompanies() {
                 <div><p className="text-xs text-muted-foreground">Skapades</p><p>{formatSwedish(item.registration?.at ?? item.createdAt ?? new Date().toISOString(), { dateStyle: "medium", timeStyle: "short" })} · {item.registration ? "av kunden själv" : `av ${operator}`}</p>{item.registration ? <p className="mt-1 text-xs text-muted-foreground">{item.registration.detail}</p> : null}</div>
                 <div><p className="text-xs text-muted-foreground">Godkända villkor</p>{item.acceptances?.length ? <ul className="mt-1 space-y-0.5 text-xs">{item.acceptances.map((acceptance) => <li key={`${acceptance.title}-${acceptance.version}-${acceptance.by}`}>{acceptance.title} version {acceptance.version} – {acceptance.by}, {formatSwedish(acceptance.acceptedAt, { dateStyle: "short", timeStyle: "short" })}</li>)}</ul> : <p className="text-xs text-muted-foreground">Inga godkännanden ännu.</p>}</div>
               </div>
+          </Panel>
+          {/* Betaföretag (2026-12-02): free while the beta lasts; ending it gives the ordinary terms and a new 30-day trial. */}
+          <Panel icon={FlaskConical} title="Beta" description={item.betaSince ? `Betaföretag sedan ${formatSwedish(item.betaSince, { dateStyle: "medium" })}${item.betaId ? `, betaid ${item.betaId}` : ""}. Gratis, ingen betalning krävs.` : item.betaEndedAt ? `Betan avslutades ${formatSwedish(item.betaEndedAt, { dateStyle: "medium" })}${item.betaId ? ` (betaid ${item.betaId})` : ""}.` : "Inte betaföretag."}>
+            <div data-testid="company-beta">
+              {item.betaSince
+                ? <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-end" onClick={() => void setCompanyBeta(item, false)}>Avsluta betan</Button>
+                : <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-start" onClick={() => void setCompanyBeta(item, true)}>Gör till betaföretag</Button>}
+            </div>
           </Panel>
           <CompanyEvents key={item.id} companyId={item.id} revision={revision} />
           {/* Supportläsning (K2.3): the company's data only with its admin's grant, read only and logged for the company. */}

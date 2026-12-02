@@ -87,7 +87,7 @@ function timeOf(value: string) {
 
 // ---------- posts ----------
 
-const postContentSelect = { id: true, status: true, heading: true, body: true, caption: true, hashtags: true, link: true, template: true, toFacebook: true, toInstagram: true, toNewsletter: true, newsletterMail: true, toStory: true, logoVariant: true, logoSize: true, logoPlate: true, backgroundSource: true, background: true,
+const postContentSelect = { id: true, status: true, heading: true, body: true, caption: true, hashtags: true, link: true, template: true, toFacebook: true, toInstagram: true, toLinkedIn: true, toNewsletter: true, newsletterMail: true, toStory: true, logoVariant: true, logoSize: true, logoPlate: true, backgroundSource: true, background: true,
   instagramText: true, campaignLinks: true, aiGenerated: true, images: { select: { bytes: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
   // Film i inlägg (0.93.0): the film is part of the content and of the checks before Schemalägg.
   videoKey: true, videoSize: true, videoMeta: true } satisfies Prisma.SocialPostSelect;
@@ -112,6 +112,12 @@ export async function postScheduleProblem(organizationId: string, post: PostRow)
     if (!connection?.publishingApproved) return "Publicering är avstängd. Slå på den under Kopplingar → Webb och sociala medier.";
     if (!connection.pageId || connection.status === "invalid" || connection.status === "choose") return "Kopplingen till Facebook fungerar inte. Öppna Kopplingar.";
     if (post.toInstagram && !connection.instagramId) return "Sidan har inget Instagramkonto kopplat.";
+  }
+  // LinkedIn (2026-12-02): the same check as Publicera, so a post is never scheduled to a LinkedIn that cannot take it.
+  if (post.toLinkedIn) {
+    const { linkedInPublishBlock } = await import("@/lib/linkedin/server");
+    const block = await linkedInPublishBlock(organizationId);
+    if (block) return block.message;
   }
   return null;
 }

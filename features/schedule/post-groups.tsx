@@ -4,7 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, CalendarX, Clock, GripVertical, Layers, Megaphone, Plus, Repeat, Settings2, Ungroup } from "lucide-react";
+import { CalendarClock, CalendarX, Clock, GripVertical, Layers, Megaphone, Plus, Repeat, Settings2 } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { ListCard, ListCardGrid } from "@/components/list-filter-bar";
 import { SplitPaneNavRow, type SplitPaneNavItem, type SplitPaneSelection } from "@/components/page-shell";
@@ -66,16 +66,10 @@ export function GroupsOverview({ groups, view, connection, linkedin, metaBlock, 
     if (!(await confirm({ title: "Avbryta gruppen?", message: `De ${group.planned} schemalagda inläggen i ${group.name} publiceras inte. Inläggen finns kvar som utkast i gruppen.`, confirmLabel: "Avbryt gruppen", cancelLabel: "Behåll", tone: "danger" }))) return;
     await run({ action: "group-cancel", groupId: group.id }, (answer) => `${answer.cancelled ?? 0} ${answer.cancelled === 1 ? "publicering avbröts" : "publiceringar avbröts"}.`);
   };
-  const dissolve = async (group: GroupView) => {
-    if (!(await confirm({ title: "Dela upp gruppen?", message: `${group.name} tas bort. Inläggen och deras tider finns kvar, var för sig.`, confirmLabel: "Dela upp", cancelLabel: "Behåll gruppen" }))) return;
-    await run({ action: "group-dissolve", groupId: group.id }, () => `Gruppen ${group.name} är uppdelad.`);
-  };
   const buttons = (group: GroupView) => <div className="relative z-10 flex flex-wrap gap-1.5">
     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(group)} data-testid={`group-settings-${group.id}`}><Settings2 />Inställningar</Button>
     <Button type="button" variant="outline" size="sm" disabled={busy || !group.count} onClick={() => actions.onSchedule(group)} data-testid={`group-schedule-${group.id}`}><CalendarClock />{group.planned ? "Flytta" : "Schemalägg"}</Button>
-    <Button type="button" variant="outline" size="sm" disabled={busy || group.count >= 60} onClick={() => actions.onNewPost(group)} data-testid={`group-new-post-${group.id}`}><Plus />Nytt inlägg</Button>
     {group.planned ? <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => void cancelGroup(group)} data-testid={`group-cancel-${group.id}`}><CalendarX />Avbryt gruppen</Button> : null}
-    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void dissolve(group)} data-testid={`group-dissolve-${group.id}`}><Ungroup />Dela upp</Button>
   </div>;
   const state = (group: GroupView) => { const label = GROUP_STATE_LABEL[group.state]; return <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(label.tone))} data-testid={`group-state-${group.id}`}>{label.label}</span>; };
   const count = (group: GroupView) => `${group.count} ${group.count === 1 ? "inlägg" : "inlägg"}`;

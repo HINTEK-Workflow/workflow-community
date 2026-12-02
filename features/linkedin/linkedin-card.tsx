@@ -178,7 +178,8 @@ export function LinkedInCard({ notify, onChanged }: { notify: (text: string, err
             </label>)}
         </div>
         {/* Företagssidor need LinkedIn's approval of the app (Community Management API); without it LinkedIn's sign-in shows an error (2026-11-14). */}
-        {scopeSet === "organization" ? <div className="notice flex gap-3 text-sm" data-testid="linkedin-scope-warning"><TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" /><p>Företagssidor fungerar först när LinkedIn har godkänt appen för Community Management API. Välj Min profil tills dess, annars visar LinkedIn ett fel.</p></div> : null}
+        {scopeSet === "organization" ? <div className="notice flex gap-3 text-sm" data-testid="linkedin-scope-warning"><TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" /><p>Företagssidor fungerar först när LinkedIn har godkänt appen för Community Management API. Välj Min profil tills dess, annars visar LinkedIn ett fel.</p></div>
+          : <p className="text-xs leading-5 text-muted-foreground" data-testid="linkedin-review-note">Publicering på din egen profil fungerar utan granskning. För en företagssida måste LinkedIn först godkänna appen för Community Management API.</p>}
       </div>
       {choices.length > 1 ? <div className="space-y-1">
         <p className="text-xs font-medium" id="linkedin-author-label">Inläggen publiceras på</p>

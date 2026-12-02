@@ -34,7 +34,7 @@ export const META_DEVELOPERS_URL = "https://developers.facebook.com/";
  * each, in Mer. Whether the app is in development mode cannot be read from Meta (neither the app's node nor debug_token has
  * such a field), so step 5 says it in words. Only a plain link to Meta's site; nothing of Meta's is loaded here.
  */
-export function MetaConnectSteps() {
+export function MetaConnectSteps({ dataDeletionUrl = null }: { dataDeletionUrl?: string | null }) {
   return <div className="space-y-1" data-testid="meta-guide">
     <p className="text-xs font-semibold text-foreground">Så skapar du en egen Meta-app</p>
     <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground" data-testid="meta-connect-steps">
@@ -42,7 +42,9 @@ export function MetaConnectSteps() {
         ett Facebookkonto som är administratör för företagets sida och registrera dig som utvecklare.</li>
       <li>Skapa en app av typen Företag (Business) och lägg till Facebook Login for Business.</li>
       <li>Ska inläggen även till Instagram: koppla företagets professionella Instagramkonto till Facebooksidan.</li>
-      <li>Fyll i Appinställningar → Grundläggande: namn, e-postadress för kontakt, kategori, ikon och adresser till företagets integritetspolicy och användarvillkor.</li>
+      <li>Fyll i Appinställningar → Grundläggande: namn, e-postadress för kontakt, kategori, ikon och adresser till företagets integritetspolicy och användarvillkor.
+        Appens namn får inte innehålla Facebook, Instagram eller Meta. Under Data Deletion Instructions URL
+        {dataDeletionUrl ? <> anger du <span className="break-all font-mono text-foreground" data-testid="meta-data-deletion-url">{dataDeletionUrl}</span>.</> : " anger du adressen till en sida som beskriver hur data raderas."}</li>
       <li>Ställ appläget på Live. I utvecklingsläge syns inläggen bara för appens egna användare.</li>
       <li>Öppna Graph API Explorer, välj appen och User Token, och kryssa i de sex behörigheterna: {SCOPE_LIST}. Tryck Generate Access Token och välj företagets Facebooksida och Instagramkonto.</li>
       <li>Klistra in appens id, appens hemlighet (Appinställningar → Grundläggande) och token här och tryck Spara. Workflow byter token mot en som gäller längre och hämtar sidans egen token.</li>
@@ -50,6 +52,9 @@ export function MetaConnectSteps() {
     </ol>
     {/* Även som story (2026-11-13): no new permission is needed. */}
     <p className="text-xs text-muted-foreground" data-testid="meta-guide-story">Stories använder samma behörigheter. Länkar och klistermärken går inte i en story via Meta, och höjdpunkter lägger du till i Instagram-appen.</p>
+    {/* 2026-12-02: Meta asks for ads_management and ads_read for Instagram when the person's role on the page comes through Business
+        Manager. They are not required here (most have the role directly), so the guide says when to tick them. */}
+    <p className="text-xs text-muted-foreground" data-testid="meta-guide-business">Har du din roll på Facebooksidan via Business Manager och Instagram säger att behörighet saknas: kryssa även i ads_management och ads_read när du hämtar token.</p>
   </div>;
 }
 
@@ -167,11 +172,13 @@ export function MetaCard({ notify, onChanged }: { notify: (text: string, error?:
       {view.missingScopes.length ? <p className="text-xs text-red-700 dark:text-red-300" data-testid="meta-missing-scopes">Saknas: {view.missingScopes.join(", ")}</p> : null}
     </> : null}
     more={<>
-      <MetaConnectSteps />
+      <MetaConnectSteps dataDeletionUrl={view?.dataDeletionUrl ?? null} />
       <p>Inget publiceras av sig självt. Inlägg görs under Mer › Webb och inlägg och publiceras först när du trycker Publicera. Publicering slås på i översikten.</p>
       {view?.page ? <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1" data-testid="meta-dates">
-        <dt>Token gäller till</dt><dd className="text-foreground">{date(view.userTokenExpiresAt)}</dd>
-        <dt>Dataåtkomst till</dt><dd className="text-foreground">{date(view.dataAccessExpiresAt)}</dd>
+        {/* 2026-12-02: publishing uses the page's token, which does not expire; the pasted token is needed only to change page. */}
+        <dt>Sidans token</dt><dd className="text-foreground">Går inte ut</dd>
+        {view.instagram ? <><dt>Dataåtkomst för Instagram till</dt><dd className="text-foreground">{date(view.dataAccessExpiresAt)}</dd></> : null}
+        <dt>Token för att byta sida gäller till</dt><dd className="text-foreground">{date(view.userTokenExpiresAt)}</dd>
       </dl> : null}
       {view?.instagram && !view.instagramReachable ? <p data-testid="meta-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Facebook går att testa här.</p> : null}
       <p>Token kontrolleras hos Meta när kortet öppnas och när du trycker Kontrollera. Graph API {view?.graphVersion ?? ""}.</p>

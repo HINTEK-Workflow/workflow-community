@@ -4,6 +4,7 @@ import { REPORT_PATH } from "@ee/present";
 import { AuthShell } from "@/features/auth/components/auth-shell";
 import { ReportPageForm } from "@/features/report/report-page-form";
 import { publicInstance } from "@/lib/instance";
+import { getCurrentUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,11 @@ export function generateMetadata(): Metadata {
 export default async function ReportPage({ searchParams }: { searchParams: Promise<{ fran?: string; sida?: string }> }) {
   if (!REPORT_PATH) notFound();
   const { fran, sida } = await searchParams;
+  // Bifoga bild (2026-12-02) only for a signed-in person; the upload route decides again.
+  const signedIn = Boolean(await getCurrentUser().catch(() => null));
   return (
     <AuthShell title="Rapportera fel eller förslag" description="Berätta vad som inte fungerar eller vad som kan bli bättre.">
-      <ReportPageForm source={fran === "demo" ? "demo" : undefined} page={typeof sida === "string" ? sida.slice(0, 300) : undefined} />
+      <ReportPageForm source={fran === "demo" ? "demo" : undefined} page={typeof sida === "string" ? sida.slice(0, 300) : undefined} signedIn={signedIn} />
     </AuthShell>
   );
 }

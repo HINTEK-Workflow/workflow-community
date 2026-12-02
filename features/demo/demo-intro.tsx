@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { ArrowLeft, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
-import { Modal } from "@/features/kfid/ui";
+import { DialogActions, Modal } from "@/features/kfid/ui";
 import { cn } from "@/lib/utils";
 import { demoDatabase } from "./demo-backend";
 import { DEMO_ADMIN_ID, type DemoUserId } from "./demo-data";
-import { usePhoneScreen } from "./machine/use-phone-screen";
+import { usePhoneLying, usePhoneScreen } from "./machine/use-phone-screen";
 
 // Demons introduktion (2026-11-29: "alldeles för otydlig och intetsägande, särskilt i mobil"): en ruta över Demo-sidan
 // med tre steg – en kort film om hela Workflow, frågan om guidning och valet av roll. Den visas varje gång demon öppnas (varje
@@ -83,10 +83,10 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
   const go = (next: number) => { moved.current = true; setStep(next); };
   const last = step === STEPS.length - 1;
   const users = demoDatabase().users;
-  const phone = usePhoneScreen();
   // One size for all three steps (2026-11-30: "Gör rutan lika stor så den inte hoppar i tre storlekar"): from 640 px the box has
-  // a fixed height and a step's content scrolls inside it; on a phone it fills the screen (fullOnPhone), the film the upper half.
-  return <div className="flex h-full min-h-full flex-col gap-4 sm:h-[min(38rem,calc(100dvh-9rem))] sm:min-h-0" data-testid="demo-intro">
+  // a fixed height and a step's content scrolls inside it; on a phone, upright or on its side, it fills the screen (fullOnPhone,
+  // .demo-intro-steps in app/globals.css).
+  return <div className="demo-intro-steps" data-testid="demo-intro">
     <div>
       <p className="text-xs font-medium text-primary" data-testid="demo-intro-step">Steg {step + 1} av {STEPS.length}</p>
       <div className="mt-1.5 grid grid-cols-3 gap-1.5" aria-hidden="true">
@@ -96,15 +96,7 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="demo-intro-body">
     {step === 0 ? <section className="space-y-3" aria-labelledby="demo-intro-heading">
       <h2 id="demo-intro-heading" ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">Så fungerar Workflow</h2>
-      {/* Avstängt ljud från början, så att filmen får starta av sig själv; kontrollerna slår på ljudet. A phone gets its own upright
-          version over the upper half of the screen; when that file is missing the wide film plays there instead. */}
-      {phone
-        ? <video key="phone" poster={DEMO_INTRO_POSTER_PHONE} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow"
-          className="h-[48dvh] w-full rounded-md border bg-black object-contain" data-testid="demo-intro-film">
-          <source src={DEMO_INTRO_FILM_PHONE} type="video/mp4" /><source src={DEMO_INTRO_FILM} type="video/mp4" />
-        </video>
-        : <video key="wide" src={DEMO_INTRO_FILM} poster={DEMO_INTRO_POSTER} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow"
-          className="aspect-video max-h-[26rem] w-full rounded-md border bg-black object-contain" data-testid="demo-intro-film" />}
+      <IntroFilm />
       <p className="text-sm leading-6 text-muted-foreground">Drygt en minut, med text i bilden. Ljudet slår du på i filmen.</p>
     </section>
     : step === 1 ? <section className="space-y-3" aria-labelledby="demo-intro-heading">
@@ -124,15 +116,61 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
       </div>
     </section>}
     </div>
-    {/* Knapparna längst ner; stegets innehåll rullar ovanför dem, så raden står alltid på samma ställe. */}
-    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-card pt-3" data-testid="demo-intro-actions">
-      <Button type="button" variant="ghost" onClick={onSkip} data-testid="demo-intro-skip">Hoppa över</Button>
-      <div className="flex flex-wrap gap-2">
-        {step > 0 ? <Button type="button" variant="outline" onClick={() => go(step - 1)} data-testid="demo-intro-back"><ArrowLeft />Tillbaka</Button> : null}
+    {/* The dialog's shared actions row (DialogActions), the same in every step and width (2026-12-02: "knapparna är slarvigt
+        placerade"): Hoppa över as a quiet text button to the left, Tillbaka and Nästa/Öppna demon together to the right. Tillbaka keeps
+        its place (hidden) in step 1 and the main button one width, so nothing moves between the steps; when the row does not fit, the
+        right-hand pair goes under Hoppa över as one, in every step alike. The step's content scrolls above the row. */}
+    <DialogActions className="demo-intro-actions justify-between">
+      <Button type="button" variant="ghost" className="text-muted-foreground" onClick={onSkip} data-testid="demo-intro-skip">Hoppa över</Button>
+      <div className="demo-intro-actions-end">
+        <Button type="button" variant="outline" onClick={() => go(step - 1)} disabled={step === 0} aria-hidden={step === 0 || undefined} tabIndex={step === 0 ? -1 : undefined}
+          className={step === 0 ? "invisible" : undefined} data-testid="demo-intro-back"><ArrowLeft />Tillbaka</Button>
         {last
-          ? <Button type="button" onClick={() => onChoose({ guide, userId })} data-testid="demo-intro-open"><LogIn />Öppna demon</Button>
-          : <Button type="button" onClick={() => go(step + 1)} data-testid="demo-intro-next">Nästa</Button>}
+          ? <Button type="button" className="demo-intro-main" onClick={() => onChoose({ guide, userId })} data-testid="demo-intro-open"><LogIn />Öppna demon</Button>
+          : <Button type="button" className="demo-intro-main" onClick={() => go(step + 1)} data-testid="demo-intro-next">Nästa</Button>}
       </div>
-    </div>
+    </DialogActions>
   </div>;
+}
+
+/**
+ * The film (2026-12-02: "fel storlek", "följer inte med när man vänder telefonen"). Always as wide as the box, in the film's own
+ * proportions, so there are no black edges: an upright phone plays its own 4:5 version, every other screen the wide one. A phone
+ * turned on its side gets the film over the whole screen (the browser's full screen when it allows it, else the film covers the
+ * screen, .demo-intro-film in app/globals.css), as decided 2026-11-30; turned back it is in the box again. Moving between
+ * the two versions keeps the second and the sound. Muted from the start, so that it may start by itself; the controls turn the sound on.
+ */
+function IntroFilm() {
+  const phone = usePhoneScreen();
+  const lying = usePhoneLying();
+  const upright = phone && !lying;
+  const video = useRef<HTMLVideoElement>(null);
+  const played = useRef({ at: 0, muted: true });
+  useEffect(() => {
+    const element = video.current;
+    if (!element || typeof document === "undefined") return;
+    if (lying) { if (!document.fullscreenElement && element.requestFullscreen) void element.requestFullscreen().catch(() => undefined); }
+    else if (document.fullscreenElement === element) void document.exitFullscreen().catch(() => undefined);
+  }, [lying, upright]);
+  const resume = (element: HTMLVideoElement) => {
+    const { at, muted } = played.current;
+    if (!at) return;
+    if (!Number.isFinite(element.duration) || at < element.duration) element.currentTime = at;
+    element.muted = muted;
+    // A film with sound may not start by itself everywhere: it then goes on without sound.
+    void element.play().catch(() => { element.muted = true; void element.play().catch(() => undefined); });
+  };
+  const common = {
+    ref: video, muted: true, autoPlay: true, controls: true, playsInline: true, preload: "metadata", "aria-label": "Film: så fungerar Workflow", "data-testid": "demo-intro-film",
+    "data-version": upright ? "upright" : "wide", "data-lying": lying || undefined,
+    onLoadedMetadata: (event: SyntheticEvent<HTMLVideoElement>) => resume(event.currentTarget),
+    onTimeUpdate: (event: SyntheticEvent<HTMLVideoElement>) => { played.current.at = event.currentTarget.currentTime; },
+    onVolumeChange: (event: SyntheticEvent<HTMLVideoElement>) => { played.current.muted = event.currentTarget.muted; },
+  } as const;
+  // When the phone's own version is missing, the wide film plays in its place.
+  return upright
+    ? <video key="upright" {...common} poster={DEMO_INTRO_POSTER_PHONE} className="demo-intro-film demo-intro-film-upright">
+      <source src={DEMO_INTRO_FILM_PHONE} type="video/mp4" /><source src={DEMO_INTRO_FILM} type="video/mp4" />
+    </video>
+    : <video key="wide" {...common} src={DEMO_INTRO_FILM} poster={DEMO_INTRO_POSTER} className="demo-intro-film demo-intro-film-wide" />;
 }

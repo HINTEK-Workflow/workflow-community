@@ -3,11 +3,13 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { registrationAllowsEmail, setInvitedMembers, setRegistrationGate } from "@/lib/auth/registration-gate";
-import { readLoginRule, setLoginRule, type LoginRule } from "@/lib/auth/login-rule";
+import { isBetaTester, readLoginRule, setLoginRule, type LoginRule } from "@/lib/auth/login-rule";
 import { LOGIN_RULE_REFUSAL, loginRuleAllows } from "@/lib/auth/access";
 import { recordRegistrationAcceptances, registrationDocuments } from "@/lib/legal";
 import { formatOrgNumber, looksLikePersonalNumber, maskPersonalNumber, normalizePartyNumber } from "@/lib/kfid/org-number";
 import { NEW_COMPANY_DISABLED_MODULES } from "@/lib/workflow/modules";
+import { BETA_TERMS_MISSING, betaAcceptanceRefusal } from "@/lib/beta";
+import { ensureBetaId } from "@/lib/beta-server";
 
 // A new company starts in Cloud (2026-11-20, docs/beslut/local-cloud-och-hwf.md): with the trial where the
 // installation sells Cloud, and on the installation's own server in the community edition (2026-10-03). The Local
@@ -65,7 +67,11 @@ async function readGate(mine: number) {
 /** After an accepted invitation: the next access check reads again, so the new member need not wait for the 15 seconds. */
 export function registrationGateChanged() { checkedAt = 0; reading = null; generation++; }
 
-/** The addresses of those who accepted an invitation and still are active members of an active company; null when unreadable. */
+/**
+ * The addresses of those who accepted an invitation and still are active members of an active company; null when unreadable.
+ * The owner of a beta company (2026-12-02) is let in the same way, also when the address has left the beta testers list and
+ * after the beta has ended, so the owner can always choose what happens to the company.
+ */
 async function readInvitedMembers(): Promise<string[] | null> {
   const rows = await prisma.$queryRaw<{ email: string }[]>`
     SELECT DISTINCT lower(u.email) AS email
@@ -74,6 +80,12 @@ async function readInvitedMembers(): Promise<string[] | null> {
     JOIN "User" u ON u.id = i."acceptedUserId" AND u."isActive" = true
     JOIN "Organization" o ON o.id = i."organizationId" AND o."isActive" = true
     WHERE i.status = 'ACCEPTED'
+    UNION
+    SELECT lower(u.email) AS email
+    FROM "Organization" o
+    JOIN "OrganizationMember" m ON m."organizationId" = o.id AND m.role = 'OWNER' AND m."isActive" = true
+    JOIN "User" u ON u.id = m."userId" AND u."isActive" = true
+    WHERE o."isActive" = true AND (o."betaSince" IS NOT NULL OR o."betaEndedAt" IS NOT NULL)
     LIMIT 20000`.catch(() => null);
   return rows ? rows.map((row) => row.email) : null;
 }
@@ -85,10 +97,22 @@ export async function savedLoginRule(): Promise<LoginRule> {
 }
 
 export async function saveLoginRule(rule: LoginRule) {
-  const loginAccess = { mode: rule.mode, allow: rule.allow, block: rule.block };
+  // The beta testers list (2026-12-02) is kept unless the caller gives a new one.
+  const loginAccess = { mode: rule.mode, allow: rule.allow, block: rule.block, beta: rule.beta ?? (await savedLoginRule()).beta ?? [] };
   await prisma.systemSettings.upsert({ where: { id: "global" }, update: { loginAccess }, create: { id: "global", loginAccess } });
   setLoginRule(readLoginRule(loginAccess));
   checkedAt = Date.now();
+}
+
+/** Betatestare (2026-12-02): saves the list and keeps "Vem får logga in" as it is (also when no mode is chosen yet). */
+export async function saveBetaTesters(beta: string[]) {
+  const saved = await savedLoginRule();
+  await saveLoginRule({ ...saved, beta });
+}
+
+/** Whether the address is on the beta testers list, read from the database (not the 15-second copy). */
+export async function betaTesterListed(email: string) {
+  return isBetaTester(await savedLoginRule(), email);
 }
 
 export async function registrationOpen() {
@@ -109,8 +133,10 @@ export class RegistrationError extends Error {
 export const companyInputSchema = z.object({
   // Aktiebolag eller annat företag, or enskild firma (2026-11-04): a sole trader signs up with its personal number in the same place.
   companyType: z.enum(["company", "soleTrader"]).default("company"),
-  organizationNumber: z.string().trim().min(10, "Ange organisationsnumret.").max(20),
-  companyName: z.string().trim().min(2, "Ange företagets namn.").max(200),
+  // Betatestare (2026-12-02): a beta tester may leave the number and the name empty; checkCompany decides from the list, never
+  // the form. Without the list the number and the name are required as before.
+  organizationNumber: z.string().trim().max(20),
+  companyName: z.string().trim().max(200),
   name: z.string().trim().min(2, "Ange ditt namn.").max(200).optional(),
   accepted: z.array(z.object({ id: z.string().max(60), contentHash: z.string().max(200) })).max(10),
   newsletter: z.boolean().default(false),
@@ -122,32 +148,59 @@ export const companyInputSchema = z.object({
 });
 export type CompanyInput = z.infer<typeof companyInputSchema>;
 
-/** Checks everything that does not need the person yet: open, a valid and unused number, the current documents. */
-export async function checkCompany(input: CompanyInput) {
-  if (!(await registrationOpen())) throw new RegistrationError(403, "Nya konton kan inte skapas just nu.");
+/**
+ * The documents a sign-up accepts: with the beta terms instead of the terms for an address on the beta testers list
+ * (2026-12-02). Refuses plainly when the beta terms are not published yet, never falling back on the terms.
+ */
+export async function documentsFor(beta: boolean) {
+  const documents = await registrationDocuments(await registrationStorageMode(), beta);
+  if (beta && !documents.some((document) => document.type === "BETA")) throw new RegistrationError(409, BETA_TERMS_MISSING);
+  return documents;
+}
+
+/**
+ * Checks everything that does not need the person yet: open, a valid and unused number, the current documents.
+ * Betatestare (2026-12-02): with `email` known, an address on the list may register although "Tillåt nya konton" is off and
+ * must accept the beta terms. Before Google has said who the person is (`email` null) the accepted documents tell which
+ * kind of sign-up it is; registerAccount checks the Google address against the list afterwards.
+ */
+export async function checkCompany(input: CompanyInput, email: string | null = null) {
+  const betaIds = new Set((await registrationDocuments(await registrationStorageMode(), true)).filter((document) => document.type === "BETA").map((document) => document.id));
+  const acceptedBeta = input.accepted.some((item) => betaIds.has(item.id));
+  const beta = email ? await betaTesterListed(email) : acceptedBeta;
+  if (beta && !betaIds.size) throw new RegistrationError(409, BETA_TERMS_MISSING);
+  const mismatch = betaAcceptanceRefusal({ listed: beta, acceptedBeta });
+  if (mismatch) throw new RegistrationError(409, mismatch);
+  if (!beta && !(await registrationOpen())) throw new RegistrationError(403, "Nya konton kan inte skapas just nu.");
+  // A beta tester may leave both empty (2026-12-02): the company is named after the person, and the number is asked for where it
+  // is needed (Företagsuppgifter, Kom igång, before a purchase).
+  const blankNumber = !input.organizationNumber;
+  if (!beta && blankNumber) throw new RegistrationError(400, "Ange organisationsnumret.");
+  if (!beta && input.companyName.length < 2) throw new RegistrationError(400, "Ange företagets namn.");
+  if (input.companyName && input.companyName.length < 2) throw new RegistrationError(400, "Ange företagets namn.");
   // The refusals never repeat the number (a personal number is sensitive).
-  const number = normalizePartyNumber(input.organizationNumber, input.companyType);
-  if (!number) throw new RegistrationError(400, input.companyType === "soleTrader"
+  const number = blankNumber ? "" : normalizePartyNumber(input.organizationNumber, input.companyType);
+  if (number === null) throw new RegistrationError(400, input.companyType === "soleTrader"
     ? "Personnumret stämmer inte. Kontrollera siffrorna (ÅÅMMDD-NNNN)."
     : looksLikePersonalNumber(input.organizationNumber)
       ? "Det här är ett personnummer. Välj Enskild firma om du driver företaget som privatperson."
       : "Organisationsnumret stämmer inte. Kontrollera siffrorna (NNNNNN-NNNN).");
-  const taken = await prisma.$queryRaw<{ organizationId: string }[]>`
+  const taken = number ? await prisma.$queryRaw<{ organizationId: string }[]>`
     SELECT "organizationId" FROM "WorkspaceSettings"
     WHERE regexp_replace(lower(coalesce(profile->>'organizationNumber', '')), '[^a-z0-9]', '', 'g') = ${number}
-    LIMIT 1`;
+    LIMIT 1` : [];
   if (taken.length) throw new RegistrationError(409, "Företaget finns redan i Workflow. Be företagets administratör bjuda in dig.");
-  const documents = await registrationDocuments(await registrationStorageMode());
+  const documents = await documentsFor(beta);
   const accepted = new Set(input.accepted.map((item) => `${item.id}:${item.contentHash}`));
   if (!documents.every((document) => accepted.has(`${document.id}:${document.contentHash}`)))
     throw new RegistrationError(409, "Villkoren har ändrats sedan sidan öppnades. Ladda om sidan och kryssa i rutan igen.");
-  return { number, documents };
+  return { number, documents, beta };
 }
 
 /** Creates the company and its owner in one transaction. Returns the new user's id. */
 export async function registerAccount(input: CompanyInput, person: { email: string; name: string; passwordHash?: string; emailVerified: boolean }) {
-  const { number, documents } = await checkCompany(input);
   const email = person.email.trim().toLowerCase();
+  const { number, documents, beta } = await checkCompany(input, email);
   if (!registrationAllowsEmail(email)) throw new RegistrationError(403, "Den här adressen kan inte registreras här.");
   checkedAt = 0;
   await refreshRegistrationGate();
@@ -157,21 +210,24 @@ export async function registerAccount(input: CompanyInput, person: { email: stri
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(8216647)`;
     if (await tx.user.findUnique({ where: { email }, select: { id: true } }))
       throw new RegistrationError(409, "Det finns redan ett konto med den e-postadressen. Logga in i stället.");
-    const again = await tx.$queryRaw<{ organizationId: string }[]>`
+    const again = number ? await tx.$queryRaw<{ organizationId: string }[]>`
       SELECT "organizationId" FROM "WorkspaceSettings"
-      WHERE regexp_replace(lower(coalesce(profile->>'organizationNumber', '')), '[^a-z0-9]', '', 'g') = ${number} LIMIT 1`;
+      WHERE regexp_replace(lower(coalesce(profile->>'organizationNumber', '')), '[^a-z0-9]', '', 'g') = ${number} LIMIT 1` : [];
     if (again.length) throw new RegistrationError(409, "Företaget finns redan i Workflow. Be företagets administratör bjuda in dig.");
     const now = new Date();
     // Webb och inlägg is off from the start (2026-11-20); the admin turns it on under Arbetssätt.
-    const organization = await tx.organization.create({ data: { name: input.companyName, slug: `company-${randomUUID()}`, storageMode: mode, disabledModules: [...NEW_COMPANY_DISABLED_MODULES], wallet: { create: {} } } });
+    // A beta tester's company (2026-12-02) is a beta company: free, no payment, until Workflow ends the beta.
+    const companyName = input.companyName || person.name;
+    const organization = await tx.organization.create({ data: { name: companyName, slug: `company-${randomUUID()}`, storageMode: mode, disabledModules: [...NEW_COMPANY_DISABLED_MODULES], wallet: { create: {} }, betaSince: beta ? now : null } });
     const user = await tx.user.create({ data: {
       email, name: person.name, passwordHash: person.passwordHash ?? null, role: "STAFF", isActive: true,
       emailVerifiedAt: person.emailVerified ? now : null, activeOrganizationId: organization.id,
       newsletterOptInAt: input.newsletter ? now : null,
     } });
+    if (beta) await ensureBetaId(tx, organization.id);
     await tx.workspaceSettings.create({ data: {
-      organizationId: organization.id, companyName: input.companyName, contactEmail: email,
-      profile: { companyType: input.companyType, organizationNumber: formatOrgNumber(number), contactName: person.name, email, address: input.address ?? "", postalCode: input.postalCode ?? "", city: input.city ?? "", phone: input.phone ?? "" },
+      organizationId: organization.id, companyName, contactEmail: email,
+      profile: { companyType: input.companyType, organizationNumber: number ? formatOrgNumber(number) : "", contactName: person.name, email, address: input.address ?? "", postalCode: input.postalCode ?? "", city: input.city ?? "", phone: input.phone ?? "" },
     } });
     await tx.organizationMember.create({ data: { organizationId: organization.id, userId: user.id, role: "OWNER" } });
     // The guide opens by itself at the first sign-in (Kom igång, 2026-10-03).
@@ -179,7 +235,7 @@ export async function registerAccount(input: CompanyInput, person: { email: stri
     await recordRegistrationAcceptances(tx, { userId: user.id, organizationId: organization.id, documents });
     await tx.administrationEvent.create({ data: {
       actorId: user.id, organizationId: organization.id, action: "self_registration",
-      detail: `Kontot skapades av ${email} (${person.passwordHash ? "e-post och lösenord" : "Google"}), ${input.companyType === "soleTrader" ? `enskild firma, personnummer ${maskPersonalNumber(number)}` : `organisationsnummer ${formatOrgNumber(number)}`}. Godkände: ${documents.map((document) => `${document.title} version ${document.version}`).join(", ") || "inga publicerade villkor"}.${input.newsletter ? " Ja till nyhetsutskick." : ""}`,
+      detail: `Kontot skapades av ${email} (${person.passwordHash ? "e-post och lösenord" : "Google"})${beta ? " som betatestare, betaföretag (gratis, ingen betalning)" : ""}, ${!number ? "utan organisationsnummer (lämnas senare)" : input.companyType === "soleTrader" ? `enskild firma, personnummer ${maskPersonalNumber(number)}` : `organisationsnummer ${formatOrgNumber(number)}`}. Godkände: ${documents.map((document) => `${document.title} version ${document.version}`).join(", ") || "inga publicerade villkor"}.${input.newsletter ? " Ja till nyhetsutskick." : ""}`,
     } });
     return user.id;
   });

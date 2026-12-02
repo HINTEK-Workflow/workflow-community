@@ -30,3 +30,18 @@ test("the only link is a plain one to Meta's developer site, in a new tab, and n
   assert.match(html, /rel="noopener noreferrer"/);
   assert.doesNotMatch(html, /<(img|script|iframe|link)\b/);
 });
+
+// Radering av data (2026-12-02): Meta asks for a Data Deletion Instructions URL; the guide shows the public page's address as text
+// (never a link that loads anything), says the app's name may not hold Meta's names, and when ads_management and ads_read are needed.
+test("the guide gives the address for Meta's Data Deletion Instructions URL, and a general line without one", () => {
+  const url = "https://site.example/funktioner/radera-data";
+  const html = renderToStaticMarkup(h(MetaConnectSteps, { dataDeletionUrl: url }));
+  assert.match(html, /Data Deletion Instructions URL[\s\S]*data-testid="meta-data-deletion-url">https:\/\/site\.example\/funktioner\/radera-data</);
+  assert.match(html, /får inte innehålla Facebook, Instagram eller Meta/);
+  assert.match(html, /ads_management och ads_read/);
+  assert.equal(html.match(/<li>/g)?.length, 8);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]), [META_DEVELOPERS_URL], "the address is text, not a link");
+  const without = renderToStaticMarkup(h(MetaConnectSteps, { dataDeletionUrl: null }));
+  assert.doesNotMatch(without, /meta-data-deletion-url/);
+  assert.match(without, /Data Deletion Instructions URL anger du adressen till en sida som beskriver hur data raderas/);
+});

@@ -14,6 +14,9 @@ const ALLOWED_OPTIONAL: Record<string, string> = {
   // A legal record of who accepted which terms; user-level terms (e.g. the user agreement) belong to no company, and
   // the record must survive (Restrict) for evidence.
   "LegalAcceptance.organizationId": "acceptance of person-level terms, kept as evidence",
+  // Bilder i Rapportera fel eller förslag (2026-12-02): a picture sent to the product administration; a signed-in person without an
+  // active company may send one too. Its bytes are removed with the company (lib/auth/erasure.ts) and after two years.
+  "IssueReportImage.organizationId": "a report picture to the product administration, the sender may have no active company",
   // A payment provider's webhook record; an event may arrive before (or without) a known organization, and the record
   // stays when the company is removed (SetNull) for the accounts.
   "PaymentEvent.organizationId": "payment provider event log, kept for the accounts",

@@ -30,6 +30,8 @@ enum LegalDocumentType {
   PRIVACY
   DPA
   CREDIT_TERMS
+  /// Betavillkor (2026-12-02): the short terms a beta company accepts instead of TERMS while it is a beta company.
+  BETA
 }
 
 enum LegalDocumentScope {
@@ -388,6 +390,14 @@ model Organization {
   /// Företagets moduler (0.39.0): the optional modules the company's admin has turned off, by key (lib/workflow/modules.ts).
   /// Empty = everything on, so a company that never chose anything is unaffected. Nothing is deleted when a module goes off.
   disabledModules                String[]                        @default([])
+  /// Betaföretag (2026-12-02): since when the company tests Workflow for free under the beta terms; null = not a beta company.
+  /// While set the company needs no payment and has no trial end, and the beta terms replace TERMS (lib/beta).
+  betaSince                      DateTime?
+  /// When HINTEK ended the beta; the ordinary 30-day trial counts from here instead of from createdAt.
+  betaEndedAt                    DateTime?
+  /// Betaid (2026-12-02): a stable pseudonymous id (BETA- and six characters) given when the company becomes a beta company; it marks
+  /// the company's issue reports and stays after the beta so old reports can still be traced by the product administration.
+  betaId                         String?                         @unique
   createdAt                      DateTime                        @default(now())
   updatedAt                      DateTime                        @updatedAt
   activeUsers                    User[]                          @relation("ActiveOrganization")
@@ -6540,4 +6550,29 @@ model CustomerDocument {
   @@index([organizationId, customerId, deletedAt])
   @@index([placeId])
   @@index([scanStatus, updatedAt])
+}
+
+/// Bilder i Rapportera fel eller förslag (2026-12-02): pictures a signed-in person attaches to a report. Kept only on Workflow's own
+/// storage (never sent to GitHub or anyone else), made upright as JPEG without EXIF or position, scanned like the documents
+/// (lib/documents/scan-config.ts) and opened only by the product administration once clean. issueNumber is the GitHub issue the
+/// pictures belong to (null until the report is sent; an unsent picture is removed after a day). Removed after two years, as the logs.
+model IssueReportImage {
+  id             String    @id @default(cuid())
+  issueNumber    Int?
+  organizationId String?
+  uploadedById   String
+  storagePath    String?
+  mimeType       String
+  size           Int
+  scanStatus     String    @default("pending")
+  scanSignature  String?
+  scanError      String?
+  scanAttempts   Int       @default(0)
+  scannedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([issueNumber])
+  @@index([uploadedById, createdAt])
+  @@index([createdAt])
 }

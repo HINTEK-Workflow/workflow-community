@@ -60,7 +60,7 @@ type Data = {
 };
 type LegalDocument = {
   id: string;
-  type: "TERMS" | "PRIVACY" | "DPA" | "CREDIT_TERMS";
+  type: "TERMS" | "PRIVACY" | "DPA" | "CREDIT_TERMS" | "BETA";
   scope: "INDIVIDUAL" | "ORGANIZATION";
   version: string;
   title: string;

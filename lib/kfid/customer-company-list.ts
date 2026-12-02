@@ -18,7 +18,7 @@ export const COMPANY_PAYMENT_LABEL: Record<CompanyPayment["status"], string> = {
 export const COMPANY_PAYMENT_TONE: Record<CompanyPayment["status"], "success" | "danger" | "warning" | "neutral"> = { PAID: "success", FAILED: "danger", OVERDUE: "danger", TRIAL: "neutral", TEST: "neutral", ENDED: "warning", NONE: "neutral" };
 export const paymentSumText = (ore: number) => `${formatSek(ore / 100)} kr`;
 
-type CompanyEntry = { name: string; isActive: boolean; organizationNumber: string; contactName: string; contactEmail: string; updatedAt?: string | null };
+type CompanyEntry = { name: string; isActive: boolean; organizationNumber: string; contactName: string; contactEmail: string; updatedAt?: string | null; betaId?: string | null };
 
 /**
  * Local to Cloud is the paid step only where billing exists; an installation without it has no payment to wait for, so the
@@ -48,7 +48,7 @@ export function ownerInvitationSendRefusal(input: OwnerInvitationSendState & { r
 export const companyMatchesFilter = (company: { isActive: boolean }, filter: CompanyFilter) => filter === "all" || (filter === "active") === company.isActive;
 
 export function listCustomerCompanies<T extends CompanyEntry>(items: readonly T[], input: { filter: CompanyFilter; sort: CompanySort; q: string }) {
-  const searched = items.filter((item) => listSearchMatches(input.q, [item.name, item.organizationNumber, item.contactName, item.contactEmail]));
+  const searched = items.filter((item) => listSearchMatches(input.q, [item.name, item.organizationNumber, item.contactName, item.contactEmail, item.betaId ?? ""]));
   const byName = { value: (item: T) => item.name };
   const keys = input.sort === "updated" ? [{ value: (item: T) => item.updatedAt ?? "", direction: "desc" as const }, byName] : [byName];
   return { items: sortListItems(searched.filter((item) => companyMatchesFilter(item, input.filter)), keys), counts: countByFilter(searched, COMPANY_FILTERS, companyMatchesFilter) };

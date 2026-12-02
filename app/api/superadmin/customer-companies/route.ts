@@ -20,6 +20,7 @@ import { ensureCreditWallet } from "@/lib/credits/ensure-wallet";
 import { DAILY_CAP_MAX, DAILY_CAP_MIN } from "@/lib/machine/alarm-scope";
 import { isErasedCompany } from "@/lib/kfid/paused-company";
 import { capChangeText, machineCapInput, placeCapInput } from "@/lib/maintenance/caps";
+import { setCompanyBeta } from "@/lib/beta-server";
 
 // The details a company's documents need (2026-11-04), the same fields as Skapa konto, Kom igång and Företagsuppgifter
 // (features/kfid/company-details-form.tsx). Each is checked again by the profile's own schema when it is merged.
@@ -57,6 +58,9 @@ const customerAuditLabels = {
   company_closure_postponed: "Radering efter avslut uppskjuten",
   company_closure_cancelled: "Radering efter avslut avbruten",
   company_closure_failed: "Automatisk radering misslyckades",
+  // Betatestare (2026-12-02).
+  customer_beta_start: "Betaföretag: gratis under betan",
+  customer_beta_end: "Betan avslutad: vanliga villkor och provperiod",
 } as const;
 
 export async function GET(request: Request) {
@@ -104,6 +108,9 @@ export async function GET(request: Request) {
         machineDailyOrderCap: true,
         maintenanceMachineCap: true,
         maintenancePlaceCap: true,
+        betaSince: true,
+        betaEndedAt: true,
+        betaId: true,
         members: {
           where: { isActive: true },
           select: {
@@ -198,6 +205,8 @@ export async function GET(request: Request) {
           registration: registrationOf.get(item.id) ?? null,
           acceptances: acceptancesOf(item.id),
           payment: payments[item.id] ?? null,
+          // Betaföretag (2026-12-02): since when, or when the beta ended.
+          betaSince: item.betaSince, betaEndedAt: item.betaEndedAt, betaId: item.betaId,
         };
       }),
     });
@@ -250,6 +259,12 @@ const ownerInvitationSchema = z.discriminatedUnion("action", [
     organizationId: z.string().min(1).max(100),
     isActive: z.boolean(),
   }),
+  // Betaföretag (2026-12-02): on = free under the beta terms from now; off = the beta ends and the ordinary rules apply.
+  z.object({
+    action: z.literal("set_beta"),
+    organizationId: z.string().min(1).max(100),
+    beta: z.boolean(),
+  }),
   // Ge krediter (2026-10-03): compensation credits for a company or for Workflow itself ("self"), valid one year.
   z.object({
     action: z.literal("grant_credits"),
@@ -277,6 +292,15 @@ export async function PATCH(request: Request) {
         await prisma.administrationEvent.create({ data: { actorId: ctx.user.id, organizationId, action: "customer_credit_grant",
           detail: `Gav ${input.credits} kompensationskrediter (gäller till ${expiresAt.toISOString().slice(0, 10)}): ${input.reason}` } });
       return NextResponse.json({ ok: true, cloud: organization.storageMode === "HINTEK_CLOUD" });
+    }
+    if (input.action === "set_beta") {
+      if (input.organizationId === ctx.organizationId)
+        throw new ApiError(403, "Ändra inte installationens eget företag via kundföretagsvyn.");
+      const company = await prisma.organization.findUnique({ where: { id: input.organizationId }, select: { id: true, slug: true, isActive: true } });
+      if (!company || isErasedCompany(company)) throw new ApiError(404, "Kundföretaget hittades inte.");
+      const result = await setCompanyBeta({ organizationId: company.id, on: input.beta, actorId: ctx.user.id });
+      if (!result) throw new ApiError(404, "Kundföretaget hittades inte.");
+      return NextResponse.json({ ok: true, changed: result.changed, betaSince: result.betaSince });
     }
     if (input.action === "set_active") {
       if (input.organizationId === ctx.organizationId)

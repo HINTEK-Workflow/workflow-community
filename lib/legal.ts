@@ -1,12 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
-import { isLegalDocumentRequired } from "@/lib/kfid/legal-policy";
+import { isLegalDocumentRequired, legalTypeShown, requiredLegalTypes } from "@/lib/kfid/legal-policy";
 
 type LegalContext = {
   user: { id: string; emailVerifiedAt: Date | null };
   organizationId: string;
-  organization: { storageMode: "LOCAL" | "HINTEK_CLOUD"; slug: string };
+  /** betaSince (2026-12-02): a beta company accepts the beta terms instead of the ordinary terms. */
+  organization: { storageMode: "LOCAL" | "HINTEK_CLOUD"; slug: string; betaSince?: Date | null };
 };
 
 const activeDocumentWhere = (now: Date) => ({
@@ -44,9 +45,12 @@ export async function legalStatus(ctx: LegalContext) {
     }),
   ]);
 
-  // Only the newest effective version of each document type/scope is actionable.
+  // Only the newest effective version of each document type/scope is actionable; the beta terms only for a beta company,
+  // which does not see the ordinary terms until the beta ends.
+  const beta = Boolean(ctx.organization.betaSince);
   const current = published.filter(
     (document, index, all) =>
+      legalTypeShown(document.type, beta) &&
       all.findIndex(
         (candidate) =>
           candidate.type === document.type &&
@@ -90,6 +94,7 @@ export async function legalStatus(ctx: LegalContext) {
       required: isLegalDocumentRequired(
         document.type,
         ctx.organization.storageMode,
+        beta,
       ),
     };
   });
@@ -97,11 +102,8 @@ export async function legalStatus(ctx: LegalContext) {
 
 export async function assertRequiredLegalAccess(ctx: LegalContext) {
   const now = new Date();
-  const requiredTypes = [
-    "TERMS",
-    "PRIVACY",
-    ...(ctx.organization.storageMode === "HINTEK_CLOUD" ? ["DPA"] : []),
-  ] as Array<"TERMS" | "PRIVACY" | "DPA">;
+  // A beta company needs the beta terms instead of the ordinary terms (2026-12-02); when the beta ends the terms apply again.
+  const requiredTypes = requiredLegalTypes(ctx.organization.storageMode, Boolean(ctx.organization.betaSince));
   const published = await prisma.legalDocument.findMany({
     where: { ...activeDocumentWhere(now), ...environmentDocumentWhere(ctx), type: { in: requiredTypes } },
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
@@ -236,11 +238,12 @@ export async function acceptLegalDocument(
 
 /**
  * The documents a new account accepts when it registers (2026-10-03: one plain "jag har läst" checkbox): the
- * current terms and privacy policy, and the DPA for a Cloud company – the same set the legal gate asks for.
+ * current terms and privacy policy, and the DPA for a Cloud company – the same set the legal gate asks for. With a beta
+ * link (2026-12-02) the beta terms take the place of the terms.
  */
-export async function registrationDocuments(storageMode: "LOCAL" | "HINTEK_CLOUD") {
+export async function registrationDocuments(storageMode: "LOCAL" | "HINTEK_CLOUD", beta = false) {
   const now = new Date();
-  const types = ["TERMS", "PRIVACY", ...(storageMode === "HINTEK_CLOUD" ? ["DPA"] : [])] as Array<"TERMS" | "PRIVACY" | "DPA">;
+  const types = requiredLegalTypes(storageMode, beta);
   const published = await prisma.legalDocument.findMany({
     where: { ...activeDocumentWhere(now), version: { not: { startsWith: "qa-only-" } }, type: { in: types } },
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],

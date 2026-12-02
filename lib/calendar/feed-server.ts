@@ -35,7 +35,7 @@ export async function calendarAccess(raw: string): Promise<CalendarAccess | null
     select: {
       role: true, isActive: true, workflowPermissions: true,
       user: { select: { id: true, email: true, isActive: true, emailVerifiedAt: true } },
-      organization: { select: { id: true, slug: true, isActive: true, storageMode: true, disabledModules: true } },
+      organization: { select: { id: true, slug: true, isActive: true, storageMode: true, disabledModules: true, betaSince: true } },
     },
   });
   if (!membership?.isActive || !canAccessTest(membership.user)) return null;

@@ -3,6 +3,7 @@ import { newsletterMailSchema, type NewsletterMail } from "@/lib/mail/post-newsl
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
+import { publicInstance } from "@/lib/instance";
 import { openCompanyKey, sealCompanyKey } from "@/lib/integrations/company-keys";
 import { META_KEY_IDS } from "@/lib/integrations/company-key-ids";
 import { ApiError } from "@/lib/kfid/errors";
@@ -12,8 +13,8 @@ import type { AssignmentView } from "@/lib/content-assignments/model";
 import { workflowReportFont } from "@/lib/workflow/report-server";
 import {
   debugToken, deleteObject, exchangeUserToken, facebookMultiPhotoPost, facebookPageVideo, facebookPhoto, facebookPhotoStory, facebookReelFinish, facebookReelStart, facebookReelUpload, facebookVideoState,
-  fetchTransport, GRAPH_VERSION, graphIsLocal, INSTAGRAM_SCOPES, isGraphId, listPages, MetaError, missingScopes,
-  type GraphTransport, type TokenInfo,
+  fetchTransport, GRAPH_VERSION, graphIsLocal, isGraphId, listPages, MetaError, missingScopes,
+  type GraphTransport,
 } from "./graph";
 import { dropVideoAddress, issueVideoAddress, postVideoMaxBytes, storedVideoMeta } from "./post-video";
 import { facebookAsReel, videoFileProblem, videoMetaOf, type VideoMeta } from "./video";
@@ -23,6 +24,7 @@ import { publicSite } from "@/lib/public-site";
 import { brandColour, IMAGE_HEIGHT, IMAGE_WIDTH, renderPostImage, type PostBrand, type PostFormat, type PostImageInput } from "./image";
 import { createImageCache, imageCacheKey } from "./image-cache";
 import { facebookLoginInstagram, waitForContainer, type InstagramPublisher } from "./instagram";
+import { statusFromToken } from "./token-status";
 import { cancelSummary, cancelWaiting, finishProgress, initialProgress, progressOf, setStep, type PublishProgress, type StepKey, type StepStatus } from "./progress";
 import {
   BODY_MAX, CAPTION_STORE_MAX, draftFromWebsitePage, EXTRA_IMAGES_MAX, facebookCaption, HEADING_MAX, INSTAGRAM_TEXT_MAX, instagramCaption, isLogoPlate, isLogoSize, isLogoVariant, isTemplate, LINK_MAX, linkedInCommentary,
@@ -47,7 +49,6 @@ import {
 export type Actor = { userId: string; organizationId: string };
 const KEY = META_KEY_IDS;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
-const SOON_MS = 7 * 24 * 60 * 60_000;
 const IMAGE_KEY_MS = 60 * 60_000;
 
 // The tests (and nothing else) give their own transport and a quicker wait for Instagram.
@@ -94,7 +95,16 @@ export type MetaView = {
   /** Whether Instagram can fetch the pictures from this server (a public https address, or the local stand-in). */
   instagramReachable: boolean;
   graphVersion: string;
+  /** The public page about deleting data, for the app's Data Deletion Instructions URL at Meta; null without the landing pages (Community). */
+  dataDeletionUrl: string | null;
 };
+
+/** Radering av data (2026-12-02): the landing editor's page radera-data (ee/landing/landing-content.ts), editable like the others. */
+export const DATA_DELETION_PATH = "/funktioner/radera-data";
+export function dataDeletionUrl(instance = publicInstance(), appUrl = env.APP_URL): string | null {
+  if (!instance.features.landingEditor) return null;
+  try { return `${instance.publicSiteUrl || new URL(appUrl).origin}${DATA_DELETION_PATH}`; } catch { return null; }
+}
 
 const choicesOf = (value: Prisma.JsonValue | null | undefined): MetaPageChoice[] => (Array.isArray(value) ? value : []).flatMap((item) => {
   const entry = item as { id?: unknown; name?: unknown; instagram?: { id?: unknown; username?: unknown } | null };
@@ -125,23 +135,12 @@ export async function metaView(organizationId: string): Promise<MetaView> {
     missingScopes: found ? missingScopes(found.scopes) : [], scopes: found?.scopes ?? [],
     userTokenExpiresAt: found?.userTokenExpiresAt?.toISOString() ?? null, dataAccessExpiresAt: found?.dataAccessExpiresAt?.toISOString() ?? null, checkedAt: found?.checkedAt?.toISOString() ?? null,
     publishingApproved: Boolean(found?.publishingApproved), publishingApprovedAt: found?.publishingApprovedAt?.toISOString() ?? null,
-    instagramReachable: instagramReachable(), graphVersion: GRAPH_VERSION,
+    instagramReachable: instagramReachable(), graphVersion: GRAPH_VERSION, dataDeletionUrl: dataDeletionUrl(),
   };
 }
 
-/** The status from Meta's answer about the token: ok, action (permissions missing, data access soon out) or invalid. Pure. */
-export function statusFromToken(info: TokenInfo, now = Date.now()): { status: MetaStatus; message: string | null } {
-  if (!info.valid) return { status: "invalid", message: "Token gäller inte längre. Hämta en ny token i Graph API Explorer och klistra in den här." };
-  const missing = missingScopes(info.scopes);
-  if (missing.length) {
-    const onlyInstagram = missing.every((scope) => (INSTAGRAM_SCOPES as readonly string[]).includes(scope));
-    return { status: "action", message: `Token saknar behörighet: ${missing.join(", ")}.${onlyInstagram ? " Facebook fungerar, men inte Instagram." : ""} Hämta en ny token med alla sex.` };
-  }
-  if (info.expiresAt && info.expiresAt.getTime() <= now) return { status: "invalid", message: "Token har gått ut. Hämta en ny token i Graph API Explorer och klistra in den här." };
-  if (info.dataAccessExpiresAt && info.dataAccessExpiresAt.getTime() - now < SOON_MS) return { status: "action", message: "Metas dataåtkomst går ut inom en vecka. Hämta en ny token i Graph API Explorer och klistra in den här." };
-  if (info.expiresAt && info.expiresAt.getTime() - now < SOON_MS) return { status: "action", message: "Token går ut inom en vecka. Hämta en ny token i Graph API Explorer och klistra in den här." };
-  return { status: "ok", message: null };
-}
+/** The status from Meta's answer about the token (lib/meta/token-status.ts): the page token's own dates once a page is chosen. */
+export { statusFromToken };
 
 const APP_ID = /^\d{5,20}$/;
 const APP_SECRET = /^[A-Za-z0-9]{16,64}$/;
@@ -184,7 +183,10 @@ export async function saveMetaConnection(actor: Actor, input: { appId?: string; 
     if (!info.valid) throw new ApiError(400, "Meta godtar inte token. Hämta en ny token i Graph API Explorer.");
     if (info.appId && info.appId !== keys.appId) throw new ApiError(400, "Token hör till en annan app än appens id ovan.");
     const pages = await meta(() => listPages(transport(), long.token));
-    const status = statusFromToken({ ...info, expiresAt: info.expiresAt ?? long.expiresAt });
+    // One page: its token (no expiry of its own) is what publishing uses; several: the user token until one is chosen.
+    const status = pages.length === 1
+      ? statusFromToken({ ...info, expiresAt: null }, Date.now(), { instagram: Boolean(pages[0].instagram) })
+      : statusFromToken({ ...info, expiresAt: info.expiresAt ?? long.expiresAt });
     Object.assign(data, {
       userTokenCipher: await sealCompanyKey(organizationId, KEY.user, long.token),
       userTokenExpiresAt: info.expiresAt ?? long.expiresAt, dataAccessExpiresAt: info.dataAccessExpiresAt, scopes: info.scopes, checkedAt: new Date(),
@@ -217,7 +219,8 @@ export async function chooseMetaPage(actor: Actor, pageId: string) {
   const pages = await meta(() => listPages(transport(), userToken));
   const page = pages.find((item) => item.id === pageId);
   if (!page) throw new ApiError(404, "Sidan nås inte med den här token.");
-  const status = statusFromToken({ valid: true, appId: null, userId: null, type: null, expiresAt: found.userTokenExpiresAt, dataAccessExpiresAt: found.dataAccessExpiresAt, scopes: found.scopes });
+  // The page's token, read with the long-lived user token, has no expiry of its own; Instagram's data access still counts.
+  const status = statusFromToken({ valid: true, appId: null, userId: null, type: null, expiresAt: null, dataAccessExpiresAt: found.dataAccessExpiresAt, scopes: found.scopes }, Date.now(), { instagram: Boolean(page.instagram) });
   await prisma.metaConnection.update({ where: { id: found.id }, data: {
     pageId: page.id, pageName: page.name, pageTokenCipher: await sealCompanyKey(organizationId, KEY.page, page.token),
     instagramId: page.instagram?.id ?? null, instagramUsername: page.instagram?.username ?? null, pages: pages.map(pageChoice) as unknown as Prisma.InputJsonValue,
@@ -245,8 +248,11 @@ export async function checkMeta(organizationId: string, options: { ifStale?: boo
   if (!secret || !token) return { ok: false, message: "Nycklarna kan inte läsas längre. Klistra in dem igen." };
   try {
     const info = await debugToken(transport(), { appId: found.appId, appSecret: secret }, token);
-    // A page token from a long-lived user token never expires by itself; the user token's day is still the one to watch.
-    const result = statusFromToken({ ...info, expiresAt: info.expiresAt ?? found.userTokenExpiresAt });
+    // Publishing uses only the page token: with a page chosen, its own dates count (a page token from a long-lived user token has
+    // none), not the user token's 60 days; Meta's data access only while Instagram is connected (token-status.ts).
+    const result = found.pageTokenCipher
+      ? statusFromToken(info, Date.now(), { instagram: Boolean(found.instagramId) })
+      : statusFromToken({ ...info, expiresAt: info.expiresAt ?? found.userTokenExpiresAt });
     const status = found.pageId || result.status === "invalid" ? result.status : "choose";
     const message = status === "choose" ? "Välj vilken Facebooksida inläggen ska till." : result.message;
     await prisma.metaConnection.update({ where: { id: found.id }, data: { status, statusMessage: message, scopes: info.scopes, dataAccessExpiresAt: info.dataAccessExpiresAt ?? found.dataAccessExpiresAt, checkedAt: new Date() } });

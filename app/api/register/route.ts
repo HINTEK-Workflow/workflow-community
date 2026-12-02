@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hashPassword } from "@/lib/auth/password";
 import { COMMON_PASSWORD_REFUSAL, isCommonPassword } from "@/lib/auth/common-password";
 import { sendVerificationEmail } from "@/lib/auth/service";
-import { REGISTRATION_COOKIE, RegistrationError, checkCompany, companyInputSchema, createRegistrationIntent, registerAccount, registrationOpen, registrationStorageMode } from "@/lib/auth/registration";
+import { REGISTRATION_COOKIE, RegistrationError, betaTesterListed, checkCompany, documentsFor, companyInputSchema, createRegistrationIntent, registerAccount, registrationOpen, registrationStorageMode } from "@/lib/auth/registration";
 import { registrationDocuments } from "@/lib/legal";
 import { env } from "@/lib/env";
 import { ApiError, body, checkOrigin, failure } from "@/lib/kfid/server";
@@ -12,14 +12,32 @@ import { clientIp } from "@/lib/security/client-ip";
 
 export const dynamic = "force-dynamic";
 
-const LINK_OF: Record<string, string> = { TERMS: "/legal/terms", PRIVACY: "/legal/privacy", DPA: "/legal/dpa" };
+const LINK_OF: Record<string, string> = { TERMS: "/legal/terms", PRIVACY: "/legal/privacy", DPA: "/legal/dpa", BETA: "/legal/beta" };
+/** The checkbox's words for a beta tester (2026-12-02): "betavillkoren och integritetspolicyn". */
+const LABEL_OF: Record<string, string> = { TERMS: "tjänstevillkoren", PRIVACY: "integritetspolicyn", DPA: "personuppgiftsbiträdesavtalet", BETA: "betavillkoren" };
+type Shown = Awaited<ReturnType<typeof registrationDocuments>>[number];
+const shown = (document: Shown, beta: boolean) => ({ id: document.id, title: document.title, version: document.version, contentHash: document.contentHash, href: LINK_OF[document.type] ?? "/legal/terms", ...(beta ? { label: LABEL_OF[document.type] } : {}) });
+const NO_STORE = { "Cache-Control": "no-store" };
 
-/** What the registration page needs: whether it is open, and the documents the one checkbox accepts. */
-export async function GET() {
+/**
+ * What the registration page needs: whether it is open, and the documents the one checkbox accepts. With ?email=
+ * (Betatestare, 2026-12-02; limited per address) only which documents apply to that address: the beta terms for one on the
+ * beta testers list. It never says whether the address has an account.
+ */
+export async function GET(request: Request) {
   try {
-    if (!(await registrationOpen())) return NextResponse.json({ open: false, documents: [] });
+    const email = new URL(request.url).searchParams.get("email");
+    if (email !== null) {
+      if (!(await hitRateLimit(RATE_RULES.registerDocuments, clientIp(request.headers))).allowed) throw new ApiError(429, "För många försök. Vänta en stund och försök igen.");
+      const parsed = z.email().max(254).safeParse(email.trim().toLowerCase());
+      if (parsed.success && (await betaTesterListed(parsed.data))) {
+        try { return NextResponse.json({ open: true, beta: true, documents: (await documentsFor(true)).map((document) => shown(document, true)) }, { headers: NO_STORE }); }
+        catch (error) { if (error instanceof RegistrationError) return NextResponse.json({ open: false, beta: true, documents: [], error: error.message }, { headers: NO_STORE }); throw error; }
+      }
+    }
+    if (!(await registrationOpen())) return NextResponse.json({ open: false, beta: false, documents: [] }, { headers: NO_STORE });
     const documents = await registrationDocuments(await registrationStorageMode());
-    return NextResponse.json({ open: true, documents: documents.map((document) => ({ id: document.id, title: document.title, version: document.version, contentHash: document.contentHash, href: LINK_OF[document.type] ?? "/legal/terms" })) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ open: true, beta: false, documents: documents.map((document) => shown(document, false)) }, { headers: NO_STORE });
   } catch (error) {
     return failure(error);
   }

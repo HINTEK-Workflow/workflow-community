@@ -26,7 +26,7 @@ export type EeRouteKey =
   | "pricing" | "administration/pricing" | "administration/price-versions"
   | "superadmin/accounting-export" | "superadmin/bank-payments" | "superadmin/invoice-replacements"
   | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "newsletter/subscribe"
-  | "report" | "superadmin/report-settings" | "security.txt";
+  | "report" | "report/images" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt";
 
 export type CloudWriteAccess = {
   allowed: boolean;
@@ -257,7 +257,7 @@ export type ClientExtensions = {
   CustomerInvoiceDisclosure: ComponentType | null;
   CustomerInvoiceLinkView: ComponentType<{ token: string; initial: import("@/lib/customer-invoice/model").PublicInvoicePage }> | null;
   /** Rapportera fel eller förslag (2026-11-13): the public form and its GitHub key card on Tjänster och nycklar; null without ee/. */
-  ReportForm: ComponentType<{ source?: "demo"; page?: string }> | null;
+  ReportForm: ComponentType<{ source?: "demo"; page?: string; signedIn?: boolean }> | null;
   IssueReportSettings: ComponentType<{ notify: NotifyFn }> | null;
   /** Uppdatera servrarna med ett klick (Workflow's handler on the administrator's computer, ee/ui/server-one-click.tsx); null without ee/. */
   ServerOneClickRow: ComponentType<{ oneClick: import("@/lib/ops/host-status").ServerOneClick; unknown: readonly string[] }> | null;
