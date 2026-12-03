@@ -611,7 +611,7 @@ function BlockSettings({ doc, docType, block, blockDoc, docName, placeholders, d
   const area = useRef<HTMLTextAreaElement>(null);
   const line = useRef<HTMLInputElement>(null);
   if (!block) return <EditorPanelEmpty title="Ingen text markerad">
-    Klicka på en text i dokumentet och skriv direkt på sidan. Det som inte markeras när du pekar på det är uppgifter från dokumentet, inte malltext{doc.type === "protocol" ? "; formulärets egna texter ändras i formuläret" : doc.type === "self_inspection" ? "; programmets avsnitt ändras i programmet" : ""}.
+    Klicka på en text i dokumentet och skriv direkt på sidan. Det som inte markeras när du pekar på det är uppgifter från dokumentet, inte malltext{doc.type === "protocol" || doc.type === "round_paper" ? "; formulärets egna texter ändras i formuläret" : doc.type === "self_inspection" ? "; programmets avsnitt ändras i programmet" : ""}.
   </EditorPanelEmpty>;
   const field = block.multiline ? area : line;
   const id = `pdf-block-${block.id}`;

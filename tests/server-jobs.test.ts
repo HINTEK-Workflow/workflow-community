@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BUSY_LINE, PAUSED_LINE, runControlledJob, type ClaimResult, type JobStore } from "../lib/ops/job-control";
 import {
-  CONTROLLED_JOB_KEYS, cronFileJobs, durationText, jobMessage, MONITOR_THRESHOLDS, monitorThresholdsFor, nextCronRun, parseCron, runRequestAllowed, scheduleText, serverJobAccess, SERVER_JOBS, serverJobsFor,
+  CONTROLLED_JOB_KEYS, cronFileJobs, durationText, jobLeaseHeld, jobMessage, MONITOR_THRESHOLDS, monitorThresholdsFor, nextCronRun, parseCron, runRequestAllowed, scheduleText, serverJobAccess, SERVER_JOBS, serverJobsFor,
 } from "../lib/ops/server-jobs";
 
 const read = (file: string) => readFileSync(file, "utf8");
@@ -216,4 +216,15 @@ test("the page: shared parts, the app's own dialog, no native dialogs, in Drift 
     assert.equal(SERVER_JOBS.find((job) => job.key === key)?.confirm, true, `${key} asks first`);
   const workspace = read("features/kfid/workspace.tsx");
   assert.ok(workspace.indexOf('<SettingsPart id="jobs"><ServerJobs') > workspace.indexOf('<SettingsPart id="servers"><ServerUpdates'), "beside Servrar och uppdateringar");
+});
+
+// Släppet väntar på pågående publicering (2026-12-03): the deploy reads the lease the way the job's own claim does.
+test("jobLeaseHeld: a run holds the job while lockedUntil has not passed, exactly when the claim would refuse", () => {
+  const now = new Date("2026-12-03T12:00:00Z");
+  assert.equal(jobLeaseHeld(null, now), false, "no row yet");
+  assert.equal(jobLeaseHeld({ lockedUntil: null }, now), false, "finished");
+  assert.equal(jobLeaseHeld({ lockedUntil: new Date("2026-12-03T11:59:59Z") }, now), false, "a killed run's lease has passed");
+  assert.equal(jobLeaseHeld({ lockedUntil: now }, now), true, "the claim takes only a lease that is older than now");
+  assert.equal(jobLeaseHeld({ lockedUntil: new Date("2026-12-03T12:04:00Z") }, now), true);
+  assert.match(read("lib/ops/job-control.ts"), /OR: \[\{ lockedUntil: null \}, \{ lockedUntil: \{ lt: at \} \}\]/, "the claim's own condition");
 });

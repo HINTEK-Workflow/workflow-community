@@ -14,12 +14,13 @@ export type PaperRow =
   | { kind: "check"; id: string; label: string; help: string }
   | { kind: "yesno"; id: string; label: string; help: string; notApplicable: boolean }
   | { kind: "choice"; id: string; label: string; help: string; options: string[] }
-  | { kind: "value"; id: string; label: string; help: string; unit: string; range: string }
+  | { kind: "value"; id: string; label: string; help: string; unit: string; range: string; /** The form's own limits, for the PDF's Godkänt. */ min: number | null; max: number | null }
   | { kind: "text"; id: string; label: string; help: string; lines: number }
   | { kind: "table"; id: string; label: string; help: string; columns: { label: string; unit: string }[]; rows: string[] };
 
 export type PaperSection = { id: string; title: string; rows: PaperRow[] };
-export type PaperSignature = { label: string };
+/** `standard`: the form has no signature of its own, so the sheet asks who did the round (its words are the PDF template's). */
+export type PaperSignature = { label: string; standard?: true };
 export type PaperModel = { sections: PaperSection[]; signatures: PaperSignature[]; rowCount: number };
 
 /** Empty rows a free table gets on paper: enough to write in, few enough to fit. */
@@ -53,7 +54,7 @@ function rowsOf(block: FormLeafBlock): PaperRow[] {
       const label = block.pdfLabel || block.label;
       if (block.input === "yesno") return [{ kind: "yesno", id: block.id, label, help: block.help, notApplicable: block.allowNotApplicable }];
       if (block.input === "choice") return [{ kind: "choice", id: block.id, label, help: block.help, options: [...block.options] }];
-      if (block.input === "number") return [{ kind: "value", id: block.id, label, help: block.help, unit: block.unit, range: paperRange(block.min, block.max, block.unit) }];
+      if (block.input === "number") return [{ kind: "value", id: block.id, label, help: block.help, unit: block.unit, range: paperRange(block.min, block.max, block.unit), min: block.min, max: block.max }];
       return [{ kind: "text", id: block.id, label, help: block.help, lines: block.input === "textarea" ? 2 : 1 }];
     }
     case "table": { const row = tableRow(block); return row ? [row] : []; }
@@ -88,7 +89,7 @@ export function paperModel(document: Pick<FormDocument, "blocks">, formName: str
   }
   const kept = sections.filter((section) => section.rows.length);
   if (kept.length && !kept[0].title) kept[0].title = formName;
-  if (!signatures.length) signatures.push({ label: "Utförd av" });
+  if (!signatures.length) signatures.push({ label: "Utförd av", standard: true });
   return { sections: kept, signatures, rowCount: kept.reduce((sum, section) => sum + section.rows.length, 0) };
 }
 

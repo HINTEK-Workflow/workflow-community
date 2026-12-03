@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, BadgeCheck, Bot, Calculator, FilePenLine, Files, Gauge, Megaphone, Newspaper, Upload, type LucideIcon } from "lucide-react";
+import { Archive, BadgeCheck, Bot, Calculator, FilePenLine, Files, Gauge, Megaphone, MessageSquareWarning, Newspaper, Upload, type LucideIcon } from "lucide-react";
 import { HubCards, PageHeader } from "@/components/page-shell";
 import { NativeMenuPage, ShowMoreMarker } from "@/components/native";
 import { menuItemAllowed, type MenuAccess } from "@/lib/workflow/menu-items";
@@ -8,9 +8,9 @@ import { SUPPORT_DESCRIPTION, SUPPORT_VIEWS, VIEW_LABEL, type SupportView } from
 import { nativeHidesView, NATIVE_MORE_HIDDEN, type TypeKey } from "@/lib/workflow/native-mode";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 
-const ICON: Record<SupportView, LucideIcon> = { report_archive: Archive, self_inspection: BadgeCheck, instruments: Gauge, calculators: Calculator, import: Upload, forms: FilePenLine, web_posts: Megaphone, agents: Bot, news: Newspaper, documents: Files };
+const ICON: Record<SupportView, LucideIcon> = { report_archive: Archive, self_inspection: BadgeCheck, instruments: Gauge, calculators: Calculator, import: Upload, forms: FilePenLine, web_posts: Megaphone, agents: Bot, news: Newspaper, documents: Files, issues: MessageSquareWarning };
 // Verktyg: one shared colour for all its pages (2026-10-24, answer 7).
-const TYPE: Record<SupportView, TypeKey> = { report_archive: "tools", self_inspection: "tools", instruments: "tools", calculators: "tools", import: "tools", forms: "tools", web_posts: "tools", agents: "tools", news: "tools", documents: "tools" };
+const TYPE: Record<SupportView, TypeKey> = { report_archive: "tools", self_inspection: "tools", instruments: "tools", calculators: "tools", import: "tools", forms: "tools", web_posts: "tools", agents: "tools", news: "tools", documents: "tools", issues: "tools" };
 
 /**
  * Verktyg (2026-10-09; Register for a while in point 5, Verktyg again 2026-10-23; Kunder is a menu button of its
@@ -31,7 +31,7 @@ export function ToolsHub({ access }: { access: MenuAccess | null }) {
   }
   const items = allowed.map((view) => ({ href: `/?view=${view}`, title: VIEW_LABEL[view], description: SUPPORT_DESCRIPTION[view], icon: ICON[view], testId: `hub-${view}` }));
   return <div data-testid="tools-hub">
-    <PageHeader title={VIEW_LABEL.tools} description="Rapporter, egenkontroll, instrument, kalkylator, formulär, import, inlägg, nyheter och dokument. Under Anpassa menyn kan du visa en sida direkt i menyn." />
+    <PageHeader title={VIEW_LABEL.tools} description={`Rapporter, egenkontroll, instrument, kalkylator, formulär, import, inlägg, nyheter${allowed.includes("issues") ? ", dokument och ärenden" : " och dokument"}. Under Anpassa menyn kan du visa en sida direkt i menyn.`} />
     {items.length ? <HubCards items={items} area="tools" /> : <p className="notice" role="status">Det finns inga register eller verktyg som du kan använda här.</p>}
   </div>;
 }

@@ -27,6 +27,23 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.0",
+    date: "2026-12-04",
+    summary: "Följ dina ärenden i Workflow, och lägg till maskiner snabbare med fler mallar.",
+    items: [
+      "Under Mer › Ärenden ser du de fel och förslag du har skickat, vad de har för status och vad vi har svarat. Du kan lägga till text och bilder i ett öppet ärende, och du får en notis när något händer. Administratören ser hela företagets ärenden.",
+      "Ny maskin under Underhåll har många fler mallar, för el, ventilation, värme, vatten och avlopp, industri, lyft, brandskydd och fastighet. Sök eller välj verksamhet för att hitta rätt mall. Ensamt objekt räcker med namn och plats.",
+      "När en driftrond görs vid en maskin fylls fält som Truck och Hiss i från maskinen. Du kan ändra värdet om det behövs.",
+      "Schemalagt under Inlägg visar överst vad som publiceras härnäst och vad som väntar på godkännande. Markera alla finns en gång per lista, och gruppernas rad visar när nästa inlägg går ut.",
+      "Rondprotokollet på papper finns nu under PDF-mallar, och förhandsgranskningen där är skarp även när du zoomar.",
+    ],
+    highlights: [
+      "Dina ärenden i Workflow",
+      "Fler maskinmallar med sökning",
+      "Maskinen fylls i i rondprotokollet",
+    ],
+  },
+  {
     version: "0.98.1",
     date: "2026-12-03",
     summary: "Skanna rondens QR-kod med mobilen och kom direkt till rätt driftrond.",

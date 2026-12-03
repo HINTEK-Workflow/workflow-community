@@ -1,6 +1,6 @@
 # Form file reference – hintek-workflow-forms, formatVersion 1
 
-Package version 1.3.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
+Package version 1.4.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
 
 ## 1. The file
 
@@ -123,7 +123,7 @@ Every block has `id` and `type`. **Required** keys are marked.
 | `allowNotApplicable` | yes/no, `true` | Yes/no: whether "Ej aktuellt" may be chosen. |
 | `deviationOn` | `NONE` · `YES` · `NO`, `NONE` | Yes/no: the answer that is a deviation. |
 | `defaultValue` | text, number or `null` | The value a new protocol starts with. Number field: a number; choice: one of `options`; yes/no: `YES`, `NO` or `NA`. |
-| `prefill` | `none` · `customer` · `contact` · `email` · `facility` · `project` · `assignee` · `user` · `today` · `inspector` · `instrument` · `instrumentSerial` · `instrumentCalibration` · `previous`, `none` | Filled in from the task: the customer, contact person, e-mail, facility (place), project, responsible person, the signed-in user, today's date (for a `date` field), the inspector, or the chosen instrument's name, serial number and calibration date. `previous` (Förra svaret på samma plats): the answer in the latest completed protocol of the same form at the same place, for what rarely changes. |
+| `prefill` | `none` · `customer` · `contact` · `email` · `facility` · `machine` · `project` · `assignee` · `user` · `today` · `inspector` · `instrument` · `instrumentSerial` · `instrumentCalibration` · `previous`, `none` | Filled in from the task: the customer, contact person, e-mail, facility (place), project, responsible person, the signed-in user, today's date (for a `date` field), the inspector, or the chosen instrument's name, serial number and calibration date. `machine` (Maskinen): the machine in Underhåll the work order is done at, its name and marking, e.g. "Truck 2 (T2)"; without a machine the facility, like `facility`. Use it for the field that names the checked object in a round (the truck, the generator, the lift). `previous` (Förra svaret på samma plats): the answer in the latest completed protocol of the same form at the same place, for what rarely changes. |
 | `highlight` | yes/no, `false` | A tinted box in the PDF. |
 | `momentSwitch` | yes/no, `false` | Yes/no only: shown among the moments, e.g. "Autobedömning" that switches table conditions on (`mode: "switch"`). |
 | `remarks` | yes/no, `false` | A comment and a deviation of one's own on this point. |

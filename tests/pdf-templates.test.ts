@@ -33,7 +33,7 @@ const block = (resolved: ReturnType<typeof resolvePdfDocument>, id: string) => r
 
 test("the catalogue is sound: unique ids, defaults that pass their own rules, declared placeholders and groups", () => {
   assert.deepEqual(catalogueProblems(PDF_DOCUMENTS), []);
-  assert.deepEqual(PDF_DOCUMENT_TYPES, ["quote", "invoice_basis", "invoice", "credit_invoice", "work_order", "protocol", "risk_assessment", "project_report", "staff_register", "self_inspection", "deviation", "payroll", "agent_report", "common"]);
+  assert.deepEqual(PDF_DOCUMENT_TYPES, ["quote", "invoice_basis", "invoice", "credit_invoice", "work_order", "protocol", "round_paper", "risk_assessment", "project_report", "staff_register", "self_inspection", "deviation", "payroll", "agent_report", "common"]);
   for (const def of PDF_DOCUMENTS) assert.ok(PDF_EXAMPLE_VARIANTS[def.type as PdfDocumentType].length, `${def.type} has an example`);
 });
 
@@ -206,5 +206,26 @@ test("a text set in the document's own editor cannot be changed or hidden, and w
 test("the documents with their own editor say where their content is changed", () => {
   assert.equal(pdfDocumentDef("protocol")!.contentIn?.href, "/?view=forms");
   assert.equal(pdfDocumentDef("self_inspection")!.contentIn?.href, "/?view=self_inspection");
+  assert.equal(pdfDocumentDef("round_paper")!.contentIn?.href, "/?view=forms", "the round's points are the form's");
   for (const type of ["quote", "invoice", "common"]) assert.equal(pdfDocumentDef(type)!.contentIn, undefined);
+});
+
+// Rondprotokoll på papper (2026-12-03): the round's paper sheet is a document of its own here; its defaults are the words it had.
+test("the round's paper sheet: today's words by default, the owner's words once changed, a hidden kind left out", async () => {
+  const def = pdfDocumentDef("round_paper")!;
+  const plain = textOf(await renderPdfExample("round_paper", "round", null, fonts));
+  for (const expected of ["Rondprotokoll på papper", "Hur ofta", "Arbetsorder", "Ansvarig", "Kontrollpunkt", "Brist", "Ej aktuellt", "Kommentar", "Övriga anteckningar och brister", "Fylls i för hand när tjänsten inte nås."])
+    assert.ok(plain.includes(expected), `the default says ${expected}`);
+  const edited = textOf(await renderPdfExample("round_paper", "round", [
+    override(def, "check.col.fault", { text: "Fel" }), override(def, "section.notes", { text: "Anteckningar" }), override(def, "footer", { text: "Skrivs i Workflow efteråt." }), override(def, "kind", { visible: false }),
+  ], fonts));
+  assert.ok(edited.includes("Anteckningar") && !edited.includes("Övriga anteckningar och brister"), "the owner's heading");
+  assert.match(edited, /\bFel\b/);
+  assert.ok(edited.includes("Skrivs i Workflow efteråt."), "the owner's footer note");
+  assert.ok(!edited.includes("Rondprotokoll på papper"), "a hidden kind is not printed");
+  const limits = textOf(await renderPdfExample("round_paper", "limits", [override(def, "range.min", { text: "lägst {värde}" }), override(def, "sign.done", { text: "Gått ronden" })], fonts));
+  assert.ok(limits.includes("lägst 20 %") && limits.includes("högst 60 °C") && limits.includes("2–5 bar"), "the form's own limits in the owner's words");
+  assert.ok(limits.includes("Gått ronden"), "the standard signature in the owner's words");
+  assert.ok(textOf(await renderPdfExample("round_paper", "points", null, fonts)).includes("Ingen arbetsorder"));
+  assert.ok(textOf(await renderPdfExample("round_paper", "empty", null, fonts)).includes("Formuläret har inga punkter att kryssa."));
 });

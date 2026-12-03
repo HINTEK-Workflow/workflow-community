@@ -22,8 +22,11 @@ export const withMachine = (value: WhereValue, machine: { id: string; customerId
 type Part = { id: string; parentId: string | null; placeId: string | null; name: string; marking?: string; isActive?: boolean; latitude?: number | null; longitude?: number | null };
 type Place = { id: string; parentId: string | null; name: string; latitude?: number | null; longitude?: number | null };
 
-/** Where a work order at a machine is done, as the lists, the map and the reports show it. */
-export type MachinePlace = { partId: string; machineName: string; placePath: string; label: string; position: { latitude: number; longitude: number } | null };
+/**
+ * Where a work order at a machine is done, as the lists, the map and the reports show it. `fieldText` is the machine as a
+ * protocol's Maskinen field starts from it (ärende #15): its way from the machine and the part's marking, "Truck 2 (T2)".
+ */
+export type MachinePlace = { partId: string; machineName: string; placePath: string; label: string; fieldText: string; position: { latitude: number; longitude: number } | null };
 
 const positionOf = (row: { latitude?: number | null; longitude?: number | null } | undefined) =>
   row && typeof row.latitude === "number" && typeof row.longitude === "number" ? { latitude: row.latitude, longitude: row.longitude } : null;
@@ -49,7 +52,8 @@ export function machinePlace(parts: readonly Part[], places: readonly Place[], p
     position = positionOf(place);
   }
   const machineName = names.join(" › ");
-  return { partId: part.id, machineName, placePath, label: placePath ? `${machineName} · ${placePath}` : machineName, position };
+  const fieldText = `${machineName}${part.marking?.trim() ? ` (${part.marking.trim()})` : ""}`;
+  return { partId: part.id, machineName, placePath, label: placePath ? `${machineName} · ${placePath}` : machineName, fieldText, position };
 }
 
 /** A place's way from the top ("Fabriken › Hall 2"). */

@@ -425,6 +425,8 @@ const LINK_TYPE: Record<string, TypeKey> = {
   // Kalender its own plum, Verktyg's pages one shared slate blue-grey (2026-10-24, answers 7 and 14).
   rounds: "round", deviations: "risk", maintenance: "maintenance", boards: "project", planning: "calendar", time: "time", project_planning: "project", project_summary: "project", forms: "tools", ai: "project",
   customers: "customer", report_archive: "tools", self_inspection: "tools", instruments: "tools", import: "tools",
+  // Ärenden (2026-12-03): a row of Verktyg in Mer.
+  issues: "tools",
 };
 
 /** Skanna's row in Mer (2026-12-03): the camera view; a scanned label of this server opens its round or place. */

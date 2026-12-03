@@ -29,7 +29,8 @@ test("the demo's lists only name real pages, and no page is in both lists", () =
 test("Tavlor is in the demo (issue #4, 2026-11-19): its figures are counted in the browser, and only Workflow AI and Webb och inlägg stay outside", () => {
   assert.ok((DEMO_VIEWS as readonly string[]).includes("boards"));
   // Webb och inlägg (2026-11-20) publishes on the company's own accounts through the server: not in the demo either.
-  assert.deepEqual(Object.keys(DEMO_NOT_AVAILABLE), ["ai", "web_posts"]);
+  // Ärenden (2026-12-03) sends to the product's issue list through the server; the demo keeps the public form.
+  assert.deepEqual(Object.keys(DEMO_NOT_AVAILABLE), ["ai", "issues", "web_posts"]);
   assert.match(readFileSync("features/demo/demo-backend.ts", "utf8"), /case "\/api\/boards": return demoBoards\(/, "the demo answers /api/boards");
 });
 

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { CheckField, Field } from "@/features/kfid/ui";
 import { EditorSegmented } from "@/components/editor-ribbon";
 import { api } from "@/features/kfid/api";
-import { pdfJs } from "@/features/pdf-templates/pdf-page-canvas";
+import { pdfJs, usePagePixelRatio } from "@/features/pdf-templates/pdf-page-canvas";
+import { canvasPixels } from "@/lib/pdf-templates/page-pixels";
 import { announce } from "@/lib/workflow/toast";
 import type { DocumentShape } from "@/lib/boards/cards/shapes";
 import type { SourceOf } from "@/lib/boards/cards";
@@ -33,6 +34,8 @@ export function PdfBody({ data, source }: { data: DocumentShape; source: SourceO
   const doc = opened?.fileId === data.fileId ? opened.doc : null;
   const failed = failedFor === data.fileId;
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // Sharp at the screen's own pixel ratio, drawn again when it changes (lib/pdf-templates/page-pixels.ts).
+  const ratio = usePagePixelRatio();
   const first = Math.max(1, source?.page ?? 1);
   const [step, setStep] = useState({ base: first, page: first });
   const wanted = step.base === first ? step.page : first;
@@ -80,21 +83,22 @@ export function PdfBody({ data, source }: { data: DocumentShape; source: SourceO
       try {
         const sheet = await doc.getPage(Math.min(page, doc.numPages));
         const base = sheet.getViewport({ scale: 1 });
-        const ratio = Math.min(2, window.devicePixelRatio || 1);
         const scale = Math.min(size.width / base.width, size.height / base.height);
-        const viewport = sheet.getViewport({ scale: scale * ratio });
+        // One bitmap pixel per device pixel: the canvas's CSS size is set back from its whole pixels, so nothing is scaled again.
+        const pixels = canvasPixels({ width: base.width * scale, height: base.height * scale }, ratio);
+        const viewport = sheet.getViewport({ scale: pixels.width / base.width });
         const target = canvas.current;
         if (!active || !target) return;
-        target.width = Math.ceil(viewport.width);
-        target.height = Math.ceil(viewport.height);
-        target.style.width = `${Math.floor(base.width * scale)}px`;
-        target.style.height = `${Math.floor(base.height * scale)}px`;
+        target.width = pixels.width;
+        target.height = pixels.height;
+        target.style.width = `${pixels.cssWidth}px`;
+        target.style.height = `${pixels.cssHeight}px`;
         task = sheet.render({ canvas: target, viewport });
         await task.promise;
       } catch (cause) { if (active && (cause as Error)?.name !== "RenderingCancelledException") setFailedFor(data.fileId); }
     })();
     return () => { active = false; task?.cancel(); };
-  }, [doc, page, size, data.fileId]);
+  }, [doc, page, size, ratio, data.fileId]);
 
   if (failed) return <Placeholder text="PDF-filen kunde inte visas." warn />;
   return <div ref={box} className="relative flex h-full min-h-0 items-center justify-center overflow-hidden" data-testid="board-pdf" data-page={page} data-pages={doc?.numPages ?? 0}>

@@ -35,6 +35,8 @@ const VIEW_AREA: Record<string, PanelArea> = {
   news: "tools",
   // Dokument (0.87.0): a page under Mer, in Verktyg's colour.
   documents: "tools",
+  // Ärenden (2026-12-03): a page under Mer, in Verktyg's colour.
+  issues: "tools",
   work_orders: "work-order", rounds: "round", round_paper: "round", round_scan: "round",
   // Avvikelser (2026-10-30): the deviation log, in the colour of risk (tillbud, olycksfall).
   deviations: "risk",

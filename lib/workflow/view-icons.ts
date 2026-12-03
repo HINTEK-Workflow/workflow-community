@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, ScanLine, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
+import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, MessageSquareWarning, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, ScanLine, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
 
 /**
  * The icon of every page (?view=): one map for the shell (menu, top bar) and Sök, where a page in the result list carries
@@ -124,6 +124,8 @@ export const VIEW_ICON = {
   news: Newspaper,
   // Dokument (0.87.0): the customers' and places' documents under Mer.
   documents: Files,
+  // Ärenden (2026-12-03): the person's own issues (fel och förslag) under Mer; the profile menu's Rapportera fel has the same symbol.
+  issues: MessageSquareWarning,
   // PDF-mallar (2026-11-03): the documents' texts, visibility and order, under Installation; the superadmin.
   pdf_templates: FileText,
   // PLC-apparater (2026-11-06): the simulator's devices, under Installation; the superadmin.

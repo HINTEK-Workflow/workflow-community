@@ -14,7 +14,7 @@ export async function loadMachinePlaces(organizationId: string, partIds: readonl
   const wanted = [...new Set(partIds.filter((id): id is string => Boolean(id)))];
   const result = new Map<string, MachinePlace>();
   if (!wanted.length) return result;
-  const select = { id: true, parentId: true, placeId: true, name: true, latitude: true, longitude: true } as const;
+  const select = { id: true, parentId: true, placeId: true, name: true, marking: true, latitude: true, longitude: true } as const;
   const parts = await db.machinePart.findMany({ where: { organizationId, id: { in: wanted } }, select });
   // The machines above the parts (a part stands where its machine stands); a tree is a few levels deep.
   let missing = parts.flatMap((part) => part.parentId ? [part.parentId] : []);

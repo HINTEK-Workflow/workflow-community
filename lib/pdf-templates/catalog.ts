@@ -17,7 +17,7 @@ import { pdfTextsOf, type PdfBlockDef, type PdfDocumentDef, type PdfTemplateOver
  * identity.templates)` in its generator in place of the literal strings, and its example in ./examples.ts. A text that is
  * not in the catalogue cannot be clicked in the editor.
  */
-export const PDF_TEMPLATES_EDITION = "2026-11-20.1";
+export const PDF_TEMPLATES_EDITION = "2026-12-03.1";
 
 /** The ROT note to the customer, exactly as decided (2026-11-20): the deduction is preliminary and the Tax Agency decides. */
 export const ROT_NOTE = "Preliminärt avdrag. Skatteverket avgör.";
@@ -657,6 +657,40 @@ const agentReport: PdfDocumentDef = {
   ],
 };
 
+/**
+ * Rondprotokoll på papper (2026-12-03): the round's sheet to tick by hand when the service cannot be reached
+ * (lib/workflow/round-paper-pdf.ts). The points, their help texts and the form's own limits come from the round's form and are
+ * changed there; here only the fixed words around them. The defaults are the sheet's words before it came here.
+ */
+const roundPaper: PdfDocumentDef = {
+  type: "round_paper",
+  name: "Rondprotokoll på papper",
+  description: "Bladet med rondens punkter att kryssa för hand när tjänsten inte nås.",
+  contentIn: { text: "Rondens punkter kommer från formuläret och ändras där. Här ser du hur bladet ser ut bland de andra dokumenten, och du kan bara ändra de fasta orden runt omkring.", href: "/?view=forms", link: "Öppna formulären" },
+  placeholders: { värde: "Gränsen med enhet, t.ex. 2 bar" },
+  blocks: [
+    { id: "kind", kind: "kind", name: "Slag", text: "Rondprotokoll på papper" },
+    ...area("Sidhuvud", [label("title.none", "Driftrond", { when: "Ronden saknar namn" }, "Titel (reserv)"), label("head.printed", "Utskrivet")]),
+    ...area("Fakta", [
+      label("fact.point", "Punkt", { when: "Ett blad per vald punkt" }), label("fact.place", "Plats", { when: "Ronden har en plats" }), label("fact.rule", "Hur ofta"),
+      label("fact.work-order", "Arbetsorder"), label("work-order.none", "Ingen arbetsorder", { when: "Ronden saknar arbetsorder" }), label("fact.responsible", "Ansvarig"),
+      label("fact.date", "Datum"), label("fact.time", "Tid"), label("fact.done-by", "Utförd av"),
+    ]),
+    { id: "empty", kind: "paragraph", name: "Inga punkter", text: "Formuläret har inga punkter att kryssa. Bladet har datum, anteckningar och signatur.", required: true, when: "Formuläret har inga punkter" },
+    ...area("Kolumner", [
+      column("col.nr", "Nr"), column("col.na", "Ej aktuellt"), column("col.note", "Kommentar"),
+      column("check.col.point", "Kontrollpunkt"), column("check.col.ok", "OK"), column("check.col.fault", "Brist"),
+      column("yesno.col.point", "Fråga"), column("yesno.col.yes", "Ja"), column("yesno.col.no", "Nej"),
+      column("value.col.point", "Mätpunkt"), column("value.col.range", "Godkänt"), column("value.col.value", "Värde"), column("value.col.unit", "Enhet"),
+      column("table.col.row", "Rad"),
+    ]),
+    ...area("Gränser", [label("range.min", "minst {värde}", { ...ph("värde"), when: "Formuläret har bara en lägsta gräns" }, "Lägsta gräns"), label("range.max", "högst {värde}", { ...ph("värde"), when: "Formuläret har bara en högsta gräns" }, "Högsta gräns")]),
+    heading("section.notes", "Övriga anteckningar och brister"),
+    { id: "sign.done", kind: "signature", name: "Signatur", text: "Utförd av", required: true, when: "Formuläret har ingen egen signatur" },
+    { id: "footer", kind: "footer", name: "Sidfotens not", text: "Fylls i för hand när tjänsten inte nås. För in resultatet i Workflow efteråt.", required: true },
+  ],
+};
+
 const INVOICE_LEGAL = "Försäljningen är undantagen från momsplikt.";
 const INVOICE_LATE = "Vid försenad betalning debiteras dröjsmålsränta enligt räntelagen.";
 // The same wording on the invoice (2026-11-20).
@@ -755,8 +789,8 @@ const creditInvoice: PdfDocumentDef = {
 };
 
 /** Every document type the editor offers, in the editor's order. */
-export const PDF_DOCUMENTS: readonly PdfDocumentDef[] = [quote, invoiceBasis, invoice, creditInvoice, workOrder, protocol, riskAssessment, projectReport, staffRegister, selfInspection, deviation, payroll, agentReport, common];
-export type PdfDocumentType = "quote" | "invoice_basis" | "invoice" | "credit_invoice" | "work_order" | "protocol" | "risk_assessment" | "project_report" | "staff_register" | "self_inspection" | "deviation" | "payroll" | "agent_report" | "common";
+export const PDF_DOCUMENTS: readonly PdfDocumentDef[] = [quote, invoiceBasis, invoice, creditInvoice, workOrder, protocol, roundPaper, riskAssessment, projectReport, staffRegister, selfInspection, deviation, payroll, agentReport, common];
+export type PdfDocumentType = "quote" | "invoice_basis" | "invoice" | "credit_invoice" | "work_order" | "protocol" | "round_paper" | "risk_assessment" | "project_report" | "staff_register" | "self_inspection" | "deviation" | "payroll" | "agent_report" | "common";
 export const PDF_DOCUMENT_TYPES = PDF_DOCUMENTS.map((doc) => doc.type) as PdfDocumentType[];
 
 export function pdfDocumentDef(type: string): PdfDocumentDef | null {

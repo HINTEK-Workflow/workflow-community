@@ -20,6 +20,9 @@ const ALLOWED_OPTIONAL: Record<string, string> = {
   // when the account is created (ACCEPTED) and the row goes with the company (Cascade).
   "CompanyInvitation.organizationId": "an invitation to a customer company that does not exist yet",
   "IssueReportImage.organizationId": "a report picture to the product administration, the sender may have no active company",
+  // Mina ärenden (2026-12-03): the copy of an issue a signed-in person sent; like the pictures, the sender may have no active company.
+  // The rows go with the company (eraseCompany) and with the person (erasePersonTx).
+  "IssueReport.organizationId": "a person's copy of an issue sent to the product owner, the sender may have no active company",
   // A payment provider's webhook record; an event may arrive before (or without) a known organization, and the record
   // stays when the company is removed (SetNull) for the accounts.
   "PaymentEvent.organizationId": "payment provider event log, kept for the accounts",

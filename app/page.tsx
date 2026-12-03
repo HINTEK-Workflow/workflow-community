@@ -125,6 +125,8 @@ export default async function HomePage({
     "web_posts",
     "news",
     "documents",
+    // Ärenden (2026-12-03): the page itself comes from ee/ (IssuesPage); without it the address says the page is not here.
+    "issues",
     "pdf_templates",
     "plc_devices",
     "forms",

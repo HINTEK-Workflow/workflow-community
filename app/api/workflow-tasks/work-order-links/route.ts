@@ -13,6 +13,7 @@ import { roundOfProtocolValues } from "@/lib/workflow/round-work-orders";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { visibleFormsWhere } from "@/lib/kfid/form-scope";
 import { formUsedAs } from "@/lib/workflow/work-order-form";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ options: [] });
     const own = ownOnly ? [ownWorkOrderWhere(ctx.user.id)] : [];
     // The shared Grunduppgifter come along (2026-10-30), so the page can show what a draft takes before it is linked.
-    const select = { id: true, kind: true, title: true, status: true, createdAt: true, projectId: true, customerId: true, facilityId: true, assignedToUserId: true, assignedToName: true, plannedStartDate: true, dueDate: true, roundScheduleId: true, project: { select: { name: true } }, customer: { select: { name: true, company: true, customerType: true } } } as const;
+    const select = { id: true, kind: true, title: true, status: true, createdAt: true, projectId: true, customerId: true, facilityId: true, assignedToUserId: true, assignedToName: true, plannedStartDate: true, dueDate: true, roundScheduleId: true, machinePartId: true, project: { select: { name: true } }, customer: { select: { name: true, company: true, customerType: true } } } as const;
     const [rows, included] = await Promise.all([
       prisma.workflowTask.findMany({
         where: {
@@ -94,8 +95,13 @@ export async function GET(request: Request) {
       input.include ? prisma.workflowTask.findFirst({ where: { id: input.include, organizationId: ctx.organizationId, kind: "WORK_ORDER", AND: own }, select }) : Promise.resolve(null),
     ]);
     const all = included && !rows.some((row) => row.id === included.id) ? [included, ...rows] : rows;
+    // Maskinen (ärende #15): an order done at a machine names it, so a protocol linked to it starts its Maskinen field from it.
+    const machines = await loadMachinePlaces(ctx.organizationId, all.map((row) => row.machinePartId));
     return NextResponse.json({
-      options: all.map(({ project, customer, createdAt, ...row }) => ({ ...row, createdAt: createdAt.toISOString(), projectName: project?.name ?? "", customerName: customer ? customerTitle(customer) : "" })),
+      options: all.map(({ project, customer, createdAt, machinePartId, ...row }) => {
+        const machine = machinePartId ? machines.get(machinePartId)?.fieldText : undefined;
+        return { ...row, createdAt: createdAt.toISOString(), projectName: project?.name ?? "", customerName: customer ? customerTitle(customer) : "", ...(machine ? { machine } : {}) };
+      }),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return failure(error);

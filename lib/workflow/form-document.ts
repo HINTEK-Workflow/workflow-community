@@ -49,7 +49,9 @@ export const ASSESSMENT_MODES = ["auto", "manual", "switch"] as const;
 // Egenkontroll (etapp 2–3, 2026-10-06): who inspects, from the assignment's role, and an instrument from the register.
 // Förra svaret (2026-11-30): the answer in the latest completed protocol of the same form at the same place
 // (lib/workflow/form-previous.ts), for what rarely changes – the truck's drive, the date on the inspection label.
-export const FIELD_PREFILLS = ["none", "customer", "contact", "email", "facility", "project", "assignee", "user", "today", "inspector", "instrument", "instrumentSerial", "instrumentCalibration", "previous"] as const;
+// Maskinen (ärende #15, 2026-12-03): the machine in Underhåll the work order – and so the round – is done at, as the
+// machine choice names it ("Truck 2 (T2)"); without a machine the place, as `facility` gives it.
+export const FIELD_PREFILLS = ["none", "customer", "contact", "email", "facility", "machine", "project", "assignee", "user", "today", "inspector", "instrument", "instrumentSerial", "instrumentCalibration", "previous"] as const;
 /** A column in the PDF: shown, left out, or joined to the column before it ("24 / 26 ms"). */
 export const COLUMN_PDF = ["show", "hide", "join"] as const;
 /** A section in the PDF: with its heading, without it (like the control's Grunduppgifter), or as a chapter page (Stöd vid bedömning). */

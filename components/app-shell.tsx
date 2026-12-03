@@ -51,7 +51,7 @@ import {
   type ShellBranding,
 } from "@/lib/branding";
 import { clientExtensions } from "@ee/client";
-import { REPORT_PATH } from "@ee/present";
+import { ISSUES_VIEW, REPORT_PATH } from "@ee/present";
 import { LongTimerWarning, RunningTimerIndicator } from "@/features/workflow/running-timer";
 import { MENU_LABEL, MENU_SUBTITLE, MENU_VISIBILITY_EVENT, SIDEBAR_TOOLS_LABEL, menuGroupLabel, menuButtonHref, assistantIconAllowed, joinsOverview, menuChoicesOf, menuKeyOfView, menuItemAllowed, menuItemLabel, phoneMenuChoicesOf, resolveMenu, sidebarMenu, type MenuChoices, type MenuEntry, type MenuHideable, type MenuRights } from "@/lib/workflow/menu-items";
 import { menuViewOfPage, SUPPORT_VIEWS, VIEW_LABEL } from "@/lib/workflow/navigation";
@@ -197,9 +197,9 @@ export function AppShell({
   const asideRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const [confirmCard, confirmElement] = useConfirm();
-  const menuAccess = user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null;
+  const menuAccess = user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) } : null;
   // The yrkesprofil with its first steps as far as the person may use them, for the empty lists.
-  const shellWorkProfile = useMemo(() => user?.workProfile ? { ...user.workProfile, firstSteps: workProfileFirstSteps(user.workProfile.effective.profile, { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) }) } : null, [user, demo]);
+  const shellWorkProfile = useMemo(() => user?.workProfile ? { ...user.workProfile, firstSteps: workProfileFirstSteps(user.workProfile.effective.profile, { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) }) } : null, [user, demo]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantExpanded, setAssistantExpanded] = useState(false);
@@ -516,7 +516,11 @@ export function AppShell({
   // Rapportera fel eller förslag (2026-11-13, only with the commercial part): the page the person is on goes along (the
   // path and the app's view name, never an id); from the demo only that it was the demo – the demo itself sends nothing.
   const reportView = searchParams.get("view");
-  const reportHref = REPORT_PATH ? (demo ? `${REPORT_PATH}?fran=demo` : `${REPORT_PATH}?sida=${encodeURIComponent(`${pathname}${reportView && /^[a-z_]{1,40}$/.test(reportView) ? `?view=${reportView}` : ""}`)}`) : null;
+  const reportFrom = encodeURIComponent(`${pathname}${reportView && /^[a-z_]{1,40}$/.test(reportView) ? `?view=${reportView}` : ""}`);
+  // Ärenden (2026-12-03): signed in, the person reports inside Workflow – Ärenden with Nytt ärende open, in the same tab (the
+  // form asks before anything written is left, and Avbryt leads back). The demo keeps the public form in a new tab.
+  const inAppReport = Boolean(ISSUES_VIEW) && !demo;
+  const reportHref = inAppReport ? `${ISSUES_VIEW}&new=1&sida=${reportFrom}` : REPORT_PATH ? (demo ? `${REPORT_PATH}?fran=demo` : `${REPORT_PATH}?sida=${reportFrom}`) : null;
   const addressInFrame = `${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`;
   useEffect(() => {
     if (window.parent === window || !appColumnDevice(window.name)) return;
@@ -655,7 +659,7 @@ export function AppShell({
   const newFirst = workProfileNewFirst(profileInForce);
   const newChoices = orderNewChoices(mobileNewChoices({ workOrder: canCreateWorkOrder, task: canCreateTask, project: canWorkflow("projects", "create") && moduleIsOn("projects"), customer: canWorkflow("customers", "create") && moduleIsOn("customers"), quote: canQuotes("edit") && !user?.localStorageMode && moduleIsOn("quotes") }), newFirst);
   // Level 1's Ny sheet (decision 10, 2026-10-18): also Driftrond and Inköp, as in the menu.
-  const nativeChoices = orderNewChoices(nativeNewChoices({ workOrder: canCreateWorkOrder, task: canCreateTask, project: canWorkflow("projects", "create") && moduleIsOn("projects"), customer: canWorkflow("customers", "create") && moduleIsOn("customers"), quote: canQuotes("edit") && !user?.localStorageMode && moduleIsOn("quotes"), deviation: Boolean(user), absence: Boolean(user) && !user?.localStorageMode && moduleIsOn("time"), round: moduleIsOn("rounds") && Boolean(user && canPlanRounds(workflowAdmin, user.workflowPermissions)), purchase: menuItemAllowed("purchases", user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null) }), newFirst);
+  const nativeChoices = orderNewChoices(nativeNewChoices({ workOrder: canCreateWorkOrder, task: canCreateTask, project: canWorkflow("projects", "create") && moduleIsOn("projects"), customer: canWorkflow("customers", "create") && moduleIsOn("customers"), quote: canQuotes("edit") && !user?.localStorageMode && moduleIsOn("quotes"), deviation: Boolean(user), absence: Boolean(user) && !user?.localStorageMode && moduleIsOn("time"), round: moduleIsOn("rounds") && Boolean(user && canPlanRounds(workflowAdmin, user.workflowPermissions)), purchase: menuItemAllowed("purchases", user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) } : null) }), newFirst);
   // The menu in the order of the work (B1/B2, 2026-10-21; lib/workflow/menu-items.ts decides, display only):
   // Översikt | Inköp, Offerter, Projekt | Arbetsordrar, Uppgifter, Driftronder | Tid | Kunder | Verktyg | Workflow AI
   // (Planering with Tidplan and Kalender, and Projektstatistik, are pages of Projekt). The server checks every call regardless.
@@ -669,6 +673,8 @@ export function AppShell({
     fromCustomer: searchParams.get("fromCustomer"),
     // Nyheter (2026-11-21): one open post.
     post: searchParams.get("post"),
+    // Ärenden (2026-12-03): one open issue.
+    issue: searchParams.get("issue"),
     // Fakturaunderlag lies under Fakturor when that button exists (kundresa 2026-11-07, M39), else under Offerter.
     invoices: invoicesButton ? "1" : null,
   }), [searchParams, invoicesButton]);
@@ -687,7 +693,7 @@ export function AppShell({
   // A yrkesprofil's buttons stand first (2026-11-01); display only.
   // The demo shows every button there is (2026-11-13: "i demo visa alla knappar som finns"): no yrkesprofil order or tucking in its menu.
   const menuFirst = demo ? [] : workProfileMenuFirst(profileInForce);
-  const menuGroups = resolveMenu(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null, menuChoices, menuKeyOfView(menuView, invoicesButton), menuFirst, demo ? [] : workProfileTucked(profileInForce, menuChoices.hidden));
+  const menuGroups = resolveMenu(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) } : null, menuChoices, menuKeyOfView(menuView, invoicesButton), menuFirst, demo ? [] : workProfileTucked(profileInForce, menuChoices.hidden));
   // The computer's and the tablet's menu (2026-11-02): without Workflow AI, Användare and Operatörskonton. Mer keeps `menuGroups`.
   const sidebarGroups = sidebarMenu(menuGroups);
   // The button of the open page (a work order's editor marks Arbetsordrar, a place marks Kunder, and so on).
@@ -730,7 +736,7 @@ export function AppShell({
   }
   // Mer (Nivå 1 på mobil): the same menu as a grouped list, with the Local file's button first when there is one.
   // Mer follows the phone's own choice when there is one (2026-10-24), else the menu's.
-  const moreGroups = phoneChoices ? resolveMenu(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null, phoneChoices, openMenuKey, menuFirst, workProfileTucked(profileInForce, phoneChoices.hidden)) : menuGroups;
+  const moreGroups = phoneChoices ? resolveMenu(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) } : null, phoneChoices, openMenuKey, menuFirst, workProfileTucked(profileInForce, phoneChoices.hidden)) : menuGroups;
   const moreSections = native ? nativeMoreDemo(Boolean(demo), nativeMoreTools(nativeMoreSections(moreGroups, {
     canRead: menuCanRead, canCreate: menuCanCreate, modules: user?.modules,
     productAdmin: user?.role === "SUPERADMIN", logoutLabel: demo ? "Avsluta demon" : "Logga ut",
@@ -738,7 +744,7 @@ export function AppShell({
     // Skanna (2026-12-03): Cloud's labels only – not in Local or the demo (the same rule as its tile and tab).
     scan: Boolean(user) && !user?.localStorageMode && !demo,
   }), contentLevel)) : [];
-  const allowedTabs = nativeLayoutAllowed(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null).allowedTabs;
+  const allowedTabs = nativeLayoutAllowed(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(ISSUES_VIEW), demo: Boolean(demo) } : null).allowedTabs;
   const shownTabs = shownTabsFor(nativeTabs, allowedTabs);
   if (native && localStorageActions) moreSections.unshift({ rows: [{ key: "local", label: localStorageActions.label, type: "neutral", action: "local", testId: "native-more-local" }] });
   // The tabs' pages (lib/workflow/settings-tabs.ts) mark their menu button.
@@ -934,9 +940,10 @@ export function AppShell({
                   <DropdownMenu.Item asChild className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 outline-none focus:bg-muted">
                     <Link href="/?view=help" data-testid="profile-help"><HelpCircle className="size-4" />Hjälp</Link>
                   </DropdownMenu.Item>
-                  {/* Opens in a new tab, so nothing the person is working on is left. */}
+                  {/* Ärenden (2026-12-03): inside Workflow, Nytt ärende open; the demo opens the public form in a new tab. */}
                   {reportHref ? <DropdownMenu.Item asChild className="flex cursor-pointer items-center gap-2 rounded px-3 py-2 outline-none focus:bg-muted">
-                    <a href={reportHref} target="_blank" rel="noopener" data-testid="profile-report"><MessageSquareWarning className="size-4" />Rapportera fel eller förslag</a>
+                    {inAppReport ? <Link href={reportHref} data-testid="profile-report"><MessageSquareWarning className="size-4" />Rapportera fel eller förslag</Link>
+                      : <a href={reportHref} target="_blank" rel="noopener" data-testid="profile-report"><MessageSquareWarning className="size-4" />Rapportera fel eller förslag</a>}
                   </DropdownMenu.Item> : null}
                   <DropdownMenu.Item
                     onSelect={logout}

@@ -369,8 +369,8 @@ export async function roundPaperPdf(ctx: Context, roundId: string, points: reado
   const ordered = placeTree(data.places).map(({ place }) => place);
   const chosen = paperSheets(ordered, new Set(points));
   const sheets = chosen.map((point) => point
-    ? { label: "Punkt", where: [data.round.customerName, placePath(data.places, point.parentId ?? null), placeName(point)].filter(Boolean).join(" › ") }
-    : { label: "Plats", where: [data.round.customerName, data.round.facilityName].filter(Boolean).join(" › ") });
+    ? { kind: "point" as const, where: [data.round.customerName, placePath(data.places, point.parentId ?? null), placeName(point)].filter(Boolean).join(" › ") }
+    : { kind: "place" as const, where: [data.round.customerName, data.round.facilityName].filter(Boolean).join(" › ") });
   const [identity, fontBytes] = await Promise.all([workflowReportIdentity(ctx.organizationId, ctx.organization.name), workflowReportFont()]);
   const bytes = await createRoundPaperPdf({ identity, fontBytes, formName: data.formName, paper: data.paper, sheets,
     round: { title: data.round.title, ruleText: data.round.ruleText, workOrderTitle: data.round.workOrder?.title ?? "", assignedToName: data.round.assignedToName } });

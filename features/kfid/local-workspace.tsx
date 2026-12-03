@@ -454,7 +454,8 @@ export function LocalWorkspace({
         workOrderId: task.workOrderId ?? null,
         // Utgår (2026-10-09): the reason and when, as the editor reads them from Cloud.
         cancelReason: task.cancellation?.reason ?? "", cancelledAt: task.cancellation?.at ?? null,
-        workOrder: order ? { id: order.id, title: order.title, status: order.status, readable: true } : null,
+        // Maskinen (ärende #15): a Cloud work order at a machine names it (Local has no Underhåll), so its protocol's Maskinen field starts from it.
+        workOrder: order ? { id: order.id, title: order.title, status: order.status, readable: true, ...(task.kind === "FORM" && order.cloudOrigin?.machine?.name ? { machine: order.cloudOrigin.machine.name } : {}) } : null,
         progress: workflowTaskProgress(task),
         totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0),
         timerRunning: runsMine(task.timeEntries) || Boolean(order && runsMine(order.timeEntries)),

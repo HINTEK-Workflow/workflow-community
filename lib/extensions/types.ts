@@ -26,7 +26,7 @@ export type EeRouteKey =
   | "pricing" | "administration/pricing" | "administration/price-versions"
   | "superadmin/accounting-export" | "superadmin/bank-payments" | "superadmin/invoice-replacements"
   | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "newsletter/subscribe"
-  | "report" | "report/images" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt"
+  | "report" | "report/images" | "report/mine" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt"
   | "superadmin/company-invites";
 
 /**
@@ -275,6 +275,11 @@ export type ServerExtensions = {
   websiteExtras?(organizationId: string): Promise<WebsiteExtras | null>;
   /** Bjud in kundföretag and the beta rules (CompanyInvites); absent without ee/. */
   companyInvites?(): Promise<CompanyInvites>;
+  /**
+   * Mina ärenden (2026-12-03, Cloud): the bell's notices about the person's own issues from Rapportera fel eller förslag – a new
+   * status or an answer, one notice per change (kind ISSUE_UPDATE). Absent without ee/.
+   */
+  myIssueNotices?(viewer: { userId: string; organizationId: string }, now: Date): Promise<import("@/lib/workflow/task-notifications").TaskNotification[]>;
   /** Called once when the server process starts (instrumentation.ts); absent without ee/. Never throws. */
   serverStarted?(): void;
 };
@@ -307,7 +312,13 @@ export type ClientExtensions = {
   CustomerInvoiceDisclosure: ComponentType | null;
   CustomerInvoiceLinkView: ComponentType<{ token: string; initial: import("@/lib/customer-invoice/model").PublicInvoicePage }> | null;
   /** Rapportera fel eller förslag (2026-11-13): the public form and its GitHub key card on Tjänster och nycklar; null without ee/. */
+  /** `signedIn` (2026-12-03): a signed-in person is told that their issues are in Workflow under Ärenden; the form has no pictures. */
   ReportForm: ComponentType<{ source?: "demo"; page?: string; signedIn?: boolean }> | null;
+  /**
+   * Ärenden (2026-12-03, Cloud only): the page inside Workflow (?view=issues) – the person's issues with status and answers,
+   * one issue's page (&issue=) and Nytt ärende (&new=1, &sida= the page it was sent from). null without ee/.
+   */
+  IssuesPage: ComponentType<{ personId: string }> | null;
   IssueReportSettings: ComponentType<{ notify: NotifyFn }> | null;
   /** Uppdatera servrarna med ett klick (Workflow's handler on the administrator's computer, ee/ui/server-one-click.tsx); null without ee/. */
   ServerOneClickRow: ComponentType<{ oneClick: import("@/lib/ops/host-status").ServerOneClick; unknown: readonly string[] }> | null;

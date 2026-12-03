@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { selectionState, toggleAllOnPage, toggleOne } from "@/lib/kfid/bulk-selection";
 import { AreaIcon } from "@/components/area-icon";
+import { ListSelectHead } from "@/components/list-select-head";
 import type { PanelArea } from "@/lib/workflow/panel-area";
 import { breadcrumbTrail, type Crumb, type TrailInput, type TrailLabels } from "@/lib/workflow/navigation";
 import { DelayedSkeleton, RowsSkeleton, SkeletonText } from "@/components/skeleton";
@@ -462,18 +463,12 @@ export function SplitPaneNav({ label, area, items, selection, keepScroll = false
   /** Opening a row keeps the page where it is (no jump to the top). */
   keepScroll?: boolean }) {
   const ids = selection ? items.flatMap((item) => (isNavGroup(item) ? [...item.selectIds] : item.selectId ? [item.selectId] : [])) : [];
-  const state = selection ? selectionState(selection.selected, ids) : "none";
   // Every pill as wide as the list's longest (2026-11-29): Utkast and Publicerat end at the same place, so the dates beside
   // them stand in one straight line.
   const pillWidth = splitPanePillWidth(items);
   return <nav aria-label={label} className="rounded-lg border bg-card" data-testid="split-pane-nav" onKeyDown={selection ? (event) => { if (event.key === "Escape" && selection.selected.length) selection.onChange([]); } : undefined}>
-    {selection && ids.length ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5" role="group" aria-label="Markera" data-testid="split-pane-select">
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-        <Checkbox checked={state === "all" ? true : state === "some" ? "indeterminate" : false} onCheckedChange={(value) => selection.onChange(toggleAllOnPage(selection.selected, ids, value === true || state === "none"))} data-testid="split-pane-select-all" />
-        Markera alla
-      </label>
-      {selection.selected.length ? <div className="ml-auto flex flex-wrap items-center gap-2" role="status" aria-live="polite">{selection.actions}</div> : null}
-    </div> : null}
+    {/* The list's own head row (ärende #14): Markera alla only with more than one row to mark, the buttons beside it once something is marked. */}
+    {selection ? <ListSelectHead ids={ids} selected={selection.selected} onChange={selection.onChange} actions={selection.actions} className="border-b" testId="split-pane-select" allTestId="split-pane-select-all" /> : null}
     <ul className="divide-y">
       {items.map((item) => isNavGroup(item) ? <NavGroupRow key={`group:${item.key}`} group={item} area={area} selection={selection} pillWidth={pillWidth} />
         : <SplitPaneNavRow key={item.href} item={item} area={area} selection={selection} pillWidth={pillWidth} keepScroll={keepScroll} />)}

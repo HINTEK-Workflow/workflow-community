@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Bell, BellRing, Mail, MessageSquare } from "lucide-react";
-import { availableNoticeKinds, MACHINE_ALARM_NIGHT_HINT, MACHINE_ALARM_NIGHT_LABEL } from "@/lib/workflow/notice-channels";
+import { availableNoticeKinds, DEFAULT_ON_KINDS, MACHINE_ALARM_NIGHT_HINT, MACHINE_ALARM_NIGHT_LABEL } from "@/lib/workflow/notice-channels";
 import { createNoticeSaveQueue, type NoticeChange } from "@/lib/workflow/notice-save-queue";
+import { ISSUES_VIEW } from "@ee/present";
 import { MyPhone } from "@/features/notices/my-phone";
 import type { MyPhoneView } from "@/lib/sms/phone-server";
 import { Panel, SwitchRow } from "./ui";
@@ -86,7 +87,7 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   </Panel>;
 
   const preference = data?.preference ?? { email: false, push: false, kinds: [] };
-  const kinds: readonly Kind[] = data?.kinds ?? availableNoticeKinds({ superadmin });
+  const kinds: readonly Kind[] = data?.kinds ?? availableNoticeKinds({ superadmin, issues: Boolean(ISSUES_VIEW) });
   // Each queued save is the whole latest choice (createNoticeSaveQueue), never one built from this render's preference.
   // Spara-regeln (2026-12-02; beslut 12): every choice says it is saved, once the server has answered (never before).
   const save = (change: NoticeChange, message: string) => {
@@ -176,7 +177,8 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
           {kind.key === "MACHINE_ALARM" && chosen.has(kind.key) && loaded ? <SwitchRow id="notice-machine-night-switch" className="ml-7" title={MACHINE_ALARM_NIGHT_LABEL} text={MACHINE_ALARM_NIGHT_HINT}
             checked={Boolean(preference.machineAlarmNight)} onCheckedChange={toggleNight} testId="notice-machine-night" /> : null}
         </div>)}
-        {channelOn && !preference.kinds.length ? <p className="text-xs text-amber-700 dark:text-amber-300" role="status" data-testid="notice-kinds-hint">Välj minst en sort här, annars skickas inget.</p> : null}
+        {/* Mina ärenden is its own mail (on from the start), so it does not count as a kind for E-post, push and SMS here. */}
+        {channelOn && !preference.kinds.some((key) => !(DEFAULT_ON_KINDS as readonly string[]).includes(key)) ? <p className="text-xs text-amber-700 dark:text-amber-300" role="status" data-testid="notice-kinds-hint">Välj minst en sort här, annars skickas inget.</p> : null}
       </fieldset>
     </div>
   </Panel>;

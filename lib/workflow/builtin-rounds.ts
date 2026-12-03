@@ -66,6 +66,11 @@ const when = (key: string, value = "YES") => ({ showIf: { key, op: "eq", value }
  */
 const ALL_OK = { allOk: true };
 const PREVIOUS = { prefill: "previous" };
+/**
+ * The object the round checks – the truck, the generator, the vessel, the lift (ärende #15, 2026-12-03): from the machine
+ * in Underhåll when the round is done at one ("Truck 2 (T2)"), else from the place as before. It can always be changed.
+ */
+const MACHINE = { required: true, prefill: "machine" };
 const PLANT = "Sätts per anläggning";
 const MAKER = "Tillverkarens anvisning";
 
@@ -181,7 +186,7 @@ const standby = (() => {
   return build([
     b.section("Aggregat och prov", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
-      b.field("aggregat", "Aggregat", "text", { required: true, prefill: "facility" }),
+      b.field("aggregat", "Aggregat", "text", MACHINE),
       b.field("provtyp", "Typ av prov", "choice", { options: ["Tillsyn (utan last)", "Provkörning med last"], required: true }),
       b.field("kontrollant", "Utfört av", "text", { prefill: "user" }),
     ]),
@@ -264,7 +269,7 @@ const truckDaily = (() => {
   return build([
     b.section("Truck och förare", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
-      b.field("truck", "Truck", "text", { required: true, prefill: "facility" }),
+      b.field("truck", "Truck", "text", MACHINE),
       b.field("drivning", "Drivning", "choice", { options: POWER, defaultValue: "El/batteri", required: true, ...PREVIOUS }),
       b.field("forare", "Förare", "text", { required: true, prefill: "user" }),
       b.count("drifttimmar", "Drifttimräknare", "h"),
@@ -419,7 +424,7 @@ const ventilation = (() => {
   return build([
     b.section("Aggregat", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
-      b.field("aggregat", "Aggregat", "text", { required: true, prefill: "facility" }),
+      b.field("aggregat", "Aggregat", "text", MACHINE),
       b.field("betjanar", "Betjänar", "text", { help: "T.ex. kontor plan 2–4.", ...PREVIOUS }),
       b.field("kontrollant", "Utförd av", "text", { required: true, prefill: "user" }),
       b.field("driftlage", "Driftläge", "choice", { options: ["Normal drift", "Reducerad drift", "Stopp"], defaultValue: "Normal drift" }),
@@ -456,7 +461,7 @@ const pressureEquipment = (() => {
   return build([
     b.section("Anordning", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
-      b.field("anordning", "Anordning", "text", { required: true, prefill: "facility" }),
+      b.field("anordning", "Anordning", "text", MACHINE),
       b.field("typ", "Typ", "choice", { options: ["Tryckkärl", "Kompressor", "Panna", "Expansionskärl", "Annan"], ...PREVIOUS }),
       b.field("klass", "Klass", "choice", { options: ["A", "B", "Övrig"], help: "Klassen anges av företaget utifrån anordningens dokumentation.", ...PREVIOUS }),
       b.field("nasta_kontroll", "Nästa återkommande kontroll senast", "date", { help: "Datumet från det senaste kontrollintyget.", ...PREVIOUS }),
@@ -486,7 +491,7 @@ const elevator = (() => {
   return build([
     b.section("Hiss", [
       b.field("datum", "Datum", "date", { required: true, prefill: "today" }),
-      b.field("hiss", "Hiss", "text", { required: true, prefill: "facility" }),
+      b.field("hiss", "Hiss", "text", MACHINE),
       b.field("kontrollant", "Utförd av", "text", { required: true, prefill: "user" }),
       b.field("nasta_besiktning", "Nästa besiktning senast", "date", PREVIOUS),
       b.field("senaste_service", "Senaste service", "date", PREVIOUS),

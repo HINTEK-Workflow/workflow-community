@@ -25,7 +25,8 @@ export type TaskNotification = {
   /** OPERATOR (operatörssidan, 2026-10-30): a new operator account came through the Microsoft group and sees no machines yet (lib/operator/admin-notice.ts). */
   /** NEWS (Nyheter, 2026-11-21): a post the company published under Mer › Nyheter, for every other member a week (lib/news/model.ts). */
   /** BETA_END (0.98.0): the beta company's beta ends in a week or tomorrow; for its owners and admins (ee/invites, Cloud only). */
-  kind: NotificationSource["kind"] | "FOLLOW_UP" | "SELF_INSPECTION" | "NEWSLETTER_DRAFT" | "ASSIGNED" | "OBSTACLE" | "QUOTE" | "CLOSURE" | "MACHINE_ALARM" | "MACHINE_NOTE" | "SERVER_UPDATES" | "OPERATOR" | "TEAM" | "COMMENT" | "ISSUE_REPORT" | "NEWS" | "BETA_END";
+  /** ISSUE_UPDATE (Mina ärenden, 2026-12-03): the person's own issue from Rapportera fel eller förslag got a new status or an answer (ee/reports, Cloud only). */
+  kind: NotificationSource["kind"] | "FOLLOW_UP" | "SELF_INSPECTION" | "NEWSLETTER_DRAFT" | "ASSIGNED" | "OBSTACLE" | "QUOTE" | "CLOSURE" | "MACHINE_ALARM" | "MACHINE_NOTE" | "SERVER_UPDATES" | "OPERATOR" | "TEAM" | "COMMENT" | "ISSUE_REPORT" | "NEWS" | "BETA_END" | "ISSUE_UPDATE";
   /** QUOTE, "Offert besvarad" (lib/quotes/quote-notice.ts): the customer's answer through the link; unread until opened. */
   decision?: "ACCEPTED" | "DECLINED";
   /** What the notice is called when its kind says too little (a deviation among the self-inspection reminders, TE7). */

@@ -145,7 +145,7 @@ else
     problems+=("Senaste lyckade backup är ${backup_age} timmar gammal (eller saknas).")
   fi
 fi
-for job in $backup_jobs billing-email billing-delinquency billing-card-retries rounds-reminders history-retention integrity-check credits-check ai-digest keys-alerts secrets-sync mailings-send notices-send companies-closure register-sync maintenance-plans machine-rules machine-alarms schedule-publish agents-run; do
+for job in $backup_jobs billing-email billing-delinquency billing-card-retries rounds-reminders history-retention integrity-check credits-check ai-digest keys-alerts secrets-sync mailings-send notices-send companies-closure register-sync maintenance-plans machine-rules machine-alarms schedule-publish agents-run reports-sync; do
   failure="$STATE_DIR/$job.last-failure"
   success="$STATE_DIR/$job.last-success"
   if [[ -f "$failure" ]] && { [[ ! -f "$success" ]] || [[ "$failure" -nt "$success" ]]; }; then

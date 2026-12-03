@@ -193,7 +193,7 @@ export function ViewRequirement({ text, cloudLink = false }: { text: string; clo
 export const NoPermissionBox = NoPermission;
 // Workflow's commercial views live in ee/ (Fas 2); without it they are null.
 const { CustomerInvoices, CustomerInvoiceSettings } = clientExtensions;
-const { AccountingExport, AiUsageAdministration, BillingRead, ImportPage, IntegrationKeys, IssueReportSettings, LandingEditor, PricingAdministration, ProviderAdministration, ServerKeysAdministration, SharingPolicyPanel } = clientExtensions;
+const { AccountingExport, AiUsageAdministration, BillingRead, ImportPage, IntegrationKeys, IssueReportSettings, IssuesPage, LandingEditor, PricingAdministration, ProviderAdministration, ServerKeysAdministration, SharingPolicyPanel } = clientExtensions;
 
 /** The popups of Mina inställningar beside Anpassa menyn (2026-10-24). */
 type SettingsPopup = "display" | "ai";
@@ -1143,6 +1143,12 @@ export function Workspace({
     content = <ViewRequirement text="Dokument behöver Workflows server och finns inte när företagets uppgifter sparas i en egen fil." cloudLink={shownAdmin} />;
   else if (view === "documents" && overview)
     content = <DocumentsPage key={overview.organization.id} personId={user?.id ?? ""} />;
+  // Ärenden (2026-12-03, Cloud only): the person's own issues; the page comes from ee/, the server decides what each person sees.
+  // A company that keeps its data in its own file still has a person on the server, who sends and follows issues here.
+  else if (view === "issues" && overview && IssuesPage && !demo)
+    content = <IssuesPage key={overview.organization.id} personId={user?.id ?? ""} />;
+  else if (view === "issues" && overview)
+    content = <ViewRequirement text="Ärenden finns inte i den här installationen." />;
   else if (view === "purchase" && overview)
     content = <PurchaseEditorFromAddress projects={overview.projects} customers={customerOptions} />;
   else if (view === "articles" && overview)
@@ -1159,7 +1165,7 @@ export function Workspace({
     content = <QuoteEditorFromAddress projectId={projectId} customerId={customerId} customers={customerOptions} projects={overview.projects} />;
   // Register och verktyg (2026-10-09): the hub of the supporting pages, by the menu's own rule.
   else if (view === "tools" && overview)
-    content = <ToolsHub access={user ? { ...user, localStorageMode: localMode, ai: Boolean(clientExtensions.AssistantPanel), importPage: Boolean(ImportPage) } : null} />;
+    content = <ToolsHub access={user ? { ...user, localStorageMode: localMode, ai: Boolean(clientExtensions.AssistantPanel), importPage: Boolean(ImportPage), issues: Boolean(IssuesPage) && !demo } : null} />;
   // Kalkylator (2026-10-12): the calculators run in the browser, so every storage mode and the demo have them.
   else if (view === "calculators" && overview)
     content = <CalculatorsPage admin={shownAdmin} local={localMode} notify={notify} />;
@@ -1229,7 +1235,7 @@ export function Workspace({
         release={releaseNotice ? { version: releaseNotice, onSeen: markReleaseSeen } : null}
         // Hem is edited in place (2026-10-21, UX-granskningen A1): the same stored choice as before, the same rule for what is offered.
         layout={layoutInForce} defaults={profileNativeLayout(profileInForce.profile)}
-        allowed={nativeLayoutAllowed(user ? { ...user, localStorageMode: localMode, demo, ai: Boolean(clientExtensions.AssistantPanel), importPage: Boolean(clientExtensions.ImportPage) } : null)}
+        allowed={nativeLayoutAllowed(user ? { ...user, localStorageMode: localMode, demo, ai: Boolean(clientExtensions.AssistantPanel), importPage: Boolean(clientExtensions.ImportPage), issues: Boolean(IssuesPage) } : null)}
         onSaveLayout={(next) => savePreferences({ nativeLayout: next, ...(profileInForce.stamp ? { choiceBasis: { native: profileInForce.stamp } } : {}) }, "Hemskärmen är sparad.").then((saved) => {
           if (saved) window.dispatchEvent(new CustomEvent(NATIVE_LAYOUT_EVENT, { detail: next }));
           return saved;

@@ -42,7 +42,8 @@ import {
 import { filterPartTree, PART_FILTER_LABEL, PART_FILTERS, type PartFilter } from "@/lib/maintenance/tree-filter";
 import { moveBody, placesHolding, planTreeDrop, treeAncestors, wholeTreeParent, type WholeTreeItem } from "@/lib/maintenance/tree-move";
 import { runHoursHeldText } from "@/lib/machine/run-hours";
-import { PLANT_TEMPLATES, plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
+import { notesWithFacts, plantTemplate, plantTemplateNotes, recentPlantTemplateKeys } from "@/lib/maintenance/plant-templates";
+import { PlantTemplatePicker, readRecentTemplates, rememberRecentTemplate, SINGLE_OBJECT } from "./plant-template-picker";
 import { PART_CHILDREN_REFUSAL, partRemovalStep } from "@/lib/maintenance/removal";
 import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, partRemovalOf, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
 import { MaintenanceItemEditor, NewItemDialog, WithdrawDialog } from "./maintenance-item-editor";
@@ -135,6 +136,8 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   const places = useMemo(() => tree?.places ?? [], [tree]);
   const parts = useMemo(() => tree?.parts ?? [], [tree]);
   const items = useMemo(() => parts.map(asTreeItem), [parts]);
+  // Senast använda in the template picker counts the templates the company's machines already are (their Typ).
+  const machineTypes = useMemo(() => parts.filter((row) => !row.parentId).map((row) => row.partType), [parts]);
   const rollups = useMemo(() => partRollups(parts), [parts]);
   const placeSums = useMemo(() => placeRollups(places, parts.filter((part) => !part.parentId).map((part) => ({ ...part, rollup: rollups.get(part.id) ?? { reported: 0, outOfService: 0, serviceSoon: 0, worst: "IN_SERVICE" as const } }))), [parts, places, rollups]);
   const chosen = partId && items.some((item) => item.id === partId) ? partId : null;
@@ -366,7 +369,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   return <FormPage title={formTitle} back={backHref} behind={view} testId="maintenance-part-page">
     {(controls) => !canEdit ? <p role="status" className="text-sm text-muted-foreground">Du får inte ändra i Underhåll.</p>
       : needsPart && !part ? <RowsSkeleton rows={4} label="Hämtar delen…" />
-      : <PartForm mode={form === "new" ? "machine" : form} detail={part} place={realPlace} owners={tree.owners} places={places} onCancel={controls.cancel}
+      : <PartForm mode={form === "new" ? "machine" : form} detail={part} place={realPlace} owners={tree.owners} places={places} machineTypes={machineTypes} onCancel={controls.cancel}
         onSaved={async (id) => { controls.done(`/?view=maintenance&part=${encodeURIComponent(id)}`); await reload(); }} />}
   </FormPage>;
 }
@@ -424,7 +427,7 @@ function PlaceDialog({ place, parent, places, onClose, onSaved }: { place: Place
  * Ny maskin (on the chosen place), Ny komponent or Ny del (under the chosen part) and Redigera – one form, the same fields. A page of
  * its own (2026-12-01): full width, the map beside the fields from 1024 px. Pausad is gone: Status Avvecklad is the one word.
  */
-function PartForm({ mode, detail, place, owners, places, onCancel, onSaved }: { mode: "machine" | "child" | "edit"; detail: PartDetail | null; place: PlaceListItem | null; owners: Tree["owners"]; places: PlaceListItem[]; onCancel: () => void; onSaved: (id: string) => Promise<void> }) {
+function PartForm({ mode, detail, place, owners, places, machineTypes, onCancel, onSaved }: { mode: "machine" | "child" | "edit"; detail: PartDetail | null; place: PlaceListItem | null; owners: Tree["owners"]; places: PlaceListItem[]; machineTypes: readonly string[]; onCancel: () => void; onSaved: (id: string) => Promise<void> }) {
   const current = mode === "edit" ? detail?.part ?? null : null;
   const [draft, setDraft] = useState({
     name: current?.name ?? "", partType: current?.partType ?? "", marking: current?.marking ?? "", status: (current?.status ?? "IN_SERVICE") as PartStatus,
@@ -434,12 +437,19 @@ function PartForm({ mode, detail, place, owners, places, onCancel, onSaved }: { 
   });
   const [busy, setBusy] = useState(false);
   // Skapa från mall (2026-11-28, lib/maintenance/plant-templates.ts): only a new machine; the template fills Typ and the notes, the parts follow on save.
+  // Ärende #13 (2026-12-03): the picker with search and trades (./plant-template-picker.tsx), the template's facts (Uppgifter) first in
+  // the notes, and Ensamt objekt: only Namn and Plats until Fler uppgifter.
   const [templateKey, setTemplateKey] = useState("");
   const template = mode === "machine" ? plantTemplate(templateKey) : null;
+  const [recent] = useState(() => mode === "machine" ? recentPlantTemplateKeys(readRecentTemplates(), machineTypes) : []);
+  const [facts, setFacts] = useState<Record<string, string>>({});
+  const [more, setMore] = useState(false);
+  const short = mode === "machine" && templateKey === SINGLE_OBJECT && !more;
   const chooseTemplate = (key: string) => {
     const next = plantTemplate(key);
     const previous = plantTemplate(templateKey);
     setTemplateKey(key);
+    setMore(false);
     setDraft((now) => ({ ...now,
       // What the earlier template wrote is replaced; what the person wrote stays.
       partType: !now.partType || now.partType === previous?.name ? next?.name ?? "" : now.partType,
@@ -451,34 +461,47 @@ function PartForm({ mode, detail, place, owners, places, onCancel, onSaved }: { 
   const save = async () => {
     const runHours = draft.runHours.trim() === "" ? null : Number(draft.runHours.replace(",", "."));
     if (runHours !== null && !(Number.isFinite(runHours) && runHours >= 0)) { announce("Drifttimmar ska vara ett tal.", true); return; }
+    const notes = template ? notesWithFacts(template, facts, draft.notes) : draft.notes;
+    if (notes.length > 2000) { announce("Anteckningarna blir för långa. Korta anteckningarna eller uppgifterna.", true); return; }
     setBusy(true);
     try {
       const hoursEdited = draft.runHours.trim() !== (current?.runHours === null || current?.runHours === undefined ? "" : String(current.runHours));
-      const body = { parentId, placeId: machine ? draft.placeId || null : null, customerId: machine && draft.customerId ? draft.customerId : null, name: draft.name, partType: draft.partType, marking: draft.marking, status: draft.status, notes: draft.notes, ...(hoursEdited ? { runHours } : {}), isActive: partIsActive(draft.status),
+      const body = { parentId, placeId: machine ? draft.placeId || null : null, customerId: machine && draft.customerId ? draft.customerId : null, name: draft.name, partType: draft.partType, marking: draft.marking, status: draft.status, notes, ...(hoursEdited ? { runHours } : {}), isActive: partIsActive(draft.status),
         // Kartnål (0.92.0): only a machine; null = Samma som platsen.
         ...(machine ? { latitude: draft.latitude, longitude: draft.longitude } : {}) };
       if (current) { await maintenancePost({ action: "update_part", id: current.id, version: current.version, part: body }); announce(`${level}en är sparad.`); await onSaved(current.id); }
-      else if (template) { const made = await maintenancePost<{ id: string }>({ action: "create_from_template", template: template.key, part: body }); announce(`${level}en är skapad med ${template.parts.length} delar.`); await onSaved(made.id); }
+      else if (template) {
+        const made = await maintenancePost<{ id: string }>({ action: "create_from_template", template: template.key, part: body });
+        rememberRecentTemplate(template.key);
+        announce(template.parts.length ? `${level}en är skapad med ${plural(template.parts.length, "del", "delar")}.` : `${level}en är skapad.`);
+        await onSaved(made.id);
+      }
       else { const made = await maintenancePost<{ id: string }>({ action: "create_part", part: body }); announce(`${level}en är skapad.`); await onSaved(made.id); }
     } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
   const fields = <div className="grid content-start gap-4">
-    {mode === "machine" ? <Field id="mp-template" label="Mall" value={templateKey} options={["", ...PLANT_TEMPLATES.map((item) => item.key)]}
-      optionLabels={Object.fromEntries([["", "Ingen mall"], ...PLANT_TEMPLATES.map((item) => [item.key, item.name])])} onChange={chooseTemplate}
-      help={template ? `${template.description} Delarna ${template.parts.join(", ")} läggs under maskinen. Gränsvärden och intervall anger ni själva.` : "Välj en anläggning för att få förslag på delar och rondpunkter."} /> : null}
+    {mode === "machine" ? <PlantTemplatePicker value={templateKey} onChange={chooseTemplate} recent={recent} /> : null}
     <Field id="mp-name" label="Namn" required value={draft.name} placeholder={machine ? "Till exempel Press 4" : "Till exempel Hydraulpump"} onChange={(name) => setDraft({ ...draft, name })} />
     {machine ? <Field id="mp-place" label="Plats" value={draft.placeId} options={["", ...places.map((row) => row.id)]} optionLabels={Object.fromEntries([["", "Utan plats"], ...places.map((row) => [row.id, placePath(places, row.id).join(" › ")])])} onChange={(placeId) => setDraft({ ...draft, placeId })} /> : null}
     {/* A company without a customer register never sees the owner: its machines are its own. */}
-    {machine && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
+    {machine && !short && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
       onChange={(customerId) => setDraft({ ...draft, customerId })} help="Kunden ser inte maskinen." /> : null}
-    <div className="grid gap-4 sm:grid-cols-2">
+    {short ? <div><Button type="button" variant="outline" size="sm" onClick={() => setMore(true)} data-testid="maintenance-more-fields"><Plus />Fler uppgifter</Button></div> : null}
+    {!short && template?.facts.length ? <fieldset className="grid gap-3" data-testid="maintenance-template-facts">
+      <legend className="field-label mb-1 text-xs font-medium">Uppgifter</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {template.facts.map((fact, index) => <Field key={fact} id={`mp-fact-${index}`} label={fact} value={facts[fact] ?? ""} onChange={(value) => setFacts((now) => ({ ...now, [fact]: value }))} />)}
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">Skrivs först i anteckningarna. Det du lämnar tomt hoppas över.</p>
+    </fieldset> : null}
+    {short ? null : <div className="grid gap-4 sm:grid-cols-2">
       <Field id="mp-type" label="Typ" value={draft.partType} placeholder="Pump, Motor, Fläkt …" suggestions={["Press", "Pump", "Motor", "Fläkt", "Kompressor", "Transportband", "Växellåda", "Ventil", "Värmeväxlare", "Transformator", "Givare"]} onChange={(partType) => setDraft({ ...draft, partType })} />
       <Field id="mp-marking" label="Märkning" value={draft.marking} placeholder="Till exempel P4-HP1" onChange={(marking) => setDraft({ ...draft, marking })} />
       <Field id="mp-status" label="Status" value={draft.status} options={[...PART_STATUSES]} optionLabels={PART_STATUS_LABELS} onChange={(status) => setDraft({ ...draft, status: status as PartStatus })}
         help={draft.status === "DECOMMISSIONED" ? "Den ligger kvar med sin historik, och planerna skapar inga nya tillfällen." : undefined} />
       <Field id="mp-hours" label="Drifttimmar" value={draft.runHours} type="text" placeholder="Valfritt" onChange={(runHours) => setDraft({ ...draft, runHours })} help={detail?.part.runHoursFeed && current ? `Följer ${detail.part.runHoursFeed.signalName}. Det du skriver gäller från nu.` : undefined} />
-    </div>
-    <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
+    </div>}
+    {short ? null : <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />}
   </div>;
   return <form className={cn("grid gap-6", machine && "lg:grid-cols-2")} onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-part-form">
     {fields}

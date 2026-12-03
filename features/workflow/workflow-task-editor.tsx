@@ -160,7 +160,7 @@ type TaskData = ({ kind: "WORK_ORDER"; details: { executionNotes: string; deviat
 /** The published form version a new protocol is created from (2026-09-26). */
 export type FormTemplateChoice = { templateId: string; version: number; name: string; document: FormDocument; allowStandalone?: boolean; allowInProject?: boolean; area?: string; publisher?: string };
 type TaskRevision = { id: string; version: number; createdAt: string; snapshot: { title: string; description: string; status: WorkflowTaskStatus; progress: number; data: TaskData; completedAt: string | null; /** A plain line for the history, e.g. who took an automatic order. */ note?: string } };
-export type WorkflowTaskRecord = { id: string; version: number; kind: WorkflowTaskKind; formArea?: string | null; title: string; description: string; status: WorkflowTaskStatus; progress: number; projectId: string | null; customerId: string | null; facilityId?: string | null; assignedToUserId: string | null; assignedToName: string; dueDate: string; plannedStartDate?: string; estimatedMinutes?: number | null; stage?: string; createdAt?: string; createdBy?: string; updatedAt?: string; data: TaskData; totalDurationSec: number; timerRunning: boolean; workOrderId?: string | null; workOrder?: { id: string; title: string; status: string; readable?: boolean } | null;
+export type WorkflowTaskRecord = { id: string; version: number; kind: WorkflowTaskKind; formArea?: string | null; title: string; description: string; status: WorkflowTaskStatus; progress: number; projectId: string | null; customerId: string | null; facilityId?: string | null; assignedToUserId: string | null; assignedToName: string; dueDate: string; plannedStartDate?: string; estimatedMinutes?: number | null; stage?: string; createdAt?: string; createdBy?: string; updatedAt?: string; data: TaskData; totalDurationSec: number; timerRunning: boolean; workOrderId?: string | null; workOrder?: { id: string; title: string; status: string; readable?: boolean; /** Maskinen (ärende #15): the machine the order is done at, for a protocol's Maskinen field. */ machine?: string } | null;
   /** Driftrond i arbetsordern (2026-10-27): the round a work order holds for its period (0.24.0: and the day it was made for). */ roundScheduleId?: string | null; roundOccurrence?: string | null;
   /** Återkommande underhåll (2026-10-30): the plan an occurrence's work order belongs to, its day, and when a person activated it early. */ maintenancePlanId?: string | null; maintenanceDue?: string | null; maintenanceActivatedAt?: string | null;
   /** Var (2026-12-02): the machine in Underhåll a work order is done at, instead of a customer's place. */ machinePartId?: string | null;
@@ -173,6 +173,15 @@ const emptyData = (kind: WorkflowTaskKind, form?: FormTemplateChoice | null): Ta
   : kind === "FORM" && form
     ? { kind, details: { templateId: form.templateId, templateVersion: form.version, templateName: form.name, ...(form.publisher ? { publisherName: form.publisher } : {}), document: form.document, values: initialFormValues(form.document) } }
     : { kind: "RISK_ASSESSMENT", details: { risks: [], generalMeasures: "", approval: { name: "", confirmed: false, approvedAt: null } } };
+
+/** A field filled from the task's place: Anläggningen, and Maskinen while the work order has no machine (ärende #15). */
+const fieldFollowsPlace = (prefill: string, record: Pick<WorkflowTaskRecord, "workOrder">) => prefill === "facility" || (prefill === "machine" && !record.workOrder?.machine);
+
+/** Maskinen (ärende #15) in Local: a work order from Cloud done at a machine carries the machine's name in the file (Local has no Underhåll). */
+const localOrderMachine = (item: WorkflowTaskRecord): { machine?: string } => {
+  const name = (item as { cloudOrigin?: { machine?: { name?: string } } }).cloudOrigin?.machine?.name?.trim();
+  return name ? { machine: name } : {};
+};
 
 /** What the person edits; everything else (version, time, attachments, history) always comes from the server. */
 // Order-independent, so the server's reply of an unchanged task never reads as an unsaved change (2026-10-09).
@@ -415,6 +424,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     if (project) source.project = project.name;
     // The place's whole way with the facility's address (Platser, 2026-10-04).
     if (facility || project) source.facility = facility ? placeLabel(places, facility.id) : project!.name;
+    // Maskinen (ärende #15): the work order's machine in Underhåll – the round at Truck 2 names the truck.
+    if (next.workOrder?.machine) source.machine = next.workOrder.machine;
     if (next.assignedToName) source.assignee = next.assignedToName;
     if (userName) source.user = userName;
     Object.assign(source, extra);
@@ -863,7 +874,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const automaticPlaceTexts = useMemo(() => [...customers.flatMap((customer) => (customer.facilities ?? []).map((place) => placeLabel(customer.facilities ?? [], place.id))), ...projects.map((project) => project.name)], [customers, projects]);
   const placeTextOf = (record: WorkflowTaskRecord) => {
     if (record.data.kind !== "FORM") return "";
-    const block = formLeafBlocks(record.data.details.document).find((item) => item.type === "field" && item.prefill === "facility");
+    const block = formLeafBlocks(record.data.details.document).find((item) => item.type === "field" && fieldFollowsPlace(item.prefill, record));
     return block && "key" in block ? String(record.data.details.values.fields[block.key] ?? "") : "";
   };
   const placeFieldTyped = (record: WorkflowTaskRecord) => !placeFieldFollowsPlace(placeTextOf(record), automaticPlaceTexts);
@@ -1845,6 +1856,17 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       return values === current.data.details.values ? current : { ...current, data: { ...current.data, details: { ...current.data.details, values } } };
     });
   }, [roleInspector, contentLocked]); // eslint-disable-line react-hooks/exhaustive-deps -- applyDerived reads the newest task itself
+  // Maskinen (ärende #15, 2026-12-03): a protocol in a work order at a machine – the round at Truck 2 – shows the machine in
+  // its empty Maskinen fields, also a protocol made before; the person may change it. Saved with the next change, like the inspector.
+  const orderMachine = !preview && task.data.kind === "FORM" ? task.workOrder?.machine ?? "" : "";
+  useEffect(() => {
+    if (!orderMachine || contentLocked) return;
+    applyDerived((current) => {
+      if (current.data.kind !== "FORM" || current.status === "COMPLETED") return current;
+      const values = applyFormPrefill(current.data.details.document, current.data.details.values, { machine: orderMachine }, { kinds: ["machine"] });
+      return values === current.data.details.values ? current : titled({ ...current, data: { ...current.data, details: { ...current.data.details, values } } });
+    });
+  }, [orderMachine, contentLocked]); // eslint-disable-line react-hooks/exhaustive-deps -- applyDerived reads the newest task itself
   // The control's moments from the project's planning protocol (2026-10-07): a new control starts with the moments
   // that "Kontroller som ska göras" selects switched on – once, and only while no moment is chosen, so a choice the
   // technician makes is never replaced. A suggestion: the technician changes the moments as usual. A saved control is not touched.
@@ -1928,7 +1950,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       setTask((current) => {
         if ((current.id && linkParam !== option.id) || current.workOrderId !== option.id || current.workOrder) return current;
         const linked = inheritFromWorkOrder({ ...current, facilityId: current.facilityId ?? null }, option, { isNew: !current.id });
-        const workOrder = { id: option.id, title: option.title, status: option.status, readable: true };
+        const workOrder = { id: option.id, title: option.title, status: option.status, readable: true, ...(option.machine ? { machine: option.machine } : {}) };
         // Nothing of the order's changes the task (the address carried it): only the name is taken, so the form's filled-in
         // fields stay as they are (this closure's lists can be older than the ones that filled them).
         if (linked.projectId === current.projectId && linked.customerId === current.customerId && (linked.facilityId ?? null) === (current.facilityId ?? null)) return { ...current, workOrder };
@@ -1938,7 +1960,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     };
     if (local) {
       const item = local.tasks.find((candidate) => candidate.id === id && candidate.kind === "WORK_ORDER");
-      take(item ? { id: item.id, kind: item.kind, title: item.title, status: item.status, projectId: item.projectId, customerId: item.customerId, facilityId: item.facilityId ?? null, projectName: "", customerName: "" } : undefined);
+      take(item ? { id: item.id, kind: item.kind, title: item.title, status: item.status, projectId: item.projectId, customerId: item.customerId, facilityId: item.facilityId ?? null, projectName: "", customerName: "", ...localOrderMachine(item) } : undefined);
     } else {
       api<{ options: WorkOrderOption[] }>(`/api/workflow-tasks/work-order-links?include=${encodeURIComponent(id)}`)
         .then((result) => take(result.options.find((option) => option.id === id)))
@@ -2049,11 +2071,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     if (!option) { setTask({ ...task, workOrderId: null, workOrder: null }); return; }
     const linked = inheritFromWorkOrder({ ...task, workOrderId: option.id, facilityId: task.facilityId ?? null }, option, { isNew: !task.id });
     const project = !task.projectId && linked.projectId ? projects.find((item) => item.id === linked.projectId) : undefined;
-    const next = { ...(project ? inherit(linked, project) : linked), workOrder: { id: option.id, title: option.title, status: option.status, readable: true } };
+    const next = { ...(project ? inherit(linked, project) : linked), workOrder: { id: option.id, title: option.title, status: option.status, readable: true, ...(option.machine ? { machine: option.machine } : {}) } };
     setTask(prefilled(next, ["project", "facility", "customer", "contact", "email"], true));
   };
   const localWorkOrders: WorkOrderOption[] | undefined = local ? local.tasks.filter((item) => item.kind === "WORK_ORDER").map((item) => ({ id: item.id, kind: item.kind, title: item.title, status: item.status, projectId: item.projectId, customerId: item.customerId, facilityId: item.facilityId ?? null,
-    projectName: projects.find((project) => project.id === item.projectId)?.name ?? "", customerName: customerTitle(customers.find((customer) => customer.id === item.customerId)) })) : undefined;
+    projectName: projects.find((project) => project.id === item.projectId)?.name ?? "", customerName: customerTitle(customers.find((customer) => customer.id === item.customerId)), ...localOrderMachine(item) })) : undefined;
   const workOrderField = kind === "WORK_ORDER" || preview ? null : <WorkOrderField id="task" task={{ id: task.id, kind, projectId: task.projectId, customerId: (customerLocked ? lockedCustomerId : task.customerId) ?? null, facilityId: task.facilityId ?? null, workOrderId: task.workOrderId ?? null }}
     current={task.workOrder ?? null} local={localWorkOrders} disabled={task.status === "COMPLETED" || frozen} onChange={chooseWorkOrder} />;
   // The locked line at the top of a task's Grunduppgifter: its work order, customer and project, with the way to the order.
@@ -2389,7 +2411,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // A deviation row becomes a work order in the same project and customer (2026-09-28); the row keeps its id.
   const formActions: FormActions | undefined = preview ? undefined : {
     ...selfInspectionActions,
-    fieldLock: (field) => field.prefill === "facility" && linkedPlace && !facilityTyped ? { note: "Fylls i från platsen", action: task.status === "COMPLETED" || frozen ? undefined : { label: "Ändra plats", onClick: () => setPlaceOpenRequest((current) => current + 1) } } : undefined,
+    fieldLock: (field) => fieldFollowsPlace(field.prefill, task) && linkedPlace && !facilityTyped ? { note: "Fylls i från platsen", action: task.status === "COMPLETED" || frozen ? undefined : { label: "Ändra plats", onClick: () => setPlaceOpenRequest((current) => current + 1) } } : undefined,
     ...(momentsNote ? { momentsNote } : {}),
     // The signer's name is the signed-in person's from the start (2026-11-30), as on the work order's signing.
     ...(userName && task.status !== "COMPLETED" && !frozen ? { signerName: userName } : {}),

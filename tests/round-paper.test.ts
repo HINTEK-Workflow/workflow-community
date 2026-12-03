@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { formDocumentSchema } from "../lib/workflow/form-document";
 import { PAPER_FREE_TABLE_ROWS, paperFooterLine, paperModel, paperRange, paperSheets, roundPaperPdfHref } from "../lib/workflow/round-paper";
-import { createRoundPaperPdf, paperRuns, paperTable, ROUND_PAPER_KIND } from "../lib/workflow/round-paper-pdf";
+import { createRoundPaperPdf, paperRangeCell, paperRuns, paperTable, ROUND_PAPER_KIND, ROUND_PAPER_NOTE } from "../lib/workflow/round-paper-pdf";
 import path from "node:path";
 import { breadcrumbTrail, roundPaperHref, VIEW_LABEL } from "../lib/workflow/navigation";
 
@@ -58,7 +58,7 @@ test("round paper: the form's points become rows to fill in by hand, in order", 
 test("round paper: without a signature in the form the sheet still asks who did the round", () => {
   const bare = formDocumentSchema.parse({ schema: 2, blocks: [{ id: "c", type: "checklist", key: "lista", label: "Lista", items: [{ id: "a", text: "Dörr stängd" }] }] });
   const model = paperModel(bare, "Kvällsrond");
-  assert.deepEqual(model.signatures, [{ label: "Utförd av" }]);
+  assert.deepEqual(model.signatures, [{ label: "Utförd av", standard: true }], "the PDF template's own signature (round_paper sign.done)");
   assert.equal(model.sections[0].title, "Kvällsrond");
   assert.equal(paperModel(formDocumentSchema.parse({ schema: 2, blocks: [] }), "Tom").rowCount, 0, "an empty form has no rows, the sheet only date and signature");
 });
@@ -132,11 +132,23 @@ test("round paper PDF: the protocols' head and footer, one sheet per chosen poin
     identity: { company: "Driftbolaget AB" }, fontBytes: fontBytes(), createdAt: new Date("2026-12-01T09:00:00Z"),
     round: { title: "Pumprond", ruleText: "Veckovis någon dag", workOrderTitle: "Pumprond 2026-12-01", assignedToName: "Anna" },
     formName: "Pumptillsyn", paper: paperModel(form, "Pumptillsyn"),
-    sheets: [{ label: "Punkt", where: "Kund › Station 1" }, { label: "Punkt", where: "Kund › Station 2" }],
+    sheets: [{ kind: "point", where: "Kund › Station 1" }, { kind: "point", where: "Kund › Station 2" }],
   });
   const { text: all, pages } = await textOf(bytes);
   assert.ok(pages >= 2, "each chosen point starts its own sheet");
   for (const expected of [ROUND_PAPER_KIND, "Pumprond", "Driftbolaget AB", "Station 1", "Station 2", "Inget läckage", "Kontrollpunkt", "Brist", "Godkänt", "Kontrollerad av", "Övriga anteckningar och brister", "Veckovis någon dag", "Sida 1 av"])
     assert.ok(all.includes(expected), `the PDF says ${expected}`);
   assert.ok(!all.includes("Dold i uppgiften"), "a field hidden in the task is not printed");
+});
+
+// PDF-mallar (2026-12-03): the sheet's fixed words are the document "Rondprotokoll på papper"; the defaults are today's words.
+test("round paper PDF: the fixed words come from the PDF template, word for word as before", () => {
+  assert.equal(ROUND_PAPER_KIND, "Rondprotokoll på papper");
+  assert.equal(ROUND_PAPER_NOTE, "Fylls i för hand när tjänsten inte nås. För in resultatet i Workflow efteråt.");
+  assert.equal(paperRangeCell({ min: 2, max: 5, unit: "bar" }), "2–5 bar");
+  assert.equal(paperRangeCell({ min: 2, max: null, unit: "" }), "minst 2");
+  assert.equal(plain(paperRangeCell({ min: null, max: 1.5, unit: "MΩ" })), "högst 1,5 MΩ");
+  assert.equal(paperRangeCell({ min: null, max: null, unit: "bar" }), "", "no limit of our own invention");
+  const source = text("lib/workflow/round-paper-pdf.ts");
+  for (const word of ["\"Hur ofta\"", "\"Kontrollpunkt\"", "\"Övriga anteckningar och brister\"", "\"Utskrivet\""]) assert.ok(!source.includes(word), `${word} is the template's, not the generator's`);
 });

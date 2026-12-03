@@ -213,7 +213,7 @@ function UsageAndLog({ view, post, notify }: { view: CompanyNoticeView; post: Po
         <form className="grid gap-3 sm:grid-cols-[10rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); if (valid) void saveCap(); }}>
           <div className="grid gap-1.5"><label htmlFor="sms-cap" className="field-label text-xs font-medium">Tak per månad (SMS-delar)</label>
             <Input id="sms-cap" inputMode="numeric" value={cap} onChange={(event) => setCap(event.target.value)} data-testid="sms-cap" /></div>
-          <Button type="submit" size="sm" disabled={busy || !valid || parsed === view.sms.cap} data-testid="sms-cap-save">Spara</Button>
+          <Button type="submit" size="sm" className="justify-self-start" disabled={busy || !valid || parsed === view.sms.cap} data-testid="sms-cap-save">Spara</Button>
         </form>
         <p className="text-xs text-muted-foreground">Ett långt SMS räknas som flera delar. Varning i administrationshistoriken vid 80 % och 100 %. 0 stoppar alla SMS.</p>
       </div>

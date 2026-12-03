@@ -23,6 +23,8 @@ import { pdfDocumentDef, type PdfDocumentType } from "./catalog";
 import { PDF_EXAMPLE_VARIANTS } from "./example-variants";
 import { BUILTIN_FORMS } from "@/lib/workflow/builtin-forms";
 import { ROUND_FORMS } from "@/lib/workflow/builtin-rounds";
+import { paperModel } from "@/lib/workflow/round-paper";
+import { createRoundPaperPdf, type RoundPaperPdfInput } from "@/lib/workflow/round-paper-pdf";
 import { riskForm } from "@/lib/workflow/builtin-risk-form";
 import { isolationMeasurementForm } from "@/lib/workflow/form-examples";
 import { PdfTrace, tracedTemplates, type PdfTemplateOverride, type PdfTraceTarget } from "./model";
@@ -296,6 +298,37 @@ function protocolVariant(key: string): { task: WorkflowReportTask; blank?: boole
   }
 }
 
+/**
+ * Rondprotokoll på papper with an invented round: a pump station round at its place, the daily truck check with one sheet per
+ * point and no work order, an invented form with its own limits, a fixed table and no signature of its own, and an empty form.
+ */
+function roundPaperVariant(key: string): Omit<RoundPaperPdfInput, "identity" | "fontBytes" | "createdAt"> {
+  const round = { title: "Pumpstationsrond", ruleText: "Varje vecka på måndag", workOrderTitle: "Pumpstationsrond november", assignedToName: "Erik Exempel" };
+  const builtin = (id: string) => ROUND_FORMS.find((item) => item.id === id)!;
+  switch (key) {
+    case "points": {
+      const form = builtin("hintek-truck-daglig");
+      return { round: { ...round, title: "Daglig tillsyn – truck", ruleText: "Varje vardag", workOrderTitle: "" }, formName: form.meta.name, paper: paperModel(form.document, form.meta.name),
+        sheets: [{ kind: "point", where: "Exempel Logistik AB › Lagret › Truck 1" }, { kind: "point", where: "Exempel Logistik AB › Lagret › Truck 2" }] };
+    }
+    case "limits": {
+      const document = formDocumentSchema.parse({ schema: 2, blocks: [{ id: "s1", type: "section", title: "Mätningar", blocks: [
+        { id: "v1", type: "field", key: "tryck", label: "Tryck", input: "number", unit: "bar", min: 2, max: 5 },
+        { id: "v2", type: "field", key: "niva", label: "Nivå i tanken", input: "number", unit: "%", min: 20 },
+        { id: "v3", type: "field", key: "temp", label: "Temperatur", input: "number", unit: "°C", max: 60 },
+        { id: "y1", type: "field", key: "larm", label: "Larmet provat", input: "yesno", allowNotApplicable: true },
+        { id: "t1", type: "table", key: "strom", label: "Ström per fas", rowMode: "fixed", fixedRows: ["L1", "L2", "L3"], columns: [{ id: "a", key: "varde", label: "Värde", input: "number", unit: "A" }] },
+      ] }] });
+      return { round: { ...round, title: "Kvällsrond" }, formName: "Egen rond", paper: paperModel(document, "Egen rond"), sheets: [{ kind: "place", where: "Brf Exempel › Undercentral" }] };
+    }
+    case "empty": return { round: { ...round, title: "" }, formName: "Tom rond", paper: paperModel(formDocumentSchema.parse({ schema: 2, blocks: [] }), "Tom rond"), sheets: [] };
+    default: {
+      const form = builtin("hintek-pumpstation");
+      return { round, formName: form.meta.name, paper: paperModel(form.document, form.meta.name), sheets: [{ kind: "place", where: "Exempel Vatten AB › Pumpstation P3" }] };
+    }
+  }
+}
+
 function deviationVariant(key: string): { entries: DeviationExportEntry[]; scope?: string; photos?: Map<string, Uint8Array>; log?: boolean } {
   const [nearMiss, selfCheck] = exampleDeviations();
   const photo = { id: "ph1", phase: "BEFORE", filename: "stege.png", mimeType: "image/png" };
@@ -363,6 +396,7 @@ export async function renderPdfExample(type: PdfDocumentType, variant: string | 
       const { task, blank } = protocolVariant(key);
       return createFormProtocolPdf({ identity, fontBytes, task, options: defaultWorkflowReportOptions, createdAt: CREATED, ...(blank ? { blank: true } : {}) });
     }
+    case "round_paper": return createRoundPaperPdf({ identity, fontBytes, createdAt: CREATED, ...roundPaperVariant(key) });
     case "risk_assessment": return createWorkflowPdfReport({ ...identity, tasks: [riskTask(key)], options: plainOptions, fontBytes, createdAt: CREATED });
     case "project_report": return projectPdf();
     case "staff_register": {

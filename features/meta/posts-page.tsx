@@ -21,6 +21,7 @@ import { GroupsOverview, SortableGroupPosts } from "@/features/schedule/post-gro
 import type { ScheduledView } from "@/lib/schedule/labels";
 import type { GroupView } from "@/lib/schedule/groups-server";
 import { GROUP_STATE_LABEL } from "@/lib/schedule/groups";
+import { groupNextText, groupSchedule } from "@/lib/schedule/summary";
 import { PageHeader, SplitPane, SplitPaneNav, splitPanePillWidth, type SplitPaneNavGroup, type SplitPaneNavItem } from "@/components/page-shell";
 import { useListPrefs, ViewToggle } from "@/components/list-filter-bar";
 import { Button } from "@/components/ui/button";
@@ -34,7 +35,7 @@ import { DelayedSkeleton } from "@/components/skeleton";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
-import { notice } from "@/lib/workflow/toast";
+import { announce, notice } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
 import type { LinkedInView } from "@/lib/linkedin/server";
 import type { MetaView, PostView } from "@/lib/meta/server";
@@ -160,7 +161,8 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
   // Ta bort markerade (2026-11-28): a box per row and Markera alla in the list; the server skips what is published.
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkMessage, setBulkMessage] = useState<{ text: string; error: boolean } | null>(null);
+  // Ärende #14 (2026-12-03): what a bulk action answers is a toast that leaves by itself, never a band that stays on the page.
+  const tell = (message: { text: string; error: boolean }) => (message.error ? announce(message.text, true) : notice(message.text));
   const marked = selected.filter((one) => posts?.some((item) => item.id === one));
   const markedPosts = (posts ?? []).filter((item) => marked.includes(item.id));
   const markedGroups = [...new Set(markedPosts.flatMap((item) => (item.groupId ? [item.groupId] : [])))];
@@ -168,25 +170,25 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
   const removeMarked = async () => {
     if (!marked.length) return;
     if (!(await confirm({ title: deleteManyQuestion(marked.length), message: "Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    setBulkBusy(true); setBulkMessage(null);
+    setBulkBusy(true);
     try {
       const result = await api<{ removed: number; skipped: number }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "delete-many", ids: marked }) });
-      setBulkMessage(deleteManyMessage(result.removed, result.skipped));
+      tell(deleteManyMessage(result.removed, result.skipped));
       setSelected([]);
       await reloadAll();
       if (chosen && marked.includes(chosen) && result.removed) router.push(POSTS_VIEW, { scroll: false });
-    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
+    } catch (cause) { tell({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
   };
   // Grupper (2026-12-01): Dela upp and Slå ihop on the ticked posts.
   const groupAction = async (action: "group-split" | "group-merge", question: { title: string; message: string; confirmLabel: string }, done: (answer: Record<string, number>) => string) => {
     if (!(await confirm({ ...question, cancelLabel: "Avbryt" }))) return;
-    setBulkBusy(true); setBulkMessage(null);
+    setBulkBusy(true);
     try {
       const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify({ action, postIds: marked }) });
       setSelected([]);
       await reloadAll();
       notice(done(answer));
-    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
+    } catch (cause) { tell({ text: (cause as Error).message, error: true }); } finally { setBulkBusy(false); }
   };
   const split = () => groupAction("group-split", { title: "Dela upp?", message: "De markerade inläggen tas ur sina grupper. En grupp där alla inlägg är markerade tas bort. Inläggen och deras tider finns kvar.", confirmLabel: "Dela upp" },
     (answer) => [answer.dissolved ? `${answer.dissolved} ${answer.dissolved === 1 ? "grupp delades upp" : "grupper delades upp"}.` : "", answer.out ? `${answer.out} inlägg togs ur sin grupp.` : ""].filter(Boolean).join(" ") || "Klart.");
@@ -198,7 +200,7 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
   const [groupError, setGroupError] = useState<string | null>(null);
   const scheduleMarked = () => {
     const ids = markedPosts.filter((item) => item.status !== "published" && item.status !== "publishing").map((item) => item.id);
-    if (!ids.length) { setBulkMessage({ text: "De markerade inläggen är redan publicerade.", error: true }); return; }
+    if (!ids.length) { tell({ text: "De markerade inläggen är redan publicerade.", error: true }); return; }
     setGroupError(null);
     setGroupDialog({ postIds: ids, groupId: markedGroups.length === 1 && !markedLoose ? markedGroups[0] : null, fixed: false });
   };
@@ -214,19 +216,19 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
       setGroupDialog(null); setSelected([]);
       await reloadAll();
       setFolded((current) => ({ ...current, [answer.groupId]: true }));
-      if (answer.skipped.length) setBulkMessage({ text: `${answer.scheduled} inlägg schemalades. Inte: ${answer.skipped.join(" ")}`, error: true });
+      if (answer.skipped.length) tell({ text: `${answer.scheduled} inlägg schemalades. Inte: ${answer.skipped.join(" ")}`, error: true });
       else notice(`${answer.scheduled} ${answer.scheduled === 1 ? "inlägg är schemalagt" : "inlägg är schemalagda"}.`);
     } catch (cause) { setGroupError((cause as Error).message); } finally { setGroupBusy(false); }
   };
   // Dra och släpp (2026-12-01): the group's new order; its planned times follow it.
   const [ordering, setOrdering] = useState(false);
   const reorder = async (group: GroupView, order: string[]) => {
-    setOrdering(true); setBulkMessage(null);
+    setOrdering(true);
     try {
       const answer = await api<{ moved: number }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "group-reorder", groupId: group.id, postIds: order }) });
       await scheduled.reload();
       notice(answer.moved ? `Ordningen är sparad. ${answer.moved} inlägg fick nya tider.` : "Ordningen är sparad.");
-    } catch (cause) { setBulkMessage({ text: (cause as Error).message, error: true }); await scheduled.reload(); } finally { setOrdering(false); }
+    } catch (cause) { tell({ text: (cause as Error).message, error: true }); await scheduled.reload(); } finally { setOrdering(false); }
   };
   // Which groups are folded out: the open post's group unless the person closed it.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
@@ -256,7 +258,7 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
     const state = GROUP_STATE_LABEL[group.state];
     listItems.push({ group: true, key: group.id, title: group.name, icon: Layers, testId: `post-group-${group.id}`, open: isOpen(group), selectIds: children.flatMap((child) => (child.selectId ? [child.selectId] : [])),
       onToggle: () => setFolded((current) => ({ ...current, [group.id]: !isOpen(group) })),
-      status: { label: state.label, tone: state.tone, detail: `${group.count} inlägg${group.next ? ` · nästa ${formatSwedish(group.next, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}` },
+      status: { label: state.label, tone: state.tone, detail: `${group.count} inlägg · ${groupNextText(scheduled.items ? groupSchedule(group, scheduled.items) : { next: null, planned: group.planned, waiting: 0 }).toLowerCase()}` },
       children: <SortableGroupPosts groupId={group.id} items={children} keepScroll pillWidth={pillWidth} disabled={ordering}
         selection={{ selected, onChange: setSelected }} onMove={(order) => void reorder(group, order)} onNewPost={group.count < 60 ? () => void create(group) : undefined} /> });
   }
@@ -279,16 +281,15 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
       <p className="min-w-0 flex-1">{!metaBlock && connection?.status === "action" ? connection.statusMessage : `LinkedIn: ${linkedin?.statusMessage}`}</p>
       <Button type="button" variant="outline" size="sm" asChild><Link href={CONNECTIONS}><Plug />Öppna Kopplingar</Link></Button>
     </div> : null}
-    <ScheduledPanel items={scheduled.items} error={scheduled.error} rhythm={scheduled.rhythm} onChanged={reloadAll} selectable groupNames={Object.fromEntries(groups.map((group) => [group.id, group.name]))}
+    <ScheduledPanel items={scheduled.items} error={scheduled.error} summary check={scheduled.check} listTitle={groups.length ? "Publiceringar" : undefined} rhythm={scheduled.rhythm} onChanged={reloadAll} selectable groupNames={Object.fromEntries(groups.map((group) => [group.id, group.name]))}
       actions={groups.length ? <ViewToggle value={prefs.view} onChange={prefs.setView} testId="post-groups-view" /> : undefined}>
-      <GroupsOverview groups={groups} view={prefs.view} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} campaignHost={host}
+      <GroupsOverview groups={groups} items={scheduled.items} view={prefs.view} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} campaignHost={host}
         actions={{ onSchedule: scheduleGroup, onNewPost: (group) => void create(group), onChanged: reloadAll }} />
     </ScheduledPanel>
     {confirmElement}
     <GroupScheduleDialog open={Boolean(groupDialog)} title={groupDialog?.fixed ? "Schemalägg gruppen" : "Schemalägg inläggen"} posts={dialogPosts} groups={groups} defaultGroupId={groupDialog?.groupId ?? null} fixedGroup={groupDialog?.fixed}
       rhythm={scheduled.rhythm} taken={postPlan(scheduled.items, scheduled.rhythm, groupDialog?.postIds ?? []).taken} busy={groupBusy} error={groupError}
       onCancel={() => setGroupDialog(null)} onConfirm={(plan) => void confirmGroup(plan)} />
-    {bulkMessage ? <p className={cn("notice", bulkMessage.error && "text-destructive")} role="status" data-testid="posts-bulk-message">{bulkMessage.text}</p> : null}
     {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton> :<SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length
       ? <SplitPaneNav label="Inlägg" area="tools" keepScroll selection={{ selected, onChange: setSelected, actions: selectionActions }} items={listItems} />
       : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>

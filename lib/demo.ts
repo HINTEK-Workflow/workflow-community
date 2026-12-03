@@ -64,5 +64,6 @@ export type DemoStartKey = (typeof DEMO_START_ITEMS)[number]["key"];
  */
 export const DEMO_NOT_AVAILABLE: Readonly<Record<string, string>> = {
   ai: "Workflow AI är chatten, ingen egen sida. I demon ger chatten färdiga exempelsvar från demoföretaget, utan AI-nyckel och utan server (features/demo/demo-ai.ts).",
+  issues: "Ärenden skickas till produktens ärendelista via servern; demon skickar inget själv och har det publika formuläret Rapportera fel eller förslag.",
   web_posts: "Webb och inlägg publicerar på företagets egna konton och webbplats via servern; demon har inga kopplingar.",
 };

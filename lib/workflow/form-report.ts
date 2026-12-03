@@ -355,7 +355,8 @@ async function drawSection(context: Context, section: Extract<FormBlock, { type:
  */
 function placeFact(context: Context, blocks: readonly FormLeafBlock[]): KitFact | null {
   if (!context.place) return null;
-  const field = blocks.find((block) => block.type === "field" && block.prefill === "facility");
+  // A Maskinen field (ärende #15) holds the place's grid as an Anläggningen field does: the truck, the generator, the lift.
+  const field = blocks.find((block) => block.type === "field" && (block.prefill === "facility" || block.prefill === "machine"));
   if (!field || field.type !== "field") return null;
   const text = String(context.values.fields[field.key] ?? "").trim();
   const place = context.place;

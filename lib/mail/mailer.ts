@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { mailConfig } from "@/lib/mail/settings-server";
 import type { MailConfig } from "@/lib/mail/settings";
+import { deliverableRecipients } from "@/lib/mail/delivery-guard";
 
 declare global {
   var workflowTransporter: { key: string; transporter: ReturnType<typeof nodemailer.createTransport> } | undefined;
@@ -34,11 +35,23 @@ export async function sendSystemEmail(input: SystemEmail) {
   return deliverSystemEmail(transporterFor(config.transport), config.from, input);
 }
 
-export function deliverSystemEmail(transporter: ReturnType<typeof nodemailer.createTransport>, from: MailConfig["from"], input: SystemEmail) {
+/** A mail held back because every recipient was a made-up address (lib/mail/delivery-guard.ts); nothing was sent. */
+export const HELD_MAIL = Object.freeze({ held: true as const, accepted: [] as string[], rejected: [] as string[], messageId: "" });
+
+/**
+ * Every mail Workflow sends goes through here. Addresses on .invalid (example.invalid and the like, 2026-12-03) are
+ * taken out first; when no recipient is left nothing is sent and HELD_MAIL is returned, so the caller goes on as after a send.
+ */
+export async function deliverSystemEmail(transporter: ReturnType<typeof nodemailer.createTransport>, from: MailConfig["from"], input: SystemEmail) {
+  const recipients = deliverableRecipients(input.to, input.bcc);
+  if (!recipients.to && !recipients.bcc.length) {
+    console.info("mail: held back, every recipient is on .invalid; nothing was sent");
+    return HELD_MAIL;
+  }
   return transporter.sendMail({
     from: { name: from.name, address: from.address },
-    to: input.to,
-    bcc: input.bcc,
+    to: recipients.to ?? undefined,
+    bcc: input.bcc ? recipients.bcc : undefined,
     subject: input.subject,
     html: input.html,
     text: input.text,

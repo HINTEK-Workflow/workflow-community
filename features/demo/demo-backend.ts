@@ -35,6 +35,7 @@ import { DEMO_MACHINE_CREATORS, demoMachineNotices } from "./machine/orders";
 import { isDemoBrowserKey } from "@/lib/analytics/catalog";
 import { DemoMaintenanceError, demoMachineLookup, demoMachinePlace, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
 import { formUsedAs } from "@/lib/workflow/work-order-form";
+import { applyFormPrefill } from "@/lib/workflow/form-prefill";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
 import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
 import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
@@ -832,7 +833,8 @@ function workflowTasks(ctx: Context, request: Request) {
         const canReadOrders = ctx.can("work-order", "read");
         return {
           ...task, workOrderId: task.workOrderId ?? null,
-          workOrder: order ? { id: order.id, status: order.status, title: canReadOrders ? order.title : "", readable: canReadOrders } : null,
+          // Maskinen (ärende #15), as the server: a protocol's work order at a machine names it.
+          workOrder: order ? { id: order.id, status: order.status, title: canReadOrders ? order.title : "", readable: canReadOrders, ...(task.kind === "FORM" && demoMachinePlace(ctx, order.machinePartId) ? { machine: demoMachinePlace(ctx, order.machinePartId)!.fieldText } : {}) } : null,
           revisions: revisionView(task, task.revisions.slice(0, 10)), revisionCount: task.revisions.length, progress: workflowTaskProgress(task),
           project: project ? { id: project.id, name: project.name } : null, customer: customer ? { id: customer.id, name: customer.name, company: customer.company } : null,
           ...(task.kind !== "WORK_ORDER" && order ? { ownDurationSec: durationSec(entriesFor(ctx, order.id).filter((entry) => entry.sourceTaskId === task.id), ctx.now) } : {}),
@@ -1028,6 +1030,9 @@ function workflowTasks(ctx: Context, request: Request) {
     if (changed && data.workOrderId && !ctx.can("work-order", "read") && !(found?.assignedToUserId === ctx.user.id || ctx.db.activities.some((activity) => activity.workflowTaskId === found?.id && activity.assignments.some((item) => item.userId === ctx.user.id))))
       throw new DemoError(403, "Du kan bara lägga uppgiften i en arbetsorder som du är ansvarig för eller tilldelad.");
     Object.assign(data, inheritFromWorkOrder(data, order, { isNew: !data.id }));
+    // Maskinen (ärende #15), as the server: a new protocol in a work order at a machine starts its empty Maskinen fields from it.
+    const machine = changed && data.data.kind === "FORM" ? demoMachinePlace(ctx, order?.machinePartId) : null;
+    if (machine && data.data.kind === "FORM") data.data.details = { ...data.data.details, values: applyFormPrefill(data.data.details.document, data.data.details.values, { machine: machine.fieldText }, { kinds: ["machine"] }) };
     const linkError = workOrderLinkError(data, order, { changed, previousWorkOrderId: previous?.workOrderId ?? null });
     if (linkError) throw new DemoError(order?.status === "COMPLETED" || previous?.workOrderId ? 409 : 400, linkError);
     if (changed && order && isRiskAssessmentTask(data)) {
@@ -1446,7 +1451,9 @@ function workOrderLinks(ctx: Context, request: Request) {
   const include = params.get("include");
   const view = (task: DemoTask) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId ?? null,
     assignedToUserId: task.assignedToUserId ?? null, assignedToName: task.assignedToName ?? "", plannedStartDate: task.plannedStartDate ?? "", dueDate: task.dueDate ?? "", roundScheduleId: task.roundScheduleId ?? null,
-    projectName: ctx.db.projects.find((project) => project.id === task.projectId)?.name ?? "", customerName: ctx.db.customers.find((customer) => customer.id === task.customerId)?.name ?? "" });
+    projectName: ctx.db.projects.find((project) => project.id === task.projectId)?.name ?? "", customerName: ctx.db.customers.find((customer) => customer.id === task.customerId)?.name ?? "",
+    // Maskinen (ärende #15), as the server.
+    ...(demoMachinePlace(ctx, task.machinePartId) ? { machine: demoMachinePlace(ctx, task.machinePartId)!.fieldText } : {}) });
   const open = ctx.db.tasks.filter((task) => task.kind === "WORK_ORDER" && isTaskOpen(task.status) && (!ownOnly || own(task)) && (!q || task.title.toLocaleLowerCase("sv-SE").includes(q))
     && (projectId ? !task.projectId || task.projectId === projectId : standalone ? !task.projectId : true) && (!customerId || !task.customerId || task.customerId === customerId)
     && !projectArchived(ctx, task.projectId) && !projectClosed(ctx, task.projectId))

@@ -46,20 +46,29 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
   const [invite, setInvite] = useState<{ invited: boolean; beta: boolean; free: boolean; optionalNumber: boolean; note: string } | null>(null);
   const [inviteError, setInviteError] = useState("");
   const typedEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? email.trim().toLowerCase() : "";
+  // A half-written address asks nothing (2026-12-03: the tick vanished when the address was pasted after it): what applied
+  // to the last whole address stays until the next whole one or an empty field, so editing the address never flips the documents.
+  const lookupEmail = typedEmail || (email.trim() ? null : "");
+  // When the documents do change (another address, the beta terms) the box is cleared and the person is told why.
+  const [acceptCleared, setAcceptCleared] = useState(false);
   useEffect(() => {
+    if (lookupEmail === null) return;
     let active = true;
     const timer = setTimeout(() => {
-      void fetch(typedEmail ? `/api/register?email=${encodeURIComponent(typedEmail)}` : "/api/register", { cache: "no-store" }).then((response) => response.json())
+      void fetch(lookupEmail ? `/api/register?email=${encodeURIComponent(lookupEmail)}` : "/api/register", { cache: "no-store" }).then((response) => response.json())
         .then((data: { documents?: Document[]; invited?: boolean; beta?: boolean; free?: boolean; optionalNumber?: boolean; note?: string; error?: string }) => {
           if (!active) return;
           const next = data.documents ?? [];
-          setDocuments((current) => { if (current && current.map((item) => item.id).join() !== next.map((item) => item.id).join()) setAccepted(false); return next; });
+          setDocuments((current) => {
+            if (current && current.map((item) => item.id).join() !== next.map((item) => item.id).join()) setAccepted((was) => { if (was) setAcceptCleared(true); return false; });
+            return next;
+          });
           setInvite(data.invited ? { invited: true, beta: Boolean(data.beta), free: Boolean(data.free), optionalNumber: Boolean(data.optionalNumber), note: data.note ?? "" } : null);
           setInviteError(data.error ?? "");
         }).catch(() => { if (active) setDocuments([]); });
-    }, typedEmail ? 400 : 0);
+    }, lookupEmail ? 400 : 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [typedEmail]);
+  }, [lookupEmail]);
 
   const orgNumber = details.organizationNumber;
   const companyName = details.name;
@@ -117,9 +126,10 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
     {invite?.note ? <p className="rounded-lg border p-3 text-sm" data-testid={invite.beta ? "register-beta-note" : "register-invite-note"}>{invite.note}</p> : null}
     {inviteError ? <p role="alert" className="text-sm text-destructive" data-testid="register-beta-error">{inviteError}</p> : null}
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="register-accept">
-      <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} />
+      <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => { setAccepted(value === true); if (value === true) setAcceptCleared(false); }} />
       <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.label ?? document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
     </label>
+    {acceptCleared && !accepted ? <p role="status" className="-mt-2 text-sm text-muted-foreground" data-testid="register-accept-cleared">Villkoren ändrades när du skrev e-postadressen. Läs dem och kryssa i rutan igen.</p> : null}
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
       <Checkbox className="mt-0.5" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} />
       <span><span className="block">Ja, skicka nyheter om Workflow till min e-post</span><span className="block text-xs text-muted-foreground">Ändringar och förbättringar. Går att ändra under Mina inställningar.</span></span>

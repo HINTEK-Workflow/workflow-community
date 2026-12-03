@@ -28,7 +28,7 @@ import { assignHref, assignRefusal } from "@/lib/workflow/assign-work-order";
 import { followUpNotifications, NOTIFICATION_MAX, NOTIFICATION_PAGE, notificationToday, orderNotifications, taskNotifications, type FollowUpSource, type NotificationSource, type TaskNotification } from "@/lib/workflow/task-notifications";
 import { PageHeader } from "@/components/page-shell";
 
-const kindLabel = { WORK_ORDER: "Arbetsorder", RISK_ASSESSMENT: "Riskbedömning", FORM: "Formulär", ROUND: "Rond", FOLLOW_UP: "Arbetsorder färdigställd", SELF_INSPECTION: "Egenkontroll", NEWSLETTER_DRAFT: "Utskick", ASSIGNED: "Tilldelad dig", OBSTACLE: "Hinder rapporterat", QUOTE: "Offert besvarad", CLOSURE: "Avslutat avtal", MACHINE_ALARM: "Maskinlarm", MACHINE_NOTE: "Maskinlarm", SERVER_UPDATES: "Server", OPERATOR: "Operatörskonto", TEAM: "Teamet", COMMENT: "Kommentar", ISSUE_REPORT: "Felrapport", NEWS: "Nyhet", BETA_END: "Betan slutar" };
+const kindLabel = { WORK_ORDER: "Arbetsorder", RISK_ASSESSMENT: "Riskbedömning", FORM: "Formulär", ROUND: "Rond", FOLLOW_UP: "Arbetsorder färdigställd", SELF_INSPECTION: "Egenkontroll", NEWSLETTER_DRAFT: "Utskick", ASSIGNED: "Tilldelad dig", OBSTACLE: "Hinder rapporterat", QUOTE: "Offert besvarad", CLOSURE: "Avslutat avtal", MACHINE_ALARM: "Maskinlarm", MACHINE_NOTE: "Maskinlarm", SERVER_UPDATES: "Server", OPERATOR: "Operatörskonto", TEAM: "Teamet", COMMENT: "Kommentar", ISSUE_REPORT: "Felrapport", NEWS: "Nyhet", BETA_END: "Betan slutar", ISSUE_UPDATE: "Ärenden" };
 /** "Tilldelad dig" already told with a toast in this browser tab's session, so a reload does not tell it again. */
 const TOLD_KEY = "hwf-assigned-told";
 function toldAssignments(): Set<string> {
@@ -91,7 +91,7 @@ function useAssignmentToasts(items: TaskNotification[] | null, bell: number | nu
 }
 
 /** The small line under a notice that has a date: what the date means. */
-const dateLabel = (kind: TaskNotification["kind"]) => kind === "ROUND" ? "Tillfälle" : kind === "FOLLOW_UP" ? "Färdigställd" : kind === "NEWSLETTER_DRAFT" ? "Utkast gjort" : kind === "QUOTE" ? "Besvarad" : kind === "CLOSURE" ? "Exportera senast" : kind === "BETA_END" ? "Sista dag" :kind === "SERVER_UPDATES" ? "Sedan" : kind === "ISSUE_REPORT" ? "Skickad" : "Klart senast";
+const dateLabel = (kind: TaskNotification["kind"]) => kind === "ROUND" ? "Tillfälle" : kind === "FOLLOW_UP" ? "Färdigställd" : kind === "NEWSLETTER_DRAFT" ? "Utkast gjort" : kind === "QUOTE" ? "Besvarad" : kind === "CLOSURE" ? "Exportera senast" : kind === "BETA_END" ? "Sista dag" :kind === "SERVER_UPDATES" ? "Sedan" : kind === "ISSUE_REPORT" ? "Skickad" : kind === "ISSUE_UPDATE" ? "Ändrat" : "Klart senast";
 
 export type TaskNotificationFeed = {
   items: TaskNotification[] | null;
@@ -162,7 +162,7 @@ export function useTaskNotificationFeed({ localSources, localFollowUps, localExt
 
 /** One notice as a card; the same in Local and Cloud. */
 function NoticeCard({ item, today, reload, onOpen, onRead }: { item: TaskNotification; today: string; reload: () => void; /** The row was opened: it is read. */ onOpen?: () => void; /** Cloud: Markera som läst. */ onRead?: () => void }) {
-  const unreadKinds = item.kind === "ASSIGNED" || item.kind === "QUOTE" || item.kind === "OBSTACLE" || item.kind === "MACHINE_ALARM" || item.kind === "MACHINE_NOTE" || item.kind === "COMMENT" || item.kind === "ISSUE_REPORT" || item.kind === "NEWS";
+  const unreadKinds = item.kind === "ASSIGNED" || item.kind === "QUOTE" || item.kind === "OBSTACLE" || item.kind === "MACHINE_ALARM" || item.kind === "MACHINE_NOTE" || item.kind === "COMMENT" || item.kind === "ISSUE_REPORT" || item.kind === "NEWS" || item.kind === "ISSUE_UPDATE";
   const read = onRead && !item.read ? <Button type="button" variant="ghost" size="icon-xs" className="absolute right-2 top-2" title="Markera som läst" aria-label={`Markera som läst: ${item.title}`} onClick={onRead} data-testid="task-notification-read"><Check /></Button> : null;
   return <li data-testid="task-notification" data-urgent={item.urgent || undefined} data-read={item.read || undefined} className={cn("relative rounded-xl border bg-card p-3.5", read && "pr-10", item.urgent && "border-red-300 dark:border-red-800")}>
     {read}

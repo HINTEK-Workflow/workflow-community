@@ -53,6 +53,7 @@ import { linkDeviationsOnOrderSave } from "@/lib/self-inspection/deviation-link-
 import { applyMaterialPriceRules } from "@/lib/workflow/material-prices-server";
 import { assertNotDormant, planOrderChanged, roundOrderChanged } from "@/lib/maintenance/plan-server";
 import { requireWorkOrderMachine } from "@/lib/maintenance/work-order-machine-server";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 import { inspectionRunningRefusal } from "@/lib/workflow/work-order-form-server";
 import { stampExtendedRiskBasis } from "@/lib/workflow/round-risk-server";
 import { isRiskAssessmentTask } from "@/lib/workflow/risk-step";
@@ -89,7 +90,8 @@ export const dynamic = "force-dynamic";
 async function fillPlaceField(organizationId: string, task: z.infer<typeof workflowTaskInputSchema>) {
   if (task.kind !== "FORM" || task.data.kind !== "FORM" || !task.facilityId) return;
   const details = task.data.details as { document: FormDocument; values: FormValues };
-  const field = formLeafBlocks(details.document).find((block) => block.type === "field" && block.prefill === "facility");
+  // A Maskinen field follows the place too while the task is at a customer's place (ärende #15, form-prefill.ts).
+  const field = formLeafBlocks(details.document).find((block) => block.type === "field" && (block.prefill === "facility" || block.prefill === "machine"));
   if (!field || !("key" in field)) return;
   const previous = task.id ? await prisma.workflowTask.findFirst({ where: { id: task.id, organizationId }, select: { facilityId: true } }) : null;
   const current = String(details.values.fields[field.key] ?? "");
@@ -101,6 +103,23 @@ async function fillPlaceField(organizationId: string, task: z.infer<typeof workf
     if (!placeFieldFollowsPlace(current, [previousText ?? "", project?.name ?? ""].filter(Boolean))) return;
   }
   details.values = applyFormPrefill(details.document, details.values, { facility: text }, { kinds: ["facility"], overwrite: true });
+}
+
+/**
+ * Maskinen (ärende #15, 2026-12-03): a protocol in a work order done at a machine in Underhåll – a round at Truck 2 – starts
+ * its Maskinen fields from the machine, also when it is made through the API or MCP. Only an empty field is filled, and only when
+ * the protocol is new or comes to another work order, so a text the person typed or cleared stays theirs.
+ */
+async function fillMachineField(organizationId: string, task: z.infer<typeof workflowTaskInputSchema>) {
+  if (task.kind !== "FORM" || task.data.kind !== "FORM" || !task.workOrderId) return;
+  const details = task.data.details as { document: FormDocument; values: FormValues };
+  if (!formLeafBlocks(details.document).some((block) => block.type === "field" && block.prefill === "machine")) return;
+  const previous = task.id ? await prisma.workflowTask.findFirst({ where: { id: task.id, organizationId }, select: { workOrderId: true } }) : null;
+  if (previous && previous.workOrderId === task.workOrderId) return;
+  const order = await prisma.workflowTask.findFirst({ where: { id: task.workOrderId, organizationId, kind: "WORK_ORDER" }, select: { machinePartId: true } });
+  if (!order?.machinePartId) return;
+  const machine = (await loadMachinePlaces(organizationId, [order.machinePartId])).get(order.machinePartId);
+  if (machine) details.values = applyFormPrefill(details.document, details.values, { machine: machine.fieldText }, { kinds: ["machine"] });
 }
 
 // History is paged (2026-09-26): the list carries the newest revisions and a count; older ones load on request.
@@ -274,7 +293,7 @@ export async function GET(request: Request) {
           customer: { select: { id: true, name: true, company: true, customerType: true } },
           // Arbetsordern styr (2026-10-26): the order the task is in, and its time – a task's time is the work order's
           // (the part reported from this task, `sourceTaskId`, is shown as its own since 2026-10-27).
-          workOrder: { select: { id: true, title: true, status: true, timeEntries: { select: { userId: true, startedAt: true, endedAt: true, durationSec: true, sourceTaskId: true } } } },
+          workOrder: { select: { id: true, title: true, status: true, machinePartId: true, timeEntries: { select: { userId: true, startedAt: true, endedAt: true, durationSec: true, sourceTaskId: true } } } },
           timeEntries: { orderBy: { startedAt: "desc" } },
           attachments: { orderBy: { createdAt: "desc" }, select: { id: true, filename: true, mimeType: true, size: true, receipt: true, createdAt: true } },
           revisions: { orderBy: { version: "desc" }, take: REVISION_PAGE_SIZE, select: { id: true, version: true, snapshot: true, createdAt: true } },
@@ -296,7 +315,9 @@ export async function GET(request: Request) {
     // "Tilldelad dig" (Fas 1B): the person opened the task, so their notice of it is read. Not for an API/MCP key.
     const opened = onlyId && !ctx.integration ? tasks[0] : null;
     const prices = pricesVisible(ctx);
-    if (opened && (ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, workflowSubjectForTask(opened.kind, opened.formArea), "read")))
+    // Maskinen (ärende #15): the opened protocol's work order at a machine names it, so the editor can fill an empty Maskinen field.
+    const orderMachines = onlyId ? await loadMachinePlaces(ctx.organizationId, tasks.map((task) => task.kind === "FORM" ? task.workOrder?.machinePartId : null)) : new Map<string, never>();
+    if (opened &&(ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, workflowSubjectForTask(opened.kind, opened.formArea), "read")))
       // A reported obstacle stays in the bell until it is resolved (användartest 2026-10-31, F3), so opening reads only the assignment.
       await markAssignmentSeen(prisma, { organizationId: ctx.organizationId, userId: ctx.user.id, taskId: opened.id });
     return NextResponse.json({
@@ -304,7 +325,8 @@ export async function GET(request: Request) {
       tasks: (hasMore ? tasks.slice(0, paging!.limit) : tasks).filter((task) => ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, workflowSubjectForTask(task.kind, task.formArea), "read")).map((task) => {
         const data = workflowTaskDataSchema.parse(task.data);
         // The work order's title only for those who may read work orders; the link itself is shown either way.
-        const workOrder = task.workOrder ? { id: task.workOrder.id, status: task.workOrder.status, title: canReadList("work-order") ? task.workOrder.title : "", readable: canReadList("work-order") } : null;
+        const machine = task.kind === "FORM" && task.workOrder?.machinePartId ? orderMachines.get(task.workOrder.machinePartId)?.fieldText : undefined;
+        const workOrder = task.workOrder ? { id: task.workOrder.id, status: task.workOrder.status, title: canReadList("work-order") ? task.workOrder.title : "", readable: canReadList("work-order"), ...(machine ? { machine } : {}) } : null;
         return ({
         ...task,
         workOrder,
@@ -597,6 +619,7 @@ export async function POST(request: Request) {
     // work order's customer and project; a draft may have none yet (Arbetsordern styr, 2026-10-26/27).
     await verifyTaskReferences(ctx.organizationId, task, { canReadWorkOrders: ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, "work-order", "read"), userId: ctx.user.id, formArea: form.formArea, subject });
     await fillPlaceField(ctx.organizationId, task);
+    await fillMachineField(ctx.organizationId, task);
     // Roller med nivå (2026-10-07): who is assigned, and who fills in, signs or completes, must reach the task's risk class.
     await requireSavedTaskLevels(ctx.organizationId, ctx.user, { task, formTemplateId: form.formTemplateId, documented: workflowTaskHasDocumentation(task) });
     const now = new Date();

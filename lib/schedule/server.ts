@@ -14,6 +14,7 @@ import {
   ACTIVE_STATUSES, channelText, parseScheduleTime, POST_CONTENT_FIELDS, postContentHash, websiteContentHash,
   type RunOutcome, type ScheduledView, type ScheduleItem, type ScheduleKind, type WebsitePayload,
 } from "./model";
+import type { ScheduleCheck } from "./summary";
 
 /**
  * Schemalägg (2026-11-11) on the server: scheduling a post (Inlägg) or a page (Min webbsida), the list, Ändra tid, Avbryt,
@@ -71,6 +72,16 @@ export async function listScheduled(organizationId: string, filter: { kind?: Sch
     publishedAt: row.publishedAt?.toISOString() ?? null,
     newsletterRetry: retry.has(row.id),
   }));
+}
+
+/**
+ * Schemalagt i korthet (ärende #14, 2026-12-03): when the job last checked the schedule, whether that went well and whether the
+ * job is paused – the installation's own job row (ServerJob "schedule:publish"), never its message (which counts every company's
+ * items). The same for every company; nothing of another company is read.
+ */
+export async function scheduleCheck(): Promise<ScheduleCheck> {
+  const row = await prisma.serverJob.findUnique({ where: { key: "schedule:publish" }, select: { lastFinishedAt: true, lastStatus: true, paused: true } }).catch(() => null);
+  return { at: row?.lastFinishedAt?.toISOString() ?? null, ok: row?.lastStatus !== "failed", paused: Boolean(row?.paused) };
 }
 
 async function itemOf(organizationId: string, id: string) {

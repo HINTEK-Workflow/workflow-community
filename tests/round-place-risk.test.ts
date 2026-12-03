@@ -156,15 +156,16 @@ test("Ingen riskbedömning on the form: no question at all before an occurrence 
 test("a machine as the place: its way, where it stands and its pin, for the lists, the map and the reports", () => {
   const places = [{ id: "p1", parentId: null, name: "Lagret", latitude: 59.3, longitude: 18.1 }, { id: "p2", parentId: "p1", name: "Hall 2" }];
   const parts = [
-    { id: "t3", parentId: null, placeId: "p2", name: "Truck 3" },
-    { id: "lift", parentId: "t3", placeId: null, name: "Lyftaggregat" },
+    { id: "t3", parentId: null, placeId: "p2", name: "Truck 3", marking: "T3" },
+    { id: "lift", parentId: "t3", placeId: null, name: "Lyftaggregat", marking: "" },
     { id: "own", parentId: null, placeId: "p2", name: "Pump", latitude: 60, longitude: 17 },
     { id: "loose", parentId: null, placeId: null, name: "Lös maskin" },
   ];
-  assert.deepEqual(machinePlace(parts, places, "t3"), { partId: "t3", machineName: "Truck 3", placePath: "Lagret › Hall 2", label: "Truck 3 · Lagret › Hall 2", position: { latitude: 59.3, longitude: 18.1 } }, "the nearest place above with a pin");
+  assert.deepEqual(machinePlace(parts, places, "t3"), { partId: "t3", machineName: "Truck 3", placePath: "Lagret › Hall 2", label: "Truck 3 · Lagret › Hall 2", fieldText: "Truck 3 (T3)", position: { latitude: 59.3, longitude: 18.1 } }, "the nearest place above with a pin");
   assert.equal(machinePlace(parts, places, "lift")?.label, "Truck 3 › Lyftaggregat · Lagret › Hall 2", "a part stands where its machine stands");
+  assert.equal(machinePlace(parts, places, "lift")?.fieldText, "Truck 3 › Lyftaggregat", "a part without a marking: its way only");
   assert.deepEqual(machinePlace(parts, places, "own")?.position, { latitude: 60, longitude: 17 }, "the machine's own pin first");
-  assert.deepEqual(machinePlace(parts, places, "loose"), { partId: "loose", machineName: "Lös maskin", placePath: "", label: "Lös maskin", position: null });
+  assert.deepEqual(machinePlace(parts, places, "loose"), { partId: "loose", machineName: "Lös maskin", placePath: "", label: "Lös maskin", fieldText: "Lös maskin", position: null });
   assert.equal(machinePlace(parts, places, "gone"), null);
   assert.equal(machinePlace(parts, places, null), null);
 });

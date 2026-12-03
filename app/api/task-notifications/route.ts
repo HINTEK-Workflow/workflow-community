@@ -11,6 +11,7 @@ import { closureNotification } from "@/lib/company-closure/server";
 import { serverUpdateNoticeList } from "@/lib/ops/host-status-server";
 import { issueReportNotices } from "@/lib/workflow/issue-report-notice";
 import { betaEndNotification } from "@/lib/beta-server";
+import { serverExtensions } from "@/lib/extensions/server";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,9 @@ async function loadAll(ctx: Context) {
   const closure = ctx.admin && !ctx.integration ? await closureNotification(ctx.organizationId) : null;
   // Förvarning före betaslut (0.98.0): a beta company's owners and admins, a week before and the day before (none without ee/).
   const betaEnd = ctx.admin && !ctx.integration && ctx.organization.betaSince ? await betaEndNotification(ctx.organizationId, now) : null;
-  const own = await applyReadMarks(ctx, [...(closure ? [closure] : []), ...(betaEnd ? [betaEnd] : []), ...(draft ? [draft] : []), ...servers, ...reports]);
+  // Mina ärenden (2026-12-03, Cloud): a new status or an answer on the person's own issues, never inside an API call (none without ee/).
+  const myIssues = !ctx.integration && serverExtensions.myIssueNotices ? await serverExtensions.myIssueNotices({ userId: ctx.user.id, organizationId: ctx.organizationId }, now).catch(() => []) : [];
+  const own = await applyReadMarks(ctx, [...(closure ? [closure] : []), ...(betaEnd ? [betaEnd] : []), ...(draft ? [draft] : []), ...servers, ...reports, ...myIssues]);
   return orderNotifications([...own, ...reminders]);
 }
 

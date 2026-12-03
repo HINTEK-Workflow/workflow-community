@@ -213,7 +213,8 @@ test("the operator adapter builds on the two trees and a place is never reportab
 
 test("Underhåll never asks for a customer", () => {
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
-  assert.match(page, /machine && \(owners\.length \|\| draft\.customerId\)/, "the owner only where the company has customers, and it is optional");
+  // Ensamt objekt (ärende #13, 2026-12-03) asks for the name and the place only; Fler uppgifter brings the owner back.
+  assert.match(page, /machine && !short && \(owners\.length \|\| draft\.customerId\)/, "the owner only where the company has customers, and it is optional");
   const model = readFileSync("lib/maintenance/model.ts", "utf8");
   assert.match(model, /customerId: id\.nullable\(\)\.default\(null\)/);
   const source = readFileSync("lib/maintenance/place-server.ts", "utf8");

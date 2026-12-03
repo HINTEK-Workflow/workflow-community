@@ -16,6 +16,7 @@ export const clientExtensions: ClientExtensions = {
   ServerOneClickRow: null,
   loadCentralKeysUi: null,
   ReportForm: null,
+  IssuesPage: null,
   IssueReportSettings: null,
   ...coreClientExtensions,
 };

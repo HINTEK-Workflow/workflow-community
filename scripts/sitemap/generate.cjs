@@ -190,6 +190,9 @@ const VARIANTS = [
   { id: "v:news#post", view: "news", label: "En nyhet", params: { post: "X" } },
   { id: "v:news#redigera", view: "news", label: "Redigera nyheten", params: { post: "X", edit: "1" } },
   { id: "v:news#ny", view: "news", label: "Ny nyhet", params: { new: "1" } },
+  // Ärenden (2026-12-03, Cloud): one issue, and Nytt ärende.
+  { id: "v:issues#arende", view: "issues", label: "Ett ärende", params: { issue: "X" } },
+  { id: "v:issues#ny", view: "issues", label: "Nytt ärende", params: { new: "1" } },
   { id: "v:place_labels#rond", view: "place_labels", label: "Rondens QR-ark", params: { roundId: "X" } },
   // Rondprotokoll på papper (0.92.0): a round's printable protocol, reached from the round.
   { id: "v:round_paper#rond", view: "round_paper", label: "Rondens protokoll på papper", params: { roundId: "X" } },
@@ -232,6 +235,7 @@ function nodeForAddress(raw) {
   else if (view === "deviations") id = p.deviation ? "v:deviations#post" : p.new ? "v:deviations#ny" : id;
   else if (view === "maintenance") id = p.item ? "v:maintenance#post" : p.part && !p.tab ? "v:maintenance#del" : id; // Förråd keeps the chosen part in its address
   else if (view === "boards") id = p.table ? "v:boards#tabell" : p.board ? (p.edit ? "v:boards#redigera" : "v:boards#tavla") : id;
+  else if (view === "issues") id = p.issue ? "v:issues#arende" : p.new ? "v:issues#ny" : id;
   else if (view === "news") id = p.post ? (p.edit ? "v:news#redigera" : "v:news#post") : p.new ? "v:news#ny" : id;
   else if (view === "place_labels") id = p.roundId ? "v:place_labels#rond" : id;
   else if (view === "round_paper") id = p.roundId ? "v:round_paper#rond" : id;
@@ -482,10 +486,10 @@ for (const n of nodes.values()) if (n.parent) addEdge(n.parent, n.id, "tree", nu
 
 // 4b. Sidomenyn på datorn (resolveMenu med full åtkomst), plus vad som döljs för en medarbetare och utan tillval.
 const SHELL = "components/app-shell.tsx";
-const owner = { memberRole: "OWNER", workflowPermissions: PERM.defaultWorkflowPermissionProfile(), canBuildForms: true, localStorageMode: false, ai: true, importPage: true, invoicingOn: true };
+const owner = { memberRole: "OWNER", workflowPermissions: PERM.defaultWorkflowPermissionProfile(), canBuildForms: true, localStorageMode: false, ai: true, importPage: true, issues: true, invoicingOn: true };
 const fieldPreset = PERM.workflowPermissionPresets.find((p) => p.id === "field");
 const member = { ...owner, memberRole: "MEMBER", canBuildForms: false, workflowPermissions: fieldPreset ? fieldPreset.profile : PERM.defaultWorkflowPermissionProfile() };
-const noExtras = { ...owner, ai: false, importPage: false };
+const noExtras = { ...owner, ai: false, importPage: false, issues: false };
 const local = { ...owner, localStorageMode: true };
 // The map's three roles (2026-10-24: "prodadmin, kundföretag eller användare"): the product owner (the superadmin,
 // who is also the owner of HINTEK's own company), a customer company's admin, and a member with the preset Utföra arbete.

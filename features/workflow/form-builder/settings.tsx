@@ -22,7 +22,7 @@ const lines = (value: string) => value.split("\n").map((line) => line.trim()).fi
 const numberOrNull = (value: string) => value.trim() === "" || !Number.isFinite(Number(value.replace(",", "."))) ? null : Number(value.replace(",", "."));
 const numberText = (value: number | null) => value === null ? "" : String(value).replace(".", ",");
 const PREFILL_LABEL: Record<(typeof FIELD_PREFILLS)[number], string> = {
-  none: "Nej", customer: "Kundens namn", contact: "Kundens kontaktperson", email: "Kundens e-post", facility: "Anläggningen (annars projektet)", project: "Projektets namn", assignee: "Ansvarig för uppgiften", user: "Den inloggade användaren", today: "Dagens datum",
+  none: "Nej", customer: "Kundens namn", contact: "Kundens kontaktperson", email: "Kundens e-post", facility: "Anläggningen (annars projektet)", machine: "Maskinen i Underhåll (annars anläggningen)", project: "Projektets namn", assignee: "Ansvarig för uppgiften", user: "Den inloggade användaren", today: "Dagens datum",
   inspector: "Kontrollerande (ansvarig med kontrollroll i egenkontrollen)", instrument: "Instrument ur registret (typ)", instrumentSerial: "Instrument ur registret (S/N)", instrumentCalibration: "Instrument ur registret (kalibrering)",
   previous: "Förra svaret på samma plats",
 };
@@ -162,6 +162,7 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
       {block.type === "field" ? <DefaultValue block={block} onChange={set("defaultValue")} /> : null}
       {block.type === "field" && block.input !== "yesno" ? <Select label="Fylls i från uppgiften" value={block.prefill} onChange={set("prefill")}>{FIELD_PREFILLS.map((item) => <option key={item} value={item}>{PREFILL_LABEL[item]}</option>)}</Select> : null}
       {block.type === "field" && block.prefill === "previous" ? <p className="text-[11px] text-muted-foreground">Fältet får svaret från det senaste färdigställda protokollet med samma formulär på samma plats. Det går att ändra, och finns inget tidigare protokoll är fältet tomt.</p> : null}
+      {block.type === "field" && block.prefill === "machine" ? <p className="text-[11px] text-muted-foreground">Görs arbetsordern vid en maskin i Underhåll får fältet maskinens namn och märkning, till exempel Truck 2 (T2). Annars får det anläggningen. Det går att ändra.</p> : null}
       {block.type === "field" && block.input === "yesno" ? <Check label="Visa som växel bland momenten (som Autobedömning)" checked={block.momentSwitch} onChange={set("momentSwitch")} /> : null}
       {block.type === "field" && block.input === "number" ? <TextSetting label="Enhet" value={block.unit} max={20} placeholder="t.ex. V, A, MΩ" onChange={set("unit")} /> : null}
       {block.type === "field" ? <Check label="Kommentar och egen avvikelse på punkten" checked={block.remarks} onChange={set("remarks")} /> : null}

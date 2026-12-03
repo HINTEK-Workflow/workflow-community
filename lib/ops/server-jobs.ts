@@ -58,6 +58,7 @@ export const SERVER_JOBS: readonly ServerJobDefinition[] = [
   { key: "host-status", name: "Serverstatus, appservern", description: "Skriver appserverns uppdateringar och omstart till Servrar och uppdateringar.", place: "host", cron: "17 * * * *", edition: "cloud" },
   { key: "maintenance:plans", name: "Underhållsplaner", description: "Fyller på underhållsplanernas arbetsordrar ett år framåt.", place: "app", cron: "40 5 * * *" },
   { key: "schedule:publish", name: "Schemalagda inlägg", description: "Publicerar inlägg och webbsidor när tiden har kommit.", place: "app", cron: "*/5 * * * *", confirm: true },
+  { key: "reports:sync", name: "Mina ärenden", description: "Hämtar status och svar på ärendena från Rapportera fel eller förslag, meddelar den som skickat dem och tar bort bilderna när ett ärende är löst.", place: "app", cron: "*/15 * * * *", confirm: true, edition: "cloud" },
   { key: "agents:run", name: "Agentuppdrag", description: "Kör agentuppdragen när deras tid har kommit, med ägarens behörigheter.", place: "app", cron: "*/5 * * * *", confirm: true },
   { key: "db-backup", name: "Backup av databasen", description: "Krypterad säkerhetskopia av databasen, kontrollerad innan den sparas.", place: "db", cron: "30 2 * * *", edition: "cloud" },
   { key: "files-backup", name: "Backup av filerna", description: "Krypterad säkerhetskopia av de uppladdade filerna.", place: "db", cron: "40 2 * * *", edition: "cloud" },
@@ -202,6 +203,13 @@ export const SERVER_JOB_STATUS_TONE: Record<ServerJobStatus, "success" | "warnin
 /** How long one run holds the job; renewed every minute while it runs, so a killed run frees it within this time. */
 export const JOB_LEASE_MS = 5 * 60_000;
 export const JOB_HEARTBEAT_MS = 60_000;
+/**
+ * Whether a run holds the job now, read the way the job's own claim reads it (lib/ops/job-control.ts: a run may take the job
+ * only when lockedUntil is empty or has passed). The deploy waits on it before the swap (scripts/ops/job-running.ts, 2026-12-03).
+ */
+export function jobLeaseHeld(row: { lockedUntil?: Date | null } | null | undefined, now = new Date()): boolean {
+  return !!row?.lockedUntil && row.lockedUntil.getTime() >= now.getTime();
+}
 /** Kör nu is refused this long after the last request, so a double click starts one run. */
 export const RUN_REQUEST_COOLDOWN_MS = 60_000;
 

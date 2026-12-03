@@ -60,7 +60,10 @@ export async function listGroups(organizationId: string): Promise<GroupView[]> {
     const active = own.filter((item) => (ACTIVE_STATUSES as readonly string[]).includes(item.status));
     const at = new Map(active.map((item) => [item.targetId, item.runAt]));
     const ordered = inOrder(mine.map((post) => ({ id: post.id, position: post.groupPosition, at: at.get(post.id) ?? null })));
-    const upcoming = active.filter((item) => item.runAt.getTime() >= Date.now() - 60 * 60_000);
+    // Ärende #14 (2026-12-03): the next one is the first approved item, whenever its time is – the same rule as the summary and the
+    // list under Schemalagt (lib/schedule/summary.ts). It used to leave out an item more than an hour late, so the group could say
+    // "Inget schemalagt" while the list showed the post as Schemalagt.
+    const upcoming = active.filter((item) => item.status === "scheduled");
     const { createdAt: _created, ...rest } = group; void _created;
     return {
       ...rest, channels: groupChannels(group), postIds: ordered.map((post) => post.id), count: mine.length,

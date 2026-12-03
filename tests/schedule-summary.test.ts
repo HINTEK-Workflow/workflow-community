@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { groupNextText, groupSchedule, checkText, CHECK_LATE_MS, dueAt, failedText, nextText, scheduleSummary, UPDATE_SAFE_TEXT, waitingText, whenText } from "../lib/schedule/summary";
+import { postContentHash } from "../lib/schedule/model";
+import type { ScheduledView } from "../lib/schedule/labels";
+
+// Ärende #14 (2026-12-03): Schemalagt i korthet, the group's line from the same list, and that an update of Workflow never
+// changes what was approved.
+
+// Thursday 3 December 2026, 15:00 Swedish time.
+const NOW = new Date("2026-12-03T14:00:00Z");
+const item = (over: Partial<ScheduledView> & Pick<ScheduledView, "id">): ScheduledView => ({
+  kind: "post", targetId: `post-${over.id}`, title: "Daglig tillsyn av truckar", status: "scheduled", runAt: "2026-12-03T20:00:00.000Z", nextAttemptAt: "2026-12-03T20:00:00.000Z",
+  attempts: 0, channels: ["facebook", "instagram"], groupId: null, scheduledByName: "Anna Exempel", scheduledAt: "2026-12-01T10:00:00.000Z", lastError: null, result: null, publishedAt: null, ...over,
+});
+
+test("a time in the summary's words: i dag, i morgon, i går, else the weekday and the date", () => {
+  assert.equal(whenText("2026-12-03T20:00:00Z", NOW), "i dag kl. 21:00");
+  assert.equal(whenText("2026-12-04T07:00:00Z", NOW), "i morgon kl. 08:00");
+  assert.equal(whenText("2026-12-02T20:00:00Z", NOW), "i går kl. 21:00");
+  assert.equal(whenText("2026-12-08T20:00:00Z", NOW), "tisdag 8 december kl. 21:00");
+  assert.equal(whenText("2027-01-05T20:00:00Z", NOW), "tisdag 5 januari 2027 kl. 21:00");
+});
+
+test("the summary names the next approved publication and counts what waits and what failed", () => {
+  const items = [
+    item({ id: "b", runAt: "2026-12-05T20:00:00.000Z", nextAttemptAt: "2026-12-05T20:00:00.000Z", title: "Senare" }),
+    item({ id: "a" }),
+    item({ id: "w", status: "needs_approval", runAt: "2026-12-03T15:00:00.000Z" }),
+    item({ id: "f", status: "failed" }),
+    item({ id: "p", status: "published", publishedAt: "2026-12-02T20:00:00.000Z" }),
+  ];
+  const summary = scheduleSummary(items);
+  assert.equal(summary.next?.id, "a", "the earliest approved one, not the one that waits for approval");
+  assert.deepEqual([summary.planned, summary.waiting, summary.failed, summary.running], [2, 1, 1, 0]);
+  assert.equal(nextText(summary, NOW), "Nästa publicering: i dag kl. 21:00 – Daglig tillsyn av truckar (Facebook, Instagram).");
+  assert.equal(waitingText(1), "1 väntar på godkännande");
+  assert.equal(failedText(2), "2 misslyckades");
+  assert.equal(nextText(scheduleSummary([]), NOW), "Inget väntar på att publiceras.");
+  assert.equal(nextText(scheduleSummary([item({ id: "w", status: "needs_approval" })]), NOW), "Inget publiceras förrän ändringarna är godkända.");
+  // A retry is next at its new attempt, not at the time that has passed.
+  const retry = item({ id: "r", attempts: 1, runAt: "2026-12-03T13:00:00.000Z", nextAttemptAt: "2026-12-03T14:15:00.000Z" });
+  assert.equal(dueAt(retry).toISOString(), "2026-12-03T14:15:00.000Z");
+  assert.equal(scheduleSummary([items[1], retry]).next?.id, "r");
+});
+
+test("a group (a queue) says what the list says: its own scheduled post, never another post's", () => {
+  const group = { id: "kö", postIds: ["post-1", "post-2", "post-3"] };
+  // The case of the issue: a post outside the queue is scheduled today 21:00, the queue's own posts are not.
+  const outside = item({ id: "x", targetId: "post-truck" });
+  assert.equal(groupNextText(groupSchedule(group, [outside]), NOW), "Inga av gruppens inlägg är schemalagda");
+  // One of the queue's posts is scheduled: the queue says when, as the list does.
+  const own = item({ id: "1", targetId: "post-2", groupId: "kö" });
+  assert.equal(groupNextText(groupSchedule(group, [outside, own]), NOW), "Nästa: i dag kl. 21:00");
+  // Known by its group alone (a post that just joined) or by the group's posts alone (an older answer): both count.
+  assert.equal(groupSchedule(group, [item({ id: "2", targetId: "post-new", groupId: "kö" })]).planned, 1);
+  assert.equal(groupSchedule(group, [item({ id: "3", targetId: "post-3" })]).planned, 1);
+  // A post more than an hour late (the job has not got to it) is still the group's next – before, the group then said Inget schemalagt.
+  const late = item({ id: "4", targetId: "post-1", runAt: "2026-12-03T11:00:00.000Z", nextAttemptAt: "2026-12-03T11:00:00.000Z" });
+  assert.equal(groupNextText(groupSchedule(group, [late]), NOW), "Nästa: i dag kl. 12:00");
+  // Only a changed post: it waits for approval; done and cancelled items are not the group's schedule.
+  assert.equal(groupNextText(groupSchedule(group, [item({ id: "5", targetId: "post-1", status: "needs_approval" })]), NOW), "Väntar på godkännande");
+  assert.equal(groupNextText(groupSchedule(group, [item({ id: "6", targetId: "post-1", status: "published" }), item({ id: "7", targetId: "post-2", status: "cancelled" })]), NOW), "Inga av gruppens inlägg är schemalagda");
+  // A film or a page is never a group's post.
+  assert.equal(groupSchedule(group, [item({ id: "8", kind: "video", targetId: "post-1" })]).planned, 0);
+});
+
+test("when the schedule was last checked, as it really stands", () => {
+  const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+  assert.deepEqual(checkText({ at: minutesAgo(3), ok: true, paused: false }, NOW), { text: "Schemat kontrollerades senast i dag kl. 14:57 och kontrolleras var femte minut.", warning: false });
+  assert.equal(checkText({ at: minutesAgo(CHECK_LATE_MS / 60_000 + 5), ok: true, paused: false }, NOW).warning, true);
+  assert.match(checkText({ at: minutesAgo(CHECK_LATE_MS / 60_000 + 5), ok: true, paused: false }, NOW).text, /Kontrollen är försenad/);
+  assert.match(checkText({ at: minutesAgo(3), ok: false, paused: false }, NOW).text, /gick inte igenom/);
+  assert.match(checkText({ at: minutesAgo(3), ok: true, paused: true }, NOW).text, /pausad/);
+  assert.match(checkText({ at: null, ok: true, paused: false }, NOW).text, /inte kontrollerats än/);
+  assert.match(checkText(null, NOW).text, /inte kontrollerats än/);
+  assert.equal(UPDATE_SAFE_TEXT, "Schemalagda inlägg publiceras som de godkändes, även om Workflow uppdateras.");
+});
+
+/**
+ * An update of Workflow never changes an approval (ärende #14). The job publishes a post only while its content's hash is the one
+ * stored when it was approved (lib/schedule/server.ts publishPostItem); a hash that changed with a new version would make every
+ * scheduled post fail with "Inlägget har ändrats efter schemaläggningen" after a release. These values are fixed: a change of
+ * postContentHash, of the fields it reads or of the newsletter's resolved mail must keep them – a new field is added only when it
+ * is used, as every field since 0.57 has been.
+ */
+test("the approved content's hash is the same in every version of Workflow", () => {
+  const plain = { heading: "Daglig tillsyn", body: "Kort text", caption: "Inlägget", link: "https://example.se/a", template: "color", toFacebook: true, toInstagram: true, backgroundSource: null, background: null };
+  assert.equal(postContentHash(plain), "3159585ed24218eaf8c8e1d45a1a1e13d7dd06521da2e5704a646d366bcf446d");
+  // Fields that came later and the defaults they have when unused: an older approval stays valid.
+  assert.equal(postContentHash({ ...plain, hashtags: "", toStory: false, logoVariant: "auto", logoSize: "medium", logoPlate: null, instagramText: " ", campaignLinks: false, aiGenerated: false, images: [], videoKey: null, toNewsletter: false, toLinkedIn: true, groupId: "kö", groupPosition: 3 }),
+    "3159585ed24218eaf8c8e1d45a1a1e13d7dd06521da2e5704a646d366bcf446d");
+  const full = { ...plain, background: new Uint8Array([1, 2, 3]), hashtags: "#truck #tillsyn", toStory: true, logoVariant: "onDark", logoSize: "large", logoPlate: "none", instagramText: "Länk i bio", campaignLinks: true, aiGenerated: true,
+    images: [{ bytes: new Uint8Array([4, 5]) }], videoKey: "film-1.mp4", toNewsletter: true, newsletterMail: { subject: "Eget ämne" } };
+  assert.equal(postContentHash(full), "bade3a2ae075ee97f693f8b9c99f57c566f9e6712ca39f943448b76985770e28");
+});

@@ -21,10 +21,10 @@ import type { LinkedInView } from "@/lib/linkedin/server";
 import type { MetaView } from "@/lib/meta/server";
 import { cleanGroupSettings, GROUP_NAME_MAX, GROUP_STATE_LABEL, groupSettingsProblem, type GroupSettings } from "@/lib/schedule/groups";
 import type { GroupView } from "@/lib/schedule/groups-server";
-import { channelText } from "@/lib/schedule/labels";
+import { channelText, type ScheduledView } from "@/lib/schedule/labels";
 import { rhythmText } from "@/lib/schedule/rhythm";
-import { formatSwedish } from "@/lib/swedish-time";
-import { notice } from "@/lib/workflow/toast";
+import { groupNextText, groupSchedule, whenText } from "@/lib/schedule/summary";
+import { announce, notice } from "@/lib/workflow/toast";
 import type { WorkListView } from "@/lib/workflow/work-list";
 import { cn } from "@/lib/utils";
 import { ChannelMarks } from "./scheduled-list";
@@ -35,9 +35,11 @@ import { RhythmFields } from "./schedule-dialog";
  * person, the shared ViewToggle), each with its name, how many posts, the channels, the rhythm, the next post and its state, and its
  * own Inställningar (rhythm, channels, hashtags, link, AI marking), Schemalägg, Avbryt gruppen and Dela upp. In the post list a group
  * folds out to its posts, which are put in order by dragging (mouse or finger; the keyboard too) – the group's times follow the order.
+ *
+ * Ärende #14 (2026-12-03): what a group says about its schedule ("Nästa: i dag kl. 21:00", "Inga av gruppens inlägg är
+ * schemalagda") is worked out from the same list as Schemalagt below it (`items`, lib/schedule/summary.ts), so the two never say
+ * different things; the rhythm is named as one ("Rytm: …"), and an action's answer is a toast.
  */
-const WHEN = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } as const;
-
 export type GroupActions = {
   /** Schemalägg (or move) the group's posts that are not published: the group dialog with this group. */
   onSchedule: (group: GroupView) => void;
@@ -46,8 +48,11 @@ export type GroupActions = {
   onChanged: () => Promise<void>;
 };
 
-export function GroupsOverview({ groups, view, connection, linkedin, metaBlock, linkedInBlock, campaignHost, actions }: {
-  groups: GroupView[]; view: WorkListView; connection: MetaView | null; linkedin: LinkedInView | null; metaBlock: string | null; linkedInBlock: string | null;
+export function GroupsOverview({ groups, items, view, connection, linkedin, metaBlock, linkedInBlock, campaignHost, actions }: {
+  groups: GroupView[];
+  /** Schemalagt's list (the company's scheduled items), or null while it is read. */
+  items: readonly ScheduledView[] | null;
+  view: WorkListView; connection: MetaView | null; linkedin: LinkedInView | null; metaBlock: string | null; linkedInBlock: string | null;
   /** The installation's own host when links may be tagged per channel (?via=), else null. */
   campaignHost: string | null;
   actions: GroupActions;
@@ -55,37 +60,44 @@ export function GroupsOverview({ groups, view, connection, linkedin, metaBlock, 
   const [confirm, confirmElement] = useConfirm();
   const [editing, setEditing] = useState<GroupView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   if (!groups.length) return null;
+  const now = new Date();
+  const scheduleOf = (group: GroupView) => (items ? groupSchedule(group, items) : null);
+  const planned = (group: GroupView) => scheduleOf(group)?.planned ?? group.planned;
   const run = async (body: Record<string, unknown>, done: (answer: Record<string, number>) => string) => {
-    setBusy(true); setMessage(null);
-    try { const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify(body) }); setMessage({ text: done(answer) }); await actions.onChanged(); }
-    catch (cause) { setMessage({ text: (cause as Error).message, error: true }); } finally { setBusy(false); }
+    setBusy(true);
+    try { const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify(body) }); notice(done(answer)); await actions.onChanged(); }
+    catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
   const cancelGroup = async (group: GroupView) => {
-    if (!(await confirm({ title: "Avbryta gruppen?", message: `De ${group.planned} schemalagda inläggen i ${group.name} publiceras inte. Inläggen finns kvar som utkast i gruppen.`, confirmLabel: "Avbryt gruppen", cancelLabel: "Behåll", tone: "danger" }))) return;
+    const count = planned(group);
+    if (!(await confirm({ title: "Avbryta gruppen?", message: `${count === 1 ? "Det schemalagda inlägget" : `De ${count} schemalagda inläggen`} i ${group.name} publiceras inte. Inläggen finns kvar som utkast i gruppen.`, confirmLabel: "Avbryt gruppen", cancelLabel: "Behåll", tone: "danger" }))) return;
     await run({ action: "group-cancel", groupId: group.id }, (answer) => `${answer.cancelled ?? 0} ${answer.cancelled === 1 ? "publicering avbröts" : "publiceringar avbröts"}.`);
   };
   const buttons = (group: GroupView) => <div className="relative z-10 flex flex-wrap gap-1.5">
     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(group)} data-testid={`group-settings-${group.id}`}><Settings2 />Inställningar</Button>
-    <Button type="button" variant="outline" size="sm" disabled={busy || !group.count} onClick={() => actions.onSchedule(group)} data-testid={`group-schedule-${group.id}`}><CalendarClock />{group.planned ? "Flytta" : "Schemalägg"}</Button>
-    {group.planned ? <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => void cancelGroup(group)} data-testid={`group-cancel-${group.id}`}><CalendarX />Avbryt gruppen</Button> : null}
+    <Button type="button" variant="outline" size="sm" disabled={busy || !group.count} onClick={() => actions.onSchedule(group)} data-testid={`group-schedule-${group.id}`}><CalendarClock />{planned(group) ? "Flytta" : "Schemalägg"}</Button>
+    {planned(group) ? <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => void cancelGroup(group)} data-testid={`group-cancel-${group.id}`}><CalendarX />Avbryt gruppen</Button> : null}
   </div>;
   const state = (group: GroupView) => { const label = GROUP_STATE_LABEL[group.state]; return <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(label.tone))} data-testid={`group-state-${group.id}`}>{label.label}</span>; };
-  const count = (group: GroupView) => `${group.count} ${group.count === 1 ? "inlägg" : "inlägg"}`;
-  const next = (group: GroupView) => (group.next ? `Nästa ${formatSwedish(group.next, WHEN)}` : "Inget schemalagt");
-  return <section aria-label="Grupper" className="space-y-2" data-testid="post-groups">
+  const count = (group: GroupView) => `${group.count} inlägg`;
+  const next = (group: GroupView) => {
+    const schedule = scheduleOf(group);
+    if (schedule) return groupNextText(schedule, now);
+    return group.next ? `Nästa: ${whenText(group.next, now)}` : groupNextText({ next: null, planned: group.planned, waiting: 0 }, now);
+  };
+  return <section aria-label="Grupper" className="space-y-1.5" data-testid="post-groups">
     {confirmElement}
-    {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid="post-groups-message">{message.text}</p> : null}
+    <h3 className="text-xs font-semibold text-muted-foreground">Grupper</h3>
     {view === "cards" ? <ListCardGrid testId="post-groups-cards">{groups.map((group) => <ListCard key={group.id} testId={`group-card-${group.id}`}
       icon={<AreaIcon area="tools" icon={Layers} />} title={group.name} subtitle={count(group)} badges={<>{state(group)}<ChannelMarks channels={group.channels} /></>}
-      facts={[{ icon: Repeat, label: "Rytm", value: rhythmText(group) }, { icon: Clock, label: "Nästa", value: next(group) }, { icon: Megaphone, label: "Kanaler", value: channelText(group.channels) || "Inga kanaler" }]}
+      facts={[{ icon: Repeat, label: "Rytm", value: rhythmText(group) }, { icon: Clock, label: "Schemat", value: <span data-testid={`group-next-${group.id}`}>{next(group)}</span> }, { icon: Megaphone, label: "Kanaler", value: channelText(group.channels) || "Inga kanaler" }]}
       footer={buttons(group)} />)}</ListCardGrid>
       : <ul className="divide-y rounded-lg border" data-testid="post-groups-rows">{groups.map((group) => <li key={group.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3" data-testid={`group-row-${group.id}`}>
         <AreaIcon area="tools" icon={Layers} className="shrink-0" />
         <div className="min-w-0 flex-1 basis-56">
           <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="truncate text-sm font-semibold">{group.name}</span>{state(group)}<ChannelMarks channels={group.channels} /></div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{count(group)} · {rhythmText(group)} · {next(group)}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{count(group)} · Rytm: {rhythmText(group)} · <span data-testid={`group-next-${group.id}`}>{next(group)}</span></p>
         </div>
         {buttons(group)}
       </li>)}</ul>}
@@ -93,6 +105,7 @@ export function GroupsOverview({ groups, view, connection, linkedin, metaBlock, 
       onSaved={async (text) => { setEditing(null); notice(text); await actions.onChanged(); }} />
   </section>;
 }
+
 
 /**
  * Inställningar för gruppen: the name, the rhythm and the shared settings. A post that still has the group's old value follows the

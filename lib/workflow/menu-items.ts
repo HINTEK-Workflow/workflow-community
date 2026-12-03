@@ -71,6 +71,8 @@ export const MENU_ITEM_GROUPS = [
     { key: "news", label: "Nyheter" },
     // Dokument (0.87.0): the customers' and places' documents in one list; added on the customer's page, found here.
     { key: "documents", label: "Dokument" },
+    // Ärenden (2026-12-03, Cloud only): fel och förslag the person sent, with status and answers, and Nytt ärende.
+    { key: "issues", label: "Ärenden" },
   ] },
   { title: "Assistent", items: [
     { key: "ai", label: "Workflow AI" },
@@ -222,6 +224,8 @@ export type MenuAccess = {
   /** This installation has Workflow AI and the Import page (both in ee/). */
   ai?: boolean;
   importPage?: boolean;
+  /** This installation has the page Ärenden (ee/, ISSUES_VIEW in @ee/present). */
+  issues?: boolean;
   demo?: boolean;
   /** Företagets moduler (0.39.0): the modules that are on in the company; left out is everything on (the demo). */
   modules?: readonly string[] | null;
@@ -291,6 +295,9 @@ export function menuItemAllowed(key: MenuHideable, access: MenuAccess | null | u
     // Dokument på maskinen (0.98.0): also for whoever reads Underhåll, who sees the machines' documents there; each kind while its module is on.
     case "documents": return (cloud || Boolean(access.demo && !access.localStorageMode))
       && ((can("customers", "read") && moduleInList(access.modules, "customers")) || (can("maintenance", "read") && moduleInList(access.modules, "upkeep")));
+    // Ärenden (2026-12-03): every signed-in member where the installation has the page (ee/); the server keeps the issues, so not
+    // in the demo. A company that keeps its data in its own file still has a person on the server, who may send and follow issues.
+    case "issues": return Boolean(access.issues) && !access.demo;
     // The company's admin, as /api/administration and /api/operator-accounts; operator accounts need Cloud (the demo has invented ones).
     case "administration": return access.memberRole === "OWNER" || access.memberRole === "ADMIN";
     case "operator_accounts": return (access.memberRole === "OWNER" || access.memberRole === "ADMIN") && !access.localStorageMode;

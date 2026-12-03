@@ -33,6 +33,9 @@ export const NOTICE_KINDS = [
   { key: "NEWSLETTER_DRAFT", label: "Veckobrev att godkänna", description: "Bara för systemadministratören: ett veckobrev väntar på godkännande." },
   // Serveruppdateringar (2026-10-25): a new kind, off until chosen; the bell shows it to the superadmin anyway.
   { key: "SERVER_UPDATES", label: "Serveruppdateringar", description: "Bara för systemadministratören: säkerhetsuppdateringar eller omstart som väntat mer än tre dagar, eller avstängda automatiska uppdateringar." },
+  // Ärenden (2026-12-03, Cloud only): the short mail about the person's own issues. On from the start (DEFAULT_ON_KINDS), the
+  // person may turn it off; the bell always shows the change. The mail is sent by the issues' own job (ee/reports/issue-sync.ts).
+  { key: "ISSUE_UPDATES", label: "Mina ärenden", description: "Ett kort mejl när ett ärende du skickat får ny status eller ett svar, även när E-post ovan är av. På från början. Klockan visar det alltid." },
   // Felrapporter (2026-11-13): a new kind, off until chosen; the bell shows it to the superadmin anyway.
   { key: "ISSUE_REPORTS", label: "Felrapporter och förslag", description: "Bara för systemadministratören: när någon skickar Rapportera fel eller förslag." },
 ] as const;
@@ -44,7 +47,30 @@ export type NoticeChannel = (typeof NOTICE_CHANNELS)[number];
 
 /** The kinds a person may choose: the product kinds only for the installation's superadmin. */
 const PRODUCT_KINDS = new Set<string>(["NEWSLETTER_DRAFT", "SERVER_UPDATES", "ISSUE_REPORTS"]);
-export const availableNoticeKinds = (options: { superadmin: boolean }) => NOTICE_KINDS.filter((kind) => !PRODUCT_KINDS.has(kind.key) || options.superadmin);
+/** The kinds only an installation with the page Ärenden has (the commercial part; Community has neither page nor mail). */
+const ISSUE_KINDS = new Set<string>(["ISSUE_UPDATES"]);
+export const availableNoticeKinds = (options: { superadmin: boolean; /** The installation has Ärenden (ISSUES_VIEW in @ee/present). */ issues?: boolean }) =>
+  NOTICE_KINDS.filter((kind) => (!PRODUCT_KINDS.has(kind.key) || options.superadmin) && (!ISSUE_KINDS.has(kind.key) || Boolean(options.issues)));
+
+/**
+ * Kinds that are on until the person turns them off (Mina ärenden, 2026-12-03: "på från början, går att stänga av"). The
+ * stored list keeps every other kind as chosen; a default-on kind is stored only when it is turned off, as its off mark, so a
+ * person who saved their choices before the kind existed has it on too.
+ */
+export const DEFAULT_ON_KINDS: readonly NoticeKind[] = ["ISSUE_UPDATES"];
+export const kindOffMark = (kind: NoticeKind) => `${kind}:av`;
+/** The chosen kinds as the settings show them: the stored ones, and each default-on kind that is not turned off. */
+export function chosenNoticeKinds(stored: unknown, allowed: readonly NoticeKind[] = NOTICE_KIND_KEYS): NoticeKind[] {
+  const raw: unknown[] = Array.isArray(stored) ? stored : [];
+  return normalizeNoticeKinds([...raw, ...DEFAULT_ON_KINDS.filter((kind) => !raw.includes(kindOffMark(kind)))], allowed);
+}
+/** What is stored for the chosen kinds: the ordinary kinds chosen, and the off mark of each offered default-on kind not chosen. */
+export function storedNoticeKinds(chosen: readonly NoticeKind[], offered: readonly NoticeKind[]): string[] {
+  const plain = normalizeNoticeKinds(chosen, chosen).filter((kind) => !DEFAULT_ON_KINDS.includes(kind));
+  return [...plain, ...DEFAULT_ON_KINDS.filter((kind) => offered.includes(kind) && !chosen.includes(kind)).map(kindOffMark)];
+}
+/** Whether the person wants the mail about their own issues: yes, unless they turned Mina ärenden off (no row at all is yes). */
+export const issueMailWanted = (stored: readonly string[] | null | undefined) => !(stored ?? []).includes(kindOffMark("ISSUE_UPDATES"));
 
 /** What a person saves: nothing is on until they say so (an empty list means no kind). */
 export const noticePreferenceInput = z.object({
@@ -72,6 +98,7 @@ export function noticeKindsOf(item: Pick<TaskNotification, "kind" | "urgent" | "
   if (item.kind === "NEWSLETTER_DRAFT") return ["NEWSLETTER_DRAFT"];
   if (item.kind === "SERVER_UPDATES") return ["SERVER_UPDATES"];
   if (item.kind === "ISSUE_REPORT") return ["ISSUE_REPORTS"];
+  if (item.kind === "ISSUE_UPDATE") return ["ISSUE_UPDATES"];
   if (item.kind === "FOLLOW_UP") return ["FOLLOW_UP"];
   if (item.kind === "ASSIGNED") return ["ASSIGNED"];
   if (item.kind === "MACHINE_ALARM") return ["MACHINE_ALARM"];
@@ -135,6 +162,7 @@ export function noticeStateText(item: Pick<TaskNotification, "kind" | "urgent" |
   if (item.kind === "NEWSLETTER_DRAFT") return "Väntar på godkännande";
   if (item.kind === "SERVER_UPDATES") return `Sedan ${item.dueDate}`;
   if (item.kind === "ISSUE_REPORT") return `Skickad ${item.dueDate}`;
+  if (item.kind === "ISSUE_UPDATE") return `Ändrat ${item.dueDate}`;
   if (item.kind === "ASSIGNED") return `Tilldelad dig${item.assignedBy ? ` av ${item.assignedBy}` : ""}${item.dueDate ? `, klart senast ${item.dueDate}` : ""}`;
   if (item.kind === "MACHINE_ALARM") return item.machineAlarm?.taskId === null ? "Förslag väntar på godkännande" : "Automatisk arbetsorder, ingen ansvarig";
   if (item.kind === "OBSTACLE") return `Hinder rapporterat${item.assignedBy ? ` av ${item.assignedBy}` : ""}`;

@@ -212,7 +212,8 @@ export const WORK_ORDER_OPTION_LIMIT = 50;
 export const WORK_ORDER_LINK_LIST_LIMIT = 100;
 
 /** A work order offered in a choice, as the server, Local and the demo send it. */
-export type WorkOrderOption = WorkOrderLinkTarget & { title: string; projectName?: string; customerName?: string; /** ISO time the order was created, to tell apart orders with the same name. */ createdAt?: string };
+export type WorkOrderOption = WorkOrderLinkTarget & { title: string; projectName?: string; customerName?: string; /** ISO time the order was created, to tell apart orders with the same name. */ createdAt?: string;
+  /** Maskinen (ärende #15): the machine in Underhåll the order is done at, as a protocol's Maskinen field starts from it. */ machine?: string };
 /** A task in the order's Uppgifter. */
 // `durationSec`: the time on the order reported from the task; `occurrence`: a round occurrence's day (2026-10-27).
 export type LinkedTaskRow = { id: string; kind: string; title: string; status: string; progress: number; dueDate: string; assignedToName: string; durationSec?: number; occurrence?: string;

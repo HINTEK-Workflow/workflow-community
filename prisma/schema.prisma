@@ -6646,3 +6646,58 @@ model IssueReportImage {
   @@index([uploadedById, createdAt])
   @@index([createdAt])
 }
+
+/// Mina ärenden (2026-12-03, Cloud): Workflow's own copy of an issue a signed-in person sent through Rapportera fel eller förslag,
+/// so the person (and the company's admins) can follow it. The issue itself lives in the private GitHub repository; the job
+/// reports:sync (ee/reports/issue-sync.ts, every 15 minutes) brings its state, its labels as a plain status and the product
+/// owner's comments here. `title` is the person's own title after the masking (never GitHub's), `kind` fel | forbattring |
+/// rapport, `status` received | sorted | in_progress | released | solved | closed (ee/reports/my-issues.ts), `solvedVersion` the
+/// version a comment or a label names. `noticeSeq`/`noticeAt`/`noticeText`: the latest change the person is told about (the
+/// bell's id carries the number, so each change is read once). organizationId is the company the person sent it from (null:
+/// signed in without an active company). The rows go with the company (lib/auth/erasure.ts) and with the person's erasure.
+model IssueReport {
+  id              String               @id @default(cuid())
+  repo            String
+  issueNumber     Int
+  organizationId  String?
+  reportedById    String
+  title           String
+  kind            String
+  status          String               @default("received")
+  solvedVersion   String?
+  closeReason     String?
+  githubUpdatedAt DateTime?
+  lastSyncedAt    DateTime?
+  closedAt        DateTime?
+  noticeSeq       Int                  @default(0)
+  noticeAt        DateTime?
+  noticeText      String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  comments        IssueReportComment[]
+
+  @@unique([repo, issueNumber])
+  @@index([organizationId, createdAt])
+  @@index([reportedById, createdAt])
+  @@index([repo, closedAt])
+}
+
+/// A comment on an issue in Mina ärenden: the product owner's answer as plain text (`author` team; the sorting's internal notes,
+/// the automatic information and contact details are never kept), or the person's own addition through Lägg till information
+/// (`author` reporter, the masked text as it was sent; `images` how many pictures came with it). `githubId` is GitHub's id of the
+/// comment, so the job keeps each once.
+model IssueReportComment {
+  id        String      @id @default(cuid())
+  reportId  String
+  githubId  String
+  author    String
+  body      String
+  images    Int         @default(0)
+  postedAt  DateTime
+  editedAt  DateTime?
+  createdAt DateTime    @default(now())
+  report    IssueReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, githubId])
+  @@index([reportId, postedAt])
+}

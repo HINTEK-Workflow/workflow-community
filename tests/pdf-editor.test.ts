@@ -108,7 +108,7 @@ test("a common text is edited once and every document follows", async () => {
 });
 
 test("the generators hold no fixed label of their own: a text printed as a label, heading or column comes from the catalogue", () => {
-  const files = ["lib/quotes/quote-report.ts", "lib/invoice-basis/basis-report.ts", "lib/payroll/basis-report.ts", "lib/staff-register/report.ts", "lib/self-inspection/deviation-export.ts", "lib/self-inspection/report.ts", "lib/workflow/task-report.ts", "lib/workflow/form-report.ts", "lib/workflow/risk-step-report.ts"];
+  const files = ["lib/quotes/quote-report.ts", "lib/invoice-basis/basis-report.ts", "lib/payroll/basis-report.ts", "lib/staff-register/report.ts", "lib/self-inspection/deviation-export.ts", "lib/self-inspection/report.ts", "lib/workflow/task-report.ts", "lib/workflow/form-report.ts", "lib/workflow/risk-step-report.ts", "lib/workflow/round-paper-pdf.ts"];
   for (const file of files) {
     const source = readFileSync(file, "utf8").split("\n").filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line));
     for (const [index, line] of source.entries()) {
@@ -122,7 +122,7 @@ test("the generators hold no fixed label of their own: a text printed as a label
 });
 
 test("the ids a generator asks for exist in the catalogue, also on the paths no example takes", () => {
-  const sources: [string, PdfDocumentType, string][] = [["lib/quotes/quote-report.ts", "quote", "t"], ["lib/invoice-basis/basis-report.ts", "invoice_basis", "t"], ["lib/payroll/basis-report.ts", "payroll", "t"], ["lib/staff-register/report.ts", "staff_register", "t"], ["lib/self-inspection/deviation-export.ts", "deviation", "t"], ["lib/self-inspection/report.ts", "self_inspection", "t"], ["lib/workflow/form-report.ts", "protocol", "t"], ["lib/workflow/task-report.ts", "work_order", "w"], ["lib/workflow/task-report.ts", "project_report", "p"], ["lib/workflow/task-report.ts", "risk_assessment", "r"], ["lib/workflow/risk-step-report.ts", "risk_assessment", "t"], ["lib/workflow/report-kit.ts", "common", "common"]];
+  const sources: [string, PdfDocumentType, string][] = [["lib/quotes/quote-report.ts", "quote", "t"], ["lib/invoice-basis/basis-report.ts", "invoice_basis", "t"], ["lib/payroll/basis-report.ts", "payroll", "t"], ["lib/staff-register/report.ts", "staff_register", "t"], ["lib/self-inspection/deviation-export.ts", "deviation", "t"], ["lib/self-inspection/report.ts", "self_inspection", "t"], ["lib/workflow/form-report.ts", "protocol", "t"], ["lib/workflow/task-report.ts", "work_order", "w"], ["lib/workflow/task-report.ts", "project_report", "p"], ["lib/workflow/task-report.ts", "risk_assessment", "r"], ["lib/workflow/risk-step-report.ts", "risk_assessment", "t"], ["lib/workflow/round-paper-pdf.ts", "round_paper", "t"], ["lib/workflow/report-kit.ts", "common", "common"]];
   for (const [file, type, name] of sources) {
     const known = new Set(pdfDocumentDef(type)!.blocks.map((block) => block.id));
     const source = readFileSync(file, "utf8");

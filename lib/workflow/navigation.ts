@@ -76,6 +76,8 @@ export const VIEW_LABEL = {
   news: "Nyheter",
   // Dokument (0.87.0): every document of the company's customers and places, a page under Mer.
   documents: "Dokument",
+  // Ärenden (2026-12-03, Cloud only): the person's own issues – fel och förslag till produkten – and Nytt ärende, under Mer.
+  issues: "Ärenden",
   credits: "Abonnemang",
   help: "Hjälp",
   settings: "Inställningar",
@@ -123,7 +125,7 @@ export type ViewKey = keyof typeof VIEW_LABEL;
  * The pages gathered under Verktyg (2026-10-09; Kunder left it for a button of its own, B2 2026-10-21, and Skapa
  * formulär moved here from Uppgifter 2026-10-23), in the order the menu and the hub show them.
  */
-export const SUPPORT_VIEWS = ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents"] as const;
+export const SUPPORT_VIEWS = ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents", "issues"] as const;
 export type SupportView = (typeof SUPPORT_VIEWS)[number];
 /** One line per support page for the hub page and the settings. */
 export const SUPPORT_DESCRIPTION: Record<SupportView, string> = {
@@ -137,6 +139,7 @@ export const SUPPORT_DESCRIPTION: Record<SupportView, string> = {
   agents: "Uppdrag som Workflow AI gör åt dig på schema, och de inbyggda agenterna.",
   news: "Företagets egna nyheter till alla medlemmar.",
   documents: "Kundernas och anläggningarnas dokument på ett ställe.",
+  issues: "Fel och förslag du har skickat, med status och svar.",
 };
 
 
@@ -168,7 +171,7 @@ export type TrailLabels = {
 };
 export type TrailInput = {
   view: string;
-  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post", string | null | undefined>>;
+  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post" | "issue", string | null | undefined>>;
   labels?: TrailLabels;
 };
 
@@ -305,6 +308,10 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
     // Dokument (0.87.0): Mer › Dokument.
     case "documents":
       return [root, tools, here(VIEW_LABEL.documents)];
+    // Ärenden (2026-12-03): Mer › Ärenden, and one issue (`&issue=`, Nytt ärende `&new=1`) under it.
+    case "issues":
+      if (params.issue || params.new) return [root, tools, crumb("issues"), here(params.issue ? `Ärende #${params.issue.replace(/\D/g, "").slice(0, 9)}` : "Nytt ärende")];
+      return [root, tools, here(VIEW_LABEL.issues)];
     // Kalkylator (2026-10-12): the list, and a calculator under it (a screen of its own on a phone at level 1).
     case "calculators":
       return params.tool ? [root, tools, crumb("calculators"), here(named(labels.calculator, VIEW_LABEL.calculators))] : [root, tools, here(VIEW_LABEL.calculators)];
@@ -393,7 +400,7 @@ export function viewGroupLabel(view: string): string | null {
     case "time": return "Tid";
     case "customers": case "place": return "Kunder";
     case "tools": case "report_archive": case "self_inspection": case "instruments": case "import": case "forms": case "calculators":
-    case "web_posts": case "company_posts": case "company_website": case "company_videos": case "agents": case "news": case "documents": return VIEW_LABEL.tools;
+    case "web_posts": case "company_posts": case "company_website": case "company_videos": case "agents": case "news": case "documents": case "issues": return VIEW_LABEL.tools;
     case "facilities": case "administration": case "operator_accounts": return "Inställningar";
     default: {
       const place = settingsPlace(view);

@@ -16,3 +16,5 @@ export const LEGAL_INFO_PAGES: readonly { key: string; label: string }[] = [];
 
 /** Rapportera fel eller förslag is Workflow's own (ee/): no form, so no link to one. */
 export const REPORT_PATH: string | null = null;
+/** Ärenden is Workflow's own (ee/): no page, so no menu row, link or notice choice for it. */
+export const ISSUES_VIEW: string | null = null;

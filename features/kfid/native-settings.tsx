@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { COMPANY_VIEWS } from "@/lib/workflow/settings-tabs";
 import { rememberShowMorePages } from "@/lib/workflow/show-more";
 import { Bell, Building2, CalendarDays, Download, HelpCircle, Home, LayoutGrid, Lightbulb, Menu, MessageSquareWarning, Palette, Plug, Rocket, ShieldCheck, Smartphone, Sparkles, Trash2, UserRound } from "lucide-react";
-import { REPORT_PATH } from "@ee/present";
+import { ISSUES_VIEW, REPORT_PATH } from "@ee/present";
 import { NativeMenuPage, ShowMoreMarker, useNativeScreen, useNativeTopBar, type NativeMenuGroup } from "@/components/native";
 import { useDetailLevel } from "@/features/workflow/use-detail-level";
 import { MY_SETTINGS_GROUPS, nativeSettingsHidden, parseSettingsSection, SETTINGS_SECTION_TITLE, type SettingsSection, type TypeKey } from "@/lib/workflow/native-mode";
@@ -66,7 +66,9 @@ export function NativeSettingsMenu({ values, has, setupHref, companyHref }: {
   groups.push({
     rows: [...(companyHref ? [{ key: "company", type: "neutral" as const, icon: Building2, title: "Företagets inställningar", subtitle: "Företaget, användare, priser och funktioner", href: companyHref, onClick: () => rememberShowMorePages(COMPANY_VIEWS), testId: "native-settings-company" }] : []),
       { key: "help", type: "neutral", icon: HelpCircle, title: "Hjälp", subtitle: "Nyheter och hur Workflow hänger ihop", href: "/?view=help", testId: "native-settings-help" },
-      // Rapportera fel eller förslag (2026-11-13): the profile menu's row, here at level 1 where there is no profile menu.
-      ...(REPORT_PATH ? [{ key: "report", type: "neutral" as const, icon: MessageSquareWarning, title: "Rapportera fel eller förslag", subtitle: "Berätta vad som inte fungerar", href: REPORT_PATH, testId: "native-settings-report" }] : [])] });
+      // Rapportera fel eller förslag (2026-11-13): the profile menu's row, here at level 1 where there is no profile menu. Since
+      // Ärenden (2026-12-03) it opens Nytt ärende inside Workflow, where the installation has the page.
+      ...(REPORT_PATH || ISSUES_VIEW ? [{ key: "report", type: "neutral" as const, icon: MessageSquareWarning, title: "Rapportera fel eller förslag", subtitle: "Berätta vad som inte fungerar",
+        href: ISSUES_VIEW ? `${ISSUES_VIEW}&new=1&sida=${encodeURIComponent("/?view=settings")}` : REPORT_PATH!, testId: "native-settings-report" }] : [])] });
   return <><ShowMoreMarker when={more} /><NativeMenuPage testId="native-settings" tiles={tiles} groups={groups} /></>;
 }

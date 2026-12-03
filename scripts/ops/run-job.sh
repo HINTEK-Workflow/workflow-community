@@ -20,7 +20,7 @@ readonly MODE="${2:-}"
 
 # Only the known jobs – never an arbitrary command.
 case "$JOB" in
-  billing:email|billing:delinquency|billing:card-retries|rounds:reminders|history:retention|integrity:check|credits:check|ai:digest|keys:alerts|secrets:sync|mailings:send|notices:send|companies:closure|register:sync|maintenance:plans|schedule:publish|agents:run|machine:rules|machine:alarms) ;;
+  billing:email|billing:delinquency|billing:card-retries|rounds:reminders|history:retention|integrity:check|credits:check|ai:digest|keys:alerts|secrets:sync|mailings:send|notices:send|companies:closure|register:sync|maintenance:plans|schedule:publish|agents:run|reports:sync|machine:rules|machine:alarms) ;;
   *) printf 'ERROR: unknown job %s\n' "$JOB" >&2; exit 2 ;;
 esac
 # A dry run only for the jobs that have one; nothing else may follow the job's name.

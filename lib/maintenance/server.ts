@@ -141,7 +141,9 @@ export async function createPart(caller: MaintenanceCaller, raw: unknown) {
 
 /**
  * Skapa från mall (K5.1, 2026-11-28): a machine from one of the generic plant templates (./plant-templates.ts), with its suggested parts
- * under it in one transaction, and the suggested round points in its notes when none were written. The same rights and limits as Ny maskin.
+ * under it in one transaction, and the suggested round points in its notes when none were written. The same rights and limits as Ny maskin,
+ * and the same fields (ärende #13, 2026-12-03: the map pin, the run hours and the change history were Ny maskin's only; a single object
+ * from the catalogue has no parts and is an ordinary machine with its Typ).
  */
 export async function createPartFromTemplate(caller: MaintenanceCaller, templateKey: string, raw: unknown) {
   requireMaintenance(caller, "edit");
@@ -153,9 +155,12 @@ export async function createPartFromTemplate(caller: MaintenanceCaller, template
     await checkPlacement(tx, caller, null, input);
     const count = await tx.machinePart.count({ where: { organizationId: caller.organizationId } });
     if (count + 1 + template.parts.length > PART_LIMIT) throw new ApiError(422, `Högst ${PART_LIMIT} delar per företag.`);
+    const position = nextPosition({ latitude: null, longitude: null }, input, true);
+    const hours = input.runHours ?? null;
     const row = await tx.machinePart.create({
-      data: { organizationId: caller.organizationId, parentId: null, placeId: input.placeId ?? null, customerId: input.customerId, name: input.name, partType: input.partType || template.name, marking: input.marking,
-        status: input.status, notes: input.notes || plantTemplateNotes(template), isActive: partIsActive(input.status), createdById: caller.userId, updatedById: caller.userId },
+      data: { organizationId: caller.organizationId, parentId: null, ...position, placeId: input.placeId ?? null, customerId: input.customerId, name: input.name, partType: input.partType || template.name, marking: input.marking,
+        status: input.status, notes: input.notes || plantTemplateNotes(template), runHours: hours, runHoursAt: hours === null ? null : new Date(), runHoursOrigin: hours === null ? null : "person",
+        isActive: partIsActive(input.status), createdById: caller.userId, updatedById: caller.userId },
       select: { id: true, version: true },
     });
     for (const [position, name] of template.parts.entries()) {
@@ -163,6 +168,7 @@ export async function createPartFromTemplate(caller: MaintenanceCaller, template
         position, isActive: true, createdById: caller.userId, updatedById: caller.userId } });
     }
     await audit(tx, caller, "maintenance_tree_created", `Underhåll: ny maskin ${input.name} från mallen ${template.name}.`);
+    await recordChange(tx, { organizationId: caller.organizationId, entityType: "MACHINE", entityId: row.id, actorId: caller.userId, action: "CREATED" });
     return row;
   });
 }

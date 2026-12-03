@@ -6,7 +6,7 @@ import { SCHEDULE_KINDS } from "@/lib/schedule/labels";
 import { QUEUE_MAX } from "@/lib/schedule/rhythm";
 import { GROUP_POSTS_MAX } from "@/lib/schedule/groups";
 import { HASHTAG_STORE_MAX, LINK_MAX } from "@/lib/meta/text";
-import { approveScheduled, cancelItem, listScheduled, publishItemNow, removeItem, rescheduleItem, schedulePost, scheduleVideo, scheduleWebsite } from "@/lib/schedule/server";
+import { approveScheduled, cancelItem, listScheduled, publishItemNow, removeItem, rescheduleItem, scheduleCheck, schedulePost, scheduleVideo, scheduleWebsite } from "@/lib/schedule/server";
 import { actorOf, metaAdmin, noStore, type MetaContext } from "./meta";
 
 /**
@@ -35,8 +35,10 @@ export async function GET(request: Request) {
     const { getRhythm } = await import("@/lib/schedule/rhythm-server");
     // Grupper (2026-12-01): the company's groups with Inlägg's whole list (not with one page's or one film's).
     const { listGroups } = await import("@/lib/schedule/groups-server");
-    const [items, rhythm, groups] = await Promise.all([listScheduled(ctx.organizationId, { kind, targetId: target }), getRhythm(ctx.organizationId), kind || target ? Promise.resolve(undefined) : listGroups(ctx.organizationId)]);
-    return NextResponse.json({ items, rhythm, ...(groups ? { groups } : {}) }, { headers: noStore });
+    // Schemalagt i korthet (ärende #14): when the schedule was last checked, for the summary at the top of Inlägg's list.
+    const [items, rhythm, groups, check] = await Promise.all([listScheduled(ctx.organizationId, { kind, targetId: target }), getRhythm(ctx.organizationId),
+      kind || target ? Promise.resolve(undefined) : listGroups(ctx.organizationId), kind || target ? Promise.resolve(undefined) : scheduleCheck()]);
+    return NextResponse.json({ items, rhythm, ...(groups ? { groups } : {}), ...(check ? { check } : {}) }, { headers: noStore });
   } catch (error) {
     return failure(error);
   }

@@ -184,11 +184,13 @@ test("the chat's word filter lets normal VA, district heating and street questio
 
 // ---------- 4. the plant templates ----------
 
-test("the plant templates: the eight plants, each with parts and round points, in our own words and without numbers", () => {
-  assert.deepEqual(PLANT_TEMPLATES.map((template) => template.name), ["Pumpstation", "Reningsverk", "Reservoar", "Nätstation", "Kopplingsstation", "Fjärrvärmecentral", "Undercentral", "Kraftstation"]);
+// Ärende #13 (2026-12-03): the eight first plants are still there, among many more; the catalogue's own test is tests/plant-templates.test.ts.
+test("the plant templates: the first eight plants kept, each with parts or as a single object, round points in our own words and without numbers", () => {
+  const names = PLANT_TEMPLATES.map((template) => template.name);
+  for (const name of ["Pumpstation", "Reningsverk", "Reservoar", "Nätstation", "Kopplingsstation", "Fjärrvärmecentral", "Undercentral", "Kraftstation"]) assert.ok(names.includes(name), name);
   assert.equal(new Set(PLANT_TEMPLATE_KEYS).size, PLANT_TEMPLATES.length);
   for (const template of PLANT_TEMPLATES) {
-    assert.ok(template.parts.length >= 3 && template.roundPoints.length >= 3, template.name);
+    assert.ok((template.parts.length === 0 || template.parts.length >= 3) && template.roundPoints.length >= 3, template.name);
     assert.equal(new Set(template.parts).size, template.parts.length, `${template.name}: each part once`);
     const all = [template.name, template.description, ...template.parts, ...template.roundPoints, plantTemplateNotes(template)].join(" ");
     // No limit values or intervals: no digits at all, no units, no "minst/högst/max/min" with a value.

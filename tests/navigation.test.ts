@@ -197,7 +197,7 @@ test("menu: Planering first, the work, customers and business, Verktyg with its 
   assert.deepEqual(MENU_ITEM_GROUPS.map((group) => group.title), ["Arbete", "Kunder", "Ekonomi", "Uppföljning", "Verktyg", "Assistent", "Företaget"]);
   // Tavlor (2026-11-18, fråga 2): a row of its own, with Tabeller and Skärmar as tabs of its page.
   assert.deepEqual(MENU_ITEM_GROUPS[3].items.map((item) => item.key), ["boards"]);
-  assert.deepEqual(MENU_ITEM_GROUPS[4].items.map((item) => item.key), ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents"]);
+  assert.deepEqual(MENU_ITEM_GROUPS[4].items.map((item) => item.key), ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents", "issues"]);
   assert.ok(!(MENU_ITEM_GROUPS[0].items as readonly { key: string }[]).some((item) => item.key === "forms"), "Skapa formulär is not under Arbetsordrar");
   // B4: Planering says what it is on the page Projekt; no menu button has a line under it since Kalender left the menu.
   assert.deepEqual(MENU_SUBTITLE, {});
@@ -460,4 +460,22 @@ test("an opened offer names its breadcrumb by its title, as its heading (resor p
   // The journey found Översikt › Offerter › Offert under the heading of the offer: the editor gave the trail no name.
   assert.deepEqual(breadcrumbTrail({ view: "quote", params: { quoteId: "q1" }, labels: { quote: "Byte av elcentral" } }).at(-1), { label: "Byte av elcentral", href: null });
   assert.match(readFileSync("features/quotes/quote-editor.tsx", "utf8"), /usePageTrail\(\{ quote: quote\?\.title/);
+});
+
+// Ärenden (2026-12-03, Cloud only): a row under Mer where the installation has the page, never in the demo; one issue and
+// Nytt ärende lie under it in the trail.
+test("Ärenden: under Mer only where the installation has the page, for every member, never in the demo; its trail", () => {
+  const member: MenuAccess = { memberRole: "MEMBER", workflowPermissions: noWorkflowPermissionProfile() };
+  assert.equal(menuItemAllowed("issues", member), false, "without the page (Community) no row");
+  assert.equal(menuItemAllowed("issues", { ...member, issues: true }), true, "every member sends and follows their own");
+  assert.equal(menuItemAllowed("issues", { ...member, issues: true, localStorageMode: true }), true, "the person is on the server also in a .hwf company");
+  assert.equal(menuItemAllowed("issues", { ...member, issues: true, demo: true }), false, "the demo has the public form");
+  assert.equal(menuKeyOfView("issues"), "issues");
+  assert.deepEqual(labels(breadcrumbTrail({ view: "issues" })), ["Översikt", TOOLS_LABEL, "Ärenden"]);
+  assert.deepEqual(labels(breadcrumbTrail({ view: "issues", params: { issue: "42" } })), ["Översikt", TOOLS_LABEL, "Ärenden", "Ärende #42"]);
+  assert.deepEqual(labels(breadcrumbTrail({ view: "issues", params: { new: "1" } })), ["Översikt", TOOLS_LABEL, "Ärenden", "Nytt ärende"]);
+  assert.equal(viewGroupLabel("issues"), TOOLS_LABEL);
+  const groups = resolveMenu({ ...member, issues: true }, { hidden: [], shortcuts: [] });
+  const tools = groups.flat().find((entry) => entry.type === "group");
+  assert.ok(tools?.type === "group" && tools.children.at(-1) === "issues", "last under Mer");
 });
