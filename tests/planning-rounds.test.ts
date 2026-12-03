@@ -61,7 +61,7 @@ test("the demo has invented rounds that Planning shows, and Cloud reads them by 
   const planning = server.slice(server.indexOf("export async function loadPlanningRounds"));
   assert.match(planning, /loadReadableSchedules\(ctx\)/);
   assert.match(planning, /"organizationId" = \$\{ctx\.organizationId\}/);
-  assert.match(server, /where: \{ organizationId: ctx\.organizationId, deletedAt: null \}/);
+  assert.match(server, /where: \{ organizationId: ctx\.organizationId, deletedAt: null[,} ]/);
   // Rounds are never written as planned activities.
   assert.doesNotMatch(readFileSync("lib/workflow/planning-rounds.ts", "utf8"), /plannedActivity|prisma/);
 });

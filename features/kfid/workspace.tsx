@@ -66,7 +66,7 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, RoundPaper, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
 // The form builder is only for the superadmin; its code (and drag and drop) loads only when the view opens.
@@ -147,6 +147,11 @@ function PlaceLabelsFromAddress() {
   if (roundId) return <PlaceLabels key={roundId} roundId={roundId} />;
   return <PlaceLabelsMoved customerId={customerId} placeIds={placeIds} />;
 }
+/** Rondens egen QR-kod (2026-12-03): what `/r/<id>` opens once signed in (`&roundId=`). */
+function RoundScanFromAddress() {
+  const roundId = useSearchParams().get("roundId") ?? "";
+  return roundId ? <RoundScanPage key={roundId} roundId={roundId} /> : <Panel title="Ingen rond vald"><p className="text-sm text-muted-foreground">Skanna rondens QR-etikett, eller öppna ronden under Driftronder.</p></Panel>;
+}
 /** Rondprotokoll på papper (0.92.0): a round's printable protocol (`&roundId=`). */
 function RoundPaperFromAddress() {
   const roundId = useSearchParams().get("roundId") ?? "";
@@ -161,7 +166,7 @@ function RoundPaperFromAddress() {
 // Priser och offert (2026-10-09 natt) is the company's too: admins in Cloud.
 export const COMPANY_ADMIN_VIEWS = ["company", "administration", "operator_accounts", "quote_settings", "company_features", "company_settings", "company_values", "risk_questions", "credits", "ai_settings", "company_notices", "integrations", "history_retention", "advanced", "company_website", "company_posts", "company_videos", "forms"] as const;
 /** Views that need the server's storage; a Local workspace keeps its data in its file. */
-export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "risk_questions", "company_notices", "forms", "place", "place_labels", "round_paper", "project_planning", "capacity"] as const;
+export const CLOUD_ONLY_VIEWS = ["operator_accounts", "integrations", "history_retention", "advanced", "quote_settings", "risk_questions", "company_notices", "forms", "place", "place_labels", "round_paper", "round_scan", "scan", "project_planning", "capacity"] as const;
 /** The visible text on the page (not the toast) that could already say what a message says. */
 function sentenceShownOnPage(text: string) {
   const shown: string[] = [];
@@ -1031,6 +1036,11 @@ export function Workspace({
     content = <PlaceLabelsFromAddress />;
   else if (view === "round_paper" && overview?.organization.storageMode !== "LOCAL")
     content = <RoundPaperFromAddress />;
+  // Rondens egen QR-kod and Skanna (2026-12-03): Cloud only, as the labels they read.
+  else if (view === "round_scan" && overview?.organization.storageMode !== "LOCAL")
+    content = <RoundScanFromAddress />;
+  else if (view === "scan" && overview?.organization.storageMode !== "LOCAL")
+    content = <QrScanner />;
   else if (view === "new_task")
     content = <TaskTypePicker projectId={projectId} customerId={customerId} permissions={user?.workflowPermissions} admin={Boolean(overview?.admin)} superadmin={user?.role === "SUPERADMIN"}
       canBuildForms={shownBuildForms} canEditValues={shownAdmin} riskLevels={overview?.organization.storageMode !== "LOCAL"}

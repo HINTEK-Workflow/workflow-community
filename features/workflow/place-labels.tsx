@@ -18,8 +18,11 @@ import { useNativeMode } from "./use-detail-level";
 
 const SIZES = { small: { label: "Små, tre per rad", columns: 3, qr: "28mm" }, large: { label: "Stora, två per rad", columns: 2, qr: "45mm" } } as const;
 type Size = keyof typeof SIZES;
-/** The round as the sheet reads it (`?labels=`): its place is the one of the work order that holds it now (2026-10-27 kväll). */
-type Round = { id: string; title: string; customerId: string | null; facilityId: string | null; facilityName: string; customerName: string; workOrder?: { id: string; title: string } | null };
+/**
+ * The round as the sheet reads it (`?labels=`): its place is the one of the work order that holds it now (2026-10-27 kväll);
+ * `where` is the round's own label's "Var" line (2026-12-03): the place, or the machine and where it stands in Underhåll.
+ */
+type Round = { id: string; title: string; customerId: string | null; facilityId: string | null; facilityName: string; customerName: string; workOrder?: { id: string; title: string } | null; where?: string };
 /** A point of the round as `/api/form-schedules?labels=` gives it: only what the label prints. */
 type LabelPlace = { id: string; parentId: string | null; name: string; code: string; kind: string };
 
@@ -34,18 +37,22 @@ const PRINT_CSS = `.label-sheet { grid-template-columns: repeat(var(--label-cols
 
 /**
  * QR-etiketter för en driftrond (2026-10-22, ersätter 2026-10-04): QR hör till driftronden – the labels are printed
- * from the round, for its place – the place of the work order that holds it now (2026-10-27 kväll) – and the objects under it, several on one sheet, and each label names the round. Each code is
- * made on this server and holds only the place's address (`/p/<id>`); scanned, it opens the round protocol made beforehand
- * at that place, a short choice when there are several, or the place with "Inget planerat jobb här" – a scan never creates a
- * job (lib/workflow/place-scan.ts). Not in Kundregister and not in Ny arbetsorder. Also in the phone's app (
- * 2026-10-23: "QR kod borde kunna skrivas ut även på telefon"). The round and its points are read together within the
- * round's visibility (`?labels=`), so a person who sees the round but not the customer register still gets the sheet.
+ * from the round. First the round's own label (2026-12-03: "scanna QR-koden och komma till rätt rond direkt"): its code
+ * holds the round's address (`/r/<id>`, app/api/rounds/qr) and opens the round's open protocol or asks "Starta ronden?" – for a
+ * round at a place, at a machine or without a place; it names the round and where it is done. Then, when the work order that
+ * holds the round now (2026-10-27 kväll) has a place, that place and the objects under it, several on one sheet, each
+ * naming the round. Each code is made on this server and holds only an address; a scan never creates a job
+ * (lib/workflow/place-scan.ts). Not in Kundregister and not in Ny arbetsorder. Also in the phone's app (2026-10-23: "QR
+ * kod borde kunna skrivas ut även på telefon"). The round and its points are read together within the round's visibility
+ * (`?labels=`), so a person who sees the round but not the customer register still gets the sheet.
  */
 export function PlaceLabels({ roundId }: { roundId: string }) {
   const native = useNativeMode();
   const [round, setRound] = useState<Round | null>(null);
   const [places, setPlaces] = useState<LabelPlace[] | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
+  // The round's own label is chosen from the start, like every point.
+  const [roundChosen, setRoundChosen] = useState(true);
   const [size, setSize] = useState<Size>("small");
   const [error, setError] = useState("");
   useNativeTopBar(native ? { title: "QR-etiketter", back: { label: "Driftronder" } } : null);
@@ -65,11 +72,24 @@ export function PlaceLabels({ roundId }: { roundId: string }) {
   const toggle = (id: string, on: boolean) => setSelected((current) => { const next = new Set(current ?? []); if (on) next.add(id); else next.delete(id); return next; });
   const format = SIZES[size];
   const customerName = round?.customerName ?? "";
-  // Where the round is done comes with its work order (2026-10-27 kväll): without one, or one without a place, no labels.
-  const noPlace = round && !round.workOrder ? "Ingen arbetsorder håller ronden nu. Skapa arbetsorder för ronden under Driftronder och välj platsen där."
-    : "Arbetsordern som håller ronden har ingen plats ur kundregistret. Välj platsen i arbetsordern. Etiketterna sätts vid platsen och objekten under den.";
+  const labelCount = chosen.length + (round && roundChosen ? 1 : 0);
+  const total = (places?.length ?? 0) + 1;
+  // Where the round is done comes with its work order (2026-10-27 kväll): without one, or one without a register place, the
+  // round's own label is the only one.
+  const noPlace = round && !round.workOrder ? "Ingen arbetsorder håller ronden nu, så det finns inga punkter att märka. Rondens egen etikett fungerar ändå."
+    : "Arbetsordern som håller ronden har ingen plats ur kundregistret, så det finns inga punkter att märka. Rondens egen etikett fungerar ändå.";
+  const roundTitle = round ? round.title : "";
   const sheet = (print: boolean) => <div className={print ? "label-print hidden" : undefined} aria-hidden={print || undefined}>
     <div className="label-sheet grid gap-[4mm] bg-white text-black" data-testid={print ? undefined : "label-sheet"} style={{ "--label-cols": format.columns } as CSSProperties}>
+      {round && roundChosen ? <div data-testid={print ? undefined : "round-label"} className="flex items-center gap-3 rounded border border-black/30 p-[3mm]" style={{ breakInside: "avoid" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- an SVG from our own server, printed as it is */}
+        <img src={`/api/rounds/qr?id=${encodeURIComponent(round.id)}`} alt={print ? "" : `QR-kod för ronden ${roundTitle}`} style={{ width: format.qr, height: format.qr }} className="shrink-0" />
+        <div className="min-w-0">
+          <p className="text-[13pt] font-bold leading-tight [overflow-wrap:anywhere]">{roundTitle}</p>
+          {round.where ? <p className="mt-1 text-[7.5pt] leading-tight text-black/70" data-testid={print ? undefined : "round-label-where"}>Var: {round.where}</p> : null}
+          <p className="mt-0.5 text-[7.5pt] leading-tight text-black/70">Driftrond</p>
+        </div>
+      </div> : null}
       {chosen.map((place) => <div key={place.id} data-testid={print ? undefined : "place-label"} className="flex items-center gap-3 rounded border border-black/30 p-[3mm]" style={{ breakInside: "avoid" }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- an SVG from our own server, printed as it is */}
         <img src={`/api/places/qr?id=${encodeURIComponent(place.id)}`} alt={print ? "" : `QR-kod för ${placeName(place)}`} style={{ width: format.qr, height: format.qr }} className="shrink-0" />
@@ -83,26 +103,33 @@ export function PlaceLabels({ roundId }: { roundId: string }) {
   </div>;
   const printing = <>
     <style>{PRINT_CSS}</style>
-    {/* Only after the points are read (never in the first, server-drawn frame), so document.body is there. */}
-    {chosen.length > 0 && typeof document !== "undefined" ? createPortal(sheet(true), document.body) : null}
+    {/* Only after the round is read (never in the first, server-drawn frame), so document.body is there. */}
+    {labelCount > 0 && typeof document !== "undefined" ? createPortal(sheet(true), document.body) : null}
   </>;
   const sizeChoice = (className?: string) => <select aria-label="Storlek" className={className} value={size} onChange={(event) => setSize(event.target.value as Size)}>{(Object.keys(SIZES) as Size[]).map((key) => <option key={key} value={key}>{SIZES[key].label}</option>)}</select>;
-  const printButton = <Button type="button" onClick={() => window.print()} disabled={!chosen.length} data-testid="labels-print"><Printer />Skriv ut</Button>;
+  const printButton = <Button type="button" onClick={() => window.print()} disabled={!labelCount} data-testid="labels-print"><Printer />Skriv ut</Button>;
+  const roundCheck = <Checkbox checked={roundChosen} onCheckedChange={(value) => setRoundChosen(value === true)} aria-label={`Etikett för ronden ${roundTitle}`} data-testid="labels-round" />;
 
-  // The phone's app: the round's points as rows to tick, the size, Skriv ut as the page's own button, and the sheet below.
+  // The phone's app: the round's own label and its points as rows to tick, the size, Skriv ut as the page's own button, and the sheet below.
   if (native) {
     if (error) return <NativePage testId="place-labels"><ListGroup><div role="alert"><ListEmpty>{error}</ListEmpty></div></ListGroup></NativePage>;
     if (!round || !places) return <NativePage testId="place-labels"><ListSkeleton rows={3} label="Hämtar ronden…" /></NativePage>;
-    if (!places.length) return <NativePage testId="place-labels"><ListGroup title={round.title}><div data-testid="labels-no-place"><ListEmpty>{noPlace}</ListEmpty></div></ListGroup></NativePage>;
     return <NativePage testId="place-labels">
       {printing}
-      <ListGroup title={round.title} footer={`${chosen.length} av ${places.length} valda. Skanningen öppnar rondens protokoll vid punkten.`} testId="labels-points">
+      <ListGroup title={round.title} footer={round.where ? `Var: ${round.where}. Skanningen öppnar ronden.` : "Skanningen öppnar ronden."} testId="labels-round-group">
+        <label role="listitem" className="native-row" data-plain>
+          {roundCheck}
+          <span className="min-w-0 flex-1 truncate text-[0.9375rem] leading-5">Rondens etikett</span>
+          <span className="shrink-0 text-[0.8125rem] text-muted-foreground">Driftrond</span>
+        </label>
+      </ListGroup>
+      {places.length ? <ListGroup title="Punkter" footer={`${labelCount} av ${total} valda. Skanningen av en punkt öppnar rondens protokoll vid punkten.`} testId="labels-points">
         {rows.map(({ place, depth }) => <label key={place.id} role="listitem" className="native-row" data-plain style={{ paddingLeft: `${0.875 + depth * 1.1}rem` }}>
           <Checkbox checked={Boolean(selected?.has(place.id))} onCheckedChange={(value) => toggle(place.id, value === true)} aria-label={`Etikett för ${placeName(place)}`} />
           <span className="min-w-0 flex-1 truncate text-[0.9375rem] leading-5">{placeName(place)}</span>
           <span className="shrink-0 text-[0.8125rem] text-muted-foreground">{PLACE_KIND_LABELS[placeKindOf(place)]}</span>
         </label>)}
-      </ListGroup>
+      </ListGroup> : <ListGroup title="Punkter"><div data-testid="labels-no-place"><ListEmpty>{noPlace}</ListEmpty></div></ListGroup>}
       <ListGroup>
         <NativePickerRow label="Storlek" display={format.label}>{sizeChoice()}</NativePickerRow>
       </ListGroup>
@@ -112,22 +139,23 @@ export function PlaceLabels({ roundId }: { roundId: string }) {
   }
 
   if (error) return <Panel title="Etiketterna kunde inte hämtas"><p role="alert" className="text-sm text-destructive">{error}</p></Panel>;
-  if (round && places && !places.length) return <>
-    <PageHeader title="QR-etiketter" description={round.title} />
-    <Panel title={round.workOrder ? "Ronden har ingen plats" : "Ingen arbetsorder"}><p className="text-sm text-muted-foreground" data-testid="labels-no-place">{noPlace}</p></Panel>
-  </>;
   return <div className="space-y-6" data-testid="place-labels">
     {printing}
-    <PageHeader title="QR-etiketter" description={round ? `${round.title}. Välj punkter och skriv ut. Skanningen öppnar rondens protokoll vid punkten.` : "Hämtar ronden…"} />
-    <Panel icon={QrCode} title="Punkter" description={places ? `${chosen.length} av ${places.length} valda.` : "Hämtar platser…"}
+    <PageHeader title="QR-etiketter" description={round ? `${round.title}. Välj etiketter och skriv ut. Rondens etikett öppnar ronden, en punkts etikett öppnar rondens protokoll vid punkten.` : "Hämtar ronden…"} />
+    <Panel icon={QrCode} title="Etiketter" description={places ? `${labelCount} av ${total} valda.` : "Hämtar platser…"}
       actions={<div className="flex flex-wrap gap-2">{sizeChoice("form-select h-9 w-auto")}{printButton}</div>}>
-      <ul className="grid gap-1">{rows.map(({ place, depth }) => <li key={place.id} style={{ paddingLeft: `${depth * 1.1}rem` }}>
-        <label className="flex items-center gap-2 text-sm touch:min-h-11"><Checkbox checked={Boolean(selected?.has(place.id))} onCheckedChange={(value) => toggle(place.id, value === true)} aria-label={`Etikett för ${placeName(place)}`} />{placeName(place)}<span className="text-xs text-muted-foreground">{PLACE_KIND_LABELS[placeKindOf(place)]}</span></label>
-      </li>)}</ul>
+      <ul className="grid gap-1">
+        {round ? <li><label className="flex items-center gap-2 text-sm touch:min-h-11">{roundCheck}Rondens etikett<span className="text-xs text-muted-foreground">{round.where ? `Var: ${round.where}` : "Driftrond"}</span></label></li> : null}
+        {rows.map(({ place, depth }) => <li key={place.id} style={{ paddingLeft: `${depth * 1.1}rem` }}>
+          <label className="flex items-center gap-2 text-sm touch:min-h-11"><Checkbox checked={Boolean(selected?.has(place.id))} onCheckedChange={(value) => toggle(place.id, value === true)} aria-label={`Etikett för ${placeName(place)}`} />{placeName(place)}<span className="text-xs text-muted-foreground">{PLACE_KIND_LABELS[placeKindOf(place)]}</span></label>
+        </li>)}
+      </ul>
+      {round && places && !places.length ? <p className="mt-3 text-sm text-muted-foreground" data-testid="labels-no-place">{noPlace}</p> : null}
     </Panel>
     {sheet(false)}
   </div>;
 }
+
 
 /**
  * An older address of the label sheet (`?view=place_labels&customerId=…[&placeIds=…]`, the customer register before

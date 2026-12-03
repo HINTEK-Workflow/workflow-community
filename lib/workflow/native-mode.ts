@@ -427,6 +427,9 @@ const LINK_TYPE: Record<string, TypeKey> = {
   customers: "customer", report_archive: "tools", self_inspection: "tools", instruments: "tools", import: "tools",
 };
 
+/** Skanna's row in Mer (2026-12-03): the camera view; a scanned label of this server opens its round or place. */
+export const NATIVE_MORE_SCAN_ROW: NativeMoreRow = { key: "scan", label: "Skanna", type: "round", href: "/?view=scan", testId: "native-more-scan", subtitle: "QR-etikett på rond eller plats" };
+
 /** The demo's own row in Mer, right after Verktyg, or first when the person has no Verktyg. Only the demo asks for it. */
 export function nativeMoreDemo(demo: boolean, sections: NativeMoreSection[]): NativeMoreSection[] {
   if (!demo) return sections;
@@ -441,9 +444,11 @@ export function nativeMoreDemo(demo: boolean, sections: NativeMoreSection[]): Na
  * Inställningar, Workflow AI and Logga ut. Each button is one row with the menu's own noun (B1), to its list – or to Ny … for
  * someone who may only create. Projektstatistik is reached from the Projekt screen. Display only.
  */
-export function nativeMoreSections(groups: MenuEntry[][], options: { canRead?: MenuRights; canCreate?: MenuRights; modules?: readonly string[] | null; productAdmin?: boolean; logoutLabel?: string; team?: boolean } = {}): NativeMoreSection[] {
+export function nativeMoreSections(groups: MenuEntry[][], options: { canRead?: MenuRights; canCreate?: MenuRights; modules?: readonly string[] | null; productAdmin?: boolean; logoutLabel?: string; team?: boolean; /** Skanna (Cloud, 2026-12-03). */ scan?: boolean } = {}): NativeMoreSection[] {
   // Teamet (2026-11-01): a tab of Översikten that the phone otherwise reaches only from a tile; for whoever has the right.
-  const sections: NativeMoreSection[] = options.team ? [{ rows: [{ key: "team", label: "Teamet", type: "customer", href: TEAM_HREF, testId: "native-more-team" }] }] : [];
+  // Skanna (2026-12-03): the camera view for Workflow's QR labels, first in Mer so it is one tap from the bar.
+  const top: NativeMoreRow[] = [...(options.scan ? [NATIVE_MORE_SCAN_ROW] : []), ...(options.team ? [{ key: "team", label: "Teamet", type: "customer" as const, href: TEAM_HREF, testId: "native-more-team" }] : [])];
+  const sections: NativeMoreSection[] = top.length ? [{ rows: top }] : [];
   let ai = false;
   const link = (key: MenuHideable): NativeMoreRow => key === "ai"
     ? { key, label: MENU_LABEL.ai, type: "project", action: "ai", testId: "native-more-ai" }

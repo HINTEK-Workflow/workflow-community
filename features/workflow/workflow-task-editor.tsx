@@ -98,7 +98,8 @@ import { formUsedAs, inspectionRunningReason, workOrderForm, workOrderFormParts,
 import { WorkOrderMachineField } from "./where-field";
 import type { MachinePlace } from "@/lib/workflow/work-order-where";
 import { CommentThread } from "./comment-thread";
-import { roundHolderTitle, roundOfProtocolValues, roundRunningReason } from "@/lib/workflow/round-work-orders";
+import { roundEndDay, roundHolderTitle, roundOfProtocolValues, roundPeriodRunning, roundRunningReason } from "@/lib/workflow/round-work-orders";
+import { EndRoundDialog } from "./end-round-dialog";
 import { roundSafetyOf, roundSafetyRefusal, roundSafetyRequired, roundSafetyState, type RoundSafety } from "@/lib/workflow/round-safety";
 import { ROUND_SAFETY_TARGET, RoundSafetyPanel } from "./round-safety-panel";
 import { WorkOrderChoice, withChosenWorkOrder } from "./work-order-choice";
@@ -238,6 +239,12 @@ function withShownSigner(record: WorkflowTaskRecord, name: string | undefined): 
   const { signature } = record.data.details;
   if (signature.name.trim() || signature.confirmed) return record;
   return { ...record, data: { ...record.data, details: { ...record.data.details, signature: { ...signature, name: shown } } } };
+}
+/** Avsluta driftronden: the work order as it will be signed in the question, so the signature is not asked for on the page. */
+function withRoundEndSigner(record: WorkflowTaskRecord, name: string | undefined): WorkflowTaskRecord {
+  if (record.data.kind !== "WORK_ORDER") return record;
+  const { signature } = record.data.details;
+  return { ...record, data: { ...record.data, details: { ...record.data.details, signature: { ...signature, name: signature.name.trim() || (name ?? "").trim() || "–", confirmed: true } } } };
 }
 const listNames = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} och ${items[items.length - 1]}`;
 /** A conflicting value shown as text in the save-conflict notice ("Visa min text"). */
@@ -480,6 +487,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const stageProjectId = task.projectId;
   // The guided flow (2026-09-30): completing asks for time in the same step; linked work orders show their state.
   const [completeOpen, setCompleteOpen] = useState(false);
+  // Avsluta driftronden (2026-12-03): the question that ends a running round's work order.
+  const [endRoundOpen, setEndRoundOpen] = useState(false);
   // The order's tasks that are not done, said in Färdigställ (M6); read when the dialog opens.
   const [openTasksText, setOpenTasksText] = useState("");
   const [bookingsRead, setBookingsRead] = useState(0);
@@ -873,7 +882,10 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
 
   // The signer's name shown prefilled (the person's own, WorkOrderFields) counts as filled in (kundresan 2026-11-07, M7: the card said
   // "Ange namn" beside the name); Färdigställ writes it into the order before saving.
-  const completion = workflowTaskCompletion(withShownSigner(task, userName));
+  // Avsluta driftronden (2026-12-03): a round's work order in its period (Cloud and the demo) is signed in the question that
+  // ends the round, so its signature is no requirement here – Signering och avslut is hidden and Färdigställ asks for it instead.
+  const roundPeriodOpen = !local && !preview && task.kind === "WORK_ORDER" && Boolean(task.id) && roundPeriodRunning({ kind: task.kind, status: task.status, roundScheduleId: task.roundScheduleId, roundOccurrence: task.roundOccurrence, dueDate: task.dueDate }, swedishDayKey(new Date()));
+  const completion = workflowTaskCompletion(roundPeriodOpen ? withRoundEndSigner(task, userName) : withShownSigner(task, userName));
   // The control's Grunduppgifter (2026-09-27): a form can draw the task's project, customer and place inside its
   // own first section instead of Workflow's task panel; the title then follows a field and the customer is picked like
   // the control does it, beside the contact person.
@@ -1324,14 +1336,14 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // The state an autosave failed on (a missing field, no connection): it is not retried until the person changes something.
   const [autoFailedKey, setAutoFailedKey] = useState<string | null>(null);
   /** `quiet`: the save is a step of something else (Starta tid), so "Uppgiften är sparad." is not said (2026-10-12). */
-  async function save(status = task.status, time: CompletionTime | null = null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean } = {}): Promise<string | false> {
+  async function save(status = task.status, time: CompletionTime | null = null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean; endRound?: boolean } = {}): Promise<string | false> {
     // A new job being created: the press on Spara/Skapa is no change of its own (the touch below waits for this), so the
     // back guard does not put its extra entry in the history in the middle of the save and take the new address with it.
     const creating = !latestTask.current.id;
     if (creating) creatingNew.current += 1;
     try { return await saveQueued(status, time, options); } finally { if (creating) creatingNew.current -= 1; }
   }
-  async function saveQueued(status: WorkflowTaskStatus, time: CompletionTime | null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean }): Promise<string | false> {
+  async function saveQueued(status: WorkflowTaskStatus, time: CompletionTime | null, options: { auto?: boolean; quiet?: boolean; leaving?: boolean; endRound?: boolean }): Promise<string | false> {
     while (inFlight.current) await inFlight.current.catch(() => undefined);
     // A job not created yet: off the browser-back entry first, so the created job takes the form's own entry and the
     // guard never steps back from the new address (2026-10-13 natt: Local's first Spara lost the taskId).
@@ -1354,7 +1366,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     inFlight.current = run;
     try { return await run; } finally { if (inFlight.current === run) inFlight.current = null; }
   }
-  async function saveNow(requested: WorkflowTaskStatus, time: CompletionTime | null, { auto = false, retried = false, quiet = false, leaving = false }: { auto?: boolean; retried?: boolean; quiet?: boolean; leaving?: boolean }): Promise<string | false> {
+  async function saveNow(requested: WorkflowTaskStatus, time: CompletionTime | null, { auto = false, retried = false, quiet = false, leaving = false, endRound = false }: { auto?: boolean; retried?: boolean; quiet?: boolean; leaving?: boolean; /** Avsluta driftronden (2026-12-03): the server ends the period today and stops the round. */ endRound?: boolean }): Promise<string | false> {
     // The newest state, also after waiting for an autosave (the render's `task` may be older), without new blank rows.
     const task = savable(latestTask.current);
     const status = auto ? task.status : requested;
@@ -1387,7 +1399,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       // A retry after a refused save never registers the time again (it was registered before the first try).
       if (time && !local && !retried) await api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "save", entry: { taskId: task.id, ...time } }) });
       const result: { id: string; version: number; stopped?: StoppedTimer[] } = local ? await local.save(payload, time ? { time } : undefined) : await (() => {
-        const body = JSON.stringify({ action: "save", task: payload, ...(auto ? { autosave: true } : {}) });
+        const body = JSON.stringify({ action: "save", task: payload, ...(auto ? { autosave: true } : {}), ...(endRound && !auto ? { endRound: true } : {}) });
         let headers: Record<string, string> | undefined;
         if (!payload.id) {
           const sent = JSON.stringify(payload);
@@ -1443,7 +1455,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
         if (!outcome) return fail(problem.message);
         if (outcome.conflicted && !auto) return false;
         if (auto && !outcome.remaining) return task.id;
-        return saveNow(requested, time, { auto, retried: true, quiet, leaving });
+        return saveNow(requested, time, { auto, retried: true, quiet, leaving, endRound });
       }
       // A lost connection comes from api() as status 0 (features/kfid/api.ts, 2026-10-28), a raw fetch failure as TypeError.
       const offline = problem.status === 0 || problem instanceof TypeError || (typeof navigator !== "undefined" && navigator.onLine === false);
@@ -2201,9 +2213,30 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     // Riskbedömning som steg (2026-10-08): the same order as the server – the requirements, then the risk step.
     const riskRefusal = riskApplies ? riskStepRefusal(riskStep.state, "complete") : null;
     if (riskRefusal) { showRiskStep(riskRefusal); return; }
+    // Avsluta driftronden (2026-12-03): the period is still running, so Ja in the question ends it today and signs.
+    if (roundPeriodOpen) { setEndRoundOpen(true); return; }
     if (!task.id && !(await save())) return;
     setOpenTasksText(await openTasksOfOrder());
     setCompleteOpen(true);
+  };
+  /** Ja in Avsluta driftronden: the work order signed by `signer`, Klart senast today, färdigställd – the server ends the round with it. */
+  const endRoundWith = async (signer: string): Promise<true | string> => {
+    lastError.current = "";
+    const before = latestTask.current;
+    if (before.data.kind !== "WORK_ORDER") return "Bara en arbetsorder kan avsluta en driftrond.";
+    const today = swedishDayKey(new Date());
+    const signed: WorkflowTaskRecord = { ...before, dueDate: roundEndDay({ from: before.plannedStartDate ?? "", to: before.dueDate }, today),
+      data: { ...before.data, details: { ...before.data.details, signature: { ...before.data.details.signature, name: signer, confirmed: true } } } };
+    latestTask.current = signed; setTask(signed);
+    if (!(await save("COMPLETED", null, { endRound: true, quiet: true }))) {
+      // Nothing was saved: the page shows the work order as it was, and the dialog says why.
+      latestTask.current = before; setTask(before);
+      return lastError.current || "Driftronden kunde inte avslutas.";
+    }
+    setMessage("Driftronden är avslutad och arbetsordern är färdigställd.");
+    if (nativeJob && screen) closeScreen();
+    else if (!nativeJob) window.setTimeout(() => window.scrollTo({ top: 0 }), 0);
+    return true;
   };
   /** Kundresan 2026-11-07 (M6): a work order's tasks that are not done, as the dialog's warning; nothing when it cannot be read (the order is still completed as before). */
   const openTasksOfOrder = async () => {
@@ -2270,8 +2303,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const nativeEnd = nativeJob && screen !== "fardigstall";
   // A task in a work order is finished with "Uppgiften klar"; the work order itself with Färdigställ in its Utförande (
   // 2026-10-30, punkt 4) – on a computer there, beside Starta tid, Rapportera hinder and Utgår; on a phone at its last step.
-  const doneWord = inOrder ? "Uppgiften klar" : "Färdigställ";
-  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason || roundRunning || inspectionRunning} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}` : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
+  const doneWord = roundPeriodOpen ? "Avsluta driftronden" : inOrder ? "Uppgiften klar" : "Färdigställ";
+  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason || roundRunning || inspectionRunning} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? (roundPeriodOpen ? "Avsluta driftronden i dag, signera och färdigställ arbetsordern" : `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}`) : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
   const completeInExecution = kind === "WORK_ORDER" && !native && !preview;
   const completeRow = <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
     <Button type="button" variant="outline" disabled={busy} disabledReason={unsavedReason ? "Historiken finns när uppgiften är sparad." : ""} aria-describedby={unsavedReason ? "task-history-reason" : undefined} onClick={() => setHistoryOpen(true)}><History />Historik</Button>
@@ -2456,7 +2489,9 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   }
   // The progress line (2026-10-01): the steps of this kind of task, from the same rules as progress and Slutför.
   const flow = task.data.kind === "WORK_ORDER"
-    ? workOrderFlow({ saved: Boolean(task.id), title: task.title, status: task.status, assigned: Boolean(task.assignedToUserId || task.assignedToName.trim()), dueDate: task.dueDate, timerRunning: task.timerRunning, totalDurationSec: task.totalDurationSec, executionNotes: task.data.details.executionNotes, signatureName: task.data.details.signature.name, signatureConfirmed: task.data.details.signature.confirmed, riskStep: riskFlowInput, fromQuote: workOrderFromQuote(task.data.details) })
+    ? workOrderFlow({ saved: Boolean(task.id), title: task.title, status: task.status, assigned: Boolean(task.assignedToUserId || task.assignedToName.trim()), dueDate: task.dueDate, timerRunning: task.timerRunning, totalDurationSec: task.totalDurationSec, executionNotes: task.data.details.executionNotes,
+      // Avsluta driftronden (2026-12-03): while the round runs the work order is signed in that question, so its step is not asked for here.
+      signatureName: roundPeriodOpen ? task.data.details.signature.name || userName || "–" : task.data.details.signature.name, signatureConfirmed: roundPeriodOpen || task.data.details.signature.confirmed, riskStep: riskFlowInput, fromQuote: workOrderFromQuote(task.data.details) })
     : task.data.kind === "RISK_ASSESSMENT"
       ? riskFlow({ saved: Boolean(task.id), title: task.title, status: task.status, risks: task.data.details.risks, approvalName: task.data.details.approval.name, approvalConfirmed: task.data.details.approval.confirmed })
       : formFlow({ saved: Boolean(task.id), title: titleFieldEmpty ? "" : task.title, status: task.status, issues: completion.issues, requirements: completion.requirements, signatureBlocks: formLeafBlocks(task.data.details.document).filter((block) => block.type === "signature").map((block) => block.id), titleFieldLabel: titleField && "label" in titleField ? titleField.label : undefined, titleFieldTarget: titleField ? `form-${titleField.id}` : undefined,
@@ -2739,6 +2774,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}`}
       totalDurationSec={task.totalDurationSec} timerRunning={task.timerRunning} timerOnWorkOrder={inOrder && Boolean(task.workOrderId)} canReportTime={!preview && !inOrder} onComplete={completeWith}
       taskId={!local && !preview && task.id ? task.id : undefined} openTasks={openTasksText} />
+    {roundPeriodOpen ? <EndRoundDialog open={endRoundOpen} onOpenChange={setEndRoundOpen} to={task.dueDate} signerName={(task.data.kind === "WORK_ORDER" ? task.data.details.signature.name.trim() : "") || userName || ""} onEnd={endRoundWith} /> : null}
   </>;
   // The obstacle notice stands on the job's menu (and the ordinary page), not over every step at level 1 (2026-10-14).
   const obstacleNotice = obstacle && task.id && !cancelled && task.status !== "COMPLETED" ? <ObstacleNotice obstacle={obstacle} canResolve={!preview && !projectFrozen} busy={busy} onResolve={() => void changeObstacle(null)} /> : null;
@@ -2919,7 +2955,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       const workOrder = task.data.kind === "WORK_ORDER" ? task.data : null;
       const risk = task.data.kind === "RISK_ASSESSMENT" ? task.data : null;
       // The app's Utförande screen has Rapportera hinder and Utgår (Starta tid is on Tid, Färdigställ at the last step).
-      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} signBlock={roundRunning || inspectionRunning} /> : null;
+      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} signBlock={roundRunning || inspectionRunning} signHidden={roundPeriodOpen} /> : null;
       const riskPart = (part: "risks" | "approval") => risk ? <RiskFields part={part} data={risk} onChange={(data) => setTask((current) => ({ ...current, data }))} title={task.title} taskId={task.id || undefined} assist={!local && task.status !== "COMPLETED"} /> : null;
       switch (screen) {
         case "uppdraget": {
@@ -3172,7 +3208,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {/* Not one fieldset around it: the work buttons in Utförande keep saying why they cannot be used (a finished, cancelled
         or blocked job), so only the fields are locked (contentDisabled). */}
     {task.data.kind === "WORK_ORDER" ? <div className="min-w-0 space-y-6">
-      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning || inspectionRunning} />
+      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning || inspectionRunning} signHidden={roundPeriodOpen} />
       {workFirst ? <fieldset disabled={busy || task.status === "COMPLETED" || frozen} className="min-w-0"><div className="min-w-0 space-y-6">{planningPanels}</div></fieldset> : null}
     </div> : null}
     {summaryFoot ? null : attachmentsPanel}
@@ -3285,9 +3321,11 @@ function HistoryText({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 whitespace-pre-wrap text-sm">{value || "Inte angivet"}</p></div>;
 }
 
-function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled, signBlock = "" }: {
+function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled, signBlock = "", signHidden = false }: {
   /** Ronden pågår (issue #12): why the work order cannot be signed yet; the confirmation is grey with the reason under it. */
   signBlock?: string;
+  /** Avsluta driftronden (2026-12-03): a round's work order in its period has no Signering och avslut – it is signed when the round is ended. */
+  signHidden?: boolean;
   /** Skapa inköp (2026-11-18): by the material actions; absent where purchases are off (module, Local, the right). */
   makePurchase?: { run: () => void; busy: boolean };
   /** The page's lock of the content (a level that does not reach the job): the fields only, never the work buttons. */
@@ -3525,13 +3563,15 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
     </div>;
   }
   if (part === "material") return <Panel icon={Package} title="Material och utgifter" description="Material, utgifter och bilkostnad på arbetsordern.">{materialSection}</Panel>;
-  if (part === "signing") return signingPanel;
+  // While the round runs each occurrence is signed in its own protocol; the work order is signed in Avsluta driftronden.
+  const signingShown = signHidden ? <p className="notice" data-testid="round-order-signing-later">Varje rondtillfälle signeras i sitt eget protokoll. Arbetsordern signeras när du avslutar driftronden.</p> : signingPanel;
+  if (part === "signing") return signingShown;
   // The work buttons stay outside the content's lock, so a blocked Starta tid or Färdigställ still says why (never a dead button).
   const locked = (children: React.ReactNode) => contentDisabled === undefined ? children : <fieldset disabled={contentDisabled} className="min-w-0" data-testid="task-content"><div className="min-w-0 space-y-6">{children}</div></fieldset>;
   return <><Panel icon={Wrench} title="Utförande" description="Dokumentera utfört arbete, material, utgifter, anteckningar och avvikelser.">
     {workButtons}
     {locked(<>{executionFields}{materialSection}</>)}
-  </Panel>{locked(signingPanel)}</>;
+  </Panel>{signHidden ? signingShown : locked(signingPanel)}</>;
 }
 
 /** À-pris and påslag of one material row, with the row's amount (antal × à-pris, and with the markup). */

@@ -59,6 +59,10 @@ export const VIEW_LABEL = {
   place_labels: "QR-etiketter",
   // Rondprotokoll på papper (0.92.0): the round's points to tick by hand when the service cannot be reached, printed from the round.
   round_paper: "Rondprotokoll på papper",
+  // Rondens egen QR-kod (2026-12-03): what `/r/<id>` opens – the round's open protocol, or Starta ronden?
+  round_scan: "Skannad rond",
+  // Skanna (2026-12-03): the phone app's camera view that reads Workflow's own QR labels.
+  scan: "Skanna",
   customers: "Kunder",
   self_inspection: "Egenkontroll",
   instruments: "Instrument",
@@ -185,6 +189,9 @@ function taskListCrumb(taskType: string | null | undefined): Crumb {
 export const roundLabelsHref = (roundId: string) => `/?view=place_labels&roundId=${encodeURIComponent(roundId)}`;
 /** Rondprotokoll på papper (0.92.0): the round's points to tick by hand, printed from the round, when the service cannot be reached. */
 export const roundPaperHref = (roundId: string) => `/?view=round_paper&roundId=${encodeURIComponent(roundId)}`;
+/** A round's own QR label (2026-12-03): the short address the code holds, and the page it opens once signed in. */
+export const roundLabelPath = (roundId: string) => `/r/${encodeURIComponent(roundId)}`;
+export const roundScanHref = (roundId: string) => `/?view=round_scan&roundId=${encodeURIComponent(roundId)}`;
 
 /**
  * The page whose menu button (and tab) the open page marks, from the names the page gave its trail: Företagets platser is
@@ -268,6 +275,8 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
     // QR hör till driftronden (2026-10-22): the label sheet lies under Driftronder, also for an older address from the register.
     case "place_labels": return [root, crumb("rounds"), here(VIEW_LABEL.place_labels)];
     case "round_paper": return [root, crumb("rounds"), here(VIEW_LABEL.round_paper)];
+    case "round_scan": return [root, crumb("rounds"), here(VIEW_LABEL.round_scan)];
+    case "scan": return [root, here(VIEW_LABEL.scan)];
     // Avvikelser (2026-10-30): the log, and Rapportera avvikelse under it (`&new=`).
     // Rapportera avvikelse (&new=) is a DialogPage: it adds its own name to the trail.
     // One entry (`&deviation=`, 2026-10-30: the list opens the entry) lies under the list.
@@ -376,7 +385,7 @@ export function viewGroupLabel(view: string): string | null {
     case "projects": case "new_project": case "project": case "project_summary": return "Projekt";
     case "work_orders": case "tasks": case "controls": case "new_task": case "new": case "workflow_task": return "Arbetsordrar";
     // QR hör till driftronden (2026-10-22): the label sheet marks Driftronder.
-    case "rounds": case "place_labels": case "round_paper": return "Driftronder";
+    case "rounds": case "place_labels": case "round_paper": case "round_scan": return "Driftronder";
     case "deviations": return null;
     case "maintenance": return "Underhåll";
     case "boards": return "Tavlor";

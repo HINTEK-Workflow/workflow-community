@@ -735,6 +735,8 @@ export function AppShell({
     canRead: menuCanRead, canCreate: menuCanCreate, modules: user?.modules,
     productAdmin: user?.role === "SUPERADMIN", logoutLabel: demo ? "Avsluta demon" : "Logga ut",
     team: Boolean(user) && !user?.localStorageMode && (workflowAdmin || hasWorkflowPermission(user!.workflowPermissions, "team", "read")),
+    // Skanna (2026-12-03): Cloud's labels only – not in Local or the demo (the same rule as its tile and tab).
+    scan: Boolean(user) && !user?.localStorageMode && !demo,
   }), contentLevel)) : [];
   const allowedTabs = nativeLayoutAllowed(user ? { ...user, ai: Boolean(AssistantPanel), importPage: Boolean(ImportPage), demo: Boolean(demo) } : null).allowedTabs;
   const shownTabs = shownTabsFor(nativeTabs, allowedTabs);

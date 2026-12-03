@@ -15,9 +15,9 @@ const eeAliases = {
 const version = (JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { version: string }).version;
 
 // API routes that set their own Cache-Control (path after /api/, as regex alternatives): the mailing images (public,
-// immutable), the map's status and tiles, the QR image and the product pictures (private, cached), the live stream (no-cache, no-transform) and
+// immutable), the map's status and tiles, the QR images (a place's and a round's) and the product pictures (private, cached), the live stream (no-cache, no-transform) and
 // the OAuth token and client registration for MCP clients, which answer with exactly "no-store" and Pragma: no-cache as RFC 6749 5.1 asks.
-const API_OWN_CACHING = ["mailing-images/", "map/status", "map/tiles/", "places/qr", "product-image", "workflow-tasks/live", "oauth/token", "oauth/register"];
+const API_OWN_CACHING = ["mailing-images/", "map/status", "map/tiles/", "places/qr", "rounds/qr", "product-image", "workflow-tasks/live", "oauth/token", "oauth/register"];
 
 // COOP and CORP (Z1, ISO review 2026-11-20; tests/security-headers.test.ts), as regex alternatives after the first "/". Each path
 // gets one value from here: a header here would replace a route's own, so the routes that set CORP themselves are left out.

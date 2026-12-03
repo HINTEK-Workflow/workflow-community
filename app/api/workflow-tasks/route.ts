@@ -23,7 +23,7 @@ import { closeTimeEntries, pauseOtherOwnTimers } from "@/lib/workflow/timer-serv
 import { assertTimeOpen } from "@/lib/workflow/time-period-lock";
 import { followWorkOrder, loadTimeOwner, requireFollowingLevels } from "@/lib/kfid/work-order-link-server";
 import { assertRoundHolder, roundProtocolWorkOrder } from "@/lib/kfid/round-work-orders-server";
-import { roundRunningRefusal } from "@/lib/kfid/rounds-server";
+import { roundEndOnSave, roundRunningRefusal, stopRound } from "@/lib/kfid/rounds-server";
 import { roundOfProtocolValues, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { sharedBasicsChanged, taskIsSigned, WORK_ORDER_REQUIRED, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError } from "@/lib/workflow/work-order-link";
 import { applyRoundSafetyOnSave, requireOrderRoundSafety, requireRoundSafety, roundSafetyOnSave } from "@/lib/workflow/round-safety-server";
@@ -342,7 +342,9 @@ export async function POST(request: Request) {
       // order gets a maintenance item with them when the protocol is on a machine part (lib/maintenance/server.ts deviationItem).
       // `roundFollowUp` (2026-11-27): the new work order is made from a brist in a driftrond with Akut or Planerad
       // arbetsorder (lib/kfid/round-follow-up-server.ts): its machine, photos and the notice to arbetsledare and admin.
-      z.object({ action: z.literal("save"), task: workflowTaskInputSchema, autosave: z.boolean().optional(), maintenance: maintenanceFactsSchema.optional(), roundFollowUp: roundFollowUpInputSchema.optional() }),
+      // `endRound` (Avsluta driftronden, 2026-12-03): färdigställ a round's work order before its period's end – the period ends
+      // today and the round stops, in the same save.
+      z.object({ action: z.literal("save"), task: workflowTaskInputSchema, autosave: z.boolean().optional(), maintenance: maintenanceFactsSchema.optional(), roundFollowUp: roundFollowUpInputSchema.optional(), endRound: z.literal(true).optional() }),
       // `keepShort` (2026-10-12): the person answered "Spara ändå" for a timer under a minute, which is otherwise discarded.
       z.object({ action: z.literal("timer"), id: identifier, command: z.enum(["START", "PAUSE"]), keepShort: z.boolean().optional() }),
       z.object({ action: z.literal("reopen"), id: identifier }),
@@ -639,6 +641,12 @@ export async function POST(request: Request) {
         if (running) throw new ApiError(409, running);
       }
     }
+    // Avsluta driftronden (2026-12-03): while a round's work order is in its period (Klart senast today or later), each
+    // occurrence is signed in its own protocol and the work order is not signed or färdigställd – unless the request ends the round:
+    // then its period ends today (lib/workflow/round-work-orders.ts roundEndDay) and the round stops (paused) in this save's
+    // transaction. Ending the round changes the round, so it needs the right to plan it. Ronden pågår above still comes first.
+    const endingRound = await roundEndOnSave(ctx, current, task, Boolean(input.endRound), swedishDayKey(now));
+    if (endingRound) task.dueDate = endingRound.dueDate;
     // Driftrond i arbetsordern (punkt 3): the round a work order holds and its period (Start – Klart senast).
     const roundScheduleId = task.kind !== "WORK_ORDER" ? null : task.roundScheduleId === undefined ? current?.roundScheduleId ?? null : task.roundScheduleId;
     if (roundScheduleId && roundScheduleId !== current?.roundScheduleId) requireModule(ctx, "rounds");
@@ -695,6 +703,8 @@ export async function POST(request: Request) {
           data: { projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, ...(task.kind === "WORK_ORDER" && !current.roundOccurrence ? { roundScheduleId } : {}), ...machine, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), version: { increment: 1 }, completedAt: status === "COMPLETED" ? new Date() : null, updatedBy: ctx.user.id },
         });
         if (!changed.count) throw new ApiError(409, "Uppgiften har ändrats. Läs in den senaste versionen.");
+        // Avsluta driftronden (2026-12-03): the round stops with its work order, in the same transaction.
+        if (endingRound) await stopRound(tx, ctx.organizationId, endingRound.scheduleId, ctx.user.id);
         // Ändringshistorik (K3.2, 2026-11-27): the fields that changed, from what to what, in the save's own transaction.
         await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: task.id!, actorId: ctx.user.id, action: "UPDATED", autosave: Boolean(input.autosave),
           before: taskSnapshot({ ...current, data: storedTaskData(current.data) }),

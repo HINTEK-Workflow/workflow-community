@@ -79,7 +79,8 @@ test("M7: a work order's count, list and percentage come from the same requireme
   assert.deepEqual(shares, [[0, 3, 0], [1, 3, 32], [2, 3, 63], [3, 3, 95]]);
   // The name shown prefilled counts as filled in and is written into the order by Färdigställ.
   const editor = read("features/workflow/workflow-task-editor.tsx");
-  assert.match(editor, /const completion = workflowTaskCompletion\(withShownSigner\(task, userName\)\);/);
+  // Avsluta driftronden (2026-12-03): a running round's work order is signed in that question instead, so it counts as signed there.
+  assert.match(editor, /const completion = workflowTaskCompletion\(roundPeriodOpen \? withRoundEndSigner\(task, userName\) : withShownSigner\(task, userName\)\);/);
   assert.match(editor, /const signed = withShownSigner\(latestTask\.current, userName\);/);
 });
 

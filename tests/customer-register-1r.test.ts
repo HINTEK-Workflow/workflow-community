@@ -114,7 +114,7 @@ test("QR labels from the phone: the round's screen leads to them and the sheet r
   assert.match(text("app/api/form-schedules/route.ts"), /params\.get\("labels"\)[\s\S]*?loadRoundLabelPlaces/);
   const server = text("lib/kfid/rounds-server.ts");
   const loader = server.slice(server.indexOf("export async function loadRoundLabelPlaces"));
-  assert.match(loader, /loadScheduleViews\(ctx, today, \{ deviations: false \}\)\)\.find/, "only a round the person may see");
+  assert.match(loader, /loadScheduleViews\(ctx, today, \{ deviations: false, ids: \[roundId\] \}\)\)\.find/, "only a round the person may see");
   // The place is the work order's that holds the round now (2026-10-27 kväll).
   assert.match(loader, /organizationId: ctx\.organizationId, customerId: holder\.customerId, isActive: true/, "within the company, the work order's customer");
   assert.match(loader, /select: \{ id: true, parentId: true, name: true, kind: true \}/, "only what a label prints (the marking left the place 2026-10-24)");

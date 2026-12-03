@@ -59,6 +59,9 @@ const load = {
   place: () => import("@/features/workflow/place-page"),
   placeLabels: () => import("@/features/workflow/place-labels"),
   roundPaper: () => import("@/features/workflow/round-paper"),
+  // Rondens egen QR-kod and Skanna (2026-12-03).
+  roundScan: () => import("@/features/workflow/round-scan"),
+  qrScanner: () => import("@/features/workflow/qr-scanner"),
   companyValues: () => import("@/features/workflow/company-values"),
   riskQuestions: () => import("@/features/workflow/risk-questions-settings"),
   // Notiser (2026-12-01): the company's notice rules and SMS.
@@ -135,6 +138,8 @@ export const PlacePage = dynamic(() => load.place().then((module) => module.Plac
 export const PlaceLabels = dynamic(() => load.placeLabels().then((module) => module.PlaceLabels), { loading: ViewLoading });
 export const PlaceLabelsMoved = dynamic(() => load.placeLabels().then((module) => module.PlaceLabelsMoved), { loading: ViewLoading });
 export const RoundPaper = dynamic(() => load.roundPaper().then((module) => module.RoundPaper), { loading: ViewLoading });
+export const RoundScanPage = dynamic(() => load.roundScan().then((module) => module.RoundScanPage), { loading: ViewLoading });
+export const QrScanner = dynamic(() => load.qrScanner().then((module) => module.QrScanner), { loading: ViewLoading });
 export const CloudCompanyValues = dynamic(() => load.companyValues().then((module) => {
   return function CloudValues(props: Omit<ComponentProps<typeof module.CompanyValues>, "backend">) { return <module.CompanyValues backend={module.cloudCompanyValues} {...props} />; };
 }), { loading: ViewLoading });
@@ -185,7 +190,7 @@ const VIEW_CODE: Record<string, Loader[]> = {
   quotes: [load.quotes], quote: [load.quote], purchases: [load.purchases], maintenance: [load.maintenance], boards: [load.boards], news: [load.news], documents: [load.documents], purchase: [load.purchase], articles: [load.articles], invoice_bases: [load.invoiceBases],
   company_features: [load.priceSettings, load.accounting, load.companyGoals], quote_settings: [load.priceSettings, load.accounting], ai_settings: [load.priceSettings, load.accounting],
   calculators: [load.calculators], project_summary: [load.projectSummary], project_planning: [load.projectPlanning], capacity: [load.capacity],
-  report_archive: [load.reportArchive], rounds: [load.rounds], place: [load.place], place_labels: [load.placeLabels], round_paper: [load.roundPaper],
+  report_archive: [load.reportArchive], rounds: [load.rounds], place: [load.place], place_labels: [load.placeLabels], round_paper: [load.roundPaper], round_scan: [load.roundScan], scan: [load.qrScanner],
   company_values: [load.companyValues], risk_questions: [load.riskQuestions], company_notices: [load.companyNotices], history_retention: [load.administration, load.historyRetention],
   mailings: [load.mailings], behavior_analytics: [load.behavior], pdf_templates: [load.pdfTemplates], plc_devices: [load.plcDevices],
   login_settings: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs], view_as: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs],

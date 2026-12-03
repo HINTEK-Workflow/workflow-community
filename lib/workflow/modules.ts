@@ -176,7 +176,7 @@ const MODULE_OF_VIEW: Readonly<Record<string, ModuleKey>> = {
   customers: "customers",
   projects: "projects", project: "projects", new_project: "projects", project_summary: "projects",
   planning: "planning", capacity: "planning", project_planning: "planning",
-  rounds: "rounds", place_labels: "rounds", round_paper: "rounds",
+  rounds: "rounds", place_labels: "rounds", round_paper: "rounds", round_scan: "rounds",
   maintenance: "upkeep",
   time: "time",
   quotes: "quotes", quote: "quotes",

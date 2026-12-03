@@ -17,9 +17,10 @@ import { moduleInList } from "./modules";
 // off from the start (not in DEFAULT_HOME_TILES), so nobody's Hem changes until they choose them.
 // The phone's quickest steps (2026-11-01): Frånvaro, Teamet and Underhåll are tiles too; off from the start like the ones above,
 // a yrkesprofil starts with them (lib/workflow/work-profile.ts).
-export const HOME_TILE_KEYS = ["jobs", "checkin", "new", "time", "ai", "continue", "notices", "planning", "rounds", "next", "overdue", "deviations", "absence", "team", "maintenance"] as const;
+// Skanna (2026-12-03): the camera view that reads Workflow's own QR labels; a tile and a tab each person may add (Cloud).
+export const HOME_TILE_KEYS = ["jobs", "checkin", "new", "time", "ai", "continue", "notices", "planning", "rounds", "next", "overdue", "deviations", "absence", "team", "maintenance", "scan"] as const;
 export type HomeTileKey = (typeof HOME_TILE_KEYS)[number];
-export const TAB_KEYS = ["home", "jobs", "new", "time", "ai", "search", "projects", "planning", "rounds", "customers", "notifications", "team", "maintenance"] as const;
+export const TAB_KEYS = ["home", "jobs", "new", "time", "ai", "search", "projects", "planning", "rounds", "customers", "notifications", "team", "maintenance", "scan"] as const;
 export type TabKey = (typeof TAB_KEYS)[number];
 
 // Workflow AI is a standard tab of the bar (2026-11-21: "chattikonen ska vara en av standardikonerna i bottenraden"), so
@@ -84,6 +85,7 @@ export const HOME_TILE: Record<HomeTileKey, LayoutItem> = {
   // Short enough for a half tile on a 360 px phone (mobil 2026-11-17: "Vilka som jobbar och va…" was cut).
   team: { label: "Teamet", hint: "Vem jobbar med vad", type: "customer", href: TEAM_HREF },
   maintenance: { label: "Underhåll", hint: "Maskiner, delar och förråd", type: "maintenance", view: "maintenance" },
+  scan: { label: "Skanna", hint: "QR-etikett på rond eller plats", type: "round", view: "scan" },
 };
 export const TAB: Record<TabKey, LayoutItem> = {
   home: { label: "Hem", hint: "Startskärmen", type: "neutral", view: "stats" },
@@ -99,6 +101,7 @@ export const TAB: Record<TabKey, LayoutItem> = {
   notifications: { label: "Notiser", hint: "Det som väntar på dig", type: "notice", view: "notifications" },
   team: { label: "Teamet", hint: "Vem jobbar med vad", type: "customer", href: TEAM_HREF },
   maintenance: { label: "Underhåll", hint: "Maskiner, delar och förråd", type: "maintenance", view: "maintenance" },
+  scan: { label: "Skanna", hint: "Skanna en QR-etikett", type: "round", view: "scan" },
 };
 
 /**
@@ -179,6 +182,8 @@ export function nativeLayoutAllowed(access: MenuAccess | null): { allowedHome: H
       // deviation log, which every active member reads (selfInspectionAccess, beslut 3) – the menu's own rule.
       case "next": case "overdue": return cloud && (menuItemAllowed("work_orders", access) || menuItemAllowed("rounds", access));
       case "deviations": return cloud && menuItemAllowed("deviations", access);
+      // Skanna (2026-12-03): the labels it reads (a round's, a place's) are Cloud's; Local and the demo have none.
+      case "scan": return cloud;
       default: return true;
     }
   };

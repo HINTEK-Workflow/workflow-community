@@ -1,16 +1,18 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
-import { ApiError, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
-import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, scheduleOccurrences, scheduleViews, type FormSchedule } from "@/lib/workflow/form-schedule";
-import { roundHolderDraft, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
+import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
+import { roundPlanRefusal } from "@/lib/workflow/round-planning";
+import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleViews, type FormSchedule } from "@/lib/workflow/form-schedule";
+import type { ScanRound } from "@/lib/workflow/place-scan";
+import { roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { planningRounds } from "@/lib/workflow/planning-rounds";
 import { placeName, placePath, placeSubtree, placeTree } from "@/lib/workflow/customer-facility";
 import { formPermissionArea, hasWorkflowPermission } from "@/lib/workflow/permissions";
 import type { RoundPlanState } from "@/lib/workflow/round-planning";
 import { addDays } from "@/lib/workflow/form-schedule";
-import { loadRoundWorkOrders } from "@/lib/kfid/round-work-orders-server";
+import { loadRoundWorkOrders, registeredOccurrences } from "@/lib/kfid/round-work-orders-server";
 import { roundHolderOf, roundOrderSummary } from "@/lib/workflow/round-work-orders";
 import { swedishClock, swedishDayKey } from "@/lib/swedish-time";
 import { roundNotDoneOf } from "@/lib/workflow/round-outcome";
@@ -60,10 +62,10 @@ export async function loadActiveNotDone(organizationId: string, scheduleIds: str
   return rows.map((row) => ({ ...roundNotDoneOf(row), scheduleId: row.scheduleId }));
 }
 
-/** The company's schedules of forms the person may read, with names for the lists (at most 300). */
-async function loadReadableSchedules(ctx: RoundsContext): Promise<FormSchedule[]> {
+/** The company's schedules of forms the person may read, with names for the lists (at most 300); `ids`: only those rounds. */
+async function loadReadableSchedules(ctx: RoundsContext, ids?: readonly string[]): Promise<FormSchedule[]> {
   const rows = await prisma.formSchedule.findMany({
-    where: { organizationId: ctx.organizationId, deletedAt: null }, orderBy: { title: "asc" }, take: 300,
+    where: { organizationId: ctx.organizationId, deletedAt: null, ...(ids ? { id: { in: [...ids] } } : {}) }, orderBy: { title: "asc" }, take: 300,
   });
   const templates = rows.length ? await prisma.formTemplate.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.templateId))] }, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true, name: true, displayName: true, permissionArea: true, publishedVersion: true, status: true } }) : [];
   // A Workflow original the company has published its own version of starts from that version (as /api/forms does).
@@ -125,7 +127,7 @@ export async function roundOfOrder(ctx: RoundsContext, workOrderId: string) {
  */
 export async function loadRoundLabelPlaces(ctx: RoundsContext, roundId: string) {
   const today = swedishDayKey(new Date());
-  const round = (await loadScheduleViews(ctx, today, { deviations: false })).find((schedule) => schedule.id === roundId);
+  const round = (await loadScheduleViews(ctx, today, { deviations: false, ids: [roundId] })).find((schedule) => schedule.id === roundId);
   if (!round) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
   const holder = round.holder;
   const places = holder?.customerId && holder.facilityId ? placeSubtree(await prisma.customerFacility.findMany({
@@ -135,9 +137,35 @@ export async function loadRoundLabelPlaces(ctx: RoundsContext, roundId: string) 
   }), holder.facilityId) : [];
   return {
     round: { id: round.id, title: round.title, customerId: holder?.customerId ?? null, facilityId: holder?.facilityId ?? null, facilityName: holder?.facilityName ?? "", customerName: holder?.customerName ?? "",
-      workOrder: holder ? { id: holder.id, title: holder.title ?? "" } : null },
+      workOrder: holder ? { id: holder.id, title: holder.title ?? "" } : null,
+      // The round's own label (2026-12-03): its "Var" line – the place, or the machine with the place it stands at in
+      // Underhåll (the holder's facilityName says both), or the temporary place; empty without a work order.
+      where: holder ? roundWhereLabel(holder) : "" },
     places,
   };
+}
+
+/**
+ * Whether the person may see the round (the company's, not removed, of a form they may read): the round's QR code is drawn
+ * only then (app/api/rounds/qr). Nothing else is read.
+ */
+export async function readableRoundId(ctx: RoundsContext, roundId: string): Promise<string | null> {
+  return (await loadReadableSchedules(ctx, [roundId])).find((schedule) => schedule.id === roundId)?.id ?? null;
+}
+
+/**
+ * A round's own QR label (`/r/<id>`, 2026-12-03): the one round as a scan reads it – the place scan's facts restricted to
+ * it (lib/workflow/place-scan.ts roundScanOutcome) – and where it is done, within the round's visibility. Only reads; the scan
+ * creates nothing. `today` is the Swedish day the page asks with.
+ */
+export async function loadRoundScan(ctx: RoundsContext, roundId: string) {
+  const today = swedishDayKey(new Date());
+  const view = (await loadScheduleViews(ctx, today, { deviations: false, ids: [roundId] })).find((schedule) => schedule.id === roundId);
+  if (!view) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
+  const round: ScanRound = { id: view.id, title: view.title, templateId: view.templateId, active: view.active, started: view.overview.started, current: view.overview.current ?? null, next: view.overview.next ?? null,
+    templateMissing: Boolean(view.templateMissing), templateUnpublished: Boolean(view.templateUnpublished), assignedToUserId: view.assignedToUserId ?? null, assignedToName: view.assignedToName ?? "",
+    workOrderId: view.holder && roundOrderForDay([view.holder], view.id, today) ? view.holder.id : null };
+  return { today, round, where: view.holder ? roundWhereLabel(view.holder) : "", ruleText: view.ruleText };
 }
 
 /**
@@ -174,9 +202,9 @@ export async function loadRoundPaper(ctx: RoundsContext, roundId: string) {
  * The company's rounds as the person may see them (2026-09-28): schedules of forms they may read, each with what is due,
  * missed and coming from the protocols of the last 45 days. Shared by Driftronder and the bell (2026-09-30).
  */
-export async function loadScheduleViews(ctx: RoundsContext, today: string, options: { deviations?: boolean; /** false: the work orders' places are not needed (the bell). */ places?: boolean } = {}) {
+export async function loadScheduleViews(ctx: RoundsContext, today: string, options: { deviations?: boolean; /** false: the work orders' places are not needed (the bell). */ places?: boolean; /** Only these rounds (a round's QR label). */ ids?: readonly string[] } = {}) {
   // Driftrond i arbetsordern (2026-10-27): only read – the round's work orders are made by a person, never by this page.
-  const schedules = await loadReadableSchedules(ctx);
+  const schedules = await loadReadableSchedules(ctx, options.ids);
   const orders = await loadRoundWorkOrders(ctx.organizationId, schedules.map((schedule) => schedule.id), addDays(today, -ROUND_WINDOW_DAYS), prisma, { places: options.places });
   const notDone = await loadActiveNotDone(ctx.organizationId, schedules.map((schedule) => schedule.id), addDays(today, -ROUND_WINDOW_DAYS), today);
   // Only the protocols of these schedules, and only from the window the overview shows.
@@ -283,6 +311,52 @@ export async function roundRunningRefusal(organizationId: string, workOrderId: s
       and t.data #>> '{details,values,round,occurrence}' is not null and t.status not in ('COMPLETED', 'CANCELLED')
     limit 1`;
   return roundRunningReason(rows);
+}
+
+/**
+ * Avsluta driftronden (2026-12-03): ending a round from its work order stops the round, which is a change of the round –
+ * the Driftronder module and the same planning right as Ändra rond (lib/workflow/round-planning.ts), checked within the company.
+ */
+export async function requireRoundEnd(ctx: Context, scheduleId: string) {
+  requireModule(ctx, "rounds");
+  const schedule = await prisma.formSchedule.findFirst({ where: { id: scheduleId, organizationId: ctx.organizationId, deletedAt: null }, select: { templateId: true, projectId: true, assignedToUserId: true } });
+  if (!schedule) throw new ApiError(404, "Ronden hittades inte.");
+  if (ctx.admin) return;
+  const [state] = await roundPlanStates(ctx.organizationId, [schedule]);
+  const refusal = roundPlanRefusal({ admin: false, userId: ctx.user.id, permissions: ctx.workflowPermissions }, state!);
+  if (refusal) throw new ApiError(403, refusal);
+}
+
+/**
+ * Avsluta driftronden on save (2026-12-03; app/api/workflow-tasks): while a round's work order is in its period (Klart senast
+ * today or later, lib/workflow/round-work-orders.ts roundPeriodRunning), each occurrence is signed in its own protocol, so the work
+ * order is neither signed nor färdigställd – 409 with the reason – unless the request ends the round (`endRound`): then it must be
+ * färdigställd, the person must be allowed to change the round (requireRoundEnd), and the period ends today (never before its start
+ * or an occurrence already registered, roundEndDay). Returns the round to stop and the period's new last day, or null when the save
+ * is not about a running round. `current` is the stored work order, `task` what the save sends.
+ */
+export async function roundEndOnSave(ctx: Context, current: { id: string; kind: string; status: string; roundScheduleId: string | null; roundOccurrence: string | null; plannedStartDate: string | null; dueDate: string | null; data: unknown } | null,
+  task: { status: string; data: { kind: string; details?: unknown } }, endRound: boolean, today: string): Promise<{ scheduleId: string; dueDate: string } | null> {
+  const running = current?.kind === "WORK_ORDER" && task.data.kind === "WORK_ORDER" && roundPeriodRunning(current, today) ? current : null;
+  const confirmed = (data: unknown) => Boolean((data as { details?: { signature?: { confirmed?: boolean } } } | null)?.details?.signature?.confirmed);
+  if (running && (task.status === "COMPLETED" || (confirmed(task.data) && !confirmed(running.data)))) {
+    if (!endRound) throw new ApiError(409, roundEndRefusal(running.dueDate ?? ""));
+    if (task.status !== "COMPLETED") throw new ApiError(400, "Avsluta driftronden färdigställer arbetsordern. Skicka den som färdigställd.");
+    await requireRoundEnd(ctx, running.roundScheduleId!);
+    const dueDate = roundEndDay({ from: running.plannedStartDate ?? "", to: running.dueDate ?? "" }, today, await registeredOccurrences(ctx.organizationId, running.id));
+    return { scheduleId: running.roundScheduleId!, dueDate };
+  }
+  if (endRound) throw new ApiError(409, "Arbetsordern håller ingen driftrond som pågår, så det finns ingen rond att avsluta.");
+  return null;
+}
+
+/**
+ * The round stops when its work order is ended (Avsluta driftronden): the existing pause – `active` off – which every view
+ * already respects (no Starta, no reminders, not in the calendar, a scan says "pausad"), keeps its history and can be turned
+ * on again under Ändra rond. Run in the work order's save transaction.
+ */
+export async function stopRound(tx: Prisma.TransactionClient, organizationId: string, scheduleId: string, userId: string) {
+  await tx.formSchedule.updateMany({ where: { id: scheduleId, organizationId, deletedAt: null }, data: { active: false, updatedBy: userId, version: { increment: 1 } } });
 }
 
 /**

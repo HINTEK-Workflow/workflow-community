@@ -212,7 +212,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
     const action = own ? roundAction(own, Boolean(startRound)) : null;
     const allowed = !own || (data ? mayEdit(data, own) : false);
     // QR-etiketter från telefonen (2026-10-23): the round's own screen leads to its label sheet, as the card does on a computer.
-    const labels = own && backend === cloudRoundsBackend && own.holder?.facilityId ? roundLabelsHref(own.id) : null;
+    const labels = own && backend === cloudRoundsBackend ? roundLabelsHref(own.id) : null;
     // Ej utfört on the round's own screen (2026-10-28): for the occurrence to do now, when it has no protocol going.
     const target = own && canMarkNotDone ? notDoneTarget(own) : null;
     const notDoneRow = own && target ? { date: target.date, onClick: () => markNotDone(own, target.date) } : undefined;
@@ -284,7 +284,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
         // Rader: one round per row across the list; Kort: the same round cards side by side, as many as the list's width holds.
         : <div className="@container"><ul className={cn("grid gap-3", prefs.view === "cards" && "@3xl:grid-cols-2 @7xl:grid-cols-3")} data-testid="round-list">{shown.slice(0, rows).map((schedule) => <RoundCard key={schedule.id} schedule={schedule} canPlan={mayEdit(data, schedule)} todayKey={data.today} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)} onRemove={() => void remove(schedule)}
           onNotDone={canMarkNotDone ? (date) => markNotDone(schedule, date) : undefined} onRevokeNotDone={canMarkNotDone ? (id) => void revokeNotDone(id) : undefined}
-          labels={backend === cloudRoundsBackend && schedule.holder?.facilityId ? roundLabelsHref(schedule.id) : null}
+          labels={backend === cloudRoundsBackend ? roundLabelsHref(schedule.id) : null}
           paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />)}</ul><ShowMore shown={Math.min(rows, shown.length)} total={shown.length} onMore={() => setRows((value) => value + ROUND_PAGE)} testId="round-more" /></div>}
     </Panel>
     {/* Lika är rätt (2026-11-13): nothing between the heading and the toolbar, so the list starts where every other list's
@@ -349,7 +349,7 @@ function RoundNotDoneRow({ date, onClick }: { date: string; onClick: () => void 
 
 /** The round's QR labels as a row of the round's own screen at level 1 (2026-10-23). */
 function RoundLabelsRow({ href }: { href: string }) {
-  return <ListRow type="round" icon={QrCode} title="QR-etiketter" subtitle="Skriv ut etiketter till rondens punkter" href={href} testId="round-labels" />;
+  return <ListRow type="round" icon={QrCode} title="QR-etiketter" subtitle="Skriv ut QR-koder till ronden och punkterna" href={href} testId="round-labels" />;
 }
 
 /** A round's status as the card and the phone's row show it. */
@@ -389,7 +389,7 @@ function AutoStartButton({ action, onStart, schedule }: { action: RoundActionVie
 function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = null, paper = null, onNotDone, onRevokeNotDone, onStart }: { schedule: ScheduleView; canPlan: boolean; todayKey: string; onEdit: () => void; onRemove: () => void;
   /** Starta rond (issue #12, Cloud): makes the occurrence's work order when none holds the day, then opens the protocol. */
   onStart?: (date: string) => void;
-  /** QR hör till driftronden (2026-10-22): the round's label sheet, for its work order's place and the objects under it (Cloud, a work order with a register place). */
+  /** QR hör till driftronden (2026-10-22; every Cloud round since 2026-12-03): the round's label sheet – its own label, then its work order's place and the objects under it. */
   labels?: string | null;
   /** Rondprotokoll på papper (0.92.0, Cloud): the round's printable protocol, while its form is published. */
   paper?: string | null;

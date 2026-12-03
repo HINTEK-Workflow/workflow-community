@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { publicInstance } from "@/lib/instance";
 import { SITE_DESCRIPTION } from "@/lib/site-metadata";
 import { instanceIconUrls } from "@/lib/instance-icon";
+import { SCAN_VIEW_HREF } from "@/lib/workflow/qr-scan";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +33,14 @@ async function manifest(): Promise<MetadataRoute.Manifest> {
       { src: icons["512"], sizes: "512x512", type: "image/png", purpose: "any" },
       { src: icons.maskable, sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
-    // Straight to the work from the home screen icon (2026-10-02).
+    // Straight to the work from the home screen icon (2026-10-02). Skanna first (2026-12-03): a long press on the icon
+    // opens the camera view at once, for a round's or a place's QR label; Driftronder after the others.
     shortcuts: [
+      { name: "Skanna", url: SCAN_VIEW_HREF },
       { name: "Uppgifter", url: "/?view=tasks" },
       { name: "Ny uppgift", url: "/?view=new_task" },
       { name: "Tid", url: "/?view=time" },
+      { name: "Driftronder", url: "/?view=rounds" },
     ],
   };
 }

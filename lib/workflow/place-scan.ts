@@ -116,3 +116,27 @@ export function scanPoint(document: { blocks: FormBlock[] }, values: Pick<FormVa
   }
   return null;
 }
+
+/**
+ * A round's own QR label (`/r/<roundId>`, 2026-12-03: "scanna QR-koden och komma till rätt rond direkt"): the place
+ * scan's rules restricted to that one round, for a round at a place, at a machine or without a place. An open protocol of the
+ * round opens (several: a short choice); otherwise the one question "<Rond> ska göras i dag. Starta ronden?" (or "Starta en
+ * extra rond?"), and only the person's Starta starts it – the same way as Starta under Driftronder. A paused round, or one
+ * whose form is missing, says so; a round without any more occurrences says that. The scan itself creates nothing.
+ */
+export type RoundScanOutcome = ScanOutcome | { kind: "paused" } | { kind: "blocked"; notice: string };
+export const ROUND_SCAN_PAUSED = "Ronden är pausad. Den startas igen under Driftronder.";
+export const ROUND_SCAN_NONE = "Ronden har inga fler tillfällen.";
+export function roundScanOutcome(round: ScanRound, today: string): RoundScanOutcome {
+  // A removed form makes the round count as paused (rounds-server); the label then says why rather than "pausad".
+  if (!round.active) {
+    const notice = roundFormNotice(round);
+    return notice ? { kind: "blocked", notice } : { kind: "paused" };
+  }
+  const jobs = scanJobs([round], "");
+  if (jobs.length === 1) return { kind: "open", job: jobs[0]! };
+  if (jobs.length) return { kind: "choose", jobs };
+  const start = today ? scanStarts([round], "", today)[0] : undefined;
+  if (start?.formNotice) return { kind: "blocked", notice: start.formNotice };
+  return start ? { kind: "start", starts: [start] } : { kind: "none" };
+}

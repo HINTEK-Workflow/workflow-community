@@ -1,4 +1,4 @@
-import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
+import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, ruleDayText, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
 import { z } from "zod";
 import { tempPlaceOf, withTempPlace, type TempPlace } from "./temp-place";
 import type { RoundNotDone } from "./round-outcome";
@@ -327,4 +327,31 @@ export function startedRoundPeriod(rule: Pick<FormScheduleRule, "frequency" | "a
   let to = occurrenceLastDay(rule, occurrence);
   for (const order of others) if (order.status !== "CANCELLED" && !order.occurrence && order.from && order.from > occurrence && order.from <= to) to = addDays(order.from, -1);
   return { from: occurrence, to };
+}
+
+/**
+ * Avsluta driftronden (2026-12-03, the chosen options): while a round's work order for a period is still running – its
+ * period's end (Klart senast) is today or later, Swedish day – each occurrence is signed in its own protocol, so the work order
+ * itself shows no "Signering och avslut" and its Färdigställ is "Avsluta driftronden": the question ends the period today, signs
+ * and färdigställer the work order and stops the round. Once the period is over the ordinary Färdigställ and signing show again.
+ * A 0.24.0 work order for one occurrence, a closed one or one without a round is never running. The same rule on the page, the
+ * server and the demo.
+ */
+export function roundPeriodRunning(order: { kind?: string; status: string; roundScheduleId?: string | null; roundOccurrence?: string | null; dueDate?: string | null }, today: string): boolean {
+  if (order.kind !== undefined && order.kind !== "WORK_ORDER") return false;
+  if (!order.roundScheduleId || order.roundOccurrence) return false;
+  if (order.status === "COMPLETED" || order.status === "CANCELLED") return false;
+  return isDay(order.dueDate) && order.dueDate >= today;
+}
+/** The question on Avsluta driftronden, with the period's last day. */
+export const roundEndQuestion = (to: string) => `Ronden gäller till och med ${isDay(to) ? ruleDayText(to) : to}. Vill du avsluta den i dag?`;
+/** The server's refusal when a running round's work order is signed or färdigställd without ending the round. */
+export const roundEndRefusal = (to: string) => `Ronden gäller till och med ${isDay(to) ? ruleDayText(to) : to}. Välj Avsluta driftronden för att avsluta den i dag. Varje rondtillfälle signeras i sitt eget protokoll.`;
+/**
+ * The period's new last day when the round is ended: today – never before the period's first day (a period not begun yet ends
+ * on its first day) and never before an occurrence already registered in the work order (one started ahead keeps its day), so
+ * the period stays valid and only gets shorter: it can never overlap another work order of the round.
+ */
+export function roundEndDay(period: RoundPeriod, today: string, occurrences: readonly string[] = []): string {
+  return [period.from, ...occurrences.filter(isDay)].reduce((latest, day) => (day > latest ? day : latest), today);
 }

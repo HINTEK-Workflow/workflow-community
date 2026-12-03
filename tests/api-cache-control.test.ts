@@ -36,7 +36,7 @@ test("every API answer with customer data, sessions or downloads gets private, n
 
 test("the routes that set their own caching keep it, and no other route sets one", async () => {
   const covered = await cacheRule();
-  for (const pathname of ["/api/mailing-images/k1", "/api/map/status", "/api/map/tiles/1/2/3", "/api/places/qr", "/api/product-image", "/api/workflow-tasks/live", "/api/oauth/token", "/api/oauth/register"])
+  for (const pathname of ["/api/mailing-images/k1", "/api/map/status", "/api/map/tiles/1/2/3", "/api/places/qr", "/api/rounds/qr", "/api/product-image", "/api/workflow-tasks/live", "/api/oauth/token", "/api/oauth/register"])
     assert.equal(covered(pathname), false, `${pathname} keeps its own Cache-Control`);
   // A route that sets anything but no-store must be in the exception list, or next.config.ts silently replaces it.
   const own = routeFiles("app/api").filter((file) => /Cache-Control["']?\s*:\s*["'](?![^"']*no-store)/i.test(readFileSync(file, "utf8")));

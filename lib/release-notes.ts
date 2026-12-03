@@ -27,6 +27,21 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.98.1",
+    date: "2026-12-03",
+    summary: "Skanna rondens QR-kod med mobilen och kom direkt till rätt driftrond.",
+    items: [
+      "Varje driftrond har nu en egen QR-kod, också när ronden görs vid en maskin. Du hittar den under QR-etiketter på ronden. Skannar du koden öppnas ronden direkt, eller så får du frågan om du vill starta den.",
+      "I mobilen kan du välja Skanna som knapp i flikraden eller som ruta på Hem, och den finns under Mer. Kameran öppnas direkt. På Android finns Skanna också när du håller fingret på Workflow-ikonen på hemskärmen.",
+      "En driftronds arbetsorder avslutas med Avsluta driftronden. Workflow frågar först om ronden ska avslutas i dag, och då pausas ronden. Medan ronden pågår signeras varje tillfälle i sitt eget protokoll.",
+    ],
+    highlights: [
+      "Rondens egen QR-kod",
+      "Skanna direkt i mobilen",
+      "Avsluta driftronden med en fråga",
+    ],
+  },
+  {
     version: "0.98.0",
     date: "2026-12-03",
     summary: "Driftronder läggs upp i ett steg, och en arbetsorder kan gälla en maskin i Underhåll.",

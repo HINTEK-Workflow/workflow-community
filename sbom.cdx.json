@@ -10,9 +10,9 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "workflow-community@0.98.0",
+      "bom-ref": "workflow-community@0.98.1",
       "name": "workflow-community",
-      "version": "0.98.0",
+      "version": "0.98.1",
       "licenses": [
         {
           "license": {
@@ -14351,6 +14351,27 @@
     },
     {
       "type": "library",
+      "bom-ref": "jsqr@1.4.0",
+      "name": "jsqr",
+      "version": "1.4.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/jsqr@1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7712e86fbabae578360efb2d624469918b662a6dac3c9f68161ae19ae753d5d66f34515396ba1a8b70164a92decbfc39bcc70b057460389b1b5e974df47cd4fc"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "jsx-ast-utils@3.3.5",
       "name": "jsx-ast-utils",
       "version": "3.3.5",
@@ -21037,7 +21058,7 @@
   ],
   "dependencies": [
     {
-      "ref": "workflow-community@0.98.0",
+      "ref": "workflow-community@0.98.1",
       "dependsOn": [
         "@dnd-kit/core@6.3.1",
         "@dnd-kit/sortable@10.0.0",
@@ -21064,6 +21085,7 @@
         "eslint-config-next@16.4.5",
         "eslint@10.15.0",
         "exceljs@4.4.0",
+        "jsqr@1.4.0",
         "leaflet@1.9.4",
         "lucide-react@1.52.0",
         "next-auth@4.24.15",
@@ -25880,6 +25902,10 @@
         "graceful-fs@4.2.11",
         "universalify@2.0.1"
       ]
+    },
+    {
+      "ref": "jsqr@1.4.0",
+      "dependsOn": []
     },
     {
       "ref": "jsx-ast-utils@3.3.5",

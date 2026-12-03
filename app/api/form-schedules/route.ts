@@ -6,7 +6,7 @@ import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, req
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { formScheduleInputSchema } from "@/lib/workflow/form-schedule";
-import { createRoundWithHolder, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
+import { createRoundWithHolder, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadRoundScan, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
 import { roundHolderInputSchema } from "@/lib/workflow/round-work-orders";
 import { canReadRounds } from "@/lib/workflow/permissions";
 import { canPlanRounds, roundChangeRefusal, roundPlanRefusal, type RoundPlanActor } from "@/lib/workflow/round-planning";
@@ -44,6 +44,10 @@ export async function GET(request: Request) {
     }
     // The round on its work order (2026-10-27): the round and period it holds, Starta ronden and the late occurrences.
     if (params.get("roundOrder")) return NextResponse.json({ round: await roundOfOrder(ctx, identifier.parse(params.get("roundOrder"))), canMarkNotDone: true }, { headers: { "Cache-Control": "private, no-store" } });
+    // A round's own QR label (?scan=<id>, 2026-12-03): the one round as `/r/<id>` opens it, within the round's visibility.
+    // Only reads (open like the rest of GET, so the history can be read); the scan creates nothing, and Starta is the ordinary
+    // start_round below, which checks the Driftronder module.
+    if (params.get("scan")) return NextResponse.json(await loadRoundScan(ctx, identifier.parse(params.get("scan"))), { headers: { "Cache-Control": "private, no-store" } });
     // A round's QR label sheet (?labels=<id>): the round and only its own places, read within the round's visibility.
     if (params.get("labels")) return NextResponse.json(await loadRoundLabelPlaces(ctx, identifier.parse(params.get("labels"))), { headers: { "Cache-Control": "private, no-store" } });
     // Rondprotokoll på papper (?paper=<id>, 0.92.0): the round, its points and its form's rows to tick, read within the round's visibility.

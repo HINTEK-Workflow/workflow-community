@@ -90,6 +90,8 @@ export default async function HomePage({
     "place",
     "place_labels",
     "round_paper",
+    "round_scan",
+    "scan",
     "credits",
     "help",
     "settings",

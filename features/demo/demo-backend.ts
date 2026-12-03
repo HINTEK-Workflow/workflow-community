@@ -38,7 +38,7 @@ import { formUsedAs } from "@/lib/workflow/work-order-form";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
 import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
 import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
-import { roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
+import { roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRequired, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import { projectTimeState } from "@/lib/workflow/time-owner";
 import { parseWorkOrderOrigin, workOrderOriginMatches } from "@/lib/workflow/work-items";
@@ -1074,6 +1074,19 @@ function workflowTasks(ctx: Context, request: Request) {
   if (unlinked) throw new DemoError(409, unlinked);
   // Driftrond i arbetsordern (punkt 3): the round a work order holds and its period, checked as the server.
   const holderBefore = data.id ? ctx.db.tasks.find((item) => item.id === data.id) : undefined;
+  // Avsluta driftronden (2026-12-03), as the server: a round's work order in its period is signed and färdigställd only by
+  // ending the round – the period ends today and the round is paused with the save.
+  let endingRound: string | null = null;
+  if (holderBefore && data.data.kind === "WORK_ORDER" && roundPeriodRunning(holderBefore, swedishDayKey(ctx.now))) {
+    const signing = data.data.details.signature.confirmed && !(holderBefore.data.kind === "WORK_ORDER" && holderBefore.data.details.signature.confirmed);
+    if (data.status === "COMPLETED" || signing) {
+      if (input.endRound !== true) throw new DemoError(409, roundEndRefusal(holderBefore.dueDate ?? ""));
+      if (data.status !== "COMPLETED") throw new DemoError(400, "Avsluta driftronden färdigställer arbetsordern. Skicka den som färdigställd.");
+      data.dueDate = roundEndDay({ from: holderBefore.plannedStartDate ?? "", to: holderBefore.dueDate ?? "" }, swedishDayKey(ctx.now), demoRegisteredOccurrences(ctx, holderBefore.id));
+      endingRound = holderBefore.roundScheduleId ?? null;
+    }
+  }
+  if (input.endRound === true && !endingRound) throw new DemoError(409, "Arbetsordern håller ingen driftrond som pågår, så det finns ingen rond att avsluta.");
   const roundScheduleId = data.kind !== "WORK_ORDER" ? null : data.roundScheduleId === undefined ? holderBefore?.roundScheduleId ?? null : data.roundScheduleId;
   if (data.kind === "WORK_ORDER" && (roundScheduleId || holderBefore?.roundScheduleId)) {
     const holderError = roundHolderSaveError({ roundScheduleId, from: data.plannedStartDate ?? holderBefore?.plannedStartDate ?? "", to: data.dueDate, status },
@@ -1108,6 +1121,9 @@ function workflowTasks(ctx: Context, request: Request) {
     if (task.version !== data.version) throw new DemoError(409, "Uppgiften har ändrats. Läs in den senaste versionen.");
     const previousStatus = task.status;
     Object.assign(task, values, schedule, { version: task.version + 1 });
+    // Avsluta driftronden: the round stops with its work order (paused, as the server).
+    const endedRound = endingRound ? ctx.db.schedules.find((item) => item.id === endingRound) : undefined;
+    if (endedRound) Object.assign(endedRound, { active: false, version: endedRound.version + 1 });
     // The tasks of a work order follow its Grunduppgifter (Arbetsordern som hållare, 2026-10-30), as the server.
     if (task.kind === "WORK_ORDER" && sharedBasicsChanged(before, task)) followDemoWorkOrder(ctx.db.tasks, task, now);
     if (status === "COMPLETED") closeRunning(task);

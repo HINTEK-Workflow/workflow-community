@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
+import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, ScanLine, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
 
 /**
  * The icon of every page (?view=): one map for the shell (menu, top bar) and Sök, where a page in the result list carries
@@ -52,6 +52,9 @@ export const VIEW_ICON = {
   place_labels: MapPinHouse,
   // Rondprotokoll på papper (0.92.0): the round's printable protocol, under Driftronder.
   round_paper: Repeat,
+  // Rondens egen QR-kod and Skanna (2026-12-03).
+  round_scan: Repeat,
+  scan: ScanLine,
   customers: Users,
   // Egenkontroll (2026-10-06): the company's self-inspection programme; every active member reads it.
   self_inspection: BadgeCheck,
