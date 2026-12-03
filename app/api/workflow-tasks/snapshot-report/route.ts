@@ -13,6 +13,7 @@ import { cloudWorkflowReportTask, workflowReportFont, workflowReportHourlyRate, 
 import { readLimitedFormData } from "@/lib/security/limited-body";
 import { canSeePrices } from "@/lib/workflow/material-prices";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 
 /**
  * A snapshot report (2026-09-30): the PDF or Excel of exactly what is on screen, also for a protocol that is not
@@ -42,8 +43,11 @@ export async function POST(request: Request) {
       // The place's whole way with the facility's address (Platser, 2026-10-04).
       loadPlaceSummary(organizationId, task.facilityId),
       // Hör till arbetsorder (Fas 4B): the work order's title on the report, inside the company.
-      task.workOrderId ? prisma.workflowTask.findFirst({ where: { id: task.workOrderId, organizationId, kind: "WORK_ORDER" }, select: { title: true } }) : null,
+      task.workOrderId ? prisma.workflowTask.findFirst({ where: { id: task.workOrderId, organizationId, kind: "WORK_ORDER" }, select: { title: true, machinePartId: true } }) : null,
     ]);
+    // Var (2026-12-02): a work order at a machine in Underhåll – and a task in it – prints the machine and where it stands.
+    const machinePartId = facility ? null : task.kind === "WORK_ORDER" ? task.machinePartId ?? null : workOrder?.machinePartId ?? null;
+    const machine = machinePartId ? (await loadMachinePlaces(organizationId, [machinePartId])).get(machinePartId) : undefined;
     const report: WorkflowReportTask = {
       // Kommentarer (beslut 14): those chosen "Med i kundrapporten", read from the saved order within the company.
       customerComments: saved?.customerComments,
@@ -63,7 +67,7 @@ export async function POST(request: Request) {
       customerReceipt: saved?.customerReceipt,
       projectFields: project ? projectFieldRows({ ...project, facility: (await loadPlaceSummary(organizationId, project.facility?.id)) ?? project.facility }) : undefined,
       customerName: customerTitle(customer),
-      facilityName: facility ? facilityLabel(facility) : undefined,
+      facilityName: facility ? facilityLabel(facility) : machine?.label,
       assignedToName: task.assignedToName,
       dueDate: task.dueDate,
       totalDurationSec: saved?.totalDurationSec ?? 0,

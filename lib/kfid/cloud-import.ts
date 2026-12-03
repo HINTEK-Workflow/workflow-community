@@ -395,6 +395,14 @@ export async function executeCloudWorkspaceImport(input: {
         const overlapping = local.status === "CANCELLED" ? null : await tx.workflowTask.findFirst({ where: { ...others, roundOccurrence: null, status: { not: "CANCELLED" }, plannedStartDate: { lte: period.to }, dueDate: { gte: period.from } }, select: { id: true } });
         return overlapping ? none : { roundScheduleId: cloudScheduleId, roundOccurrence: null };
       };
+      // Var (2026-12-02): a work order keeps its machine in Underhåll when the file names one (by its Cloud id) that the company still
+      // has; otherwise an update keeps what Cloud has and a copy gets none. The machine is only ever one of the company's own.
+      const machineFor = async (local: (typeof orderedTasks)[number]["local"]) => {
+        const machineId = local.kind === "WORK_ORDER" ? local.cloudOrigin?.machine?.id : undefined;
+        if (!machineId) return {};
+        const part = await tx.machinePart.findFirst({ where: { id: machineId, organizationId: input.organizationId }, select: { id: true } });
+        return part ? { machinePartId: part.id } : {};
+      };
       // Rapporterad från (2026-10-27): an entry's task, set once every task is written and linked (file entry id -> file task id).
       const entrySources: { entryId: string; localTaskId: string; localOrderId: string }[] = [];
       for (const item of orderedTasks) {
@@ -447,6 +455,7 @@ export async function executeCloudWorkspaceImport(input: {
           // The work order is already written (work orders first); a task's own link is set with it.
           ...(local.kind !== "WORK_ORDER" ? { workOrderId: local.workOrderId ? workflowTaskIds.get(local.workOrderId) ?? null : null } : {}),
           ...(await roundKeyFor(local, item.action === "UPDATE" && current ? current.id : null)),
+          ...(await machineFor(local)),
           updatedBy: input.userId,
         };
         // Uppgifter får skapas först (2026-10-27): a draft may come without a work order; a started task may not.

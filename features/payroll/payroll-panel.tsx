@@ -8,7 +8,7 @@ import { ArrowUp, Clock, Download, Eye, FileSpreadsheet, FileText, History, List
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
-import { CheckField, DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
+import { CheckField, DialogActions, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useDetailLevel } from "@/features/workflow/use-detail-level";
 import { saveBlob } from "@/lib/download";
@@ -213,13 +213,11 @@ export function PayrollSettingsPanel({ keyCard }: { /** The payroll system's key
     more={<>
       <p>Koppling till företagets tid- eller lönesystem. Frånvaro läses in på Import.</p>
       <p>{lastRun("import", data.settings.lastImportAt)} · {lastRun("export", data.settings.lastExportAt).toLowerCase()}.</p>
-      {edit && level > 1 ? <div className="space-y-2 text-foreground" data-testid="payroll-export-codes">
-        <p className="text-xs font-semibold">Tidkoder vid export</p>
-        <div className="grid gap-2 @lg:grid-cols-2">
-          {ABSENCE_TYPES.map((type) => <Field key={type} id={`export-code-${type}`} label={ABSENCE_LABELS[type]} value={draft.exportCodes[type] ?? ""} onChange={(code) => setDraft({ ...draft, exportCodes: { ...draft.exportCodes, [type]: code } })} placeholder="Kod i lönesystemet" />)}
-        </div>
-      </div> : null}
-    </>}>
+    </>}
+    /* The key cards' rule (Spara-regeln, 2026-12-02): ja/nej in a card is a switch that waits for the card's one Spara, and no
+       field that is saved hides under Mer – the export codes stand in the card. */
+    settings={edit ? <SwitchRow id="payroll-imported-editable" testId="payroll-imported-editable" title="Importerad frånvaro får ändras i Workflow" checked={draft.importedEditable}
+      onCheckedChange={(importedEditable) => setDraft({ ...draft, importedEditable })} /> : undefined}>
     <div className="space-y-4" data-testid="payroll-settings">
       <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{data.systemLabel}</span> · {data.staff.withNumber} av {data.staff.total} medarbetare har anställningsnummer.{data.waitingApproval ? ` Frånvaroposter som väntar på godkännande i lönesystemet: ${data.waitingApproval}.` : ""}</p>
       {edit ? <div className="grid gap-3 @lg:grid-cols-2">
@@ -232,7 +230,12 @@ export function PayrollSettingsPanel({ keyCard }: { /** The payroll system's key
         {/* Frånvarons lagringstid (2026-10-30): removed every night when it ended longer ago. */}
         <Field id="payroll-absence-retention" label="Lagringstid för frånvaro (månader)" type="number" value={draft.absenceRetentionMonths} onChange={(value) => setDraft({ ...draft, absenceRetentionMonths: Math.round(Number(value)) || 0 })} help={`${ABSENCE_RETENTION_MIN_MONTHS}–${ABSENCE_RETENTION_MAX_MONTHS}. Äldre frånvaro tas bort varje natt.`} />
       </div> : null}
-      {edit ? <CheckField id="payroll-imported-editable" label="Importerad frånvaro får ändras i Workflow" checked={draft.importedEditable} onChange={(importedEditable) => setDraft({ ...draft, importedEditable })} /> : null}
+      {edit && level > 1 ? <div className="space-y-2" data-testid="payroll-export-codes">
+        <p className="text-xs font-semibold">Tidkoder vid export</p>
+        <div className="grid gap-2 @lg:grid-cols-2">
+          {ABSENCE_TYPES.map((type) => <Field key={type} id={`export-code-${type}`} label={ABSENCE_LABELS[type]} value={draft.exportCodes[type] ?? ""} onChange={(code) => setDraft({ ...draft, exportCodes: { ...draft.exportCodes, [type]: code } })} placeholder="Kod i lönesystemet" />)}
+        </div>
+      </div> : null}
 
       {edit && draft.mode === "sftp" && level === 3 ? <section className="space-y-3 pt-2" aria-label="SFTP" data-testid="payroll-sftp">
         <h4 className="text-xs font-semibold text-foreground">SFTP</h4>

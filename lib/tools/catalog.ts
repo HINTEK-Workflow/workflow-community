@@ -65,9 +65,10 @@ export const TOOL_CATALOG = define({
     description: "Hämta en kund med platser och kopplat arbete (sidvis).",
     input: z.object({ customerId: id, page }) },
   // Dokument (0.87.0): the names of the documents filed on customers and places, never their contents.
+  // Dokument på maskinen (0.98.0): also the machines' own documents, for whoever reads Underhåll (a key also needs tasks:read).
   list_documents: { title: "Lista dokument", effect: "read", apiScope: "customers:read",
-    description: "Lista namnen på dokumenten som finns hos en kund (customerId) eller en plats (placeId), eller hela företagets, nyast först, med valfri sökning på namn, kund eller plats. Bara namn, typ, kund, plats, virussökningens status och uppladdningsdag; filernas innehåll läses aldrig.",
-    input: z.object({ customerId: id.optional(), placeId: id.optional(), query: text(100).optional(), limit: z.number().int().min(1).max(100).optional() }) },
+    description: "Lista namnen på dokumenten som finns hos en kund (customerId), en plats (placeId) eller en maskin i Underhåll (machinePartId), eller hela företagets, nyast först, med valfri sökning på namn, kund, plats eller maskin. Bara namn, typ, kund eller maskin, plats, virussökningens status och uppladdningsdag; filernas innehåll läses aldrig.",
+    input: z.object({ customerId: id.optional(), placeId: id.optional(), machinePartId: id.optional(), query: text(100).optional(), limit: z.number().int().min(1).max(100).optional() }) },
   list_planned_activities: { title: "Lista planering", effect: "read", apiScope: "planning:read",
     description: "Lista planerade aktiviteter, valfritt inom ett datumintervall (ÅÅÅÅ-MM-DD) och för ett projekt.",
     input: z.object({ from: day.optional(), to: day.optional(), projectId: id.optional() }) },

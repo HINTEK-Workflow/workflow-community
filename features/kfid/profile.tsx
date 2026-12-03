@@ -6,9 +6,10 @@ import { signIn } from "next-auth/react";
 import { signOutAndForget } from "@/features/auth/sign-out";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Panel, Field } from "./ui";
+import { Panel, Field, SwitchRow } from "./ui";
 import { api } from "./api";
+import { useConfirm } from "./confirm";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { MICROSOFT_ERRORS, type MicrosoftError } from "@/lib/auth/microsoft-text";
 export function Profile({
   notify,
@@ -54,6 +55,11 @@ export function Profile({
       })
       .catch((e) => notify(e.message, true));
   }, [notify]);
+  // Spara-regeln (2026-12-02): a changed name not yet saved asks "Kasta ändringarna?" before a way out. (The password fields
+  // are left out: a browser's password manager may fill them by itself.)
+  const [confirm, confirmElement] = useConfirm();
+  const dirty = Boolean(data) && name !== (data?.name || "");
+  useUnsavedGuard(dirty && !busy, confirm);
   async function save(input: unknown) {
     setBusy(true);
     try {
@@ -67,6 +73,7 @@ export function Profile({
         return;
       }
       notify("Ditt konto är uppdaterat.");
+      if ((input as { action?: string; name?: string }).action === "profile") setData((current) => current ? { ...current, name: (input as { name: string }).name } : current);
       setCurrent("");
       setPassword("");
       setConfirm("");
@@ -120,11 +127,6 @@ export function Profile({
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "microsoft_link_start" }) }).then(() => signIn("microsoft", { callbackUrl: "/?view=settings&microsoftLink=ok" })).catch((e) => notify((e as Error).message, true))}>Koppla Microsoft-konto</Button>
             </> : null}
           </section> : null}
-          <label className="flex cursor-pointer items-start gap-3 pt-2 text-sm max-sm:min-h-11" data-testid="profile-newsletter">
-            <Checkbox className="mt-0.5" checked={Boolean(data?.newsletter)} disabled={busy || !data}
-              onCheckedChange={(value) => { setData((current) => current ? { ...current, newsletter: value === true } : current); void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "newsletter", on: value === true }) }).then(() => notify(value === true ? "Du får nyheter om Workflow." : "Du får inga nyheter via e-post.")).catch((e) => notify((e as Error).message, true)); }} />
-            <span><span className="block font-medium">Nyheter i Workflow</span><span className="block text-xs text-muted-foreground">E-post om ändringar och förbättringar i appen. Sparas direkt.</span></span>
-          </label>
         </form>
         <form
           className="space-y-4"
@@ -176,6 +178,13 @@ export function Profile({
           </Link>
         </form>
       </div>
+      {/* Nyheter (Spara-regeln, 2026-12-02): saved at once, so a switch of its own below the forms – never inside the name's form,
+          which is saved with Spara namn. */}
+      <div className="mt-4 border-t pt-2" data-testid="profile-newsletter">
+        <SwitchRow id="profile-newsletter-switch" title="Nyheter i Workflow" text="E-post om ändringar och förbättringar i appen." checked={Boolean(data?.newsletter)} disabled={busy || !data}
+          onCheckedChange={(on) => { setData((current) => current ? { ...current, newsletter: on } : current); void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "newsletter", on }) }).then(() => notify(on ? "Du får nyheter om Workflow." : "Du får inga nyheter via e-post.")).catch((e) => { setData((current) => current ? { ...current, newsletter: !on } : current); notify((e as Error).message, true); }); }} />
+      </div>
+      {confirmElement}
     </Panel>
   );
 }

@@ -6,6 +6,7 @@ import type { FormDocument, FormIssue } from "@/lib/workflow/form-document";
 import { createHistory, emptyEditorDocument, normalizeFormDocument, recordHistory, redoHistory, undoHistory, type EditorDocument, type EditorHistory } from "@/lib/workflow/form-editor";
 import type { ConfirmOptions } from "@/features/kfid/confirm";
 import { DISCARD_QUESTION } from "@/lib/workflow/discard-question";
+import { AUTOSAVE_DELAY_MS } from "@/lib/workflow/autosave";
 import { emptyFormMeta, formMetaSchema, type FormMeta } from "@/lib/workflow/form-publish";
 
 export type Snapshot = { meta: FormMeta; document: EditorDocument };
@@ -56,7 +57,8 @@ function writeRecovery(recovery: Recovery) { try { window.localStorage.setItem(R
 function clearRecovery() { try { window.localStorage.removeItem(RECOVERY_KEY); } catch { /* storage unavailable */ } }
 
 const emptySnapshot = (): Snapshot => ({ meta: emptyFormMeta(), document: emptyEditorDocument() });
-const AUTOSAVE_MS = 5000;
+/** The same pause as every document that saves itself (Spara-regeln, 2026-12-02; it was 5 s here). */
+const AUTOSAVE_MS = AUTOSAVE_DELAY_MS;
 
 /**
  * The form being edited: opening (URL form → local recovery copy → ongoing draft → new local draft), undo and redo,

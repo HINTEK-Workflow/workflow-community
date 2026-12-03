@@ -53,7 +53,8 @@ test("only a clean file – or an unscanned one on an installation without a sca
 });
 
 test("the list's query: defaults, and nothing outside its bounds", () => {
-  assert.deepEqual(documentListQuerySchema.parse({}), { sort: "newest", filter: "all", page: 1, limit: 25 });
+  // Dokument på maskinen (0.98.0): both kinds by default (lib/documents/list-server.ts).
+  assert.deepEqual(documentListQuerySchema.parse({}), { source: "all", sort: "newest", filter: "all", page: 1, limit: 25 });
   assert.equal(documentListQuerySchema.safeParse({ limit: "500" }).success, false);
   assert.equal(documentListQuerySchema.safeParse({ sort: "size" }).success, false);
 });

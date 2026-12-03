@@ -91,6 +91,8 @@ export const CHANGE_FIELDS: Record<ChangeEntityType, Readonly<Record<string, Cha
     placeId: { label: "Plats", kind: "place" },
     customerId: { label: "Kund", kind: "customer" },
     isActive: { label: "Läge", kind: "bool", labels: ACTIVE },
+    // Dokument på maskinen (0.98.0): a document's name as it was and became – uploaded (from empty), renamed, removed (to empty).
+    document: { label: "Dokument", kind: "text" },
   },
 };
 

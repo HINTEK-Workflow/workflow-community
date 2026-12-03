@@ -1,22 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import Link from "next/link";
 import { LogIn, Search, Trash2 } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceCard } from "@/components/ui/choice-card";
-import { parseBetaList, parseLoginList, ruleAllows, type LoginAccessMode } from "@/lib/auth/login-rule";
+import { parseLoginList, ruleAllows, type LoginAccessMode } from "@/lib/auth/login-rule";
+import { clientExtensions } from "@ee/client";
 import { api } from "@/features/kfid/api";
-import { Panel } from "@/features/kfid/ui";
+import { useConfirm } from "@/features/kfid/confirm";
+import { Panel, SwitchRow } from "@/features/kfid/ui";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { KeyField, SecretField } from "@/features/kfid/secret-field";
 import { useServerKeySectionStatus } from "@/features/integrations/server-key-status";
 import { KEY_STATUS, KeyCard, KeyExpiryLine, type KeyCardStatus } from "@/features/integrations/key-card";
 import { WARN_DAYS, expiryDateProblem } from "@/lib/secrets/key-expiry";
 import type { MicrosoftSettingsView } from "@/features/workflow/microsoft-settings";
 
-type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; beta?: string[]; chosen: boolean; pilotCount: number; owner: string | null };
+type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; chosen: boolean; pilotCount: number; owner: string | null };
 type Settings = { me: string; loginAccess: LoginAccess; googleSignIn: boolean; googleConfigured: boolean; googleAvailable: boolean; registrationOpen: boolean; companyLookup: { configured: boolean; keyHint: string | null; updatedAt: string | null; updatedBy: string | null; validUntil: string | null } };
 
 const MODES: { value: LoginAccessMode; title: string; text: string }[] = [
@@ -29,7 +31,7 @@ const MODES: { value: LoginAccessMode; title: string; text: string }[] = [
  * Vem får logga in (2026-10-06): Alla, Endast or Alla utom blockerade, with one address or "@domän" per line.
  * Saved with the button; the superadmin can never lock themselves out – the button is held back with the reason.
  */
-function LoginAccessSettings({ settings, busy, save }: { settings: Settings; busy: boolean; save: (patch: { loginAccess: { mode: LoginAccessMode; allow: string; block: string } }) => Promise<void> }) {
+function LoginAccessSettings({ settings, busy, save, onDirty }: { settings: Settings; busy: boolean; save: (patch: { loginAccess: { mode: LoginAccessMode; allow: string; block: string } }) => Promise<void>; onDirty: (dirty: boolean) => void }) {
   const saved = settings.loginAccess;
   const [mode, setMode] = useState(saved.mode);
   const [allow, setAllow] = useState(saved.allow.join("\n"));
@@ -42,8 +44,11 @@ function LoginAccessSettings({ settings, busy, save }: { settings: Settings; bus
   const edited = mode !== saved.mode || allowList.entries.join("\n") !== saved.allow.join("\n") || blockList.entries.join("\n") !== saved.block.join("\n");
   const changed = !saved.chosen || mode !== saved.mode || allowList.entries.join("\n") !== saved.allow.join("\n") || blockList.entries.join("\n") !== saved.block.join("\n");
   const list = mode === "ONLY" ? { value: allow, set: setAllow, label: "Får logga in", count: allowList.entries.length } : mode === "BLOCK" ? { value: block, set: setBlock, label: "Blockerade", count: blockList.entries.length } : null;
+  // Spara-regeln (2026-12-02): the panel's one guard asks "Kasta ändringarna?" while the rule is changed and not saved.
+  useEffect(() => { onDirty(edited); }, [edited, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
   // No inner heading with a grey line (UX-punkt 6): the choice's name is a label above it, like a field's.
-  return <div className="mb-4 space-y-3 text-sm" data-testid="login-access">
+  return <div className="mb-3 space-y-3 rounded-lg border p-3 text-sm" data-testid="login-access">
     <div>
       <p className="field-label text-xs font-medium">Vem får logga in</p>
       <p className="text-xs text-muted-foreground">Valet gäller all inloggning: nya konton, inbjudningar, API-nycklar och MCP. Den som inte längre får logga in stoppas nästa gång Workflow kontrollerar inloggningen.</p>
@@ -65,29 +70,19 @@ function LoginAccessSettings({ settings, busy, save }: { settings: Settings; bus
   </div>;
 }
 
-/**
- * Betatestare (2026-12-02): whole addresses, one per line. They may create an account on Skapa konto although new accounts are
- * closed, and sign in whatever the rule above says; their company becomes a beta company. Saved with the button.
- */
-function BetaTesters({ saved, busy, save }: { saved: string[]; busy: boolean; save: (text: string) => Promise<void> }) {
-  const [text, setText] = useState(saved.join("\n"));
-  const parsed = parseBetaList(text);
-  const changed = parsed.entries.join("\n") !== saved.join("\n");
-  return <div className="mb-3 space-y-2 rounded-lg border p-3" data-testid="beta-testers">
-    <label className="block space-y-1.5 text-sm">
-      <span className="block font-medium">Betatestare{parsed.entries.length ? ` (${parsed.entries.length})` : ""}</span>
-      <span className="block text-xs text-muted-foreground">En hel e-postadress per rad. Adresserna får skapa konto och logga in även när nya konton inte tillåts eller bara vissa får logga in. Företaget blir ett betaföretag: betan är gratis och ingen betalning krävs, och betavillkoren gäller i stället för tjänstevillkoren. Att ta bort en adress ändrar inte ett befintligt företag; betan avslutas på företagets sida under Kundföretag.</span>
-      <textarea className="form-textarea min-h-24 bg-card font-mono text-xs" value={text} disabled={busy} spellCheck={false} onChange={(event) => setText(event.target.value)} placeholder="namn@exempel.se" data-testid="beta-testers-list" />
-    </label>
-    {parsed.invalid.length ? <p role="alert" className="text-xs text-destructive">Raderna kan inte tolkas: {parsed.invalid.slice(0, 5).join(", ")}. Skriv en hel e-postadress per rad, inte en domän.</p> : null}
-    <Button type="button" disabled={busy || !changed || parsed.invalid.length > 0} onClick={() => void save(text)} data-testid="beta-testers-save">Spara betatestare</Button>
-  </div>;
-}
+/** Bjud in kundföretag (0.98.0) is there only with ee/ (Cloud); the line below points to it in place of the old beta testers list. */
+const invitesPresent = Boolean(clientExtensions.CompanyInvitations);
 
 /** Inloggning (2026-10-03): switch "Fortsätt med Google" on the login page on or off; saved at once. */
 export function LoginSettings({ notify }: { notify: (text: string, error?: boolean) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
+  // Spara-regeln (2026-12-02): Vem får logga in is saved with its button; while it is changed and not saved, a link, a tab
+  // or Hem asks "Kasta ändringarna?".
+  const [accessChanged, setAccessChanged] = useState(false);
+  const accessDirty = useCallback((value: boolean) => setAccessChanged(value), []);
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(accessChanged && !busy, confirm);
   useEffect(() => { void api<Settings>("/api/superadmin/login-settings", { cache: "no-store" }).then(setSettings).catch((error) => notify((error as Error).message, true)); }, [notify]);
   const change = async (patch: Partial<Pick<Settings, "googleSignIn" | "registrationOpen">>) => {
     setBusy(true);
@@ -104,26 +99,19 @@ export function LoginSettings({ notify }: { notify: (text: string, error?: boole
       notify("Vem som får logga in är sparat.");
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
   };
-  const saveBeta = async (betaTesters: string) => {
-    setBusy(true);
-    try {
-      setSettings(await api<Settings>("/api/superadmin/login-settings", { method: "POST", body: JSON.stringify({ betaTesters }) }));
-      notify("Listan över betatestare är sparad.");
-    } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
-  };
   return <Panel title="Inloggning" description="Här väljer du vem som får logga in och skapa konto, och på vilket sätt. Inloggning med e-post och lösenord finns alltid."
     icon={LogIn}>
-    {settings ? <LoginAccessSettings key={JSON.stringify(settings.loginAccess)} settings={settings} busy={busy} save={saveAccess} /> : null}
-    {settings ? <label className="mb-3 flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="registration-open">
-      <Checkbox className="mt-0.5" checked={settings.registrationOpen} disabled={busy} onCheckedChange={(value) => void change({ registrationOpen: value === true })} aria-label="Tillåt nya konton" />
-      <span><span className="block font-medium">Tillåt nya konton</span><span className="block text-xs text-muted-foreground">På: ”Skapa konto” visas och nya företag börjar gratis. Av: bara inbjudna får konto. Sparas direkt.</span></span>
-    </label> : null}
-    {settings ? <BetaTesters key={(settings.loginAccess.beta ?? []).join()} saved={settings.loginAccess.beta ?? []} busy={busy} save={saveBeta} /> : null}
-    {!settings ? <p className="text-sm text-muted-foreground">Hämtar…</p> : !settings.googleAvailable ? <p className="text-sm text-muted-foreground">Google-inloggning finns inte i den här installationen.</p> : <div className="space-y-3" data-testid="login-settings">
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-        <Checkbox className="mt-0.5" checked={settings.googleSignIn} disabled={busy} onCheckedChange={(value) => void change({ googleSignIn: value === true })} aria-label="Fortsätt med Google" />
-        <span><span className="block font-medium">Fortsätt med Google</span><span className="block text-xs text-muted-foreground">Visar knappen på inloggningssidan. Av betyder att knappen försvinner och att servern vägrar Google-inloggning. Alla loggar då in med e-post och lösenord. Sparas direkt.</span></span>
-      </label>
+    {confirmElement}
+    {settings ? <LoginAccessSettings key={JSON.stringify(settings.loginAccess)} settings={settings} busy={busy} save={saveAccess} onDirty={accessDirty} /> : null}
+    {/* Betatestare (2026-12-02) moved to Bjud in kundföretag (0.98.0): one invitation flow for every customer company. */}
+    {settings && invitesPresent ? <p className="mb-3 text-xs text-muted-foreground" data-testid="beta-testers-moved">Betatestare och nya kundföretag bjuds in under <Link href="/?view=customer_companies" className="underline underline-offset-2">Kundföretag</Link> med Bjud in kundföretag. En inbjuden adress får skapa konto och logga in även när nya konton inte tillåts. Betareglerna finns på samma sida.</p> : null}
+    {/* Spara-regeln (2026-12-02): the card above is saved with its Spara; the switches below are saved at once and
+        stand together, never inside a card that waits for Spara. */}
+    {settings ? <div data-testid="registration-open"><SwitchRow id="registration-open-switch" title="Tillåt nya konton" text="På: ”Skapa konto” visas och nya företag börjar gratis. Av: bara inbjudna får konto."
+      checked={settings.registrationOpen} disabled={busy} onCheckedChange={(on) => void change({ registrationOpen: on })} /></div> : null}
+    {!settings ? <p className="text-sm text-muted-foreground">Hämtar…</p> : !settings.googleAvailable ? <p className="text-sm text-muted-foreground">Google-inloggning finns inte i den här installationen.</p> : <div className="border-t" data-testid="login-settings">
+      <SwitchRow id="login-google-switch" title="Fortsätt med Google" text="Visar knappen på inloggningssidan. Av betyder att knappen försvinner och att servern vägrar Google-inloggning. Alla loggar då in med e-post och lösenord."
+        checked={settings.googleSignIn} disabled={busy} onCheckedChange={(on) => void change({ googleSignIn: on })} />
       {!settings.googleConfigured ? <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="google-keys-missing">Google-nycklarna saknas, så knappen visas inte även om den är påslagen. Lägg in klient-id och klienthemlighet under <Link href="/?view=server_keys" className="underline underline-offset-2">Tjänster och nycklar</Link>.</p> : null}
     </div>}
     <MicrosoftSwitch notify={notify} />
@@ -151,18 +139,12 @@ function MicrosoftSwitch({ notify }: { notify: (text: string, error?: boolean) =
       notify(done);
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
   };
-  return <div className="mt-3 space-y-3" data-testid="login-microsoft-settings">
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-      <Checkbox className="mt-0.5" checked={settings.enabled} disabled={busy} aria-label="Fortsätt med Microsoft" onCheckedChange={(value) =>
-        void save({ enabled: value === true }, value === true ? "Inloggning med Microsoft är påslagen." : "Inloggning med Microsoft är avstängd.")} />
-      <span><span className="block font-medium">Fortsätt med Microsoft</span><span className="block text-xs text-muted-foreground">Knappen visas på inloggningssidan och var och en kopplar sitt konto under Mina inställningar. Inga nya konton skapas. Av: knappen tas bort och inloggningen vägras. Sparas direkt.</span></span>
-    </label>
+  return <div className="divide-y border-t" data-testid="login-microsoft-settings">
+    <SwitchRow id="login-microsoft-switch" title="Fortsätt med Microsoft" text="Knappen visas på inloggningssidan och var och en kopplar sitt konto under Mina inställningar. Inga nya konton skapas. Av: knappen tas bort och inloggningen vägras."
+      checked={settings.enabled} disabled={busy} onCheckedChange={(on) => void save({ enabled: on }, on ? "Inloggning med Microsoft är påslagen." : "Inloggning med Microsoft är avstängd.")} />
     {/* Microsofts tvåsteg räknas som Workflows (2026-11-27): on by default; off means Workflow's own code as before. */}
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="login-microsoft-mfa">
-      <Checkbox className="mt-0.5" checked={settings.mfaAsSecondStep} disabled={busy} aria-label="Microsofts tvåsteg räknas som tvåsteg" onCheckedChange={(value) =>
-        void save({ mfaAsSecondStep: value === true }, value === true ? "Microsofts tvåsteg räknas nu som tvåsteg i Workflow." : "Workflow frågar nu alltid efter sin egen kod efter Microsoft.")} />
-      <span><span className="block font-medium">Microsofts tvåsteg räknas som tvåsteg</span><span className="block text-xs text-muted-foreground">Godkänner personen inloggningen med Microsofts tvåsteg, till exempel i Microsoft Authenticator, behövs ingen kod från Workflow. Det gäller också produktadministratören. Kräver anspråket amr i appregistreringen (se Microsoft-kortet under Tjänster och nycklar). Av: Workflow frågar efter sin kod som förut. Sparas direkt.</span></span>
-    </label>
+    <div data-testid="login-microsoft-mfa"><SwitchRow id="login-microsoft-mfa-switch" title="Microsofts tvåsteg räknas som tvåsteg" text="Godkänner personen inloggningen med Microsofts tvåsteg, till exempel i Microsoft Authenticator, behövs ingen kod från Workflow. Det gäller också produktadministratören. Kräver anspråket amr i appregistreringen (se Microsoft-kortet under Tjänster och nycklar). Av: Workflow frågar efter sin kod som förut."
+      checked={settings.mfaAsSecondStep} disabled={busy} onCheckedChange={(on) => void save({ mfaAsSecondStep: on }, on ? "Microsofts tvåsteg räknas nu som tvåsteg i Workflow." : "Workflow frågar nu alltid efter sin egen kod efter Microsoft.")} /></div>
     {missing ? <p className="text-xs text-amber-700 dark:text-amber-300">{missing}</p> : null}
   </div>;
 }

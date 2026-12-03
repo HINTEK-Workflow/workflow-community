@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { RowChevron } from "@/components/row-chevron";
 import { formatSwedish } from "@/lib/swedish-time";
+import { betaLastDayText } from "@/lib/beta";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Building2, ClipboardList, Coins, CreditCard, FlaskConical, History, Pause, Pencil, Play, Plus, ScrollText, ShieldCheck, Users, UserX } from "lucide-react";
+import { Building2, ClipboardList, Coins, CreditCard, FlaskConical, History, Mail, Pause, Pencil, Play, Plus, ScrollText, ShieldCheck, Users, UserX } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { AiUsagePanel } from "@/features/ai/ai-usage-panel";
 import { useEntryState } from "@/components/history-nav";
@@ -36,7 +37,7 @@ import { AdvancedFold } from "@/features/workflow/section-tabs";
 import { PageActionsSlotProvider, PageHeader, usePageTrail } from "@/components/page-shell";
 import { useInstance } from "@/components/instance-provider";
 // Workflow's commercial views live in ee/ (Fas 2); without it they are null.
-const { BillingRead, CustomerInvoiceDisclosure } = clientExtensions;
+const { BillingRead, CustomerInvoiceDisclosure, CompanyInvitations, CompanyBetaEnd } = clientExtensions;
 
 type CustomerCompany = {
   id: string;
@@ -79,6 +80,10 @@ type CustomerCompany = {
   maintenanceMachineCap?: number | null; maintenancePlaceCap?: number | null;
   /** Betaföretag (2026-12-02): since when; null = not a beta company. betaEndedAt: when the beta was ended. */
   betaSince?: string | null; betaEndedAt?: string | null; betaId?: string | null;
+  /** Betans längd (0.98.0): the company's own end of the beta; null = the common end in the beta rules, or none. */
+  betaEndsAt?: string | null;
+  /** When the beta ends in fact: the company's own date or the common one; null = no end. */
+  betaEnds?: string | null;
 };
 
 type CustomerAuditEvent = { id: string; label: string; createdAt: string };
@@ -163,6 +168,8 @@ export function CustomerCompanies() {
   if (seenChoice !== listChoice) { setSeenChoice(listChoice); setRows(COMPANY_PAGE); }
   const [revision, setRevision] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
+  // Bjud in kundföretag (0.98.0, Cloud): the header's button opens the invitations' dialog.
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
   // Redigera on the company's page: the Företagsuppgifter card folds out into the form, Avbryt and Spara in the header (as Redigera kund).
   const [editing, setEditing] = useState(false);
@@ -263,6 +270,7 @@ export function CustomerCompanies() {
         {item ? <div className="mt-3 flex flex-wrap gap-2"><CompanyStatus active={item.isActive} />{item.betaSince ? <Badge variant="outline" data-testid="company-beta-badge">Beta</Badge> : null}</div> : null}
       </PageHeader> : <PageHeader title="Kundföretag" description={features.billing ? "Kundföretag, abonnemang och krediter." : "Företagen i installationen."} actions={<>
           {features.credits ? <Button type="button" variant="outline" onClick={() => { setGrantCompany({ id: "self", name: "ditt eget företag" }); setGrantForm({ credits: "100", reason: "" }); setFormError(""); }}><Coins /> Ge krediter till det egna företaget</Button> : null}
+          {CompanyInvitations ? <Button type="button" variant="outline" onClick={() => setInviteOpen(true)} data-testid="company-invite-open"><Mail /> Bjud in kundföretag</Button> : null}
           <Button onClick={() => setCreateOpen(true)}><Plus /> Förbered företag</Button>
         </>} />}
       {notice ? <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p> : null}
@@ -301,11 +309,13 @@ export function CustomerCompanies() {
               </div>
           </Panel>
           {/* Betaföretag (2026-12-02): free while the beta lasts; ending it gives the ordinary terms and a new 30-day trial. */}
-          <Panel icon={FlaskConical} title="Beta" description={item.betaSince ? `Betaföretag sedan ${formatSwedish(item.betaSince, { dateStyle: "medium" })}${item.betaId ? `, betaid ${item.betaId}` : ""}. Gratis, ingen betalning krävs.` : item.betaEndedAt ? `Betan avslutades ${formatSwedish(item.betaEndedAt, { dateStyle: "medium" })}${item.betaId ? ` (betaid ${item.betaId})` : ""}.` : "Inte betaföretag."}>
+          <Panel icon={FlaskConical} title="Beta" description={item.betaSince ? `Betaföretag sedan ${formatSwedish(item.betaSince, { dateStyle: "medium" })}${item.betaId ? `, betaid ${item.betaId}` : ""}.${item.betaEnds ? ` Betan pågår till ${betaLastDayText(item.betaEnds)}.` : ""}` : item.betaEndedAt ? `Betan avslutades ${formatSwedish(item.betaEndedAt, { dateStyle: "medium" })}${item.betaId ? ` (betaid ${item.betaId})` : ""}.` : "Inte betaföretag."}>
             <div data-testid="company-beta">
               {item.betaSince
                 ? <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-end" onClick={() => void setCompanyBeta(item, false)}>Avsluta betan</Button>
                 : <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-start" onClick={() => void setCompanyBeta(item, true)}>Gör till betaföretag</Button>}
+              {/* Betans längd (0.98.0, Cloud): the company's own last day of the beta. */}
+              {item.betaSince && CompanyBetaEnd ? <CompanyBetaEnd key={`beta-end-${item.id}-${item.betaEndsAt ?? ""}`} organizationId={item.id} endsAt={item.betaEndsAt ?? null} onSaved={() => setRevision((value) => value + 1)} /> : null}
             </div>
           </Panel>
           <CompanyEvents key={item.id} companyId={item.id} revision={revision} />
@@ -338,7 +348,7 @@ export function CustomerCompanies() {
       {!companyId ? <>
         <div className="notice flex gap-3">
           <ShieldCheck className="mt-0.5 size-5 shrink-0" />
-          <p>Förbered ett företag och dess första administratör. Inbjudan skickas först när du väljer det.</p>
+          <p>{CompanyInvitations ? "Bjud in ett nytt kundföretag med e-post, eller förbered ett företag och dess första administratör. Inget skickas förrän du väljer det." : "Förbered ett företag och dess första administratör. Inbjudan skickas först när du väljer det."}</p>
         </div>
         <ListFilterBar testId="customer-companies" label="Sök och filtrera kundföretag"
           chips={{ label: "Status", chips: COMPANY_FILTERS.map((value) => ({ value, label: COMPANY_FILTER_LABEL[value], count: listed?.counts[value] ?? null })), value: statusFilter, onChange: setStatusFilter, testId: "customer-companies-filter" }}
@@ -367,6 +377,8 @@ export function CustomerCompanies() {
               <RowChevron />
             </Link></li>)}</ul> : null}
       {listed ? <ShowMore shown={Math.min(rows, listed.items.length)} total={listed.items.length} onMore={() => setRows((value) => value + COMPANY_PAGE)} testId="customer-companies-more" /> : null}
+      {/* Bjud in kundföretag (0.98.0, Cloud): the invitations with their status, and the beta rules. */}
+      {CompanyInvitations ? <CompanyInvitations inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} /> : null}
       {/* C6 (2026-10-21): the rarely used parts under Avancerat at the foot of the page. */}
       <AdvancedFold summary="Radering efter avslut och personalliggare på begäran." testId="customer-companies-advanced">
         <CompanyClosurePanel />
@@ -397,7 +409,8 @@ export function CustomerCompanies() {
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={creditForm.expiryEnabled} onCheckedChange={(value) => setCreditForm({ ...creditForm, expiryEnabled: value === true })} /> Köpta krediter får gå ut</label>
           <div><label htmlFor="credit-expiry-override" className="mb-2 block text-xs font-medium">Individuellt slutdatum (valfritt)</label><Input id="credit-expiry-override" type="date" value={creditForm.expiryDate} onChange={(event) => setCreditForm({ ...creditForm, expiryDate: event.target.value })} /><p className="mt-1 text-xs text-muted-foreground">Datumet ligger kvar tills du ändrar eller tar bort det.</p></div>
           {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
-          <Button busy={busy} busyLabel="Sparar…">Spara kreditregel</Button>
+          {/* The shared foot (Spara-regeln, 2026-12-02): Avbryt, Esc and Stäng ask "Kasta ändringarna?" when something is changed. */}
+          <DialogActions cancel={{ onClick: () => setCreditCompany(null) }} primary={{ label: "Spara kreditregel", type: "submit", busy, busyLabel: "Sparar…" }} />
         </form>
       </Modal>
       <Modal open={Boolean(grantCompany)} onOpenChange={(open) => { if (!open) setGrantCompany(null); }} title="Ge krediter" size="form">
@@ -420,7 +433,7 @@ export function CustomerCompanies() {
           <div><label htmlFor="grant-credits" className="mb-2 block text-xs font-medium">Antal krediter</label><Input id="grant-credits" type="number" min={1} max={10000} required value={grantForm.credits} onChange={(event) => setGrantForm({ ...grantForm, credits: event.target.value })} /></div>
           <div><label htmlFor="grant-reason" className="mb-2 block text-xs font-medium">Orsak</label><Input id="grant-reason" required minLength={3} maxLength={300} placeholder="Till exempel Prov av Workflow AI" value={grantForm.reason} onChange={(event) => setGrantForm({ ...grantForm, reason: event.target.value })} /></div>
           {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
-          <Button busy={busy} busyLabel="Ger krediter…"><Coins />Ge krediter</Button>
+          <DialogActions cancel={{ onClick: () => setGrantCompany(null) }} primary={{ label: "Ge krediter", icon: <Coins />, type: "submit", busy, busyLabel: "Ger krediter…" }} />
         </form>
       </Modal>
       <Modal open={Boolean(eraseTarget)} onOpenChange={(open) => { if (!open && !busy) setEraseTarget(null); }} title="Radera företaget?" size="compact">
@@ -493,7 +506,7 @@ export function CustomerCompanies() {
           <div><label htmlFor="owner-invitation-name" className="mb-2 block text-xs font-medium">Administratörens namn</label><Input id="owner-invitation-name" value={ownerForm.name} onChange={(event) => setOwnerForm({ ...ownerForm, name: event.target.value })} required minLength={2} /></div>
           <div><label htmlFor="owner-invitation-email" className="mb-2 block text-xs font-medium">Administratörens e-post</label><Input id="owner-invitation-email" type="email" value={ownerForm.email} onChange={(event) => setOwnerForm({ ...ownerForm, email: event.target.value })} required /></div>
           {formError ? <p role="alert" className="text-sm text-destructive">{formError}</p> : null}
-          <Button className="w-full sm:w-auto" busy={busy} busyLabel="Sparar…">Spara utan utskick</Button>
+          <DialogActions cancel={{ onClick: () => setOwnerOpen(false) }} primary={{ label: "Spara utan utskick", type: "submit", busy, busyLabel: "Sparar…" }} />
         </form>
       </Modal>
     </div>

@@ -1,6 +1,6 @@
 import { canReadRounds, hasWorkflowPermission, type WorkflowPermissionProfile, type WorkflowPermissionSubject } from "./permissions";
 import { SUPPORT_VIEWS, type SupportView } from "./navigation";
-import { MODULE_OF_MENU_ITEM, moduleInList } from "./modules";
+import { MODULE_OF_MENU_ITEM, moduleInList, sharedModuleOff } from "./modules";
 
 /**
  * The menu buttons each person may hide (2026-09-30; since 2026-10-22 in Anpassa menyn under Mina inställningar).
@@ -240,6 +240,8 @@ export function menuItemAllowed(key: MenuHideable, access: MenuAccess | null | u
   if (!access) return false;
   const itemModule = MODULE_OF_MENU_ITEM[key];
   if (itemModule && !moduleInList(access.modules, itemModule)) return false;
+  // A button shared by two modules (Dokument: Kunder and Underhåll, 0.98.0) stays while either is on.
+  if (sharedModuleOff(key, access.modules)) return false;
   // Fakturaunderlag shares Offerter's button: it stays while either is on.
   if (key === "quotes" && !moduleInList(access.modules, "quotes") && !moduleInList(access.modules, "invoicing")) return false;
   const admin = access.memberRole === "OWNER" || access.memberRole === "ADMIN";
@@ -286,7 +288,9 @@ export function menuItemAllowed(key: MenuHideable, access: MenuAccess | null | u
     // Nyheter (2026-11-21): every active member reads them; the server keeps them, so not in a .hwf company. The demo has invented posts.
     case "news": return cloud || Boolean(access.demo && !access.localStorageMode);
     // Dokument (0.87.0): the customer register's right, on Workflow's server (the files are there); the demo has invented ones.
-    case "documents": return (cloud || Boolean(access.demo && !access.localStorageMode)) && can("customers", "read");
+    // Dokument på maskinen (0.98.0): also for whoever reads Underhåll, who sees the machines' documents there; each kind while its module is on.
+    case "documents": return (cloud || Boolean(access.demo && !access.localStorageMode))
+      && ((can("customers", "read") && moduleInList(access.modules, "customers")) || (can("maintenance", "read") && moduleInList(access.modules, "upkeep")));
     // The company's admin, as /api/administration and /api/operator-accounts; operator accounts need Cloud (the demo has invented ones).
     case "administration": return access.memberRole === "OWNER" || access.memberRole === "ADMIN";
     case "operator_accounts": return (access.memberRole === "OWNER" || access.memberRole === "ADMIN") && !access.localStorageMode;

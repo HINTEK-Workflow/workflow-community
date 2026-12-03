@@ -49,6 +49,8 @@ test("Starta rond and Ronden pågår are wired in Cloud: the route, the server a
   const page = text("features/workflow/form-rounds.tsx");
   assert.match(page, /action: "start_round"/);
   const editor = text("features/workflow/workflow-task-editor.tsx");
-  assert.match(editor, /disabledReason=\{completedReason \|\| frozenReason \|\| dormantReason \|\| roundRunning\}/, "Färdigställ is grey with the reason");
+  // Kontrollen pågår (2026-12-02) stands beside Ronden pågår, the same way.
+  assert.match(editor, /disabledReason=\{completedReason \|\| frozenReason \|\| dormantReason \|\| roundRunning \|\| inspectionRunning\}/, "Färdigställ is grey with the reason");
+  assert.match(tasks, /inspectionRunningRefusal\(ctx\.organizationId,/, "the server refuses Signera and Färdigställ while a Kontroll's protocol is open");
   assert.match(editor, /id="task-signature-reason" reason=\{details\.signature\.confirmed \? "" : signBlock\}/, "Signera says why");
 });

@@ -3,12 +3,12 @@
 import { useCallback, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useConfirm } from "@/features/kfid/confirm";
-import { Panel } from "@/features/kfid/ui";
+import { Panel, SwitchRow } from "@/features/kfid/ui";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { SECURITY_LOG_NOTE, SecurityLogList, type SecurityLogPage } from "./security-settings";
 import { SupportAccessSection } from "./support-access";
 
@@ -23,8 +23,13 @@ type Data = { required: boolean; me: string; members: Member[]; log: SecurityLog
 function MicrosoftTenantLock({ saved, busy, save }: { saved: string | null | undefined; busy: boolean; save: (tenantId: string | null) => Promise<void> }) {
   const [value, setValue] = useState(saved ?? "");
   const clean = value.trim().toLowerCase();
+  // Spara-regeln (2026-12-02): a field saved with Spara is a card of its own (never among the switches that save at once),
+  // and a changed id not yet saved asks "Kasta ändringarna?" before a way out.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(clean !== (saved ?? "") && !busy, confirm);
   // No inner heading with a grey line (UX-punkt 6): the setting's name is a label above it.
-  return <div className="space-y-2 pt-2 text-sm" data-testid="company-microsoft-tenant">
+  return <div className="space-y-2 rounded-lg border p-3 text-sm" data-testid="company-microsoft-tenant">
+    {confirmElement}
     <p className="field-label text-xs font-medium">Microsoft-inloggning bara från företagets katalog</p>
     <p className="text-xs text-muted-foreground">Katalogens id (Directory/tenant ID, finns på översiktssidan i Microsoft Entra). Då kan medarbetarna bara logga in med konton från er egen katalog. Lämnar du fältet tomt fungerar alla Microsoft-konton som installationen tillåter.</p>
     <div className="flex flex-wrap gap-2">
@@ -57,12 +62,10 @@ export function CompanySecurity({ notify }: { notify: (message: string, error?: 
     icon={ShieldCheck}>
     {confirmElement}
     {!data ? <p className="text-sm text-muted-foreground" role="status">Hämtar…</p> : <div className="space-y-6" data-testid="company-security">
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-        <Checkbox className="mt-0.5" checked={data.required} disabled={busy} aria-label="Kräv tvåstegsverifiering"
-          onCheckedChange={(value) => void post({ action: "require", on: value === true }, value === true ? "Tvåstegsverifiering krävs nu för medarbetarna." : "Tvåstegsverifiering krävs inte längre.")} />
-        <span><span className="block font-medium">Kräv tvåstegsverifiering</span>
-          <span className="block text-xs text-muted-foreground">Av från början. På: alla måste ha en kod från en autentiseringsapp, också de som loggar in med Google eller Microsoft. Den som saknar koden får lägga in den vid nästa inloggning, innan arbetsytan öppnas. Passkey räknas som två steg, och Microsoft när Microsoft har bekräftat sitt eget tvåsteg. Sparas direkt.</span></span>
-      </label>
+      {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
+      <SwitchRow id="company-require-two-factor" testId="company-require-two-factor" title="Kräv tvåstegsverifiering" checked={data.required} disabled={busy}
+        text="Av från början. På: alla måste ha en kod från en autentiseringsapp, också de som loggar in med Google eller Microsoft. Den som saknar koden får lägga in den vid nästa inloggning, innan arbetsytan öppnas. Passkey räknas som två steg, och Microsoft när Microsoft har bekräftat sitt eget tvåsteg."
+        onCheckedChange={(on) => void post({ action: "require", on }, on ? "Tvåstegsverifiering krävs nu för medarbetarna." : "Tvåstegsverifiering krävs inte längre.")} />
 
       <SupportAccessSection notify={notify} />
 

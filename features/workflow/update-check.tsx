@@ -5,6 +5,7 @@ import { api } from "@/features/kfid/api";
 import { SwitchRow } from "@/features/kfid/ui";
 import { formatSwedishDate } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { notice } from "@/lib/workflow/toast";
 
 type State = {
   available: boolean; enabled: boolean; version: string;
@@ -29,7 +30,8 @@ export function UpdateCheck() {
 
   async function toggle(enabled: boolean) {
     setBusy(true);
-    try { setState(await api<State>("/api/superadmin/update-check", { method: "POST", body: JSON.stringify({ enabled }) })); setError(""); }
+    // Spara-regeln (2026-12-02; beslut 12): the switch is saved at once and says so.
+    try { setState(await api<State>("/api/superadmin/update-check", { method: "POST", body: JSON.stringify({ enabled }) })); setError(""); notice("Sparat"); }
     catch (issue) { setError((issue as Error).message); }
     finally { setBusy(false); }
   }

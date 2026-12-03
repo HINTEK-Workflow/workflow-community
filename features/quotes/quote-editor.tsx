@@ -216,8 +216,11 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
   }, [quoteId, projectId, customerId, sourceProject, sourceTask, fromPurchase]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the quote is read when the page opens or changes quote
   useEffect(() => { void load(); }, [load]);
-  // A new quote not yet created: the browser's and the phone's Bakåt ask too (2026-10-13).
-  const releaseBack = useUnsavedGuard(dirty, confirm, undefined, { browserBack: !quoteId });
+  // The browser's and the phone's Bakåt ask too (2026-10-13; a saved quote too since the Spara-regeln, 2026-12-02). The extra history
+  // entry is only there while something is changed: Skapa steps off it before the address gets the id, and Spara takes it away again.
+  // On a phone's own screens (rader, uppgifter, summa) a new quote keeps the guard as before; a saved one is guarded by each screen's
+  // Avbryt and the app's Bakåt, which ask the same question, since its changes live across the screens.
+  const releaseBack = useUnsavedGuard(dirty, confirm, undefined, { browserBack: !quoteId || !native });
   const leavePage = useLeavePage();
   // Samband (2026-10-26): a quote opened from a work order or a project leads back there; a new one has Avbryt on a computer too.
   const way = useReturnTo();
@@ -468,6 +471,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       await api("/api/quotes", { method: "POST", body: JSON.stringify({ action: "delete", id: quote.id }) });
       setDirty(false);
       announce("Utkastet är borttaget.");
+      await releaseBack();
       router.push("/?view=quotes");
     } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };

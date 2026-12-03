@@ -427,6 +427,6 @@ function StartStep({ step, outcome, local = false, cloudPath = false, admin = tr
       <span className="flex items-center justify-between gap-2 text-sm font-medium"><span className="min-w-0 truncate" title={SETUP_CLOUD_LINK.title} data-card-title="">{SETUP_CLOUD_LINK.title}</span><ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" /></span>
       <span className="mt-1 block text-xs leading-5 text-muted-foreground">{SETUP_CLOUD_LINK.text}</span>
     </Link> : null}
-    <StepActions busy={busy} label="Klar" onSave={() => { setBusy(true); void onDone().finally(() => setBusy(false)); }} />
+    <StepActions busy={busy} label="Klart" onSave={() => { setBusy(true); void onDone().finally(() => setBusy(false)); }} />
   </StepPanel>;
 }

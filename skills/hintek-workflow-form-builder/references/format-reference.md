@@ -1,6 +1,6 @@
 # Form file reference – hintek-workflow-forms, formatVersion 1
 
-Package version 1.2.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
+Package version 1.3.0. The exact, machine-readable rules are in `schema.json` (JSON Schema 2020-12), generated from HINTEK Workflow's own import validation. This page explains every key. Every key except those marked **required** may be left out; the default is then used. No other keys are accepted. Swedish names in parentheses are the words used in Workflow's form builder (Skapa formulär).
 
 ## 1. The file
 
@@ -44,7 +44,7 @@ Package version 1.2.0. The exact, machine-readable rules are in `schema.json` (J
 | `blocks` | list ≤ 300 | **Required.** Sections (`type: "section"`). Write only sections at the top level. |
 | `report` | object | The PDF: `title` (≤ 120, e.g. "Kontrollprotokoll"), `code` (≤ 60, a document code), `taskFacts` (`true`: the task's own facts open the report). |
 | `moments` | object | Sections that can be switched on and off (Moment): `label` (≤ 60, default "Moment"), `requireOne` (`true`: at least one must be on), `placement` (`top` or `firstSection`). |
-| `task` | object | `layout`: `panel` (Workflow's own panel for project, customer and place) or `inline` (they are fields of the form; then `titleKey` names a text field whose answer becomes the task's title); `requiredMarks` (asterisk at required fields, `true`); `newTitle` (≤ 120, heading of a new protocol, e.g. "Ny kontroll"); `tagline` (≤ 200, the line under it). |
+| `task` | object | `layout`: `panel` (Workflow's own panel for project, customer and place) or `inline` (they are fields of the form; then `titleKey` names a text field whose answer becomes the task's title); `requiredMarks` (asterisk at required fields, `true`); `newTitle` (≤ 120, heading of a new protocol, e.g. "Ny kontroll"); `tagline` (≤ 200, the line under it); `usedAs` (optional, what the work order is used as when it holds a protocol of this form: `job` Jobb, `round` Driftrond, `maintenance` Underhåll or `inspection` Kontroll; left out = Jobb). |
 | `limits` | list ≤ 100 of limits | Configurable limits (Gränsvärden), below. |
 | `limitObjectKey` | text, `""` | The key of a field that names an object (e.g. a unit) when limits are set per object. Usually empty. |
 

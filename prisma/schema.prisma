@@ -398,6 +398,12 @@ model Organization {
   /// Betaid (2026-12-02): a stable pseudonymous id (BETA- and six characters) given when the company becomes a beta company; it marks
   /// the company's issue reports and stays after the beta so old reports can still be traced by the product administration.
   betaId                         String?                         @unique
+  /// Betans längd (0.98.0): the company's own last day of the beta (the instant it ends); null = the default end in the beta
+  /// rules, or no end. When it has passed the beta ends by itself as with Avsluta betan.
+  betaEndsAt                     DateTime?
+  /// Tidiga funktioner (0.98.0): the modules the beta rules turned on for this beta company (lib/beta.ts betaModulePlan), so
+  /// only these are turned off again when the rule changes or the beta ends; what the company chose itself is never touched.
+  betaModulesOn                  String[]                        @default([])
   createdAt                      DateTime                        @default(now())
   updatedAt                      DateTime                        @updatedAt
   activeUsers                    User[]                          @relation("ActiveOrganization")
@@ -415,6 +421,7 @@ model Organization {
   oauthGrants                    OAuthGrant[]
   wallet                         CreditWallet?
   invitations                    OrganizationInvitation[]
+  companyInvitations             CompanyInvitation[]
   legalAcceptances               LegalAcceptance[]
   cloudSubscriptions             CloudSubscription[]
   billingInvoices                BillingInvoice[]
@@ -500,6 +507,7 @@ model Organization {
   machineParts                   MachinePart[]
   maintenancePlaces              MaintenancePlace[]
   machinePartImages              MachinePartImage[]
+  machineDocuments               MachineDocument[]
   machinePartArticles            MachinePartArticle[]
   storeLocations                 StoreLocation[]
   storeItems                     StoreItem[]
@@ -784,6 +792,33 @@ model OrganizationInvitation {
   @@index([organizationId, status, createdAt])
   @@index([email, status])
   @@index([expiresAt])
+}
+
+/// Bjud in kundföretag (0.98.0, Cloud): the product administration invites a new customer company by e-mail. An open
+/// invitation lets the address create an account on Skapa konto although new accounts are closed; `beta` makes the company a
+/// beta company with the beta rules. status: DRAFT (saved, not sent: the addresses moved from the old beta testers list),
+/// SENT (open until expiresAt), ACCEPTED (the account and the company exist: organizationId) or REVOKED. At most one open
+/// invitation (DRAFT or SENT) per address (a partial unique index in the migration).
+model CompanyInvitation {
+  id             String        @id @default(cuid())
+  email          String
+  companyName    String?
+  beta           Boolean       @default(false)
+  status         String        @default("DRAFT")
+  sentAt         DateTime?
+  sendCount      Int           @default(0)
+  expiresAt      DateTime?
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  organizationId String?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([email, status])
+  @@index([status, createdAt])
+  @@index([organizationId])
 }
 
 model LegalDocument {
@@ -3177,7 +3212,11 @@ model SystemSettings {
   /// "Tillåt nya konton": self-registration. Before "Vem får logga in" is chosen it also opens sign-in for everyone with an account.
   registrationOpen           Boolean @default(false)
   /// "Vem får logga in" (lib/auth/login-rule.ts): { mode: ALL | ONLY | BLOCK, allow: [], block: [] }; empty = not chosen yet.
+  /// An old `beta` list here is no longer read (0.98.0: moved to CompanyInvitation by the migration, kept for a rollback).
   loginAccess                Json    @default("{}")
+  /// Betaregler (0.98.0, Cloud): { free, betaTerms, orgNumberOptional, betaIdOnReports, earlyModules, endsOn }; empty = the
+  /// defaults (every basic rule on, no early modules, no common end date).
+  betaRules                  Json    @default("{}")
   /// Företagsuppslag: the sealed SCB key for looking up a company by organisation number (lib/kfid/company-lookup.ts).
   companyLookup              Json    @default("{}")
   /// Karta från Lantmäteriet (lib/map/topowebb.ts): the sealed Geotorget sign-in, the layer, the cache limit and the last check.
@@ -5831,6 +5870,7 @@ model MachinePart {
   customer             Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
   place                MaintenancePlace?     @relation(fields: [placeId, organizationId], references: [id, organizationId], onDelete: NoAction)
   images               MachinePartImage[]
+  documents            MachineDocument[]
   spareParts           MachinePartArticle[]
   maintenanceItems     MaintenanceItem[]
   maintenancePlans     MaintenancePlan[]
@@ -5893,6 +5933,36 @@ model MachinePartImage {
   part           MachinePart  @relation(fields: [partId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@index([organizationId, partId])
+}
+
+/// Dokument på maskinen (0.98.0, 2026-12-02; lib/documents/machine-server.ts): a file filed directly on a machine in Underhåll,
+/// shown in the machine's tab Dokument beside the owner's (CustomerDocument). The machine needs no customer. The bytes are kept,
+/// scanned and given out exactly as a customer's documents (`scanStatus` as on CustomerDocument: an infected file loses its bytes
+/// and `storagePath` is null). Ta bort, after a question, removes the row and its bytes; the rows follow the machine when it is removed.
+model MachineDocument {
+  id             String       @id @default(cuid())
+  organizationId String
+  machinePartId  String
+  /// The name shown and given on download; the person may change it.
+  name           String
+  storagePath    String?      @unique
+  mimeType       String
+  size           Int
+  /// "pending", "clean", "infected" or "unscanned" (CHECK in the migration).
+  scanStatus     String       @default("pending")
+  scanSignature  String?
+  scanError      String?
+  scanAttempts   Int          @default(0)
+  scannedAt      DateTime?
+  uploadedById   String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  machinePart    MachinePart  @relation(fields: [machinePartId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, machinePartId, createdAt])
+  @@index([scanStatus, updatedAt])
 }
 
 /// En reservdel kopplad till en maskindel: en artikel i förrådet, med hur många som brukar gå åt.

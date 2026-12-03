@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Bell, BellRing, Mail, MessageSquare } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { availableNoticeKinds, MACHINE_ALARM_NIGHT_HINT, MACHINE_ALARM_NIGHT_LABEL } from "@/lib/workflow/notice-channels";
 import { createNoticeSaveQueue, type NoticeChange } from "@/lib/workflow/notice-save-queue";
 import { MyPhone } from "@/features/notices/my-phone";
 import type { MyPhoneView } from "@/lib/sms/phone-server";
-import { Panel } from "./ui";
+import { Panel, SwitchRow } from "./ui";
 import { api } from "./api";
 import { useWorkspaceData } from "./use-workspace-data";
 
@@ -89,23 +88,24 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   const preference = data?.preference ?? { email: false, push: false, kinds: [] };
   const kinds: readonly Kind[] = data?.kinds ?? availableNoticeKinds({ superadmin });
   // Each queued save is the whole latest choice (createNoticeSaveQueue), never one built from this render's preference.
-  const save = (change: NoticeChange) => {
+  // Spara-regeln (2026-12-02; beslut 12): every choice says it is saved, once the server has answered (never before).
+  const save = (change: NoticeChange, message: string) => {
     if (!data) return;
     const { choice, done } = saving.change({ email: preference.email, kinds: preference.kinds, machineAlarmNight: Boolean(preference.machineAlarmNight), requiredNotices: preference.requiredNotices !== false, sms: Boolean(preference.sms) }, change);
     read.mutate((current) => current ? { ...current, preference: { ...current.preference, ...choice } } : data);
-    done.catch(async (error: Error) => {
+    done.then(() => notify(message), async (error: Error) => {
       notify(error.message, true);
       // What the server holds is shown again once the saves still on their way have been answered.
       await saving.idle();
       await read.reload();
     });
   };
-  const toggleKind = (key: string, on: boolean) => save({ kind: "kind", key, on });
-  const toggleRequired = (on: boolean) => { save({ kind: "required", on }); notify(on ? "Det som kräver åtgärd kommer med e-post och push." : "Det som kräver åtgärd kommer bara i listan."); };
+  const toggleKind = (key: string, on: boolean) => save({ kind: "kind", key, on }, "Sparat");
+  const toggleRequired = (on: boolean) => save({ kind: "required", on }, on ? "Det som kräver åtgärd kommer med e-post och push." : "Det som kräver åtgärd kommer bara i listan.");
   // Integrationsmotorn E6: the person's own yes to machine alarms at night (off from the start; the company decides too).
-  const toggleNight = (on: boolean) => { save({ kind: "night", on }); notify(on ? "Maskinlarm kan komma även på natten, när företaget valt dygnet runt." : "Maskinlarm kommer inte på natten."); };
-  const toggleSms = (on: boolean) => { save({ kind: "sms", on }); notify(on ? "Du får de valda notiserna som SMS där företaget tillåter det." : "Du får inga notiser som SMS."); };
-  const toggleEmail = (on: boolean) => { save({ kind: "email", on }); notify(on ? "Du får de valda notiserna som e-post." : "Du får inga notiser som e-post."); };
+  const toggleNight = (on: boolean) => save({ kind: "night", on }, on ? "Maskinlarm kan komma även på natten, när företaget valt dygnet runt." : "Maskinlarm kommer inte på natten.");
+  const toggleSms = (on: boolean) => save({ kind: "sms", on }, on ? "Du får de valda notiserna som SMS där företaget tillåter det." : "Du får inga notiser som SMS.");
+  const toggleEmail = (on: boolean) => save({ kind: "email", on }, on ? "Du får de valda notiserna som e-post." : "Du får inga notiser som e-post.");
 
   const togglePush = async (on: boolean) => {
     if (!data) return;
@@ -145,39 +145,36 @@ export function NoticeSettings({ notify, cloud, superadmin = false }: { notify: 
   return <Panel icon={Bell} title="Notiser" description={NOTICE_DESCRIPTION}>
     <div className="space-y-4" data-testid={id("notice-settings")} aria-busy={loaded ? undefined : true}>
       {/* No inner headings with a grey line (UX-punkt 6, 2026-10-22): the groups keep their names for screen readers. */}
-      <fieldset className="min-w-0 space-y-3 text-sm" disabled={!loaded}>
+      {/* Every choice here is saved the moment it is made, so each is a switch (SwitchRow, UX-granskningen C4; Spara-regeln 2026-12-02). */}
+      <fieldset className="min-w-0 divide-y text-sm" disabled={!loaded}>
         <legend className="sr-only">Hur du får dem</legend>
-        <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked disabled />
-          <span><span className="flex items-center gap-1.5 font-medium"><Bell className="size-3.5" aria-hidden="true" />Klockan</span><span className="block text-xs text-muted-foreground">Alltid på.</span></span></label>
-        <label className={`flex items-start gap-3 ${loaded ? "cursor-pointer" : ""}`}><Checkbox className="mt-0.5" checked={preference.email} disabled={!loaded} onCheckedChange={(value) => toggleEmail(value === true)} data-testid={id("notice-email")} />
-          <span><span className="flex items-center gap-1.5 font-medium"><Mail className="size-3.5" aria-hidden="true" />E-post</span>
-            <span className="block text-xs text-muted-foreground">Ett samlat e-postmeddelande med det som är nytt, aldrig mer än en gång per notis.</span>
-            {data?.email.reason ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-email-note">{data.email.reason}</span> : null}</span></label>
-        <label className={`flex items-start gap-3 ${pushDisabled ? "" : "cursor-pointer"}`}><Checkbox className="mt-0.5" checked={device === "on"} disabled={pushDisabled} onCheckedChange={(value) => void togglePush(value === true)} data-testid={id("notice-push")} />
-          <span><span className="flex items-center gap-1.5 font-medium"><BellRing className="size-3.5" aria-hidden="true" />Push på den här enheten</span>
-            <span className="block text-xs text-muted-foreground">En kort notis på enheten, även när Workflow inte är öppet.{data?.push.devices ? ` Push är påslaget på ${data.push.devices === 1 ? "1 enhet" : `${data.push.devices} enheter`}.` : ""}</span>
-            {data && !data.push.available ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">{data.push.reason}</span>
-              : device === "unsupported" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Den här webbläsaren stöder inte push. På iPhone och iPad fungerar det när Workflow är installerat som app på hemskärmen.</span>
-                : device === "blocked" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Webbläsaren blockerar notiser från den här sidan. Tillåt dem i webbläsarens inställningar för sidan.</span> : null}</span></label>
+        <SwitchRow id="notice-bell" title={<><Bell className="size-3.5" aria-hidden="true" />Klockan</>} text="Alltid på." checked disabled onCheckedChange={() => undefined} />
+        <SwitchRow id="notice-email-switch" title={<><Mail className="size-3.5" aria-hidden="true" />E-post</>} text="Ett samlat e-postmeddelande med det som är nytt, aldrig mer än en gång per notis."
+          note={data?.email.reason ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-email-note">{data.email.reason}</span> : null}
+          checked={preference.email} disabled={!loaded} onCheckedChange={toggleEmail} testId={id("notice-email")} />
+        <SwitchRow id="notice-push-switch" title={<><BellRing className="size-3.5" aria-hidden="true" />Push på den här enheten</>}
+          text={`En kort notis på enheten, även när Workflow inte är öppet.${data?.push.devices ? ` Push är påslaget på ${data.push.devices === 1 ? "1 enhet" : `${data.push.devices} enheter`}.` : ""}`}
+          note={data && !data.push.available ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">{data.push.reason}</span>
+            : device === "unsupported" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Den här webbläsaren stöder inte push. På iPhone och iPad fungerar det när Workflow är installerat som app på hemskärmen.</span>
+              : device === "blocked" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Webbläsaren blockerar notiser från den här sidan. Tillåt dem i webbläsarens inställningar för sidan.</span> : null}
+          checked={device === "on"} disabled={pushDisabled} onCheckedChange={(value) => void togglePush(value)} testId={id("notice-push")} />
         {/* SMS (2026-12-01): the third channel, through the company's own provider, to the person's verified number. */}
-        <label className={`flex items-start gap-3 ${smsDisabled ? "" : "cursor-pointer"}`}><Checkbox className="mt-0.5" checked={Boolean(preference.sms) && !smsDisabled} disabled={smsDisabled} onCheckedChange={(value) => toggleSms(value === true)} data-testid={id("notice-sms")} />
-          <span><span className="flex items-center gap-1.5 font-medium"><MessageSquare className="size-3.5" aria-hidden="true" />SMS</span>
-            <span className="block text-xs text-muted-foreground">Ett kort SMS per notis till ditt verifierade mobilnummer, bara för sorterna du väljer nedan och som företaget tillåter som SMS.</span>
-            {loaded && phone && !phone.smsReady ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Företaget har inte slagit på SMS.</span>
-              : loaded && phone && !phone.verified ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Lägg in och verifiera ditt mobilnummer först.</span> : null}</span></label>
-        {loaded ? <MyPhone notify={notify} onChange={setPhone} /> : null}
+        <SwitchRow id="notice-sms-switch" title={<><MessageSquare className="size-3.5" aria-hidden="true" />SMS</>} text="Ett kort SMS per notis till ditt verifierade mobilnummer, bara för sorterna du väljer nedan och som företaget tillåter som SMS."
+          note={loaded && phone && !phone.smsReady ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Företaget har inte slagit på SMS.</span>
+            : loaded && phone && !phone.verified ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Lägg in och verifiera ditt mobilnummer först.</span> : null}
+          checked={Boolean(preference.sms) && !smsDisabled} disabled={smsDisabled} onCheckedChange={toggleSms} testId={id("notice-sms")} />
+        {loaded ? <div className="py-2"><MyPhone notify={notify} onChange={setPhone} /></div> : null}
       </fieldset>
-      <fieldset className="min-w-0 space-y-3 pt-2 text-sm" disabled={!loaded}>
+      <fieldset className="min-w-0 space-y-1 pt-2 text-sm" disabled={!loaded}>
         <legend className="sr-only">Vilka notiser</legend>
-        <label className={`flex items-start gap-3 ${loaded ? "cursor-pointer" : ""}`}><Checkbox className="mt-0.5" checked={preference.requiredNotices !== false} disabled={!loaded} onCheckedChange={(value) => toggleRequired(value === true)} data-testid={id("notice-required")} />
-          <span><span className="font-medium">Kräver åtgärd</span><span className="block text-xs text-muted-foreground">Hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. På från början.</span></span></label>
+        <SwitchRow id="notice-required-switch" title="Kräver åtgärd" text="Hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. På från början."
+          checked={preference.requiredNotices !== false} disabled={!loaded} onCheckedChange={toggleRequired} testId={id("notice-required")} />
         <p className="text-xs text-muted-foreground">Välj vilka notiser du vill få med e-post, push och SMS. Som medlem får du notiser om dina egna uppgifter, och som administratör om hela teamets.</p>
-        {kinds.map((kind) => <div key={kind.key} className="space-y-2">
-          <label className={`flex items-start gap-3 ${loaded ? "cursor-pointer" : ""}`}><Checkbox className="mt-0.5" checked={chosen.has(kind.key)} disabled={!loaded} onCheckedChange={(value) => toggleKind(kind.key, value === true)} data-testid={id(`notice-kind-${kind.key}`)} />
-            <span><span className="font-medium">{kind.label}</span><span className="block text-xs text-muted-foreground">{kind.description}</span></span></label>
-          {kind.key === "MACHINE_ALARM" && chosen.has(kind.key) && loaded ? <label className="ml-7 flex cursor-pointer items-start gap-3">
-            <Checkbox className="mt-0.5" checked={Boolean(preference.machineAlarmNight)} onCheckedChange={(value) => toggleNight(value === true)} data-testid="notice-machine-night" />
-            <span><span className="font-medium">{MACHINE_ALARM_NIGHT_LABEL}</span><span className="block text-xs text-muted-foreground">{MACHINE_ALARM_NIGHT_HINT}</span></span></label> : null}
+        {kinds.map((kind) => <div key={kind.key}>
+          <SwitchRow id={`notice-kind-switch-${kind.key}`} title={kind.label} text={kind.description} checked={chosen.has(kind.key)} disabled={!loaded}
+            onCheckedChange={(on) => toggleKind(kind.key, on)} testId={id(`notice-kind-${kind.key}`)} />
+          {kind.key === "MACHINE_ALARM" && chosen.has(kind.key) && loaded ? <SwitchRow id="notice-machine-night-switch" className="ml-7" title={MACHINE_ALARM_NIGHT_LABEL} text={MACHINE_ALARM_NIGHT_HINT}
+            checked={Boolean(preference.machineAlarmNight)} onCheckedChange={toggleNight} testId="notice-machine-night" /> : null}
         </div>)}
         {channelOn && !preference.kinds.length ? <p className="text-xs text-amber-700 dark:text-amber-300" role="status" data-testid="notice-kinds-hint">Välj minst en sort här, annars skickas inget.</p> : null}
       </fieldset>

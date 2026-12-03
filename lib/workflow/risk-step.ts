@@ -2,6 +2,7 @@ import { z } from "zod";
 import { RISK_FORM_ID } from "./builtin-originals";
 import { formLeafBlocks, type FormDocument } from "./form-document";
 import { cleanRiskAnswers, LEGACY_RISK_QUESTIONS, RISK_BANK_MAX, riskAnswerLabel, riskAnswerOutcome, riskAnswerValid, riskQuestionLabel, riskQuestionSchema, vetAskedQuestions, type RiskQuestion } from "./risk-questions";
+import { riskBasisSchema, riskReviewHint, sameRiskBasis, type RiskBasis } from "./round-risk-basis";
 
 /**
  * Riskbedömning som steg på arbetsordern (2026-10-08, beslut 3; since 2026-10-26 "Arbetsordern styr": the step is
@@ -44,6 +45,13 @@ export const riskCheckSchema = z.object({
     byId: z.string().max(100).optional(),
     at: z.iso.datetime().nullable().default(null),
   }).optional(),
+  // Gäller tills något ändras (2026-12-02): what a round's work order's assessment was confirmed for (lib/workflow/round-risk-basis.ts).
+  // Set by the persistence boundary with each new confirmation, never trusted from a client; absent before 0.98 and off rounds.
+  basis: riskBasisSchema.optional(),
+  // Bekräfta igen (Behöver ses över): the person has looked the answers over after a change. Read by the boundary, never stored.
+  reconfirm: z.boolean().optional(),
+  // Använd gällande riskbedömning: the round's earlier work order whose assessment this one took over (checked by the server).
+  carriedFrom: z.string().min(1).max(100).optional(),
 })
   // An answer must fit its question (Ja/Nej/Osäker, a known option, a number, a text); an answer to a question not asked is dropped.
   .superRefine((check, issue) => {
@@ -172,6 +180,11 @@ export type RiskStepContext = {
   riskOff?: boolean;
   /** The questions drawn for this step while none is answered (Riskfrågor, 2026-11-30); a check keeps its own list after that. */
   questions?: readonly RiskQuestion[] | null;
+  /**
+   * Behöver ses över (2026-12-02): on a round's work order, what has changed since its risk assessment was confirmed
+   * (riskBasisChanges, read by Cloud). Empty or absent: the assessment still holds.
+   */
+  review?: readonly string[];
 };
 export const emptyRiskStepContext = (): RiskStepContext => ({ extended: null, workOrder: null });
 
@@ -190,6 +203,8 @@ export type RiskStepState = {
   /** Of those, the ones whose answer stops the work. */
   stops?: RiskQuestionId[];
   unanswered: RiskQuestionId[];
+  /** Behöver ses över: what has changed since the confirmation; the answers are looked over and confirmed again. */
+  review?: readonly string[];
   /** What to do next, in one sentence (empty when done). */
   hint: string;
 };
@@ -224,8 +239,16 @@ export function riskStepState(task: TaskLike & { status: string }, context: Risk
   // A completed task is never locked again; it shows what was done.
   if (task.status === "COMPLETED") return { ...base, done: true, via: "completed", hint: "" };
   const linked = check?.extendedTaskId && context.extended?.id === check.extendedTaskId ? context.extended : null;
-  if (linked && linked.status === "COMPLETED") return { ...base, done: true, via: "extended", hint: "" };
-  if (!extendedRequired && !unanswered.length && check?.confirmedAt) return { ...base, done: true, via: "simplified", hint: "" };
+  if (linked && linked.status === "COMPLETED") {
+    // The extended assessment too (2026-12-02): its grund is stamped when it is färdigställd; a change asks for it to be looked over.
+    if (task.kind === "WORK_ORDER" && context.review?.length) return { ...base, done: false, via: null, review: context.review, hint: riskReviewHint(context.review, true) };
+    return { ...base, done: true, via: "extended", hint: "" };
+  }
+  if (!extendedRequired && !unanswered.length && check?.confirmedAt) {
+    // Gäller tills något ändras (2026-12-02): a round's work order whose grund changed since the confirmation is looked over again.
+    if (task.kind === "WORK_ORDER" && context.review?.length) return { ...base, done: false, via: null, review: context.review, hint: riskReviewHint(context.review) };
+    return { ...base, done: true, via: "simplified", hint: "" };
+  }
   // A task that belongs to a work order inherits the work order's completed risk step.
   if (context.workOrder?.done) return { ...base, done: true, via: "work-order", hint: "" };
   const hint = linked ? `Gör klart och färdigställ riskbedömningen ”${linked.title || "Riskbedömning"}”.`
@@ -280,7 +303,14 @@ function withAskedQuestions(next: RiskCheck, before: RiskCheck | null, known: Re
  */
 export function stampRiskStep<T extends object>(data: T, input: { created: boolean; stored: unknown; exempt: boolean; actor: { id: string; name: string }; now: string;
   /** Cloud: the questions the company knows, to check a new list of asked questions against (vetAskedQuestions). */
-  known?: ReadonlyMap<string, readonly RiskQuestion[]> }): T {
+  known?: ReadonlyMap<string, readonly RiskQuestion[]>;
+  /**
+   * Gäller tills något ändras (2026-12-02): a round's work order's grund as it is now (Cloud), stored with each new confirmation.
+   * A confirmation is kept while its answers are unchanged; Bekräfta igen (`reconfirm`) after the grund changed stamps it anew.
+   */
+  basis?: RiskBasis | null;
+  /** The grund of the work order as stored before this save: adopted by a confirmation from before 0.98 that has none. */
+  priorBasis?: RiskBasis | null }): T {
   const { riskStep: _flag, ...rest } = data as T & { riskStep?: unknown };
   void _flag;
   const storedFlag = input.stored && typeof input.stored === "object" && (input.stored as { riskStep?: unknown }).riskStep === true;
@@ -291,15 +321,25 @@ export function stampRiskStep<T extends object>(data: T, input: { created: boole
   // explicit riskCheck: null clears it, so a confirmed step is never lost by accident.
   if (!sent) return withRiskCheck(flagged as T, !("riskCheck" in (data as object)) && before ? before : null);
   const next = withAskedQuestions(sent, before, input.known);
-  const { confirmedById: _id, exception: sentException, ...withoutStamps } = next;
-  void _id;
+  const { confirmedById: _id, exception: sentException, basis: _basis, reconfirm, ...withoutStamps } = next;
+  void _id; void _basis;
   const exception = !sentException ? undefined
     : before?.exception && before.exception.reason === sentException.reason ? before.exception
     : { reason: sentException.reason, by: input.actor.name.slice(0, 160), byId: input.actor.id.slice(0, 100), at: input.now };
   const unconfirmed = exception ? { ...withoutStamps, exception } : withoutStamps;
-  if (!next.confirmedAt) return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: "", confirmedAt: null });
-  if (before?.confirmedAt && sameAnswers(before, next)) return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: before.confirmedBy, confirmedAt: before.confirmedAt, ...(before.confirmedById ? { confirmedById: before.confirmedById } : {}) });
-  return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: input.actor.name.slice(0, 160), confirmedById: input.actor.id.slice(0, 100), confirmedAt: input.now });
+  // An extended assessment's grund is stamped by the server when it is färdigställd (stampExtendedRiskBasis); a save of the work
+  // order keeps it as long as the same assessment is linked.
+  const extendedBasis = before?.basis && before.extendedTaskId && next.extendedTaskId === before.extendedTaskId ? before.basis : undefined;
+  if (!next.confirmedAt) return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: "", confirmedAt: null, ...(extendedBasis ? { basis: extendedBasis } : {}) });
+  // Bekräfta igen counts only when the grund has changed since the confirmation; otherwise the confirmation is kept as it is.
+  const reconfirmed = reconfirm === true && Boolean(input.basis) && !sameRiskBasis(before?.basis, input.basis);
+  if (before?.confirmedAt && sameAnswers(before, next) && !reconfirmed) {
+    // A confirmation from before 0.98 has no grund: it is taken to hold for the work order as it was stored before this save
+    // (`priorBasis`), so a change made in this very save is still seen.
+    const basis = before.basis ?? input.priorBasis ?? undefined;
+    return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: before.confirmedBy, confirmedAt: before.confirmedAt, ...(before.confirmedById ? { confirmedById: before.confirmedById } : {}), ...(basis ? { basis } : {}) });
+  }
+  return withRiskCheck(flagged as T, { ...unconfirmed, confirmedBy: input.actor.name.slice(0, 160), confirmedById: input.actor.id.slice(0, 100), confirmedAt: input.now, ...(input.basis ? { basis: input.basis } : {}) });
 }
 
 /** The facts the report shows: the level, each answer, who confirmed and when, or the exception. Empty when the task has no risk check. */

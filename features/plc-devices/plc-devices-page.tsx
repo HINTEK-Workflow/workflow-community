@@ -32,6 +32,7 @@ import { createHeatingState, createVentilationState } from "@/lib/machine/simula
 import type { DeviceInst } from "@/lib/machine/simulator/surface/layout";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { DEVICE_FORMAT_GUIDE } from "./format-guide";
 
 type Notify = (text: string, error?: boolean) => void;
@@ -85,6 +86,8 @@ export function PlcDevicesPage({ notify }: { notify: Notify }) {
   /** Another device asked for while this one has unsaved changes: Spara utkast, Släng ändringarna or Avbryt. */
   const [pending, setPending] = useState<string | null>(null);
   const [ask, confirmDialog] = useConfirm();
+  // Spara-regeln (2026-12-02): an unsaved device asks "Kasta ändringarna?" before a link, a tab, Hem or closing the tab.
+  useUnsavedGuard(dirty && !busy, ask);
 
   const open = useCallback((next: View, key: string) => {
     const item = next.items.find((entry) => entry.key === key) ?? next.items[0]!;

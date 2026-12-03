@@ -83,10 +83,13 @@ async function loadTasks(ctx: Context, can: (subject: WorkflowPermissionSubject)
       coalesce(${mineTask}, false) as "isMine",
       case when t.kind = 'WORK_ORDER' then ${workOrderPrioritySql} end as priority,
       t.data->'obstacle' as obstacle, t.data->'details'->>'waitingOn' as "waitingOn",
-      case when c."customerType" = 'PRIVATE' then c.name else coalesce(nullif(c.company, ''), c.name) end as "customerName", f.name as "placeName"
+      case when c."customerType" = 'PRIVATE' then c.name else coalesce(nullif(c.company, ''), c.name) end as "customerName",
+      -- Var (2026-12-02): a work order at a machine in Underhåll names the machine.
+      coalesce(f.name, case when t.kind = 'WORK_ORDER' then mp.name end) as "placeName"
     from "WorkflowTask" t
       left join "Customer" c on c.id = t."customerId" and c."organizationId" = t."organizationId"
       left join "CustomerFacility" f on f.id = t."facilityId" and f."organizationId" = t."organizationId"
+      left join "MachinePart" mp on mp.id = t."machinePartId" and mp."organizationId" = t."organizationId"
     where t."organizationId" = ${ctx.organizationId} and t.status not in (${Prisma.join([...CLOSED_TASK_STATUSES])}) and ${readableTaskSql(can)}
       and ${notDormantSql("t", dormantDay(ctx.organization, swedishDayKey(new Date())))}
       and (${mineTask} ${others})

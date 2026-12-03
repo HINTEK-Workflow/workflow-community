@@ -1,6 +1,6 @@
 import { FORM_PERMISSION_AREAS, type WorkflowPermissionAction, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import type { SearchCandidate } from "./types";
-import { MODULE_OF_COMMAND, moduleInList } from "@/lib/workflow/modules";
+import { MODULE_OF_COMMAND, moduleInList, sharedModuleOff } from "@/lib/workflow/modules";
 
 /**
  * Pages and actions Sök can open (2026-10-05): "Ny arbetsorder", "Tidrapport", the settings tabs. Only a way
@@ -101,8 +101,10 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   // Nyheter (2026-11-21): every member reads them; Ny nyhet for the company's admin. Both stop with the module (MODULE_OF_COMMAND).
   { id: "news", label: "Nyheter", href: "/?view=news", keywords: "mer verktyg nyheter nyhet internt meddelande information företaget anslagstavla veckans planering", shown: (a) => !a.local },
   { id: "new_news", label: "Ny nyhet", href: "/?view=news&new=1", keywords: "skriv nyhet publicera nyhet meddelande till alla", shown: (a) => a.admin && !a.local },
-  // Dokument (0.87.0): the customer register's right; it stops with Kunder (MODULE_OF_COMMAND).
-  { id: "documents", label: "Dokument", href: "/?view=documents", keywords: "mer verktyg dokument filer fil ritning intyg avtal bilaga ladda upp ladda ner kund anläggning papperskorg", shown: (a) => !a.local && a.can("customers", "read") },
+  // Dokument (0.87.0): the customer register's right, or since 0.98.0 Underhåll's (the machines' documents); it stops when both Kunder
+  // and Underhåll are off (MODULES_OF_SHARED).
+  { id: "documents", label: "Dokument", href: "/?view=documents", keywords: "mer verktyg dokument filer fil ritning intyg avtal bilaga ladda upp ladda ner kund anläggning maskin manual papperskorg",
+    shown: (a) => !a.local && ((a.can("customers", "read") && moduleInList(a.modules, "customers")) || (a.can("maintenance", "read") && moduleInList(a.modules, "upkeep"))) },
   { id: "history_retention", label: "Historik och lagring", href: "/?view=company&section=history", keywords: "inställningar företaget historik lagringstid radering", shown: (a) => a.admin && !a.local },
   { id: "administration_log", label: "Administrationshistorik", href: "/?view=administration&section=log", keywords: "användare logg händelser historik", shown: (a) => a.admin && !a.local },
   { id: "help", label: "Hjälp", href: "/?view=help", keywords: "hjälp kalkylator manual", shown: () => true },
@@ -130,7 +132,7 @@ export const SEARCH_COMMANDS: readonly Command[] = [
 
 /** The commands this person is offered, as candidates for the same ranking as everything else. */
 export function commandCandidates(access: SearchAccess): SearchCandidate[] {
-  const inCompany = (id: string) => !MODULE_OF_COMMAND[id] || moduleInList(access.modules, MODULE_OF_COMMAND[id]);
+  const inCompany = (id: string) => !sharedModuleOff(id, access.modules) && (!MODULE_OF_COMMAND[id] || moduleInList(access.modules, MODULE_OF_COMMAND[id]));
   return SEARCH_COMMANDS.filter((command) => command.shown(access) && inCompany(command.id)).map((command) => ({
     type: "command", id: command.id, title: command.label, subtitle: "", href: command.href,
     fields: [{ label: "Sida", text: command.label, weight: "title" }, { label: "Sida", text: command.keywords, weight: "meta" }],

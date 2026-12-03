@@ -44,7 +44,7 @@ import { moveBody, placesHolding, planTreeDrop, treeAncestors, wholeTreeParent, 
 import { runHoursHeldText } from "@/lib/machine/run-hours";
 import { PLANT_TEMPLATES, plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
 import { PART_CHILDREN_REFUSAL, partRemovalStep } from "@/lib/maintenance/removal";
-import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, removalOf, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
+import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, partRemovalOf, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
 import { MaintenanceItemEditor, NewItemDialog, WithdrawDialog } from "./maintenance-item-editor";
 import { MaintenanceHeader, NEW_BUTTON_WIDTH, type MaintenanceView } from "./maintenance-header";
 import { StoreView } from "./maintenance-store";
@@ -192,7 +192,9 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     if (!part) return;
     const { part: row } = part;
     try {
-      const step = partRemovalStep(row, await removalOf("part", row.id));
+      // The question names the pictures and documents that go with the part (0.98.0): nothing is removed without saying so first.
+      const answer = await partRemovalOf(row.id);
+      const step = partRemovalStep(row, answer.removal, answer.files);
       if (step.act === "blocked") { announce(step.reason, true); return; }
       if (step.act === "keep") {
         if (!(await confirm({ title: step.title, message: step.message, confirmLabel: step.confirmLabel, tone: "default" }))) return;
@@ -222,23 +224,35 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     } catch (cause) { announce((cause as Error).message, true); }
   };
   const reload = async () => { await Promise.all([loadTree(), loadDetail()]); };
-  // Dra och släpp (2026-11-02): the same rules and the same actions as Flytta and Redigera. A move has no undo (neither has Flytta): it is moved back.
+  // Dra och släpp (2026-11-02): the same rules and the same actions as Flytta and Redigera. Spara-regeln (2026-12-02): a drop is
+  // saved at once and the toast offers Ångra, which moves it back where it lay (read anew, so a change made meanwhile is kept).
   const dragged = useRef<WholeRow | null>(null);
+  const latestPlaces = useRef(places);
+  useEffect(() => { latestPlaces.current = places; });
   const dropOn = (target: WholeRow) => dragged.current ? planTreeDrop({ parts, places, dragged: dragged.current, targetId: target.id }) : ({ act: "same" } as const);
   const moveTo = async (row: WholeRow, target: WholeRow) => {
     const plan = planTreeDrop({ parts, places, dragged: row, targetId: target.id });
     if (plan.act === "same") return;
     if (plan.act === "refuse") { announce(plan.reason, true); return; }
     try {
+      let undo: () => Promise<void>;
       if (plan.act === "place") {
         const place = places.find((item) => item.id === row.id)!;
         await maintenancePost({ action: "update_place", id: place.id, version: place.version, place: { parentId: plan.parentId, name: place.name, level: place.level, notes: place.notes } });
+        undo = async () => {
+          const now = latestPlaces.current.find((item) => item.id === place.id) ?? place;
+          await maintenancePost({ action: "update_place", id: now.id, version: now.version, place: { parentId: place.parentId ?? null, name: now.name, level: now.level, notes: now.notes } });
+        };
       } else {
         // The tree holds no versions or notes: the part is read as Flytta has it, so a part changed meanwhile is also moved as it is now.
         const fresh = await maintenanceGet<PartDetail>(`part=detail&id=${encodeURIComponent(row.id)}`);
         await maintenancePost({ action: "update_part", id: row.id, version: fresh.part.version, part: moveBody(fresh.part, plan) });
+        undo = async () => {
+          const now = await maintenanceGet<PartDetail>(`part=detail&id=${encodeURIComponent(row.id)}`);
+          await maintenancePost({ action: "update_part", id: row.id, version: now.part.version, part: moveBody({ ...now.part, customerId: fresh.part.customerId }, { parentId: fresh.part.parentId ?? null, placeId: fresh.part.placeId ?? null }) });
+        };
       }
-      announce(`${row.name} är flyttad.`);
+      announce(`${row.name} är flyttad.`, false, [{ label: "Ångra", run: () => void undo().then(async () => { announce(`${row.name} ligger där den låg.`); await reload(); }, (cause: Error) => announce(cause.message, true)) }]);
       if (target.id !== PLACE_ALL) setOpen((current) => new Set([...(current ?? startOpen), target.id]));
       await reload();
     } catch (cause) { announce((cause as Error).message, true); }
@@ -543,6 +557,7 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map }: { cho
 function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit, onMove, onNewChild }: { detail: PartDetail; parts: readonly PartListItem[]; native?: boolean; onChanged: () => Promise<void>; onOpenPart: (id: string) => void; onEdit: () => void; onMove: () => void; onNewChild: () => void }) {
   const [tab, setTab] = useState<Tab>("Översikt");
   const [bigImage, setBigImage] = useState<PartDetail["images"][number] | null>(null);
+  const [confirmImage, confirmImageElement] = useConfirm();
   const { part } = detail;
   const main = detail.images.find((image) => image.isMain) ?? null;
   const rollup = useMemo(() => partRollups(parts).get(part.id), [parts, part.id]);
@@ -587,7 +602,13 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
     : tab === "Underhållsposter" ? <Items detail={detail} onChanged={onChanged} />
     : tab === "Planer" ? <PartPlans partId={part.id} />
     : <CostTab partId={part.id} />;
+  // Spara-regeln (2026-12-02: inget tas bort utan fråga): a removed picture cannot be brought back, so Ta bort asks first.
+  const removeImage = async (image: PartDetail["images"][number]) => {
+    if (!(await confirmImage({ title: "Ta bort bilden?", message: `”${image.name}” tas bort från delen. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
+    try { await maintenancePost({ action: "delete_image", id: image.id }); setBigImage(null); announce("Bilden togs bort."); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
+  };
   const big = <Modal open={Boolean(bigImage)} onOpenChange={(value) => { if (!value) setBigImage(null); }} title={bigImage?.name ?? "Bild"}>
+    {confirmImageElement}
     {bigImage ? <div className="space-y-3">
       {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture */}
       <img src={partImageUrl(bigImage.id)} alt={bigImage.name} className="max-h-[70dvh] w-full rounded-lg border object-contain" data-testid="maintenance-big-image" />
@@ -595,9 +616,7 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
         <Button type="button" variant="outline" disabledReason={bigImage.isMain ? "Bilden är redan huvudbild." : null} onClick={async () => {
           try { await maintenancePost({ action: "main_image", id: bigImage.id }); setBigImage(null); announce("Huvudbilden är bytt."); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
         }}>Gör till huvudbild</Button>
-        <Button type="button" variant="outline" className="text-destructive" onClick={async () => {
-          try { await maintenancePost({ action: "delete_image", id: bigImage.id }); setBigImage(null); announce("Bilden togs bort."); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
-        }}><Trash2 />Ta bort</Button>
+        <Button type="button" variant="outline" className="text-destructive" onClick={() => void removeImage(bigImage)}><Trash2 />Ta bort</Button>
       </div> : null}
     </div> : null}
   </Modal>;
@@ -706,20 +725,30 @@ function Images({ detail, onChanged, onOpen }: { detail: PartDetail; onChanged: 
 }
 
 /**
- * Dokument (2026-12-01): the documents of the machine's owner (the customer under Ägare), the same list and upload as on the
- * customer card (features/documents/), so a file is stored once. A part shows its machine's. A machine of the company's own has no
- * documents yet: Dokument belong to a customer until a document can be tied to a machine of its own.
+ * Dokument (2026-12-01, 2026-12-02): two lists, clearly apart, with the shared DocumentsSection (features/documents/).
+ * First the machine's own documents (Dokument på maskinen, lib/documents/machine-server.ts): filed directly on the machine, also when
+ * it has no customer, under Underhåll's rights. Then the documents of the machine's owner (the customer under Ägare), the same list
+ * and upload as on the customer card, so such a file is stored once, at the customer. A part shows its machine's.
  */
 function PartDocuments({ parts, partId, native }: { parts: readonly PartListItem[]; partId: string; native: boolean }) {
   const machine = parts.find((row) => row.id === rootOf(parts, partId)) ?? null;
-  const documentsOn = useModuleOn("customers");
-  if (!documentsOn) return <p className="text-sm text-muted-foreground" data-testid="maintenance-documents-off">Dokument finns i modulen Kunder, som inte är påslagen för företaget.</p>;
-  if (!machine?.customerId) return <div className="space-y-2" data-testid="maintenance-documents-own">
-    <p className="text-sm text-muted-foreground">{machine?.id === partId ? "Maskinen" : `Maskinen ${machine?.name ?? ""}`.trim()} är företagets egen. Dokumenten hör till en kund, så välj kunden som Ägare under Redigera för att se och ladda upp kundens dokument här.</p>
-  </div>;
-  return <div className="space-y-2" data-testid="maintenance-documents">
-    <DocumentsSection customerId={machine.customerId} variant={native ? "native" : "inline"} title={`Dokument hos ${machine.ownerName || "kunden"}`} />
+  const customersOn = useModuleOn("customers");
+  if (!machine) return null;
+  const variant = native ? "native" : "inline";
+  const customer = !machine.customerId ? <div data-testid="maintenance-documents-own">
+    <p className="text-xs text-muted-foreground">Maskinen har ingen kund som ägare. Välj kunden som Ägare under Redigera för att också se kundens dokument här.</p>
+  </div> : !customersOn ? <div data-testid="maintenance-documents-off">
+    <p className="text-xs text-muted-foreground">Kundens dokument finns i modulen Kunder, som inte är påslagen för företaget.</p>
+  </div> : <div className="space-y-2" data-testid="maintenance-documents">
+    <DocumentsSection customerId={machine.customerId} variant={variant} title={`Dokument hos ${machine.ownerName || "kunden"}`} />
     <p className="text-xs text-muted-foreground">Samma dokument som på kundkortet. En fil som laddas upp här sparas en gång, hos kunden.</p>
+  </div>;
+  return <div className="space-y-6" data-testid="maintenance-documents-tab">
+    <div className="space-y-2" data-testid="maintenance-documents-machine">
+      <DocumentsSection key={machine.id} machinePartId={machine.id} variant={variant} title={machine.id === partId ? "Dokument på maskinen" : `Dokument på maskinen ${machine.name}`} empty="Inga dokument på maskinen ännu." />
+      <p className="text-xs text-muted-foreground">Maskinens egna filer, till exempel manualer och ritningar. De hör till maskinen och behöver ingen kund.</p>
+    </div>
+    {customer}
   </div>;
 }
 
@@ -735,10 +764,14 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
       announce(`Inköp ${made.label} skapades med ${spare.name}.`, false, [{ label: "Öppna", run: () => router.push(`/?view=purchase&purchaseId=${encodeURIComponent(made.id)}`) }]);
     } catch (cause) { announce((cause as Error).message, true); }
   };
+  // Spara-regeln (2026-12-02: inget tas bort utan fråga): the spare part stays in the store; only the link to the part goes.
+  const [confirm, confirmElement] = useConfirm();
   const unlink = async (spare: Spare) => {
-    try { await maintenancePost({ action: "unlink_spare", id: spare.linkId }); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
+    if (!(await confirm({ title: `Ta bort ${spare.name} från delen?`, message: "Reservdelen finns kvar i förrådet och kan kopplas igen med Koppla reservdel.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    try { await maintenancePost({ action: "unlink_spare", id: spare.linkId }); announce(`${spare.name} är borttagen från delen.`); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
   };
   return <div className="space-y-3">
+    {confirmElement}
     {detail.spares.length ? <ul className="-mx-4 divide-y border-y text-sm" data-testid="maintenance-spares">{detail.spares.map((spare) => <li key={spare.linkId} className="grid gap-2 px-5 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="maintenance-spare">
       <span className="min-w-0"><span className="font-semibold">{spare.name}</span>
         <span className="block text-xs text-muted-foreground">{[spare.ownNumber ? `Nr ${spare.ownNumber}` : "", ...spare.balances.map((row) => `${row.locationName}: ${quantityText(row.quantity)}`)].filter(Boolean).join(" · ")}</span>

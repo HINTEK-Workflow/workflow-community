@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { evaluateFormula, formatFormulaValue, FORMULA_MAX_LENGTH, formulaReferences, FormulaCycleError, FormulaError, orderByDependencies, parseFormula, type FormulaNode, type FormulaValue } from "./form-formula";
 import { NEEDS_LIMIT_TEXT } from "../kfid/guidance";
+import { WORK_ORDER_FORMS } from "./work-order-form";
 
 /**
  * A form (2026-09-26, design v2): versioned data – blocks and formulas – drawn and computed by one shared engine.
@@ -230,7 +231,10 @@ const momentsSchema = z.object({ label: z.string().trim().max(60).default("Momen
  */
 export const TASK_LAYOUTS = ["panel", "inline"] as const;
 // The heading of a new protocol ("Ny kontroll") and the line under it, exactly like the originals (2026-09-28).
-const taskSchema = z.object({ layout: z.enum(TASK_LAYOUTS).default("panel"), titleKey: z.string().trim().max(40).default(""), requiredMarks: z.boolean().default(true), newTitle: optionalText(120), tagline: optionalText(200) });
+// Används som (2026-12-02): the work order form a protocol of this form gives its work order (lib/workflow/work-order-form.ts).
+// Absent on every form before then: Workflow's built-in forms have it preset there, a company's own form is Jobb until chosen.
+const taskSchema = z.object({ layout: z.enum(TASK_LAYOUTS).default("panel"), titleKey: z.string().trim().max(40).default(""), requiredMarks: z.boolean().default(true), newTitle: optionalText(120), tagline: optionalText(200),
+  usedAs: z.enum(WORK_ORDER_FORMS).optional() });
 /**
  * Configurable limits (2026-09-28): the form names each limit once – what it is, its unit, an alarm range and an inner
  * warning range, and where the value comes from ("Tillverkarens anvisning", "Vattendom") – usually without numbers.

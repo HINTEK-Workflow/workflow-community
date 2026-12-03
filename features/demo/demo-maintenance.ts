@@ -17,7 +17,10 @@ import {
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
 import { PART_CHILDREN_REFUSAL } from "@/lib/maintenance/removal";
+import { machineDocumentOwnerName } from "@/lib/documents/model";
+import { machinePlace } from "@/lib/workflow/work-order-where";
 import type { DemoDatabase, DemoMaintenanceItem, DemoTask, DemoUser } from "./demo-data";
+import type { DemoMachineLookup } from "./demo-documents";
 
 /**
  * Underhåll in the public demo (2026-11-04): the machine tree, maintenance plans, the store and the cost figures, invented and
@@ -95,6 +98,8 @@ function create(db: DemoDatabase, now: Date): State {
     part("demo-part-ftx1-batteri", "demo-part-ftx1", "Värmebatteri", { partType: "Batteri", marking: "VB1" }),
     part("demo-part-ups1", null, "Reservkraft UPS1", { placeId: "demo-place-kontor", customerId: fasform?.id ?? null, partType: "UPS", marking: "UPS1", notes: "Reservkraft för serverrummet." }),
     part("demo-part-ups1-batterier", "demo-part-ups1", "Batteripaket", { partType: "Batteri", marking: "B1" }),
+    // Var (2026-12-02): the demo's truck, for the round Daglig tillsyn – truck done at a machine (the film "Så skapar du en driftrond").
+    part("demo-part-truck2", null, "Truck 2", { placeId: "demo-place-verkstaden", partType: "Truck", marking: "T2", runHours: 4210, runHoursAt: atDay(now, -1, 16), notes: "Motviktstruck i verkstaden." }),
     part("demo-part-villa-pump", null, "Värmepump verkstaden", { placeId: "demo-place-verkstaden", customerId: relabacken?.id ?? null, partType: "Värmepump", marking: "VP1", runHours: 3120, runHoursAt: atDay(now, -10, 9) }),
   ];
 
@@ -167,6 +172,22 @@ function state(ctx: MaintenanceContext): State {
     seedPlans(ctx, current);
   }
   return current;
+}
+
+/**
+ * Dokument på maskinen (0.98.0): a machine's (or part's) name and place for the demo's documents (features/demo/demo-documents.ts),
+ * "Maskin › Del" for a part as on the server; null when the part is no longer in the tree.
+ */
+export function demoMachineLookup(ctx: MaintenanceContext): DemoMachineLookup {
+  let s: State;
+  try { s = state(ctx); } catch { return () => null; } // without the demo's tree, no machine's documents
+  return (partId) => {
+    const part = s.parts.find((row) => row.id === partId);
+    if (!part) return null;
+    const parent = part.parentId ? s.parts.find((row) => row.id === part.parentId) ?? null : null;
+    const placeId = part.placeId ?? parent?.placeId ?? null;
+    return { name: machineDocumentOwnerName({ name: part.name, parent }), place: s.places.find((place) => place.id === placeId)?.name ?? null };
+  };
 }
 
 // ---------- plans: the occurrences are real work orders of the demo ----------
@@ -1004,3 +1025,11 @@ export const seedDemoMaintenance = (ctx: MaintenanceContext) => { state(ctx); };
 
 /** The part names of the demo's tree, for tests and the audit. */
 export const demoPartCount = (ctx: MaintenanceContext) => state(ctx).parts.length;
+
+/** Var (2026-12-02): a demo machine as a work order's place – its way, where it stands and its owner; null when it is not in the tree. */
+export function demoMachinePlace(ctx: MaintenanceContext, partId: string | null | undefined) {
+  if (!partId) return null;
+  const s = state(ctx);
+  const place = machinePlace(s.parts, s.places, partId);
+  return place ? { ...place, customerId: s.parts.find((part) => part.id === partId)?.customerId ?? null } : null;
+}

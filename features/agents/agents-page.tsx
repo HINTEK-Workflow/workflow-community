@@ -21,7 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { Empty, Field, FoldRow, Panel, ShowMore, SwitchRow } from "@/features/kfid/ui";
-import { AUTOSAVE_DELAY_MS } from "@/lib/workflow/autosave";
+import { AUTOSAVE_DELAY_MS, saveIndicator, type AutosaveState } from "@/lib/workflow/autosave";
 import { adoptCreated, editorKey, useFirstChangeSave } from "@/lib/workflow/use-first-change-save";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { StatusPill } from "@/features/integrations/status-pill";
@@ -183,6 +183,9 @@ function SystemAgentEditor({ agentId, overview, onChanged }: { agentId: string; 
   const [confirm, confirmElement] = useConfirm();
   const admin = overview.options.admin;
   const demo = Boolean(overview.demo);
+  // Spara-regeln (2026-12-02): the switch and the choice are saved at once; the extra instruction is a longer text saved with
+  // Spara instruktionen, and while it is changed and not saved every way out asks "Kasta ändringarna?".
+  useUnsavedGuard(Boolean(agent && admin && !demo && !busy && focus.trim() !== agent.focus), confirm);
   if (!agent) return <div className="space-y-4" data-testid="agents-editor"><PageHeader title="Agenten finns inte" actions={<PageBackButton href={VIEW} label="Agenter" testId="agents-back" />} /></div>;
   const post = async (body: Record<string, unknown>, done: string) => {
     setBusy(true); setMessage(null);
@@ -202,7 +205,7 @@ function SystemAgentEditor({ agentId, overview, onChanged }: { agentId: string; 
       </>} />
     {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid="agents-message">{message.text}</p> : null}
     <div className="space-y-4" data-testid="agents-system-editor">
-      <Panel icon={ShieldCheck} title="För hela företaget" description={admin ? "Det du väljer här gäller alla i företaget och sparas direkt." : "Företagets administratör bestämmer det här."}>
+      <Panel icon={ShieldCheck} title="För hela företaget" description={admin ? "Det du väljer här gäller alla i företaget. Valen sparas direkt, och den extra instruktionen när du trycker Spara instruktionen." : "Företagets administratör bestämmer det här."}>
         <div className="space-y-3">
           <SwitchRow id={`system-${agent.id}-on`} testId={`agents-system-${agent.id}-on`} title="På för företaget" text="Av: agenten föreslår och tipsar inget för någon i företaget." checked={agent.on} disabled={!admin || busy || demo}
             onCheckedChange={(on) => void post({ action: "system_company", on }, on ? `${agent.name} är på.` : `${agent.name} är av för företaget.`)} />
@@ -372,11 +375,15 @@ function MissionEditor({ id, templateKey, openRun, overview, onChanged }: { id: 
   useFirstChangeSave({ isNew, dirty, ready: editable, busy: Boolean(busy), change: draftKey, save: saveDraft });
   const saveRef = useRef(saveDraft);
   useEffect(() => { saveRef.current = saveDraft; });
+  // Spara-regeln (2026-12-02): the paused mission saves itself with the same status as every autosaving document
+  // (saveIndicator: Sparar… / Sparat / Inte sparat), which it did without a word before.
+  const [autoState, setAutoState] = useState<AutosaveState>("idle");
   useEffect(() => {
     if (isNew || active || !dirty || !editable || busy) return;
-    const timer = window.setTimeout(() => void saveRef.current(), AUTOSAVE_DELAY_MS);
+    const timer = window.setTimeout(() => { setAutoState("saving"); void saveRef.current().then((ok) => setAutoState(ok ? "idle" : "error"), () => setAutoState("error")); }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [isNew, active, dirty, editable, busy, draftKey]);
+  const autoStatus = missionId && editable && !active ? saveIndicator({ state: autoState, dirty, autosave: true, savedAt: "" }) : null;
   // An active mission waits for Spara: every way out asks. A draft saves on the way out instead.
   useUnsavedGuard(dirty && editable, confirm, active ? undefined : saveDraft);
 
@@ -605,6 +612,7 @@ function MissionEditor({ id, templateKey, openRun, overview, onChanged }: { id: 
       </>} />
     {overview.demo ? <p className="notice" role="status">I demon går det att prata med agenten och se vad den skulle göra, men inget sparas eller körs.</p> : null}
     {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid="agents-message">{message.text}</p> : null}
+    {autoStatus ? <p className={cn("min-w-28 text-xs", autoStatus.tone === "error" ? "text-destructive" : "text-muted-foreground")} role="status" data-testid="agents-save-state">{autoStatus.label}</p> : null}
     {editable && active && dirty ? <p className="notice" role="status" data-testid="agents-unsaved">Osparade ändringar. Uppdraget är på, så ändringarna gäller först när du trycker Spara.</p> : null}
 
     {/* Två kolumner som Workflow AI:s förstorade fönster (2026-11-23): the cards to the left, the conversation to the right in the

@@ -217,7 +217,9 @@ export type WorkOrderOption = WorkOrderLinkTarget & { title: string; projectName
 // `durationSec`: the time on the order reported from the task; `occurrence`: a round occurrence's day (2026-10-27).
 export type LinkedTaskRow = { id: string; kind: string; title: string; status: string; progress: number; dueDate: string; assignedToName: string; durationSec?: number; occurrence?: string;
   /** A protocol's form (2026-11-20), so the row is named by what it is and not only by the place its title follows. */
-  formName?: string };
+  formName?: string;
+  /** Används som (2026-12-02): what the protocol's form is used as, for the work order's form (lib/workflow/work-order-form.ts). */
+  usedAs?: "job" | "round" | "maintenance" | "inspection" };
 
 /** The form a protocol was made from, or "" for anything else: read from the task's stored data. */
 export function linkedTaskFormName(data: unknown): string {

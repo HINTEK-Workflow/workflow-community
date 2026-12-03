@@ -20,7 +20,8 @@ import { ensureCreditWallet } from "@/lib/credits/ensure-wallet";
 import { DAILY_CAP_MAX, DAILY_CAP_MIN } from "@/lib/machine/alarm-scope";
 import { isErasedCompany } from "@/lib/kfid/paused-company";
 import { capChangeText, machineCapInput, placeCapInput } from "@/lib/maintenance/caps";
-import { setCompanyBeta } from "@/lib/beta-server";
+import { betaRulesNow, setCompanyBeta } from "@/lib/beta-server";
+import { betaEndFor } from "@/lib/beta";
 
 // The details a company's documents need (2026-11-04), the same fields as Skapa konto, Kom igång and Företagsuppgifter
 // (features/kfid/company-details-form.tsx). Each is checked again by the profile's own schema when it is merged.
@@ -61,6 +62,10 @@ const customerAuditLabels = {
   // Betatestare (2026-12-02).
   customer_beta_start: "Betaföretag: gratis under betan",
   customer_beta_end: "Betan avslutad: vanliga villkor och provperiod",
+  // Betans längd (0.98.0): the company's own last day of the beta.
+  customer_beta_end_date: "Betans slutdatum ändrat",
+  // Tidiga funktioner (0.98.0): modules the beta rules turned on or off.
+  customer_beta_modules: "Tidiga funktioner för betaföretag",
 } as const;
 
 export async function GET(request: Request) {
@@ -111,6 +116,7 @@ export async function GET(request: Request) {
         betaSince: true,
         betaEndedAt: true,
         betaId: true,
+        betaEndsAt: true,
         members: {
           where: { isActive: true },
           select: {
@@ -128,6 +134,7 @@ export async function GET(request: Request) {
     });
     // Betalningen (beslut 11, 2026-11-01): metadata from ee/ only; without it no company has any.
     const payments = await serverExtensions.companyPayments(organizations.map((item) => item.id), new Date());
+    const betaRules = await betaRulesNow();
     const profiles = await prisma.workspaceSettings.findMany({
       where: { organizationId: { in: organizations.map((item) => item.id) } },
       select: { organizationId: true, profile: true },
@@ -207,6 +214,9 @@ export async function GET(request: Request) {
           payment: payments[item.id] ?? null,
           // Betaföretag (2026-12-02): since when, or when the beta ended.
           betaSince: item.betaSince, betaEndedAt: item.betaEndedAt, betaId: item.betaId,
+          // Betans längd (0.98.0): the company's own end of the beta, or null; and when it ends in fact (its own or the common date).
+          betaEndsAt: item.betaEndsAt,
+          betaEnds: item.betaSince ? betaEndFor(item, betaRules) : null,
         };
       }),
     });

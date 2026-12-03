@@ -3,7 +3,7 @@
   "$id": "urn:hintek-workflow-forms:format-1",
   "title": "Form file (hintek-workflow-forms, formatVersion 1)",
   "description": "A form file for the Workflow form import. Generated from the import's own validation; objects accept no other keys. Leave out \"signature\": only Workflow signs files.",
-  "x-skill-version": "1.2.0",
+  "x-skill-version": "1.3.0",
   "type": "object",
   "properties": {
     "format": {
@@ -2095,6 +2095,15 @@
           "default": "",
           "type": "string",
           "maxLength": 200
+        },
+        "usedAs": {
+          "type": "string",
+          "enum": [
+            "job",
+            "round",
+            "maintenance",
+            "inspection"
+          ]
         }
       },
       "description": "How the task's basic data is shown.",

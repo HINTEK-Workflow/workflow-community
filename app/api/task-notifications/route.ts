@@ -10,6 +10,7 @@ import { applyReadMarks, loadCloudNotifications } from "@/lib/workflow/task-noti
 import { closureNotification } from "@/lib/company-closure/server";
 import { serverUpdateNoticeList } from "@/lib/ops/host-status-server";
 import { issueReportNotices } from "@/lib/workflow/issue-report-notice";
+import { betaEndNotification } from "@/lib/beta-server";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,9 @@ async function loadAll(ctx: Context) {
   const reports = ctx.user.role === "SUPERADMIN" && !ctx.integration ? await issueReportNotices() : [];
   // Radering efter avslut (2026-10-10): while the countdown runs, the company's owners and admins see it first.
   const closure = ctx.admin && !ctx.integration ? await closureNotification(ctx.organizationId) : null;
-  const own = await applyReadMarks(ctx, [...(closure ? [closure] : []), ...(draft ? [draft] : []), ...servers, ...reports]);
+  // Förvarning före betaslut (0.98.0): a beta company's owners and admins, a week before and the day before (none without ee/).
+  const betaEnd = ctx.admin && !ctx.integration && ctx.organization.betaSince ? await betaEndNotification(ctx.organizationId, now) : null;
+  const own = await applyReadMarks(ctx, [...(closure ? [closure] : []), ...(betaEnd ? [betaEnd] : []), ...(draft ? [draft] : []), ...servers, ...reports]);
   return orderNotifications([...own, ...reminders]);
 }
 

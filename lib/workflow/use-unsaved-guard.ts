@@ -2,11 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { leaveWithoutAsking, leavingWithoutAsking, registerLeaveGuard } from "./leave-guard";
+import { confirmLeave, leaveWithoutAsking, leavingWithoutAsking, registerLeaveGuard } from "./leave-guard";
 import { useBrowserBackGuard } from "./use-back-guard";
 import { DISCARD_QUESTION, type DiscardQuestion } from "./discard-question";
 
 type Ask = (options: DiscardQuestion) => Promise<boolean>;
+/** Link clicks one guard has already taken: the page's other guards leave them (one question per way out). */
+const claimedClicks = new WeakSet<Event>();
 
 // Unsaved work is never lost silently (2026-10-02, the day simulation): the browser asks when the tab is closed or
 // reloaded, and an in-app link is stopped, asked about with the in-app card and then followed.
@@ -38,7 +40,8 @@ export function useUnsavedGuard(active: boolean, ask: Ask, flush?: () => Promise
       if (leave) leaveWithoutAsking();
       return leave;
     };
-    const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    // The person has just answered Kasta for a way out that leaves the page itself: the browser does not ask a second time.
+    const handler = (event: BeforeUnloadEvent) => { if (leavingWithoutAsking()) return; event.preventDefault(); };
     const navigate = (event: MouseEvent) => {
       const anchor = (event.target as Element).closest("a");
       // A link to a place on this very page (#anchor: Egenkontrollens innehållslista, 2026-10-18) leaves nothing behind and is no way out.
@@ -48,15 +51,26 @@ export function useUnsavedGuard(active: boolean, ask: Ask, flush?: () => Promise
       if (anchor && anchor.origin === location.origin && anchor.href !== location.href && !anchor.hasAttribute("download") && anchor.target !== "_blank") {
         event.preventDefault();
         event.stopPropagation();
+        // One question per click (Spara-regeln, 2026-12-02): with several changed cards on the page the first guard
+        // that sees the click asks for all of them through confirmLeave; the others leave the click alone.
+        if (claimedClicks.has(event)) return;
+        claimedClicks.add(event);
         const href = anchor.href;
         // A list row that keeps the page where it is (data-keep-scroll, Inlägg 2026-12-01) keeps it also after the question.
         const keepScroll = anchor.hasAttribute("data-keep-scroll");
-        void mayLeave().then((ok) => { if (ok) router.push(href.slice(location.origin.length), keepScroll ? { scroll: false } : undefined); });
+        // A link that leaves the app for a route of the server (data-full-navigation: Koppla katalogen, on to Microsoft) is followed
+        // as a full navigation after the question, never through the app's router.
+        const full = anchor.hasAttribute("data-full-navigation");
+        void confirmLeave().then((ok) => {
+          if (!ok) return;
+          if (full) { leaveWithoutAsking(); window.location.assign(href); return; }
+          router.push(href.slice(location.origin.length), keepScroll ? { scroll: false } : undefined);
+        });
       }
     };
     if (!canFlush) window.addEventListener("beforeunload", handler);
     document.addEventListener("click", navigate, true);
-    const unregister = registerLeaveGuard(mayLeave);
+    const unregister = registerLeaveGuard(mayLeave, { saves: canFlush });
     return () => {
       window.removeEventListener("beforeunload", handler);
       document.removeEventListener("click", navigate, true);

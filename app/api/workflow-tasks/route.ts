@@ -52,6 +52,10 @@ import { canSeePrices, redactTaskPrices } from "@/lib/workflow/material-prices";
 import { linkDeviationsOnOrderSave } from "@/lib/self-inspection/deviation-link-server";
 import { applyMaterialPriceRules } from "@/lib/workflow/material-prices-server";
 import { assertNotDormant, planOrderChanged, roundOrderChanged } from "@/lib/maintenance/plan-server";
+import { requireWorkOrderMachine } from "@/lib/maintenance/work-order-machine-server";
+import { inspectionRunningRefusal } from "@/lib/workflow/work-order-form-server";
+import { stampExtendedRiskBasis } from "@/lib/workflow/round-risk-server";
+import { isRiskAssessmentTask } from "@/lib/workflow/risk-step";
 import { answerAfterTaken, claimIdempotencyKey, IdempotencyTaken, idempotencyClaim, replayedAnswer, storeIdempotentAnswer } from "@/lib/security/idempotency-server";
 import { taskSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
@@ -627,9 +631,22 @@ export async function POST(request: Request) {
         if (running) throw new ApiError(409, running);
       }
     }
+    // Kontroll (2026-12-02): a Kontroll's work order is not signed or färdigställd while one of its inspection protocols is open.
+    if (current?.kind === "WORK_ORDER" && !current.roundScheduleId && task.data.kind === "WORK_ORDER" && current.status !== "COMPLETED") {
+      const signing = task.data.details.signature.confirmed && !(current.data as { details?: { signature?: { confirmed?: boolean } } } | null)?.details?.signature?.confirmed;
+      if (task.status === "COMPLETED" || signing) {
+        const running = await inspectionRunningRefusal(ctx.organizationId, { id: current.id, roundScheduleId: current.roundScheduleId, machinePartId: task.machinePartId === undefined ? current.machinePartId : task.machinePartId, maintenancePlanId: current.maintenancePlanId });
+        if (running) throw new ApiError(409, running);
+      }
+    }
     // Driftrond i arbetsordern (punkt 3): the round a work order holds and its period (Start – Klart senast).
     const roundScheduleId = task.kind !== "WORK_ORDER" ? null : task.roundScheduleId === undefined ? current?.roundScheduleId ?? null : task.roundScheduleId;
     if (roundScheduleId && roundScheduleId !== current?.roundScheduleId) requireModule(ctx, "rounds");
+    // Var (2026-12-02): the machine in Underhåll a work order is done at. Left out = unchanged; chosen anew only within
+    // the company's machines and Underhåll's rights (a machine set before, by an alarm or Från ronden, stays on any save).
+    const machinePartId = task.kind !== "WORK_ORDER" ? undefined : task.machinePartId;
+    if (machinePartId && machinePartId !== current?.machinePartId) await requireWorkOrderMachine(ctx, machinePartId);
+    const machine = machinePartId === undefined ? {} : { machinePartId };
     // Start and Uppskattad tid (projektförslaget steg 2): the same rules as the project's Tidplan (lib/workflow/schedule.ts).
     const scheduleFrame = task.projectId ? await prisma.project.findFirst({ where: { id: task.projectId, organizationId: ctx.organizationId }, select: { startDate: true, dueDate: true } }) : null;
     // Start på alla jobb (plan 1M): a new job without one starts today (inside the project's frame and not after Klart senast);
@@ -675,7 +692,7 @@ export async function POST(request: Request) {
         let closed: StoppedTimer[] = [];
         const changed = await tx.workflowTask.updateMany({
           where: { id: task.id, organizationId: ctx.organizationId, version: task.version, status: { notIn: [...CLOSED_TASK_STATUSES] } },
-          data: { projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, ...(task.kind === "WORK_ORDER" && !current.roundOccurrence ? { roundScheduleId } : {}), title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), version: { increment: 1 }, completedAt: status === "COMPLETED" ? new Date() : null, updatedBy: ctx.user.id },
+          data: { projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, ...(task.kind === "WORK_ORDER" && !current.roundOccurrence ? { roundScheduleId } : {}), ...machine, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), version: { increment: 1 }, completedAt: status === "COMPLETED" ? new Date() : null, updatedBy: ctx.user.id },
         });
         if (!changed.count) throw new ApiError(409, "Uppgiften har ändrats. Läs in den senaste versionen.");
         // Ändringshistorik (K3.2, 2026-11-27): the fields that changed, from what to what, in the save's own transaction.
@@ -712,6 +729,9 @@ export async function POST(request: Request) {
       publishTaskChange(task.id, { version: nextVersion, byUserId: ctx.user.id, byName: ctx.user.name || ctx.user.email, status, reason: "save" });
       // An open task page of the order shows the shared fields at once.
       for (const item of followed) publishTaskChange(item.id, { version: item.version, byUserId: ctx.user.id, byName: ctx.user.name || ctx.user.email, reason: "save" });
+      // Den utökade riskbedömningen färdigställd (2026-12-02): a round's work order remembers the grund it was made for.
+      if (status === "COMPLETED" && current.status !== "COMPLETED" && isRiskAssessmentTask({ kind: task.kind, formArea: form.formArea, data: task.data }))
+        await stampExtendedRiskBasis(ctx.organizationId, { id: task.id, workOrderId: task.workOrderId ?? current.workOrderId });
       // A plan's work order closed, or its Start moved: the plan's coming work orders follow (done late moves the next one).
       if (current.maintenancePlanId && (status !== current.status || (task.plannedStartDate ?? current.plannedStartDate) !== current.plannedStartDate)) await refillPlan(ctx.organization, current);
       // A round's work order closed, got another period or another round (2026-11-27): the plans done in the round follow.
@@ -728,7 +748,7 @@ export async function POST(request: Request) {
       // First in the transaction: a second request with the same key waits here for this one (lib/security/idempotency-server.ts).
       await claimIdempotencyKey(tx, idempotency);
       const row = await tx.workflowTask.create({
-        data: { organizationId: ctx.organizationId, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, roundScheduleId, kind: task.kind, ...form, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), startedAt: status === "IN_PROGRESS" ? new Date() : null, completedAt: status === "COMPLETED" ? new Date() : null, createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } } },
+        data: { organizationId: ctx.organizationId, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, roundScheduleId, ...machine, kind: task.kind, ...form, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), startedAt: status === "IN_PROGRESS" ? new Date() : null, completedAt: status === "COMPLETED" ? new Date() : null, createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } } },
         select: { id: true, version: true },
       });
       // "Tilldelad dig" (Fas 1B): a task created for someone else tells them.

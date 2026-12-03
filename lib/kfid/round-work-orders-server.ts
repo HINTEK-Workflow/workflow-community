@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/kfid/errors";
 import type { RoundOrderRef } from "@/lib/workflow/form-schedule";
 import { roundHolderChangeError, roundOrderRef, roundPeriodError, roundPeriodOverlapError, roundProtocolOrder } from "@/lib/workflow/round-work-orders";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 
 /**
  * Driftrond i arbetsordern in Cloud (2026-10-27, punkt 3; the rules: lib/workflow/round-work-orders.ts). A person
@@ -13,8 +14,8 @@ import { customerTitle } from "@/lib/kfid/customer-name";
  * occurrence; the ones they made are still read. Everything is read within the company.
  */
 type Db = Prisma.TransactionClient | typeof prisma;
-const orderSelect = { id: true, status: true, title: true, roundScheduleId: true, roundOccurrence: true, plannedStartDate: true, dueDate: true, customerId: true, facilityId: true, projectId: true } as const;
-type OrderRow = { id: string; status: string; title: string; roundScheduleId: string | null; roundOccurrence: string | null; plannedStartDate: string; dueDate: string; customerId: string | null; facilityId: string | null; projectId: string | null };
+const orderSelect = { id: true, status: true, title: true, roundScheduleId: true, roundOccurrence: true, plannedStartDate: true, dueDate: true, customerId: true, facilityId: true, projectId: true, machinePartId: true } as const;
+type OrderRow = { id: string; status: string; title: string; roundScheduleId: string | null; roundOccurrence: string | null; plannedStartDate: string; dueDate: string; customerId: string | null; facilityId: string | null; projectId: string | null; machinePartId: string | null };
 const refs = (rows: OrderRow[], tempPlaces: Map<string, unknown> = new Map()) =>
   rows.flatMap((row) => { const ref = roundOrderRef({ ...row, tempPlace: tempPlaces.get(row.id) ?? null }); return ref ? [ref] : []; });
 
@@ -27,18 +28,22 @@ async function withPlaces(organizationId: string, rows: OrderRow[], db: Db): Pro
   const ids = rows.map((row) => row.id);
   const customerIds = [...new Set(rows.flatMap((row) => row.customerId ? [row.customerId] : []))];
   const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
-  const [temps, customers, projects, places] = await Promise.all([
+  const [temps, customers, projects, places, machines] = await Promise.all([
     db.$queryRaw<{ id: string; tempPlace: unknown }[]>`select t.id, t.data -> 'tempPlace' as "tempPlace" from "WorkflowTask" t where t."organizationId" = ${organizationId} and t.id in (${Prisma.join(ids)}) and t.data -> 'tempPlace' is not null`,
     customerIds.length ? db.customer.findMany({ where: { id: { in: customerIds }, organizationId }, select: { id: true, name: true, company: true, customerType: true } }) : [],
     projectIds.length ? db.project.findMany({ where: { id: { in: projectIds }, organizationId }, select: { id: true, name: true } }) : [],
     loadPlaceSummaries(organizationId, rows.map((row) => row.facilityId)),
+    // Var (2026-12-02): a work order at a machine in Underhåll is where the machine stands.
+    loadMachinePlaces(organizationId, rows.map((row) => row.facilityId ? null : row.machinePartId), db),
   ]);
   const tempPlaces = new Map(temps.map((row) => [row.id, row.tempPlace]));
   return refs(rows, tempPlaces).map((ref) => {
     const customer = customers.find((item) => item.id === ref.customerId);
     const place = ref.facilityId ? places.get(ref.facilityId) : undefined;
-    return { ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? "", facilityPosition: place?.position ?? null,
-      projectName: projects.find((item) => item.id === ref.projectId)?.name ?? "" };
+    const machinePartId = rows.find((row) => row.id === ref.id)?.machinePartId ?? null;
+    const machine = !place && machinePartId ? machines.get(machinePartId) : undefined;
+    return { ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? machine?.label ?? "", facilityPosition: place?.position ?? machine?.position ?? null,
+      projectName: projects.find((item) => item.id === ref.projectId)?.name ?? "", ...(machinePartId ? { machinePartId } : {}) };
   });
 }
 

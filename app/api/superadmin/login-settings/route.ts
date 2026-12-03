@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { googleKeysConfigured, googleSignInAllowed, setGoogleSignInAllowed } from "@/lib/auth/login-settings";
-import { registrationOpen, saveBetaTesters, savedLoginRule, saveLoginRule, setRegistrationOpen } from "@/lib/auth/registration";
+import { registrationOpen, savedLoginRule, saveLoginRule, setRegistrationOpen } from "@/lib/auth/registration";
 import { isTestEmail, pilotAccessEmails } from "@/lib/auth/access";
-import { parseBetaList, parseLoginList, ruleAllows, type LoginAccessMode, type LoginRule } from "@/lib/auth/login-rule";
+import { parseLoginList, ruleAllows, type LoginAccessMode, type LoginRule } from "@/lib/auth/login-rule";
 import { instanceAdminEmail } from "@/lib/instance-server";
 import { companyLookupView, lookupCompany, saveCompanyLookupKey, saveCompanyLookupValidUntil } from "@/lib/kfid/company-lookup";
 import { normalizeCompanyOrgNumber } from "@/lib/kfid/org-number";
@@ -31,7 +31,7 @@ const legacyRule = (open: boolean): LoginRule => (open ? { mode: "ALL", allow: [
 async function loginAccessView() {
   const saved = await savedLoginRule();
   const effective = saved.mode ? saved : legacyRule(await registrationOpen());
-  return { mode: effective.mode as LoginAccessMode, allow: effective.allow, block: effective.block, beta: saved.beta ?? [], chosen: Boolean(saved.mode), pilotCount: pilotAccessEmails().size, owner: instanceAdminEmail() || null };
+  return { mode: effective.mode as LoginAccessMode, allow: effective.allow, block: effective.block, chosen: Boolean(saved.mode), pilotCount: pilotAccessEmails().size, owner: instanceAdminEmail() || null };
 }
 
 function listChanges(label: string, before: string[], after: string[]) {
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   try {
     checkOrigin(request);
     const user = await superadmin();
-    const input = z.object({ googleSignIn: z.boolean().optional(), registrationOpen: z.boolean().optional(), loginAccess: z.object({ mode: z.enum(["ALL", "ONLY", "BLOCK"]), allow: z.string().max(100_000), block: z.string().max(100_000) }).strict().optional(), scbKey: z.string().trim().max(400).nullable().optional(), scbValidUntil: z.union([z.iso.date(), z.null()]).optional(), testNumber: z.string().max(20).optional(), betaTesters: z.string().max(100_000).optional() }).strict().parse(await body(request));
+    const input = z.object({ googleSignIn: z.boolean().optional(), registrationOpen: z.boolean().optional(), loginAccess: z.object({ mode: z.enum(["ALL", "ONLY", "BLOCK"]), allow: z.string().max(100_000), block: z.string().max(100_000) }).strict().optional(), scbKey: z.string().trim().max(400).nullable().optional(), scbValidUntil: z.union([z.iso.date(), z.null()]).optional(), testNumber: z.string().max(20).optional() }).strict().parse(await body(request));
     const changes: string[] = [];
     // A test lookup with the saved key (or the key typed): the company's name, so the superadmin sees that it works.
     if (input.testNumber !== undefined) {
@@ -89,17 +89,7 @@ export async function POST(request: Request) {
       ].filter(Boolean).join(" ");
       if (detail) changes.push(detail);
     }
-    // Betatestare (2026-12-02): whole addresses that may create an account and sign in although new accounts are closed or the
-    // rule is Endast; their company becomes a beta company. Taking an address away never changes an existing company.
-    if (input.betaTesters !== undefined) {
-      const parsed = parseBetaList(input.betaTesters);
-      if (parsed.invalid.length) throw new ApiError(400, `Raderna kan inte tolkas: ${parsed.invalid.slice(0, 5).join(", ")}${parsed.invalid.length > 5 ? " …" : ""}. Skriv en hel e-postadress per rad.`);
-      if (parsed.entries.length > 2000) throw new ApiError(400, "Högst 2 000 rader i listan.");
-      const before = (await savedLoginRule()).beta ?? [];
-      await saveBetaTesters(parsed.entries);
-      const detail = listChanges("Betatestare –", before, parsed.entries);
-      if (detail) changes.push(detail);
-    }
+    // The beta testers list (2026-12-02) is gone: Bjud in kundföretag under Kundföretag replaced it (0.98.0, Cloud only).
     if (input.registrationOpen !== undefined) {
       await setRegistrationOpen(input.registrationOpen);
       // Until "Vem får logga in" is chosen, this switch also decides sign-in (Alla when on), as before 2026-10-06.

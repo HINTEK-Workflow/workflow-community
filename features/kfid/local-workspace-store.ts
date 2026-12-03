@@ -31,7 +31,7 @@ import { upgradeLegacySelfInspectionTemplate } from "@/lib/self-inspection/templ
 import { staffRegisterInputSchema, staffRegisterOf, type StaffRegister } from "@/lib/workflow/staff-register";
 import { customerDisplayName, movedJobPlace, projectCustomerChange, projectCustomerFields } from "@/lib/workflow/project-customer";
 import { upgradeLocalWorkOrders } from "./local-work-orders";
-import { roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundPeriodError, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
+import { roundHolderDraft, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundPeriodError, roundProtocolOrder, withRoundOrderTempPlace, type RoundHolderInput } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import type { RoundOrderRef } from "@/lib/workflow/form-schedule";
 import { projectTimeState } from "@/lib/workflow/time-owner";
@@ -159,7 +159,9 @@ const localWorkflowTaskSchema = z.object({
   roundScheduleId: z.string().min(1).max(100).nullable().optional(),
   roundOccurrence: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   completionHistory: z.array(z.object({ version: z.number().int().positive(), title: z.string(), description: z.string(), data: workflowTaskDataSchema, completedAt: timestamp.nullable(), reopenedAt: timestamp })).optional(),
-  id: z.string().uuid(), version: z.number().int().positive(), kind: z.enum(workflowTaskKinds), title: z.string().min(1).max(200), description: z.string().max(5000), status: z.enum(workflowTaskStatuses), progress: z.number().int().min(0).max(100), projectId: z.string().uuid().nullable(), customerId: z.string().uuid().nullable(), facilityId: z.string().uuid().nullable().default(null), workOrderId: z.string().uuid().nullable().optional(), assignedToUserId: z.string().nullable(), assignedToName: z.string().max(160), dueDate: z.union([z.literal(""), z.iso.date()]), data: workflowTaskDataSchema, startedAt: timestamp.nullable(), completedAt: timestamp.nullable(), createdAt: timestamp, updatedAt: timestamp, timeEntries: z.array(localWorkflowTimeEntrySchema), revisions: z.array(localWorkflowTaskRevisionSchema).default([]), cloudOrigin: cloudOriginSchema.extend({ attachmentIds: z.array(z.string().min(1).max(100)).optional() }).optional(),
+  id: z.string().uuid(), version: z.number().int().positive(), kind: z.enum(workflowTaskKinds), title: z.string().min(1).max(200), description: z.string().max(5000), status: z.enum(workflowTaskStatuses), progress: z.number().int().min(0).max(100), projectId: z.string().uuid().nullable(), customerId: z.string().uuid().nullable(), facilityId: z.string().uuid().nullable().default(null), workOrderId: z.string().uuid().nullable().optional(), assignedToUserId: z.string().nullable(), assignedToName: z.string().max(160), dueDate: z.union([z.literal(""), z.iso.date()]), data: workflowTaskDataSchema, startedAt: timestamp.nullable(), completedAt: timestamp.nullable(), createdAt: timestamp, updatedAt: timestamp, timeEntries: z.array(localWorkflowTimeEntrySchema), revisions: z.array(localWorkflowTaskRevisionSchema).default([]), cloudOrigin: cloudOriginSchema.extend({ attachmentIds: z.array(z.string().min(1).max(100)).optional(),
+    // Var (2026-12-02): a Cloud work order's machine in Underhåll (Local has none) – shown as its place and kept by a re-import.
+    machine: z.object({ id: z.string().min(1).max(100), name: z.string().max(200) }).optional() }).optional(),
 });
 const localAttachmentSchema = z.object({
   id: z.string().uuid(),
@@ -936,7 +938,9 @@ export const localRoundOrderPlaces = (workspace: Pick<LocalWorkspaceDocument, "w
   localRoundOrders(workspace).map((ref) => {
     const customer = ref.customerId ? workspace.customers.find((item) => item.id === ref.customerId) : undefined;
     const place = ref.facilityId ? workspace.customerFacilities.find((item) => item.id === ref.facilityId) : undefined;
-    return { ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? "", projectName: ref.projectId ? workspace.projects.find((item) => item.id === ref.projectId)?.name ?? "" : "",
+    // Var (2026-12-02): a work order from Cloud done at a machine is named by the machine (the file has no Underhåll).
+    const machine = place ? undefined : workspace.workflowTasks.find((task) => task.id === ref.id)?.cloudOrigin?.machine?.name;
+    return { ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? machine ?? "", projectName: ref.projectId ? workspace.projects.find((item) => item.id === ref.projectId)?.name ?? "" : "",
       facilityPosition: typeof place?.latitude === "number" && typeof place.longitude === "number" ? { latitude: place.latitude, longitude: place.longitude } : null };
   });
 /** The days registered in a work order of the file (its protocols' `values.round`). */
@@ -1668,6 +1672,23 @@ export function saveLocalFormSchedule(workspace: LocalWorkspaceDocument, input: 
   const kept = { customerId: current?.customerId ?? null, facilityId: current?.facilityId ?? null, projectId: current?.projectId ?? null, tempPlace: current?.tempPlace ?? null };
   const next = { ...schedule, ...kept, id: current?.id ?? crypto.randomUUID(), version: (current?.version ?? 0) + 1, templateName, deletedAt: null, createdAt: current?.createdAt ?? now, updatedAt: now, cloudOrigin: current?.cloudOrigin };
   return { workspace: { ...workspace, formSchedules: current ? workspace.formSchedules.map((item) => item.id === current.id ? next : item) : [...workspace.formSchedules, next] }, id: next.id };
+}
+
+/**
+ * Ny driftrond i ett steg in the file (2026-12-02), as Cloud: the round and its work order in one change – the period from
+ * Gäller and the customer's place from Var, with the work order's own checks (saveLocalWorkflowTaskRecord). A machine cannot be
+ * chosen: Underhåll (the machines and their places) is Cloud's, and a Local file has no register of them.
+ */
+export function saveLocalRoundWithHolder(workspace: LocalWorkspaceDocument, input: z.input<typeof formScheduleInputSchema> | FormScheduleInput, templateName: string, holder: RoundHolderInput) {
+  if (holder.machinePartId) throw new Error("Maskinerna i Underhåll finns bara med serverlagring. Välj kundens plats.");
+  const period = { from: holder.from, to: holder.to };
+  const periodError = roundPeriodError(period);
+  if (periodError) throw new Error(periodError);
+  const round = saveLocalFormSchedule(workspace, input, templateName);
+  const schedule = round.workspace.formSchedules.find((item) => item.id === round.id)!;
+  const draft = roundHolderDraft({ id: schedule.id, title: schedule.title, assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName }, period, { projectOpen: false, place: { customerId: holder.customerId, facilityId: holder.facilityId } });
+  const made = saveLocalWorkflowTaskRecord(round.workspace, { ...draft, version: 0 });
+  return { workspace: made.workspace, id: round.id, workOrderId: made.task.id };
 }
 
 export function removeLocalFormSchedule(workspace: LocalWorkspaceDocument, id: string) {

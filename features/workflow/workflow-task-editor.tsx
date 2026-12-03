@@ -94,6 +94,9 @@ import { useTaskLive, type TaskChange } from "./use-task-live";
 // Hör till arbetsorder och tid på jobbet (Fas 2, 2026-10-08).
 import { WorkOrderField } from "./work-order-field";
 import { RoundHolderField, type RoundChoice } from "./round-holder-field";
+import { formUsedAs, inspectionRunningReason, workOrderForm, workOrderFormParts, type WorkOrderFormTask } from "@/lib/workflow/work-order-form";
+import { WorkOrderMachineField } from "./where-field";
+import type { MachinePlace } from "@/lib/workflow/work-order-where";
 import { CommentThread } from "./comment-thread";
 import { roundHolderTitle, roundOfProtocolValues, roundRunningReason } from "@/lib/workflow/round-work-orders";
 import { roundSafetyOf, roundSafetyRefusal, roundSafetyRequired, roundSafetyState, type RoundSafety } from "@/lib/workflow/round-safety";
@@ -159,6 +162,7 @@ type TaskRevision = { id: string; version: number; createdAt: string; snapshot: 
 export type WorkflowTaskRecord = { id: string; version: number; kind: WorkflowTaskKind; formArea?: string | null; title: string; description: string; status: WorkflowTaskStatus; progress: number; projectId: string | null; customerId: string | null; facilityId?: string | null; assignedToUserId: string | null; assignedToName: string; dueDate: string; plannedStartDate?: string; estimatedMinutes?: number | null; stage?: string; createdAt?: string; createdBy?: string; updatedAt?: string; data: TaskData; totalDurationSec: number; timerRunning: boolean; workOrderId?: string | null; workOrder?: { id: string; title: string; status: string; readable?: boolean } | null;
   /** Driftrond i arbetsordern (2026-10-27): the round a work order holds for its period (0.24.0: and the day it was made for). */ roundScheduleId?: string | null; roundOccurrence?: string | null;
   /** Återkommande underhåll (2026-10-30): the plan an occurrence's work order belongs to, its day, and when a person activated it early. */ maintenancePlanId?: string | null; maintenanceDue?: string | null; maintenanceActivatedAt?: string | null;
+  /** Var (2026-12-02): the machine in Underhåll a work order is done at, instead of a customer's place. */ machinePartId?: string | null;
   /** The time on the work order reported from this task (a round occurrence's own time, 2026-10-27). */ ownDurationSec?: number; revisions?: TaskRevision[]; revisionCount?: number; attachments?: { id: string; filename: string; mimeType: string; size: number; receipt?: boolean; createdAt: string }[]; cancelReason?: string; cancelledAt?: string | null };
 /** `canRead`: whether the person may read the job's type (Cloud and the demo); the Ansvarig list offers only them. */
 type Member = { id: string; name: string; canRead?: boolean };
@@ -171,11 +175,13 @@ const emptyData = (kind: WorkflowTaskKind, form?: FormTemplateChoice | null): Ta
 
 /** What the person edits; everything else (version, time, attachments, history) always comes from the server. */
 // Order-independent, so the server's reply of an unchanged task never reads as an unsaved change (2026-10-09).
-const taskKey = (record: WorkflowTaskRecord) => stableJson(PERSON_FIELDS.map((key) => record[key]));
+const taskKey = (record: WorkflowTaskRecord) => stableJson(PERSON_FIELDS.map((key) => personField(record, key)));
+/** A field as the draft and the key read it: a work order without a machine (Var, 2026-12-02) reads the same before and after a save. */
+const personField = (record: WorkflowTaskRecord, key: (typeof PERSON_FIELDS)[number]) => key === "machinePartId" ? record.machinePartId ?? null : record[key];
 /** The controls whose leaving saves at once: text fields, and the ticks and answer buttons of a checklist (användartest
  *  2026-10-31, fel 5: a tick is a button, so leaving it saved nothing until the pause). */
 const LEAVE_SAVES = "input, textarea, select, [role=checkbox], [role=radio], [role=switch], [aria-pressed]";
-const PERSON_FIELDS = ["title", "description", "status", "projectId", "customerId", "facilityId", "workOrderId", "roundScheduleId", "assignedToUserId", "assignedToName", "dueDate", "plannedStartDate", "estimatedMinutes", "stage", "data"] as const;
+const PERSON_FIELDS = ["title", "description", "status", "projectId", "customerId", "facilityId", "workOrderId", "roundScheduleId", "assignedToUserId", "assignedToName", "dueDate", "plannedStartDate", "estimatedMinutes", "stage", "data", "machinePartId"] as const;
 type PersonFields = Pick<WorkflowTaskRecord, (typeof PERSON_FIELDS)[number]>;
 /** The ids of the material and expense rows in a saved key (taskKey), for what a save leaves out. */
 function savedRowIds(key: string | null): Set<string> {
@@ -191,7 +197,7 @@ function savableTask(record: WorkflowTaskRecord, savedKey: string | null): Workf
   const materials = withoutNewBlankRows(record.data.details.materials, savedRowIds(savedKey));
   return materials === record.data.details.materials ? record : { ...record, data: { ...record.data, details: { ...record.data.details, materials } } };
 }
-const personFields = (record: WorkflowTaskRecord) => Object.fromEntries(PERSON_FIELDS.map((key) => [key, record[key]])) as PersonFields;
+const personFields = (record: WorkflowTaskRecord) => Object.fromEntries(PERSON_FIELDS.map((key) => [key, personField(record, key)])) as PersonFields;
 
 // Live sync and autosave (2026-10-04). A draft in the browser keeps what the person typed through a lost
 // connection or a crashed tab, and stays after signing out (like the control's drafts); it is per person and task.
@@ -823,13 +829,18 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Without a linked place the job's temporary place (2026-10-08) is the destination when it has a pin.
   const tempPlace = tempPlaceOf(task.data);
   const tempPosition = tempPlacePosition(tempPlace);
+  // Var (2026-12-02): a work order at a machine goes to where the machine stands (its pin, or its place's), read by the machine field.
+  const [machineSpot, setMachineSpot] = useState<MachinePlace | null>(null);
+  const machineShown = task.kind === "WORK_ORDER" && machineSpot && machineSpot.partId === task.machinePartId ? machineSpot : null;
   const carCostDestination: CarCostDestination | null = linkedPlace ? { label: placePath(customerPlaces, linkedPlace.id, customers.find((customer) => customer.id === facilityCustomerId)?.name), position: placePosition(customerPlaces, linkedPlace.id) }
-    : tempPosition ? { label: `Tillfällig plats: ${tempPlaceLabel(tempPlace)}`, position: tempPosition } : null;
+    : tempPosition ? { label: `Tillfällig plats: ${tempPlaceLabel(tempPlace)}`, position: tempPosition }
+    : machineShown?.position ? { label: machineShown.label, position: machineShown.position } : null;
   // Ring och Navigera (2026-10-12): the customer's numbers and the way to the job's place (its own or inherited position and
   // address; without a place the temporary place, else the customer's address). Only what is filled in; data the person already reads.
   const jobCustomer = customers.find((customer) => customer.id === facilityCustomerId) ?? null;
   const jobDestination = linkedPlace ? { ...placeAddress(customerPlaces, linkedPlace.id), latitude: placePosition(customerPlaces, linkedPlace.id)?.latitude, longitude: placePosition(customerPlaces, linkedPlace.id)?.longitude }
     : !tempPlaceIsEmpty(tempPlace) ? { address: tempPlace?.address, postalCode: tempPlace?.postalCode, city: tempPlace?.city, latitude: tempPosition?.latitude, longitude: tempPosition?.longitude }
+    : machineShown?.position ? { latitude: machineShown.position.latitude, longitude: machineShown.position.longitude }
     : jobCustomer ? { address: jobCustomer.address, postalCode: jobCustomer.postalCode, city: jobCustomer.city } : null;
   const contactActions = task.id ? (native: boolean) => <ContactActions native={native} name={jobCustomer?.name} phone={jobCustomer?.phone} mobile={jobCustomer?.mobile} destination={jobDestination} testId={native ? "native-job-contact" : "job-contact"} /> : () => null;
   const carCostStarts: CarCostStartPlace[] = useMemo(() => customers.flatMap((customer) => (customer.facilities ?? []).flatMap((place) => {
@@ -902,13 +913,17 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Färdigställ stay grey with "Ronden pågår" (lib/workflow/round-work-orders.ts roundRunningReason; the server refuses the same).
   const roundOrderOpen = !preview && task.kind === "WORK_ORDER" && Boolean(task.id && task.roundScheduleId) && task.status !== "COMPLETED";
   const [fetchedRoundRunning, setFetchedRoundRunning] = useState<string | null>(null);
+  // Arbetsorderns form (2026-12-02): what the tasks in a work order are used as (Cloud and the demo; Uppgifter reads them again).
+  const [orderTaskForms, setOrderTaskForms] = useState<WorkOrderFormTask[]>([]);
+  const orderOpen = !preview && task.kind === "WORK_ORDER" && Boolean(task.id) && task.status !== "COMPLETED";
   useEffect(() => {
-    if (!roundOrderOpen || local) return;
+    if (!orderOpen || local) return;
     let active = true;
     api<{ tasks: LinkedTaskRow[] }>(`/api/workflow-tasks/work-order-links?linked=${encodeURIComponent(task.id)}`)
-      .then((result) => { if (active) setFetchedRoundRunning(roundRunningReason(result.tasks)); }).catch(() => { if (active) setFetchedRoundRunning(null); });
+      .then((result) => { if (active) { setFetchedRoundRunning(roundRunningReason(result.tasks)); setOrderTaskForms(result.tasks.map((row) => ({ kind: row.kind, status: row.status, usedAs: row.usedAs ?? null }))); } })
+      .catch(() => { if (active) setFetchedRoundRunning(null); });
     return () => { active = false; };
-  }, [roundOrderOpen, local, task.id, task.version]);
+  }, [orderOpen, local, task.id, task.version]);
   const roundRunning = !roundOrderOpen ? "" : local ? roundRunningReason(local.tasks.filter((item) => item.workOrderId === task.id).map((item) => ({ status: item.status, occurrence: roundOfProtocolValues(item.data)?.occurrence ?? null }))) ?? "" : fetchedRoundRunning ?? "";
   const frozenReason = cancelled ? `${docWord} har utgått. Återuppta ${isForm ? "det" : "den"} för att arbeta vidare.` : frozen ? `Projektet är ${selectedProject?.archivedAt ? "arkiverat" : "avslutat"}, så uppgiften kan inte ändras.` : "";
   // Help instead of a ban (UX-granskningen avsnitt 6, punkt 7): "Skriv en rubrik så kan du spara.", never "Ange en rubrik först.".
@@ -1132,6 +1147,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   }, [scanFocus, task.id, nativeJob, screen, part]); // eslint-disable-line react-hooks/exhaustive-deps -- jobUrl, parts and router follow these
   // Riskbedömning som steg (2026-10-08): before the work, never in the builder's preview.
   const riskStep = useRiskStep({ task, local, preview: Boolean(preview) });
+  // Arbetsorderns form: the work order's tasks as read above; Local reads them from the file.
+  const orderTasksUsed: WorkOrderFormTask[] = local ? local.tasks.filter((item) => task.id && item.workOrderId === task.id).map((item) => ({ kind: item.kind, status: item.status, usedAs: item.data.kind === "FORM" ? formUsedAs(item.data.details.document, item.data.details.templateId) : null })) : orderTaskForms;
+  // Kontroll (2026-12-02): Signera and Färdigställ wait while an inspection protocol in the work order is open (the server refuses the same).
+  const inspectionRunning = !preview && task.kind === "WORK_ORDER" && task.id && task.status !== "COMPLETED"
+    ? inspectionRunningReason({ roundScheduleId: task.roundScheduleId || null, machinePartId: task.machinePartId, maintenancePlanId: task.maintenancePlanId }, orderTasksUsed) ?? "" : "";
   const riskApplies = !preview && riskStep.state.applies;
   const riskBlock = riskApplies ? riskStepRefusal(riskStep.state, "start") : null;
   // Arbetsordern som hållare (2026-10-30): a linked task shows and edits its work order's Grunduppgifter and
@@ -1172,8 +1192,10 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // one gets the check when it is saved, so it shows from the start); Starta tid and Färdigställ wait until it is done.
   // A new protocol started from a round always lands in the round's work order (the server picks it when the address has none).
   const safetyData = task.id || !roundOfProtocolValues(task.data) ? task.data : { ...task.data, roundSafetyStep: true };
-  const safetyApplies = !preview && roundSafetyRequired({ kind: task.kind, data: safetyData });
-  const safetyState = roundSafetyState({ ...task, data: safetyData }, riskStep.roundRisk);
+  // Ingen riskbedömning on the protocol's form (2026-12-02): no question at all before the occurrence (the server decides the same).
+  const safetyOff = Boolean(riskStep.context.riskOff);
+  const safetyApplies = !preview && !safetyOff && roundSafetyRequired({ kind: task.kind, data: safetyData });
+  const safetyState = roundSafetyState({ ...task, data: safetyData }, riskStep.roundRisk, safetyOff);
   const safetyBlock = safetyApplies ? roundSafetyRefusal(safetyState, "start") : null;
   // The protocol's fields wait for the check too; a phone's first screen for a new protocol has no room for it, so it stays open.
   const safetyLocksFill = Boolean(safetyBlock) && !nativeNew;
@@ -2249,7 +2271,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // A task in a work order is finished with "Uppgiften klar"; the work order itself with Färdigställ in its Utförande (
   // 2026-10-30, punkt 4) – on a computer there, beside Starta tid, Rapportera hinder and Utgår; on a phone at its last step.
   const doneWord = inOrder ? "Uppgiften klar" : "Färdigställ";
-  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason || roundRunning} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}` : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
+  const completeButton = <Button id="task-complete" type="button" disabled={busy} disabledReason={completedReason || frozenReason || dormantReason || roundRunning || inspectionRunning} aria-describedby={completeReason ? "task-complete-reason" : undefined} className={completion.ready && !linkBlock ? undefined : "opacity-60"} aria-disabled={completion.ready && !linkBlock ? undefined : true} title={startBlock ? startBlock : completion.ready ? `${inOrder ? "Markera uppgiften klar och lås" : "Färdigställ och lås"} ${docWord.toLowerCase()}` : `Klicka för att se vad som saknas: ${completion.issues[0]?.message ?? ""}`} onClick={() => void complete()}><CheckCircle2 />{doneWord}</Button>;
   const completeInExecution = kind === "WORK_ORDER" && !native && !preview;
   const completeRow = <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
     <Button type="button" variant="outline" disabled={busy} disabledReason={unsavedReason ? "Historiken finns när uppgiften är sparad." : ""} aria-describedby={unsavedReason ? "task-history-reason" : undefined} onClick={() => setHistoryOpen(true)}><History />Historik</Button>
@@ -2533,6 +2555,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
           savePlace={preview ? undefined : local ? local.savePlace : canCreatePlaces ? cloudSavePlace : undefined} quick={customerQuick} search={!local && !preview}
           placeOpenRequest={placeOpenRequest}
           onChange={(next) => next.changed === "place" ? choosePlace(next.facilityId, next.customerId) : setCustomerAndPlace(next.customer, next.facilityId)} />;
+  // Var (2026-12-02): a work order may be done at a machine in Underhåll (Cloud) instead of a customer's place – one place:
+  // the machine lets the place go (and a place chosen lets the machine go); the machine's owner becomes the customer unless the
+  // project decides it. The machine's place is then where the work is done, and the work order shows in the machine's history.
+  const machineField = task.data.kind === "WORK_ORDER" && !local && !preview ? <WorkOrderMachineField id="task" value={task.machinePartId ?? null} disabled={task.status === "COMPLETED" || frozen} onPlace={setMachineSpot}
+    onChange={(machine) => setTask((current) => machine ? { ...current, machinePartId: machine.id, facilityId: null, customerId: customerLocked ? current.customerId : machine.customerId } : { ...current, machinePartId: null })} /> : null;
   // Avser driftrond (punkt 3): the round a work order holds and its period (Start – Klart senast); a round chosen fills in
   // what the new work order lacks – its name with the period and the responsible person. The customer, place and project are
   // the work order's own (2026-10-27 kväll); a round from before then that stored a customer and place suggests them.
@@ -2543,7 +2570,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       ...(legacy?.customerId ? { customerId: legacy.customerId, facilityId: legacy.facilityId ?? null } : {}),
       assignedToUserId: current.assignedToUserId ?? round.assignedToUserId ?? null, assignedToName: current.assignedToUserId ? current.assignedToName : round.assignedToName ?? "" };
   });
-  const roundField = task.data.kind === "WORK_ORDER" && !preview && (moduleIsOn("rounds") || task.roundScheduleId) ? <RoundHolderField value={task.roundScheduleId ?? null} period={{ from: task.plannedStartDate ?? "", to: task.dueDate }}
+  // Arbetsorderns form (2026-12-02): the round and its period only on a Driftrond – a work order that holds a round, or
+  // whose tasks' forms are used as one. Chosen by itself, never switched by hand: no check box for it on the work order.
+  const orderForm = workOrderForm({ roundScheduleId: task.roundScheduleId != null || roundOrderParam || task.roundOccurrence ? "round" : null, machinePartId: task.machinePartId, maintenancePlanId: task.maintenancePlanId },
+    orderTasksUsed);
+  const roundField = task.data.kind === "WORK_ORDER" && !preview && workOrderFormParts(orderForm).round && (moduleIsOn("rounds") || task.roundScheduleId) ? <RoundHolderField fixed value={task.roundScheduleId ?? null} period={{ from: task.plannedStartDate ?? "", to: task.dueDate }}
     disabled={task.status === "COMPLETED" || contentLocked} locked={Boolean(task.roundOccurrence)} rounds={local?.rounds} fillOnLoad={!task.id && Boolean(roundOrderParam)}
     onChange={(roundScheduleId) => setTask((current) => ({ ...current, roundScheduleId }))}
     onPeriod={(period) => setTask((current) => ({ ...current, plannedStartDate: period.from, dueDate: period.to }))} onRound={fillFromRound} /> : null;
@@ -2566,7 +2597,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const ownBasicsHandlers = {
     onTitle: (title: string) => setTask((current) => ({ ...current, title })),
     onDescription: (description: string) => setTask((current) => ({ ...current, description })),
-    onCustomer: (change: CustomerPlaceChange) => change.changed === "place" ? choosePlace(change.facilityId, change.customerId) : setCustomerAndPlace(change.customer, change.facilityId),
+    onCustomer: (change: CustomerPlaceChange) => {
+      if (change.changed === "place") choosePlace(change.facilityId, change.customerId); else setCustomerAndPlace(change.customer, change.facilityId);
+      // Var (2026-12-02): one place – a customer's place chosen lets a work order's machine go (the registers stay apart).
+      if (change.facilityId) setTask((current) => current.machinePartId ? { ...current, machinePartId: null } : current);
+    },
     onResponsible: (id: string, name?: string) => { if (id || name === undefined) chooseResponsible(id); else setTask((current) => prefilled({ ...current, assignedToName: name, assignedToUserId: null }, ["assignee"])); },
     onSchedule: (values: { plannedStartDate?: string; estimatedMinutes?: number | null; stage?: string }) => setTask((current) => ({ ...current, ...values })),
     onDueDate: (dueDate: string) => setTask((current) => ({ ...current, dueDate })),
@@ -2604,6 +2639,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       <div className="grid gap-4">
         {titleInput}
         {customerField}
+        {machineField}
         {tempPlaceField}
         {descriptionField}
         <CollapsibleSection title="Fler uppgifter" summary={moreSummary || "Projekt, ansvarig, datum och status"} open={moreOpen} onOpenChange={setMoreOpen} testId="native-new-more">
@@ -2617,7 +2653,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     </Panel> : <SharedBasicsPanel description="Gäller arbetsordern och alla uppgifter i den.">
       {/* The work order's own Grunduppgifter: the same component its tasks show (2026-10-30). */}
       <SharedBasicsFields value={task} customers={customers} projects={projects} members={members} {...ownBasicsHandlers}
-        projectSlot={projectField}
+        projectSlot={projectField} afterCustomer={machineField}
         planningExtras={<>
           <TaskScheduleFields part="estimate" task={task} frame={selectedProject} onChange={(values) => setTask((current) => ({ ...current, ...values }))} />
           {task.projectId ? <TaskScheduleFields part="stage" task={task} stageOptions={stageOptions} onChange={(values) => setTask((current) => ({ ...current, ...values }))} /> : null}
@@ -2767,7 +2803,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Rapportera hinder, Färdigställ, Utgår. The page's own buttons (Spara, Avbryt, Ta bort) keep their place top right. A phone
   // at level 1 has Starta tid on its Tid screen and Färdigställ at the last step, as before.
   const timerReason = completedReason || frozenReason || dormantReason || (local && !task.id ? "Spara arbetsordern så kan du starta tiden." : "");
-  const workReason = completeReason || dormantReason || roundRunning || (task.status === "COMPLETED" || cancelled ? "" : riskBlock || (completion.ready ? "" : `Kvar före färdigställande: ${completion.issues[0]?.message ?? ""}`));
+  const workReason = completeReason || dormantReason || roundRunning || inspectionRunning || (task.status === "COMPLETED" || cancelled ? "" : riskBlock || (completion.ready ? "" : `Kvar före färdigställande: ${completion.issues[0]?.message ?? ""}`));
   const orderLocked = busy || task.status === "COMPLETED" || frozen || Boolean(startBlock);
   const activateDormant = async () => {
     try { await api("/api/maintenance", { method: "POST", body: JSON.stringify({ action: "activate_order", id: task.id }) }); announce("Arbetsordern är aktiv."); await load(); }
@@ -2794,12 +2830,12 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const holderRiskPanel = holderShown && holderRecord && holderRisk.state.applies ? <RiskStepPanel holder={{ id: holderRecord.id, title: holderRecord.title }} state={holderRisk.state} context={holderRisk.context}
     check={riskCheckOf(holderRecord.data)} questions={holderRisk.questions} userName={userName} busy={busy || holder.saving} disabled={holderLocked} paged={nativeJob}
     // Each answer is saved at once (kundresan 2026-11-07, M3: answers were lost when the phone closed within a few seconds).
-    exceptionAllowed={holderRisk.exceptionAllowed} onChange={(check) => holder.patch({ data: (data) => withRiskCheck(data, check) }, { now: true })}
+    exceptionAllowed={holderRisk.exceptionAllowed} carry={holderRisk.carry} onChange={(check) => holder.patch({ data: (data) => withRiskCheck(data, check) }, { now: true })}
     onCreateExtended={() => void createHolderRiskAssessment()} /> : null;
   const roundSafetyPanel = safetyApplies ? <RoundSafetyPanel state={safetyState} check={roundSafetyOf(task.data)} risk={riskStep.roundRisk} busy={busy}
     workOrder={task.workOrderId ? { id: task.workOrderId, title: task.workOrder?.title || workOrderTitle } : null}
     disabled={task.status === "COMPLETED" || frozen || Boolean(levelBlock)} onChange={(check) => setTask((current) => ({ ...current, data: { ...current.data, roundSafety: check } }))} /> : null;
-  const riskStepPanel = riskApplies || safetyApplies ? <>{riskApplies ? holderRiskPanel ?? <RiskStepPanel state={riskStep.state} context={riskStep.context} check={riskCheckOf(task.data)} questions={riskStep.questions} userName={userName} busy={busy} exceptionAllowed={riskStep.exceptionAllowed}
+  const riskStepPanel = riskApplies || safetyApplies ? <>{riskApplies ? holderRiskPanel ?? <RiskStepPanel state={riskStep.state} context={riskStep.context} check={riskCheckOf(task.data)} questions={riskStep.questions} userName={userName} busy={busy} exceptionAllowed={riskStep.exceptionAllowed} carry={riskStep.carry}
     disabled={task.status === "COMPLETED" || frozen || Boolean(levelBlock)} onChange={(check) => { saveSoon.current = true; setTask((current) => ({ ...current, data: withRiskCheck(current.data, check) })); }}
     onCreateExtended={() => { if (taskNeedsWorkOrder(task)) announce("Skapa eller koppla arbetsordern först. Den utökade riskbedömningen görs i arbetsordern.", true); else void createRiskAssessment(); }} paged={nativeJob}
     workOrder={inOrder && task.workOrderId ? { id: task.workOrderId, title: task.workOrder?.title || workOrderTitle } : null} /> : null}
@@ -2825,6 +2861,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Från ronden (2026-11-27): the round's work order lists the work orders made from its brister. Cloud only.
   const roundFollowUpPanel = task.data.kind === "WORK_ORDER" && task.id && task.roundScheduleId && !task.roundOccurrence && !preview && !local && moduleIsOn("rounds") ? <RoundFollowUpPanel workOrderId={task.id} refreshKey={task.version} /> : null;
   const linkedTasksPanel = task.data.kind === "WORK_ORDER" && task.id && !preview ? <LinkedTasksPanel workOrder={{ id: task.id, title: task.title, status: task.status, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: task.roundScheduleId || null, roundOccurrence: task.roundOccurrence ?? null, plannedStartDate: task.plannedStartDate ?? "", dueDate: task.dueDate }} refreshKey={task.version} localRounds={local?.rounds}
+    onTasks={(rows) => setOrderTaskForms(rows.map((row) => ({ kind: row.kind, status: row.status, usedAs: row.usedAs ?? null })))}
     local={local ? local.tasks.filter((item) => item.workOrderId === task.id).map((item) => ({ id: item.id, kind: item.kind, title: item.title, status: item.status, progress: workflowTaskProgress(item), dueDate: item.dueDate, assignedToName: item.assignedToName, ...(roundOfProtocolValues(item.data) ? { occurrence: roundOfProtocolValues(item.data)!.occurrence } : {}), ...(linkedTaskFormName(item.data) ? { formName: linkedTaskFormName(item.data) } : {}) })) : undefined} /> : null;
   // Underhåll (2026-10-30): the maintenance items the work order holds like its tasks – type, priority, fault and
   // downtime are the items' (the old Underhåll panel on the order is gone). Cloud only: Local has no maintenance module, so
@@ -2882,7 +2919,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       const workOrder = task.data.kind === "WORK_ORDER" ? task.data : null;
       const risk = task.data.kind === "RISK_ASSESSMENT" ? task.data : null;
       // The app's Utförande screen has Rapportera hinder and Utgår (Starta tid is on Tid, Färdigställ at the last step).
-      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} signBlock={roundRunning} /> : null;
+      const workOrderPart = (part: "execution" | "material" | "signing") => workOrder ? <WorkOrderFields workButtons={part === "execution" ? workButtons : undefined} docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} part={part} onOpenItem={(id, row) => { itemStart.current = { id, row }; }} data={workOrder} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} signBlock={roundRunning || inspectionRunning} /> : null;
       const riskPart = (part: "risks" | "approval") => risk ? <RiskFields part={part} data={risk} onChange={(data) => setTask((current) => ({ ...current, data }))} title={task.title} taskId={task.id || undefined} assist={!local && task.status !== "COMPLETED"} /> : null;
       switch (screen) {
         case "uppdraget": {
@@ -3135,7 +3172,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {/* Not one fieldset around it: the work buttons in Utförande keep saying why they cannot be used (a finished, cancelled
         or blocked job), so only the fields are locked (contentDisabled). */}
     {task.data.kind === "WORK_ORDER" ? <div className="min-w-0 space-y-6">
-      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning} />
+      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning || inspectionRunning} />
       {workFirst ? <fieldset disabled={busy || task.status === "COMPLETED" || frozen} className="min-w-0"><div className="min-w-0 space-y-6">{planningPanels}</div></fieldset> : null}
     </div> : null}
     {summaryFoot ? null : attachmentsPanel}

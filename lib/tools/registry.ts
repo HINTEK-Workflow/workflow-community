@@ -162,13 +162,19 @@ const runners: Record<ToolName, Runner> = {
   get_customer: async ({ customerId, page = 1 }) => callRoute(customerCardRoute.GET, "GET", `/api/customer-card?id=${q(customerId)}&page=${q(page)}`),
   // Dokument (0.87.0): the route's own list in the person's session (the customers right, the company, Cloud), trimmed to the names:
   // no link to the bytes and nothing of the contents.
-  list_documents: async ({ customerId, placeId, query = "", limit = 50 }) => {
+  // Dokument på maskinen (0.98.0): the route also gives the machines' own documents to whoever reads Underhåll (and a key with its
+  // scope), with the machine's name and place instead of a customer; machinePartId narrows to one machine.
+  list_documents: async ({ customerId, placeId, machinePartId, query = "", limit = 50 }) => {
     const search = new URLSearchParams({ q: String(query), limit: String(limit), sort: "newest" });
     if (customerId) search.set("customerId", String(customerId));
     if (placeId) search.set("placeId", String(placeId));
+    if (machinePartId) search.set("machinePartId", String(machinePartId));
     const result = await callRoute(documentsRoute.GET, "GET", `/api/documents?${search}`);
     return {
-      documents: ((result.items as Input[]) ?? []).map((item) => ({ ...pick(item, ["id", "name", "customerId", "customerName", "placeId", "placeName", "mimeType"]), status: item.scanLabel, uploadedAt: String(item.createdAt ?? "").slice(0, 10) })),
+      documents: ((result.items as Input[]) ?? []).map((item) => ({
+        ...pick(item, item.machinePartId ? ["id", "name", "machinePartId", "machineName", "machinePlaceName", "mimeType"] : ["id", "name", "customerId", "customerName", "placeId", "placeName", "mimeType"]),
+        status: item.scanLabel, uploadedAt: String(item.createdAt ?? "").slice(0, 10),
+      })),
       total: result.total,
     };
   },

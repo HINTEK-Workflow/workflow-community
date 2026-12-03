@@ -96,6 +96,8 @@ export async function checkSystemIntegrity(db: PrismaClient, options: { checkFil
       ...(await db.machinePartImage.findMany({ select: { id: true, storagePath: true } })).map((item) => ({ ...item, kind: "MachinePartImage" })),
       // Customers' documents (Dokument, 0.87.0); an infected one keeps no file.
       ...(await db.customerDocument.findMany({ where: { storagePath: { not: null } }, select: { id: true, storagePath: true } })).map((item) => ({ id: item.id, storagePath: item.storagePath!, kind: "CustomerDocument" })),
+      // Machines' own documents (Dokument på maskinen, 0.98.0); an infected one keeps no file.
+      ...(await db.machineDocument.findMany({ where: { storagePath: { not: null } }, select: { id: true, storagePath: true } })).map((item) => ({ id: item.id, storagePath: item.storagePath!, kind: "MachineDocument" })),
     ];
     for (const item of stored) {
       attachments.checked += 1;

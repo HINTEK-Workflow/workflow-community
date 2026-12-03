@@ -1,7 +1,7 @@
 "use client";
 
 import { ReturnButton } from "@/features/kfid/use-return-to";
-import { announce } from "@/lib/workflow/toast";
+import { announce, notice } from "@/lib/workflow/toast";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { timeTabHref, type TimeTab } from "@/lib/workflow/time-tabs";
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsUpDown, Clock3, Download, FileSpreadsheet, ListChecks, Pencil, Play, Plus, SlidersHorizontal, Trash2, Users, History, CalendarRange } from "lucide-react";
@@ -23,7 +23,7 @@ import { TimeTypesSection } from "@/features/payroll/time-types-panel";
 import { TimePeriodPanel } from "@/features/workflow/time-period-panel";
 import { timeCorrectionRequiresReason, TIME_CORRECTION_REASON_MAX, type TimeEntryEvent } from "@/lib/workflow/time-correction";
 import { DEFAULT_WORKDAY, effectiveWeeklyWorkMinutes, expectedWorkMinutesSoFar, type Workday } from "@/lib/workflow/work-schedule";
-import { NoFixedHoursField, WorkdayFields } from "@/features/workflow/work-schedule-fields";
+import { NoFixedHoursField, useScheduleDraft, WorkdayFields, type ScheduleParts } from "@/features/workflow/work-schedule-fields";
 import { addSwedishDays, formatSwedish, formatSwedishTime, fromSwedishDateInput, fromSwedishDateTimeInput, fromSwedishDateTimeInputKeeping, NONEXISTENT_TIME_ERROR, startOfSwedishDay, startOfSwedishMonth, swedishDayKey, swedishMonday, swedishParts, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
@@ -284,24 +284,26 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     catch (issue) { setError((issue as Error).message); return false; }
     finally { setBusy(false); }
   }
-  async function saveSchedule(input: ScheduleInput) {
+  // Arbetstid (Spara-regeln, 2026-12-02): ONE Spara for the whole form – the person's own hours, and for an admin the
+  // organisation's standard and the company's workday when they were changed – one besked, and the form closes.
+  async function saveSchedule(parts: ScheduleParts) {
     setBusy(true); setError("");
-    try {
+    const send = async (input: ScheduleInput) => {
       if (local) await local.saveSchedule(input);
       else await api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "schedule_save", ...input }) });
+    };
+    try {
+      if (parts.organization) await send(parts.organization);
+      // Företagets arbetsdag (admins; Cloud and the demo).
+      if (parts.workday && !local) await api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "workday_save", ...parts.workday }) });
+      await send(parts.member);
       await load(); setScheduleOpen(false);
+      notice("Arbetstiden är sparad.");
       return true;
     } catch (issue) { setError((issue as Error).message); return false; }
     finally { setBusy(false); }
   }
-  // Företagets arbetsdag (admins; Cloud and the demo): saved on its own, the page stays open.
-  async function saveWorkday(workday: Workday) {
-    setBusy(true); setError("");
-    try { await api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "workday_save", ...workday }) }); announce("Arbetsdagen är sparad"); await load(); return true; }
-    catch (issue) { setError((issue as Error).message); return false; }
-    finally { setBusy(false); }
-  }
-  const workday = local ? undefined : { startMinutes: schedule?.workdayStartMinutes ?? DEFAULT_WORKDAY.startMinutes, endMinutes: schedule?.workdayEndMinutes ?? DEFAULT_WORKDAY.endMinutes, save: saveWorkday };
+  const workday: Workday | undefined = local ? undefined : { startMinutes: schedule?.workdayStartMinutes ?? DEFAULT_WORKDAY.startMinutes, endMinutes: schedule?.workdayEndMinutes ?? DEFAULT_WORKDAY.endMinutes };
   const loadHistory = useCallback(async (entryId: string) => local ? local.history(entryId) : (await api<{ events: TimeEntryEvent[] }>(`/api/workflow-time?history=${encodeURIComponent(entryId)}`)).events, [local]);
   function move(amount: number) { setAnchor((current) => mode === "month" ? startOfSwedishMonth(current, amount) : addDays(current, amount * (mode === "week" ? 7 : 1))); }
   function toggleDay(day: Date) { setSelectedDay((current) => current && dateKey(current) === dateKey(day) ? null : day); }
@@ -362,7 +364,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
       {deleting ? <DeleteTimeEntry entry={deleting} reasonRequired={timeCorrectionRequiresReason({ actorIsAdmin: isAdmin, actorOwnsEntry: ownsEntry(deleting), source: taskState(taskById.get(deleting.taskId)) })} busy={busy} error={error} onCancel={() => setDeleting(null)} onConfirm={(reason) => remove(deleting.id, reason)} /> : null}
     </Modal>
     {/* Larger than the popup ceiling (Popupstorlek, 2026-10-13): a page on displays 2 and 3 (level 1 has its own Arbetstid screen). */}
-    <DialogPage pageKey="arbetstid" size="page" panelTitle="Arbetstid" open={scheduleOpen} onOpenChange={setScheduleOpen} title="Ordinarie veckoarbetstid">{schedule && <WorkScheduleForm schedule={schedule} busy={busy} error={error} onCancel={() => setScheduleOpen(false)} onSave={async (input) => { await saveSchedule(input); }} workday={workday} />}</DialogPage>
+    <DialogPage pageKey="arbetstid" size="page" panelTitle="Arbetstid" open={scheduleOpen} onOpenChange={setScheduleOpen} title="Ordinarie veckoarbetstid">{schedule && <WorkScheduleForm schedule={schedule} busy={busy} error={error} onCancel={() => setScheduleOpen(false)} onSave={async (parts) => { await saveSchedule(parts); }} workday={workday} />}</DialogPage>
   </>;
   // Lägg till tid opened from the calendar (`date` in the address) leads back to the calendar on that day after Spara
   // (2026-10-12), not to the Tid start page; Avbryt goes back the same way.
@@ -1007,18 +1009,16 @@ function TimeEntryForm({ onCancel, tasks, timeTypes = NO_TYPES, workdayStartMinu
 }
 
 /**
- * Arbetstid at level 1 on a phone (2026-10-10: the phone's own lists): your hours per week with Avbryt/Spara in the
- * top bar, the organisation's standard (for those who may change it) with its own Spara standard row, and the history as
- * rows. The same rules and calls as the form on the computer.
+ * Arbetstid at level 1 on a phone (2026-10-10: the phone's own lists): your hours per week, the organisation's standard and
+ * the company's workday (for those who may change them) and the history as rows, with Avbryt/Spara in the top bar – one Spara for
+ * all of it (Spara-regeln, 2026-12-02). The same rules and calls as the form on the computer.
  */
 function NativeWorkSchedule({ schedule, busy, error, onSave, onClose, timeTypes, onTypesChanged, workday }: { schedule: TimeSchedule; busy: boolean; error: string; /** Tidstyper (Cloud and the demo). */ timeTypes: boolean; onTypesChanged: () => void;
-  onSave: (input: ScheduleInput) => Promise<boolean>; onClose: () => void; /** Arbetstid (2026-10-30, Cloud and the demo): the workday and Ingen fast arbetstid. */ workday?: WorkdayChoice }) {
-  const [organizationHours, setOrganizationHours] = useState(String(schedule.organizationWeeklyWorkMinutes / 60));
-  const [memberHours, setMemberHours] = useState(schedule.memberWeeklyWorkMinutes === null ? "" : String(schedule.memberWeeklyWorkMinutes / 60));
-  const [noFixedHours, setNoFixedHours] = useState(Boolean(schedule.noFixedHours));
-  const toMinutes = (value: string) => Math.round(Number(value.replace(",", ".")) * 60);
+  onSave: (parts: ScheduleParts) => Promise<boolean>; onClose: () => void; /** Arbetstid (2026-10-30, Cloud and the demo): the workday and Ingen fast arbetstid. */ workday?: Workday }) {
+  const draft = useScheduleDraft(schedule, workday);
+  const { organizationHours, setOrganizationHours, memberHours, setMemberHours, noFixedHours, setNoFixedHours } = draft;
   const hoursText = (value: number | null) => value === null ? "standard" : `${String(value / 60).replace(".", ",")} h/vecka`;
-  const save = async () => { if (await onSave({ scope: "MEMBER", minutes: memberHours.trim() ? toMinutes(memberHours) : null, ...(workday ? { noFixedHours } : {}) })) onClose(); };
+  const save = async () => { if (draft.problem) { announce(draft.problem, true); return; } if (await onSave(draft.parts())) onClose(); };
   useNativeTopBar({ title: TIME_SCREEN_TITLE.schedule, cancel: { onClick: onClose }, save: { busy, onClick: () => void save() } });
   const field = (label: string, value: string, onChange: (value: string) => void, placeholder?: string, testId?: string) => <div role="listitem" className="native-row" data-plain>
     <label className="block w-full py-1 text-[0.8125rem] text-muted-foreground">{label}
@@ -1035,8 +1035,7 @@ function NativeWorkSchedule({ schedule, busy, error, onSave, onClose, timeTypes,
       <ListGroup title="Organisationens standard" footer="Standarden gäller alla medlemmar som inte har ett eget undantag.">
         {field("Timmar per vecka", organizationHours, setOrganizationHours, undefined, "native-schedule-organization")}
       </ListGroup>
-      <NativeActions><Button type="button" variant="ghost" disabled={busy || !organizationHours.trim()} onClick={() => void onSave({ scope: "ORGANIZATION", minutes: toMinutes(organizationHours) })}><Clock3 />Spara standard</Button></NativeActions>
-      {workday ? <div className="px-4 pt-2"><WorkdayFields startMinutes={workday.startMinutes} endMinutes={workday.endMinutes} busy={busy} onSave={workday.save} /></div> : null}
+      {draft.showsWorkday ? <div className="px-4 pt-2"><WorkdayFields start={draft.workStart} end={draft.workEnd} problem={draft.workdayProblem} onStart={draft.setWorkStart} onEnd={draft.setWorkEnd} /></div> : null}
     </> : null}
     {error ? <p className="px-4 pt-2 text-sm text-destructive" role="alert">{error}</p> : null}
     <ListGroup title="Historik">
@@ -1047,24 +1046,24 @@ function NativeWorkSchedule({ schedule, busy, error, onSave, onClose, timeTypes,
   </NativePage>;
 }
 
-/** The company's workday as Tid → Arbetstid shows it (Cloud and the demo; Local leaves it out). */
-type WorkdayChoice = Workday & { save: (workday: Workday) => Promise<unknown> };
-
-function WorkScheduleForm({ schedule, busy, error, onCancel, onSave, workday }: { schedule: TimeSchedule; busy: boolean; error: string; onCancel: () => void; onSave: (input: ScheduleInput) => Promise<void>;
-  /** Arbetstid (2026-10-30, Cloud and the demo): the workday and Ingen fast arbetstid. */ workday?: WorkdayChoice }) {
-  const [organizationHours, setOrganizationHours] = useState(String(schedule.organizationWeeklyWorkMinutes / 60));
-  const [memberHours, setMemberHours] = useState(schedule.memberWeeklyWorkMinutes === null ? "" : String(schedule.memberWeeklyWorkMinutes / 60));
-  const [noFixedHours, setNoFixedHours] = useState(Boolean(schedule.noFixedHours));
-  const toMinutes = (value: string) => Math.round(Number(value.replace(",", ".")) * 60);
+/**
+ * Arbetstid on the computer and the tablet: one form with ONE Spara (Spara-regeln, 2026-12-02; it had Spara standard, Spara
+ * arbetsdag and Spara min arbetstid). Spara sends the person's own hours, and the organisation's standard and the company's workday
+ * when they were changed; Avbryt and every other way out ask "Kasta ändringarna?" (the page's DialogPage).
+ */
+function WorkScheduleForm({ schedule, busy, error, onCancel, onSave, workday }: { schedule: TimeSchedule; busy: boolean; error: string; onCancel: () => void; onSave: (parts: ScheduleParts) => Promise<void>;
+  /** Arbetstid (2026-10-30, Cloud and the demo): the workday and Ingen fast arbetstid. */ workday?: Workday }) {
+  const draft = useScheduleDraft(schedule, workday);
+  const { organizationHours, setOrganizationHours, memberHours, setMemberHours, noFixedHours, setNoFixedHours } = draft;
   const formatHours = (value: number | null) => value === null ? "använder standard" : `${String(value / 60).replace(".", ",")} h/vecka`;
-  return <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); const minutes = memberHours.trim() ? toMinutes(memberHours) : null; void onSave({ scope: "MEMBER", minutes, ...(workday ? { noFixedHours } : {}) }); }}>
+  return <form className="space-y-5" noValidate onSubmit={(event) => { event.preventDefault(); if (draft.problem) return; void onSave(draft.parts()); }}>
     <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Din arbetstid</p><p className="mt-1 text-xs text-muted-foreground">Lämna fältet tomt för att använda företagets standard.</p><label className="mt-3 block text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={memberHours} onChange={(event) => setMemberHours(event.target.value)} placeholder={`${schedule.organizationWeeklyWorkMinutes / 60}`} /></label>
       {workday ? <NoFixedHoursField checked={noFixedHours} onChange={setNoFixedHours} /> : null}</div>
-    {schedule.canEditOrganization && <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Organisationens standard</p><p className="mt-1 text-xs text-muted-foreground">Standarden gäller alla medlemmar som inte har ett eget undantag.</p><div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex-1 text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={organizationHours} onChange={(event) => setOrganizationHours(event.target.value)} /></label><Button type="button" variant="outline" disabled={busy || !organizationHours.trim()} onClick={() => void onSave({ scope: "ORGANIZATION", minutes: toMinutes(organizationHours) })}>Spara standard</Button></div></div>}
-    {schedule.canEditOrganization && workday ? <WorkdayFields startMinutes={workday.startMinutes} endMinutes={workday.endMinutes} busy={busy} onSave={workday.save} /> : null}
+    {schedule.canEditOrganization && <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Organisationens standard</p><p className="mt-1 text-xs text-muted-foreground">Standarden gäller alla medlemmar som inte har ett eget undantag.</p><div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex-1 text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={organizationHours} onChange={(event) => setOrganizationHours(event.target.value)} /></label></div></div>}
+    {draft.showsWorkday ? <WorkdayFields start={draft.workStart} end={draft.workEnd} problem={draft.workdayProblem} onStart={draft.setWorkStart} onEnd={draft.setWorkEnd} /> : null}
     <section className="rounded-xl border bg-muted/20 p-4" aria-labelledby="schedule-history-heading"><h3 id="schedule-history-heading" className="text-sm font-semibold">Historik</h3><p className="mt-1 text-xs text-muted-foreground">De senaste ändringarna av standarden och ditt eget undantag.</p>{schedule.events.length ? <ol className="mt-3 space-y-2">{schedule.events.map((event) => <li key={event.id} className="text-xs"><p className="font-medium text-foreground">{event.scope === "ORGANIZATION" ? "Organisationsstandard" : "Personligt undantag"}: {formatHours(event.previousMinutes)} → {formatHours(event.nextMinutes)}</p><p className="mt-1 text-muted-foreground">{event.actorName || "Okänd person"} · {dateTime(event.createdAt)}</p></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">Inga ändringar är sparade ännu.</p>}</section>
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     {/* On the page the row moves to the standard top (Avbryt, then the main action), as on every form page. */}
-    <DialogActions cancel={{ onClick: onCancel }} primary={{ label: "Spara min arbetstid", type: "submit", busy }} />
+    <DialogActions cancel={{ onClick: onCancel }} primary={{ label: "Spara", type: "submit", busy, disabledReason: draft.problem, testId: "schedule-save" }} />
   </form>;
 }

@@ -1,4 +1,5 @@
 import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
+import { z } from "zod";
 import { tempPlaceOf, withTempPlace, type TempPlace } from "./temp-place";
 import type { RoundNotDone } from "./round-outcome";
 
@@ -50,6 +51,32 @@ export function roundPeriodError(period: { from?: string | null; to?: string | n
   if (period.to > addDays(addMonths(period.from, ROUND_PERIOD_MAX_YEARS * 12), -1)) return `Perioden får vara högst ${ROUND_PERIOD_MAX_YEARS} år.`;
   return null;
 }
+
+/**
+ * Gäller (Ny driftrond i ett steg, 2026-12-02): the round's work order is made with the round, from the round's first day
+ * either Tills vidare or till ett datum. Tills vidare is the longest period a work order may have (ROUND_PERIOD_MAX_YEARS), or the
+ * round's own end when that comes first – not a period without end: the period's end is the work order's Klart senast, which
+ * the overlap rule (and the database's trigger), the lists, the planning and the late occurrences all read, and a work order is
+ * followed up rather than left open for ever. When it runs out, Starta rond makes the next period's work order at the same place.
+ */
+export const ROUND_VALIDITY = [
+  { id: "open", label: "Tills vidare" },
+  { id: "date", label: "Till ett datum" },
+] as const;
+export type RoundValidity = (typeof ROUND_VALIDITY)[number]["id"];
+
+/** The period of the work order made with a new round. */
+export function roundValidityPeriod(start: string, validity: { mode: RoundValidity; to?: string | null }, ruleEnd?: string | null): RoundPeriod {
+  if (validity.mode === "date") return { from: start, to: validity.to ?? "" };
+  const longest = addDays(addMonths(start, ROUND_PERIOD_MAX_YEARS * 12), -1);
+  return { from: start, to: ruleEnd && ruleEnd >= start && ruleEnd < longest ? ruleEnd : longest };
+}
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ange ett datum.");
+const reference = z.string().min(1).max(100).nullable().default(null);
+/** What Ny driftrond sends for the round's work order: its period and where (Var) – a customer's place or a machine. */
+export const roundHolderInputSchema = z.object({ from: day, to: day, customerId: reference, facilityId: reference, machinePartId: reference });
+export type RoundHolderInput = z.output<typeof roundHolderInputSchema>;
 
 /** The round a work order holds for a period, or null (a 0.24.0 work order for one occurrence, or no round). */
 export function roundHolderOf(task: { roundScheduleId?: string | null; roundOccurrence?: string | null; plannedStartDate?: string | null; dueDate?: string | null }): (RoundPeriod & { scheduleId: string }) | null {

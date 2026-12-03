@@ -92,7 +92,7 @@ export const AI_TOOL_HINTS: Partial<Record<AssistantToolName, string>> = {
   list_time_entries: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan.",
   search_articles: "För frågor om vad en artikel kostar eller vilket artikel- eller E-nummer den har. Ge 1–3 ord ur benämningen eller numret. Ange pris exkl. moms med prisdatum, bekräftat datum och leverantör; gissa aldrig ett pris som inte finns i svaret.",
   get_article_price_history: "När användaren frågar hur ett pris har ändrats; articleId från search_articles.",
-  list_documents: "För \"vilka dokument finns för kund X\": hitta kunden med search eller get_customer och ge customerId. Svaret är bara dokumentens namn och fakta om dem; du kan aldrig läsa vad som står i ett dokument, så säg det om någon frågar om innehållet.",
+  list_documents: "För \"vilka dokument finns för kund X\": hitta kunden med search eller get_customer och ge customerId. För en maskin: hitta den med list_maintenance_parts och ge machinePartId. Svaret är bara dokumentens namn och fakta om dem; du kan aldrig läsa vad som står i ett dokument, så säg det om någon frågar om innehållet.",
   list_team_work: "För arbetsledarens frågor om hela lagets arbete: vad som är förfallet, snart ska vara klart, behöver åtgärdas eller väntar. Säg vad som stoppar och vem som är ansvarig, aldrig omdömen om personer.",
   search_help: "För frågor om hur något görs eller var något finns i Workflow. Ge frågans kärna med egna ord. Svara med stegen och knapparnas namn ur träffarna, och hänvisa till sidan; lova inget som inte står där.",
   list_task_types: "För \"vilket formulär eller vilken kontroll ska jag använda\": företagets egna jobbtyper och publicerade formulär med krävd nivå. Föreslå aldrig standardtext eller tillverkarnamn.",

@@ -24,7 +24,8 @@ export type TaskNotification = {
   /** ISSUE_REPORT (2026-11-13): a new report through Rapportera fel eller förslag, for the superadmin (lib/workflow/issue-report-notice.ts). */
   /** OPERATOR (operatörssidan, 2026-10-30): a new operator account came through the Microsoft group and sees no machines yet (lib/operator/admin-notice.ts). */
   /** NEWS (Nyheter, 2026-11-21): a post the company published under Mer › Nyheter, for every other member a week (lib/news/model.ts). */
-  kind: NotificationSource["kind"] | "FOLLOW_UP" | "SELF_INSPECTION" | "NEWSLETTER_DRAFT" | "ASSIGNED" | "OBSTACLE" | "QUOTE" | "CLOSURE" | "MACHINE_ALARM" | "MACHINE_NOTE" | "SERVER_UPDATES" | "OPERATOR" | "TEAM" | "COMMENT" | "ISSUE_REPORT" | "NEWS";
+  /** BETA_END (0.98.0): the beta company's beta ends in a week or tomorrow; for its owners and admins (ee/invites, Cloud only). */
+  kind: NotificationSource["kind"] | "FOLLOW_UP" | "SELF_INSPECTION" | "NEWSLETTER_DRAFT" | "ASSIGNED" | "OBSTACLE" | "QUOTE" | "CLOSURE" | "MACHINE_ALARM" | "MACHINE_NOTE" | "SERVER_UPDATES" | "OPERATOR" | "TEAM" | "COMMENT" | "ISSUE_REPORT" | "NEWS" | "BETA_END";
   /** QUOTE, "Offert besvarad" (lib/quotes/quote-notice.ts): the customer's answer through the link; unread until opened. */
   decision?: "ACCEPTED" | "DECLINED";
   /** What the notice is called when its kind says too little (a deviation among the self-inspection reminders, TE7). */
@@ -106,7 +107,7 @@ export function withoutAssignedDueSoon<T extends Pick<TaskNotification, "href" |
 }
 
 /** Notices about the company or the installation itself (the closure countdown, a veckobrev draft): always on top. */
-const SYSTEM_KINDS = new Set<TaskNotification["kind"]>(["CLOSURE", "NEWSLETTER_DRAFT", "SERVER_UPDATES"]);
+const SYSTEM_KINDS = new Set<TaskNotification["kind"]>(["CLOSURE", "BETA_END", "NEWSLETTER_DRAFT", "SERVER_UPDATES"]);
 /**
  * The bell's order (simulation 0.6.3: "Förslag till kompetenskortet" stood above an Akut work order, although the page
  * says urgent work orders always come first): the company's own notices, then every urgent work order, then the rest

@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
+import { useConfirm } from "@/features/kfid/confirm";
 import { AUTO_CHANNELS, CAP_MAX, keyRuleProblem, type AutoChannel, type Caps } from "@/lib/content-assignments/auto-publish";
 import type { KeyAutoPublishView } from "@/lib/content-assignments/server";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { notice } from "@/lib/workflow/toast";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,6 +49,9 @@ function KeyAutoPublishForm({ view, onSaved }: { view: KeyAutoPublishView; onSav
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = on !== view.on || JSON.stringify([channels, caps]) !== JSON.stringify([view.channels, view.caps]);
+  // Spara-regeln (2026-12-02): an unsaved rule asks "Kasta ändringarna?" before a link, a tab or Hem.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(dirty && !busy, confirm);
   const problem = keyRuleProblem({ on, channels, caps });
   const toggle = (channel: AutoChannel, value: boolean) => {
     setChannels((current) => (value ? [...new Set([...current, channel])] : current.filter((one) => one !== channel)));
@@ -64,6 +69,7 @@ function KeyAutoPublishForm({ view, onSaved }: { view: KeyAutoPublishView; onSav
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
   return <div className="space-y-2 border-t pt-2 sm:col-span-full" data-testid={`key-autopublish-${view.id}`}>
+    {confirmElement}
     <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={on} onCheckedChange={(value) => setOn(value === true)} data-testid="key-autopublish-on" />Får publicera inlägg utan godkännande</label>
     <p className="text-xs text-muted-foreground">{on ? "Innehållsuppdrag från nyckeln publiceras vid sin tid utan att någon godkänner dem, inom taken. Allt loggas och syns under Inlägg → Schemalagt med nyckelns namn."
       : "Av: innehållsuppdrag från nyckeln väntar under Inlägg → Schemalagt tills du godkänner dem."}</p>
@@ -75,6 +81,6 @@ function KeyAutoPublishForm({ view, onSaved }: { view: KeyAutoPublishView; onSav
       </div>)}
     </fieldset> : null}
     {error ? <p role="alert" className="text-xs text-destructive" data-testid="key-autopublish-error">{error}</p> : null}
-    {dirty ? <Button type="button" size="sm" variant="outline" busy={busy} busyLabel="Sparar…" onClick={() => void save()} data-testid="key-autopublish-save"><Save />Spara</Button> : null}
+    {dirty ? <Button type="button" size="sm" variant="outline" busy={busy} busyLabel="Sparar…" onClick={() => void save()} data-testid="key-autopublish-save"><Save />Spara regeln</Button> : null}
   </div>;
 }

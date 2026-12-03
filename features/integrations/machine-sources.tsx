@@ -132,8 +132,16 @@ export function MachineSourcesPanel({ notify, simulator = false }: { notify: (te
     if (!(await confirm({ title: "Ta bort källan?", message: `”${source.name}” och alla dess händelser raderas. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
     try { await send({ action: "remove", id: source.id }); notify("Källan är borttagen."); if (open === source.id) setOpen(null); await load(); } catch (cause) { notify((cause as Error).message, true); }
   };
-  const setAlarm = async (source: Source, alarmMode: AlarmMode) => {
-    try { await send({ action: "set_alarm", id: source.id, alarmMode, cooldownMinutes: source.cooldownMinutes }); notify("Inställningen är sparad."); await load(); } catch (cause) { notify((cause as Error).message, true); }
+  // The source card's settings (Spara-regeln, 2026-12-02: the key cards' rule – the choices in a card wait for its one Spara):
+  // the format profile and Larm blir arbetsorder, each sent only when it was changed, one besked.
+  const saveSettings = async (source: Source, next: { profileId: string | null; alarmMode: AlarmMode }) => {
+    try {
+      if (next.profileId !== (source.profileId ?? null)) await send({ action: "set_profile", id: source.id, profileId: next.profileId });
+      if (next.alarmMode !== source.alarmMode) await send({ action: "set_alarm", id: source.id, alarmMode: next.alarmMode, cooldownMinutes: source.cooldownMinutes });
+      notify("Källans inställningar är sparade.");
+      await Promise.all([load(), profiles.reload()]);
+      return true;
+    } catch (cause) { notify((cause as Error).message, true); return false; }
   };
   const setPart = async (source: Source, partId: string | null) => {
     try {
@@ -150,9 +158,6 @@ export function MachineSourcesPanel({ notify, simulator = false }: { notify: (te
       notify(partIds.length ? "Nyckeln får nu bara skriva för de valda maskinerna." : "Nyckeln får skriva för alla maskiner.");
       await load();
     } catch (cause) { notify((cause as Error).message, true); }
-  };
-  const setProfile = async (source: Source, profileId: string | null) => {
-    try { await send({ action: "set_profile", id: source.id, profileId }); notify(profileId ? "Källan läser rådata med profilen." : "Källan har ingen formatprofil."); await Promise.all([load(), profiles.reload()]); } catch (cause) { notify((cause as Error).message, true); }
   };
   const setCapture = async (source: Source, on: boolean) => {
     try { await send({ action: "set_capture", id: source.id, on }); notify(on ? "Fånga prov är på i 24 timmar." : "Fånga prov är av."); await load(); } catch (cause) { notify((cause as Error).message, true); }
@@ -251,9 +256,9 @@ Content-Type: application/json`}</pre>
     {sources.map((source) => <li key={source.id} className="min-w-0" data-testid="machine-source">
       <SourceCard source={source} busy={busy} profiles={profiles.data?.profiles ?? null} open={open === source.id} events={events[source.id]}
         onTest={() => void test(source)} onSignals={() => setSignalsOf(source)} onRotate={() => void rotate(source)} onRevoke={() => void revoke(source)}
-        onRemove={() => void remove(source)} onPlace={() => setPlacing(source)} onLimit={() => setLimiting(source)} onProfile={(profileId) => void setProfile(source, profileId)}
+        onRemove={() => void remove(source)} onPlace={() => setPlacing(source)} onLimit={() => setLimiting(source)}
         onCapture={() => void setCapture(source, !source.captureUntil)} onSamples={() => setSamplesOf(source)}
-        onAlarm={(mode) => void setAlarm(source, mode)} onToggleEvents={() => toggleEvents(source.id)} />
+        onSaveSettings={(next) => saveSettings(source, next)} onToggleEvents={() => toggleEvents(source.id)} />
     </li>)}
   </KeyCardGrid> : null}
   {/* Integrationsmotorn E6: who is told of an alarm first, and when it goes further – moved to Inställningar → Notiser
@@ -269,12 +274,18 @@ Content-Type: application/json`}</pre>
  * A machine source as a card of its own (2026-11-12, the key cards' build): the status in the header; what it has sent,
  * its machine part and its two choices in the card; every button in the one action row; Ta bort under Mer.
  */
-function SourceCard({ source, busy, profiles, open, events, onTest, onSignals, onRotate, onRevoke, onRemove, onPlace, onLimit, onProfile, onCapture, onSamples, onAlarm, onToggleEvents }: {
+function SourceCard({ source, busy, profiles, open, events, onTest, onSignals, onRotate, onRevoke, onRemove, onPlace, onLimit, onCapture, onSamples, onSaveSettings, onToggleEvents }: {
   source: Source; busy: boolean; profiles: { id: string; name: string }[] | null; open: boolean; events: MachineEventRow[] | undefined;
   onTest: () => void; onSignals: () => void; onRotate: () => void; onRevoke: () => void; onRemove: () => void; onPlace: () => void; onLimit: () => void;
-  onProfile: (profileId: string | null) => void; onCapture: () => void; onSamples: () => void; onAlarm: (mode: AlarmMode) => void; onToggleEvents: () => void;
+  onCapture: () => void; onSamples: () => void; onToggleEvents: () => void;
+  /** The card's one Spara: the format profile and Larm blir arbetsorder (Spara-regeln, 2026-12-02). */
+  onSaveSettings: (next: { profileId: string | null; alarmMode: AlarmMode }) => Promise<boolean>;
 }) {
+  const [profileId, setProfileId] = useState(source.profileId ?? "");
+  const [alarmMode, setAlarmMode] = useState<AlarmMode>(source.alarmMode);
+  const dirty = profileId !== (source.profileId ?? "") || alarmMode !== source.alarmMode;
   return <KeyCard icon={Cpu} title={source.name} status={STATUS[source.status]} statusTestId="machine-status"
+    save={{ dirty, onSave: () => onSaveSettings({ profileId: profileId || null, alarmMode }) }} saveTestId="machine-source-save"
     actions={<>
       <Button type="button" variant="outline" disabled={busy || source.status !== "active"} onClick={onTest} data-testid="machine-test"><Send />Skicka testhändelse</Button>
       <Button type="button" variant="outline" disabled={busy} aria-pressed={Boolean(source.captureUntil)} onClick={onCapture} data-testid="machine-capture"><CircleDot />{source.captureUntil ? `Fånga prov på till ${when(source.captureUntil)}` : "Fånga prov"}</Button>
@@ -305,12 +316,12 @@ function SourceCard({ source, busy, profiles, open, events, onTest, onSignals, o
     </div>
     <KeyFields>
       <div className="grid min-w-0 gap-1.5" data-testid="machine-raw"><label htmlFor={`machine-profile-${source.id}`} className="field-label text-xs font-medium">Formatprofil för rådata</label>
-        <select id={`machine-profile-${source.id}`} className="form-select" value={source.profileId ?? ""} disabled={busy || !profiles} onChange={(event) => onProfile(event.target.value || null)} data-testid="machine-profile-select">
+        <select id={`machine-profile-${source.id}`} className="form-select" value={profileId} disabled={busy || !profiles} onChange={(event) => setProfileId(event.target.value)} data-testid="machine-profile-select">
           <option value="">Ingen (bara händelser)</option>
           {profiles?.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
         </select></div>
       <div className="grid min-w-0 gap-1.5"><label htmlFor={`machine-alarm-${source.id}`} className="field-label text-xs font-medium">Larm blir arbetsorder</label>
-        <select id={`machine-alarm-${source.id}`} className="form-select" value={source.alarmMode} disabled={busy} onChange={(event) => onAlarm(event.target.value as AlarmMode)} data-testid="machine-alarm-mode">
+        <select id={`machine-alarm-${source.id}`} className="form-select" value={alarmMode} disabled={busy} onChange={(event) => setAlarmMode(event.target.value as AlarmMode)} data-testid="machine-alarm-mode">
           {ALARM_MODES.map((mode) => <option key={mode} value={mode}>{ALARM_MODE_LABELS[mode]}</option>)}
         </select></div>
     </KeyFields>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
-import { Modal, Panel } from "@/features/kfid/ui";
+import { DialogActions, Modal, Panel } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { formatSwedish, fromSwedishDateTimeInputKeeping, NONEXISTENT_TIME_ERROR, swedishDayKey, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { NEEDS_ID_NUMBER } from "@/lib/staff-register/model";
@@ -224,6 +224,7 @@ export function StaffRegisterPanel({ projectId, locked = false, keepOpen = false
     {fixing ? <Modal open onOpenChange={(open) => { if (!open) setFixing(null); }} title={fixing.title} size="form">
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
+        if (busy || !fixing.reason.trim()) return;
         // An unchanged field keeps the saved instant; a clock time that does not exist is refused (2026-10-21).
         const at = fromSwedishDateTimeInputKeeping(fixing.at, fixing.savedAt);
         if (fixing.kind !== "VOID" && !at) { setError(fixing.at ? NONEXISTENT_TIME_ERROR : "Välj datum och tid."); return; }
@@ -242,7 +243,8 @@ export function StaffRegisterPanel({ projectId, locked = false, keepOpen = false
           <Input value={fixing.reason} maxLength={300} placeholder={fixing.eventId ? "Till exempel: fel tid, glömde checka ut" : "Till exempel: telefonen var urladdad"} onChange={(event) => setFixing({ ...fixing, reason: event.target.value })} />
         </label>
         <p className="text-xs text-muted-foreground">Inget skrivs över. {fixing.eventId ? "Rättelsen läggs till under den ursprungliga raden" : "Registreringen sparas"} med ditt namn och tiden nu.</p>
-        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setFixing(null)}>Avbryt</Button><Button type="submit" disabled={busy || !fixing.reason.trim()}>Spara</Button></div>
+        {/* The shared foot (Spara-regeln, 2026-12-02): Avbryt, Esc and Stäng ask "Kasta ändringarna?" when something is changed. */}
+        <DialogActions cancel={{ onClick: () => setFixing(null) }} primary={{ label: "Spara", type: "submit", busy, busyLabel: "Sparar…", disabledReason: fixing.reason.trim() ? null : "Skriv ett skäl." }} />
       </form>
     </Modal> : null}
 

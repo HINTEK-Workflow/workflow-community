@@ -3,7 +3,9 @@ import { z } from "zod";
 import { hashPassword } from "@/lib/auth/password";
 import { COMMON_PASSWORD_REFUSAL, isCommonPassword } from "@/lib/auth/common-password";
 import { sendVerificationEmail } from "@/lib/auth/service";
-import { REGISTRATION_COOKIE, RegistrationError, betaTesterListed, checkCompany, documentsFor, companyInputSchema, createRegistrationIntent, registerAccount, registrationOpen, registrationStorageMode } from "@/lib/auth/registration";
+import { REGISTRATION_COOKIE, RegistrationError, checkCompany, documentsFor, companyInputSchema, createRegistrationIntent, registerAccount, registrationOpen, registrationStorageMode } from "@/lib/auth/registration";
+import { betaRulesNow, companyInvite } from "@/lib/beta-server";
+import { inviteNote } from "@/lib/beta";
 import { registrationDocuments } from "@/lib/legal";
 import { env } from "@/lib/env";
 import { ApiError, body, checkOrigin, failure } from "@/lib/kfid/server";
@@ -21,8 +23,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * What the registration page needs: whether it is open, and the documents the one checkbox accepts. With ?email=
- * (Betatestare, 2026-12-02; limited per address) only which documents apply to that address: the beta terms for one on the
- * beta testers list. It never says whether the address has an account.
+ * (limited per address) also what an invitation gives that address (Bjud in kundföretag, 0.98.0; it replaced the beta testers
+ * list of 2026-12-02): `invited`, and for a beta tester the beta rules that are on – the beta terms instead of the terms, the
+ * number optional, free – with the page's note in plain words. It never says whether the address has an account.
  */
 export async function GET(request: Request) {
   try {
@@ -30,14 +33,21 @@ export async function GET(request: Request) {
     if (email !== null) {
       if (!(await hitRateLimit(RATE_RULES.registerDocuments, clientIp(request.headers))).allowed) throw new ApiError(429, "För många försök. Vänta en stund och försök igen.");
       const parsed = z.email().max(254).safeParse(email.trim().toLowerCase());
-      if (parsed.success && (await betaTesterListed(parsed.data))) {
-        try { return NextResponse.json({ open: true, beta: true, documents: (await documentsFor(true)).map((document) => shown(document, true)) }, { headers: NO_STORE }); }
-        catch (error) { if (error instanceof RegistrationError) return NextResponse.json({ open: false, beta: true, documents: [], error: error.message }, { headers: NO_STORE }); throw error; }
+      const invite = parsed.success ? await companyInvite(parsed.data) : null;
+      if (invite) {
+        const rules = await betaRulesNow();
+        const betaTerms = invite.beta && rules.betaTerms;
+        const about = { invited: true, beta: invite.beta, free: invite.beta && rules.free, optionalNumber: invite.beta && rules.orgNumberOptional,
+          note: inviteNote({ beta: invite.beta, free: rules.free, betaTerms, orgNumberOptional: rules.orgNumberOptional }) };
+        try {
+          const documents = betaTerms ? await documentsFor(true) : await registrationDocuments(await registrationStorageMode());
+          return NextResponse.json({ open: true, ...about, documents: documents.map((document) => shown(document, betaTerms)) }, { headers: NO_STORE });
+        } catch (error) { if (error instanceof RegistrationError) return NextResponse.json({ open: false, ...about, documents: [], error: error.message }, { headers: NO_STORE }); throw error; }
       }
     }
-    if (!(await registrationOpen())) return NextResponse.json({ open: false, beta: false, documents: [] }, { headers: NO_STORE });
+    if (!(await registrationOpen())) return NextResponse.json({ open: false, invited: false, beta: false, documents: [] }, { headers: NO_STORE });
     const documents = await registrationDocuments(await registrationStorageMode());
-    return NextResponse.json({ open: true, beta: false, documents: documents.map((document) => shown(document, false)) }, { headers: NO_STORE });
+    return NextResponse.json({ open: true, invited: false, beta: false, documents: documents.map((document) => shown(document, false)) }, { headers: NO_STORE });
   } catch (error) {
     return failure(error);
   }
@@ -55,7 +65,9 @@ const emailSchema = companyInputSchema.extend({
   email: z.email("Ange en giltig e-postadress.").max(254),
   password: z.string().min(12, "Lösenordet behöver minst 12 tecken.").max(72).refine((value) => Buffer.byteLength(value) <= 72, "Lösenordet får vara högst 72 byte.").refine((value) => !isCommonPassword(value), COMMON_PASSWORD_REFUSAL),
 });
-const googleSchema = companyInputSchema.extend({ mode: z.literal("google") });
+// The address typed on the page, when there is one (0.98.0): it tells an invited sign-up before Google answers. Only a hint –
+// the account is created for the address Google vouches for, checked again then.
+const googleSchema = companyInputSchema.extend({ mode: z.literal("google"), email: z.union([z.email().max(254), z.literal("")]).optional() });
 
 /**
  * Skapa konto (2026-10-03). E-post: the company and its owner are created and a verification mail is sent.
@@ -69,7 +81,7 @@ export async function POST(request: Request) {
     const raw = await body(request);
     if (raw?.mode === "google") {
       const input = googleSchema.parse(raw);
-      try { await checkCompany(input); } catch (error) { if (error instanceof RegistrationError) throw new ApiError(error.status, error.message); throw error; }
+      try { await checkCompany(input, input.email ? input.email.trim().toLowerCase() : null); } catch (error) { if (error instanceof RegistrationError) throw new ApiError(error.status, error.message); throw error; }
       const intent = createRegistrationIntent(input);
       const response = NextResponse.json({ ok: true });
       response.cookies.set(REGISTRATION_COOKIE, intent.value, { httpOnly: true, sameSite: "lax", secure: env.APP_URL.startsWith("https://"), path: "/", maxAge: intent.maxAge });

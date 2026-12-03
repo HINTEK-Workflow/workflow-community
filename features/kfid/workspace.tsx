@@ -21,7 +21,6 @@ import {
   MonitorSmartphone,
  Image, ClipboardCheck, Calculator, Info, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { api, action } from "./api";
 import { AdvisorLevelPicker, AdvisorSettingsProvider } from "@/features/workflow/flow-guide";
 import { sentenceAlreadyShown, toastIsStale, WORKSPACE_TOAST_EVENT, type WorkspaceToast, type WorkspaceToastAction } from "@/lib/workflow/toast";
@@ -290,9 +289,13 @@ export function Workspace({
   );
   const [refreshCount, setRefreshCount] = useState(0);
   // Beslutsstöd (2026-10-01): the person's tip setting is saved at once, merged on the server.
-  const saveAdvisor = useCallback(async (advisor: Preferences["advisor"]) => {
+  // `message`: the settings page's choices say they are saved (Spara-regeln, 2026-12-02; beslut 12); a tip muted in the flow stays quiet.
+  const saveAdvisor = useCallback(async (advisor: Preferences["advisor"], message?: string) => {
     setPreferences((current) => ({ ...current, advisor }));
-    try { await action({ action: "advisor", advisor }); } catch (issue) { setToast({ text: (issue as Error).message, error: true, at: Date.now() }); }
+    try {
+      await action({ action: "advisor", advisor });
+      if (message) setToast({ text: message, error: false, at: Date.now() });
+    } catch (issue) { setToast({ text: (issue as Error).message, error: true, at: Date.now() }); }
   }, []);
   // Mina inställningar (2026-10-07): every choice is saved the moment it is made; the menu and the display
   // level follow at once, without reloading the page.
@@ -1312,15 +1315,14 @@ export function Workspace({
                 {/* No inner heading with a grey line (UX-punkt 6, 2026-10-22): the card says Tips och förslag already. */}
                 <NativeScreen show={["advisor"]}><div className="space-y-3" role="group" aria-label="Tips i arbetsflödet" data-testid="advisor-settings">
                   <p className="text-xs text-muted-foreground">Under progressionslinjen visas ibland ett tips om nästa steg. Tipsen bygger på regler i Workflow{instance.features.credits ? " och kostar inga krediter" : ""}. Bara knappen Fråga Workflow AI använder AI.</p>
-                  <AdvisorLevelPicker level={preferences.advisor.level} name="advisor-level-settings" onChange={(level) => void saveAdvisor({ ...preferences.advisor, level })} />
-                  {preferences.advisor.muted.length ? <Button type="button" size="sm" variant="outline" onClick={() => void saveAdvisor({ ...preferences.advisor, muted: [] })}>Visa avstängda tips igen ({preferences.advisor.muted.length})</Button> : null}
+                  <AdvisorLevelPicker level={preferences.advisor.level} name="advisor-level-settings" onChange={(level) => void saveAdvisor({ ...preferences.advisor, level }, "Sparat")} />
+                  {preferences.advisor.muted.length ? <Button type="button" size="sm" variant="outline" onClick={() => void saveAdvisor({ ...preferences.advisor, muted: [] }, "De avstängda tipsen visas igen.")}>Visa avstängda tips igen ({preferences.advisor.muted.length})</Button> : null}
                 </div></NativeScreen>
                 {/* Workflow AI's proposals (2026-10-02: "normalt bara förslag, men användaren ska kunna välja"); saved at once. Cloud only. */}
                 {clientExtensions.SummaryAssist && !localMode ? <NativeScreen show={["ai"]}><div className="space-y-3" role="group" aria-label="Förslag från Workflow AI" data-testid="ai-autofill-settings">
-                  <label className="flex cursor-pointer items-start gap-2.5 text-sm">
-                    <Checkbox className="mt-0.5" checked={preferences.advisor.autofill} onCheckedChange={(value) => void saveAdvisor({ ...preferences.advisor, autofill: value === true })} />
-                    <span><span className="block font-medium">Workflow AI fyller i tomma fält direkt</span><span className="block text-xs text-muted-foreground">Av: AI visar ett förslag du väljer. På: ett förslag du bett om skrivs direkt i tomma fält, och du kan ångra. Att skapa eller ändra uppgifter kräver alltid bekräftelse.</span></span>
-                  </label>
+                  {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
+                  <SwitchRow id="ai-autofill" testId="ai-autofill" title="Workflow AI fyller i tomma fält direkt" text="Av: AI visar ett förslag du väljer. På: ett förslag du bett om skrivs direkt i tomma fält, och du kan ångra. Att skapa eller ändra uppgifter kräver alltid bekräftelse."
+                    checked={preferences.advisor.autofill} onCheckedChange={(on) => void saveAdvisor({ ...preferences.advisor, autofill: on }, "Sparat")} />
                 </div></NativeScreen> : null}
               </div></NativeUnwrap></NativeScreen>;
     const appSettings = clientExtensions.MyAppConnections && !localMode ? <NativeScreen show={["apps"]} lead><clientExtensions.MyAppConnections notify={notify} /></NativeScreen> : null;

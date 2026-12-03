@@ -444,9 +444,11 @@ export function formatRuleAnswer(tool: ToolName, heading: string, result: Row): 
     if (Number(result.total) > projects.length) lines.push(`Totalt ${result.total} – se Projekt.`);
   } else if (tool === "list_documents") {
     // Dokument (0.87.0): the names only, with the customer and the place; the link opens the customer's page, never the file.
+    // Dokument på maskinen (0.98.0): a machine's document with the machine and its place; the link opens the machine's card.
     const documents = (result.documents as Row[]) ?? [];
-    list(documents, (row) => `${row.name}${row.customerName ? ` – ${row.customerName}` : ""}${row.placeName ? `, ${row.placeName}` : ""}${row.uploadedAt ? ` (${row.uploadedAt})` : ""}`,
-      (row) => cite("DOCUMENT", row, String(row.name), customerHref(row.customerId)), "Inga dokument matchar.");
+    const owner = (row: Row) => row.machinePartId ? [row.machineName, row.machinePlaceName] : [row.customerName, row.placeName];
+    list(documents, (row) => { const [who, where] = owner(row); return `${row.name}${who ? ` – ${who}` : ""}${where ? `, ${where}` : ""}${row.uploadedAt ? ` (${row.uploadedAt})` : ""}`; },
+      (row) => cite("DOCUMENT", row, String(row.name), row.machinePartId ? `/?view=maintenance&part=${encodeURIComponent(String(row.machinePartId))}` : customerHref(row.customerId)), "Inga dokument matchar.");
     if (Number(result.total) > documents.length) lines.push(`Totalt ${result.total} – se Mer › Dokument.`);
     citations.push({ resourceType: "VIEW", resourceId: "documents", title: "Dokument", description: "", href: "/?view=documents", citationLabel: "Öppna Dokument" });
   } else if (tool === "list_customers") {

@@ -6,7 +6,8 @@ import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, req
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { formScheduleInputSchema } from "@/lib/workflow/form-schedule";
-import { loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
+import { createRoundWithHolder, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
+import { roundHolderInputSchema } from "@/lib/workflow/round-work-orders";
 import { canReadRounds } from "@/lib/workflow/permissions";
 import { canPlanRounds, roundChangeRefusal, roundPlanRefusal, type RoundPlanActor } from "@/lib/workflow/round-planning";
 import { planningRoundPeriod } from "@/lib/workflow/planning-rounds";
@@ -71,7 +72,9 @@ export async function GET(request: Request) {
     // A round from before 2026-10-27 (kväll) may still have a project stored; it decides who may change the round, as before.
     const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, views.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: view.assignedToUserId })));
     const schedules = views.map((view, index) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, states![index]) }));
-    return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true, today, schedules, ...(hidden ? { hidden: true } : {}) });
+    return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true,
+      // Ny driftrond i ett steg (2026-12-02): Var (a customer's place or a machine in Underhåll) and Gäller make the work order with it.
+      oneStep: { machines: true }, today, schedules, ...(hidden ? { hidden: true } : {}) });
   } catch (error) {
     return failure(error);
   }
@@ -85,7 +88,8 @@ export async function POST(request: Request) {
     await requireCloudWriteAccess(ctx);
     requireModule(ctx, "rounds");
     const input = z.discriminatedUnion("action", [
-      z.object({ action: z.literal("save"), schedule: formScheduleInputSchema }),
+      // Ny driftrond i ett steg (2026-12-02): a new round may bring its work order's period and place (Gäller and Var).
+      z.object({ action: z.literal("save"), schedule: formScheduleInputSchema, holder: roundHolderInputSchema.optional() }),
       z.object({ action: z.literal("delete"), id: identifier }),
       // Ej utfört (2026-10-28, etapp 5): record or revoke that an occurrence will not be done – the right to start the round.
       markNotDoneSchema, revokeNotDoneSchema,
@@ -134,6 +138,8 @@ export async function POST(request: Request) {
       if (!updated.count) throw new ApiError(409, "Ronden har ändrats eller tagits bort. Läs in sidan på nytt.");
       return NextResponse.json({ id: schedule.id });
     }
+    // Ny driftrond i ett steg (2026-12-02): the round and its work order in one transaction, with the work order's own checks.
+    if (input.holder) return NextResponse.json(await createRoundWithHolder(ctx, { ...data, organizationId: ctx.organizationId, createdBy: ctx.user.id }, input.holder));
     const created = await prisma.formSchedule.create({ data: { ...data, organizationId: ctx.organizationId, createdBy: ctx.user.id } });
     return NextResponse.json({ id: created.id });
   } catch (error) {

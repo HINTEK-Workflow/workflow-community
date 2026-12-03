@@ -27,6 +27,23 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.98.0",
+    date: "2026-12-03",
+    summary: "Driftronder läggs upp i ett steg, och en arbetsorder kan gälla en maskin i Underhåll.",
+    items: [
+      "Under Ny driftrond väljer du nu också Var och hur länge ronden gäller. Spara skapar både ronden och dess arbetsorder, så du slipper göra det i två steg.",
+      "I fältet Var väljer du kundens plats eller en maskin i Underhåll, och du kan lägga till en ny maskin direkt. Maskinens plats visas sedan i listorna, på kartan och i rapporterna, och arbetet hamnar i maskinens historik.",
+      "Riskbedömningen för en driftrond gäller tills något ändras i ronden eller arbetsordern. Före varje rond räcker det att trycka Inget har ändrats.",
+      "Under maskinens flik Dokument kan du ladda upp dokument direkt på maskinen. De syns också under Mer › Dokument.",
+      "Rutor och små inställningar sparas direkt, och lämnar du ett formulär med ändringar som inte är sparade frågar Workflow först. Längre texter sparas som utkast medan du skriver.",
+    ],
+    highlights: [
+      "Ny driftrond i ett steg",
+      "Arbetsorder på en maskin i Underhåll",
+      "Dokument direkt på maskinen",
+    ],
+  },
+  {
     version: "0.97.0",
     date: "2026-12-02",
     summary: "Workflow kan nu testas som betatestare, gratis och utan betalning.",

@@ -19,7 +19,12 @@ export type RoundChoice = Pick<ScheduleView, "id" | "title" | "ruleText" | "assi
  * cannot be changed once an occurrence is registered in the work order (the server decides again). Cloud and the demo read
  * the rounds from the server, Local from the file.
  */
-export function RoundHolderField({ value, period, onChange, onPeriod, onRound, rounds, disabled = false, locked = false, fillOnLoad = false }: {
+export function RoundHolderField({ value, period, onChange, onPeriod, onRound, rounds, disabled = false, locked = false, fillOnLoad = false, fixed = false }: {
+  /**
+   * Arbetsorderns form (2026-12-02): the work order is a Driftrond by itself (it holds a round, or its tasks' forms are used
+   * as one), so the field is always open and has no check box – the form is never switched by hand.
+   */
+  fixed?: boolean;
   /** The round the work order holds, or null. */
   value: string | null;
   period: { from: string; to: string };
@@ -38,7 +43,7 @@ export function RoundHolderField({ value, period, onChange, onPeriod, onRound, r
 }) {
   const [choices, setChoices] = useState<RoundChoice[] | null>(null);
   const [failed, setFailed] = useState("");
-  const enabled = value !== null;
+  const enabled = fixed || value !== null;
   useEffect(() => {
     if (!enabled || choices) return;
     let active = true;
@@ -59,11 +64,12 @@ export function RoundHolderField({ value, period, onChange, onPeriod, onRound, r
   const preset = (id: RoundPeriodPreset) => { const from = period.from || new Date().toISOString().slice(0, 10); onPeriod({ from, to: roundPeriodEnd(from, id) }); };
   return <fieldset className="field-group space-y-3 rounded-lg border p-3 md:col-span-2 xl:col-span-3" disabled={disabled} data-testid="round-holder">
     <legend className="sr-only">Driftrond</legend>
-    <label className="flex items-center gap-2 text-sm font-medium">
+    {fixed ? <p className="flex items-center gap-2 text-sm font-medium"><CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />Driftrond</p>
+      : <label className="flex items-center gap-2 text-sm font-medium">
       <Checkbox checked={enabled} disabled={locked} data-testid="round-holder-toggle"
         onCheckedChange={(value) => onChange(value === true ? "" : null)} />
       <CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />Arbetsordern avser en driftrond
-    </label>
+    </label>}
     {enabled ? <div className="grid gap-3 md:grid-cols-2">
       <label className="space-y-2 text-xs font-medium text-muted-foreground">Driftrond
         <select className="form-select" value={value ?? ""} disabled={locked} data-testid="round-holder-round"

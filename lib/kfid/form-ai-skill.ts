@@ -19,13 +19,14 @@ import { ZipWriter } from "./zip-writer";
  * fingerprint here and run `npx tsx scripts/form-ai-skill/build-schema.ts`.
  */
 export const FORM_AI_SKILL_NAME = "hintek-workflow-form-builder";
-export const FORM_AI_SKILL_VERSION = "1.2.0";
+export const FORM_AI_SKILL_VERSION = "1.3.0";
 /** The format version of the form file the package writes (formSharePackageSchema's formatVersion). */
 export const FORM_AI_SKILL_FORMAT_VERSION = 1;
 /** sha256 of the generated schema without its version fields: changes exactly when the import format changes. */
 // 1.1.0 (2026-11-28): the form categories VA och värme, Tillsyn och besiktning and Miljö.
 // 1.2.0 (2026-11-30): a checklist's "Allt i ordning" (`allOk`) and the prefill `previous` (Förra svaret på samma plats).
-export const FORM_AI_SKILL_SCHEMA_SHA256 = "24fb5df7214d1e14e1d6ac476f7bc58abe680b16bb7b743bb2bc3866ffc05b5d";
+// 1.3.0 (2026-12-02): the form's "Används som" (`task.usedAs`: Jobb, Driftrond, Underhåll or Kontroll).
+export const FORM_AI_SKILL_SCHEMA_SHA256 = "9df9b8bda0aaa543c11f199ab1b10077e20b62bed4dfd748f5f7c2370fd1976f";
 export const FORM_AI_SKILL_DIR = path.join("skills", FORM_AI_SKILL_NAME);
 /** Every file of the package, in the order they are zipped. Nothing else from the folder is ever sent. */
 export const FORM_AI_SKILL_FILES = [

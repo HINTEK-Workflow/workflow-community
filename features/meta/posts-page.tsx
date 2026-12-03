@@ -617,15 +617,22 @@ function BackgroundField({ post, disabled, onSaved }: { post: PostView; disabled
     try { setMedia((await api<{ media: { id: number; url: string; thumb: string; alt: string }[] }>("/api/meta/posts?media=1")).media); }
     catch (cause) { setError((cause as Error).message); setMedia([]); }
   };
+  // Spara-regeln (2026-12-02: inget tas bort utan fråga): the background is saved at once, so Ta bort asks first.
+  const [confirm, confirmElement] = useConfirm();
+  const remove = async () => {
+    if (!(await confirm({ title: "Ta bort bakgrundsbilden?", message: `Inlägget får mallens egen färg igen.${post.backgroundSource === "uppladdad" ? " Den uppladdade bilden går inte att få tillbaka." : " Bilden finns kvar på webbplatsen."}`, confirmLabel: "Ta bort", tone: "danger" }))) return;
+    choose(null);
+  };
   const label = !post.backgroundSource ? "Ingen – mallens egen färg." : post.backgroundSource === "uppladdad" ? "Uppladdad bild." : "Bild från webbplatsen.";
   return <div className="field-stack" data-testid="post-background">
+    {confirmElement}
     <span className="text-xs font-medium">Bakgrundsbild</span>
     <p className="text-xs text-muted-foreground" data-testid="post-background-state">{label}</p>
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled || busy} onClick={() => void openLibrary()} data-testid="post-background-site"><Images />Välj från webbplatsen</Button>
       <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" aria-label="Ladda upp en bakgrundsbild" onChange={(event) => upload(event.target.files?.[0])} data-testid="post-background-file" />
       <Button type="button" variant="outline" size="sm" disabled={disabled || busy} onClick={() => file.current?.click()}><ImagePlus />Ladda upp</Button>
-      {post.backgroundSource ? <Button type="button" variant="ghost" size="sm" disabled={disabled || busy} onClick={() => choose(null)} data-testid="post-background-remove"><X />Ta bort</Button> : null}
+      {post.backgroundSource ? <Button type="button" variant="ghost" size="sm" disabled={disabled || busy} onClick={() => void remove()} data-testid="post-background-remove"><X />Ta bort</Button> : null}
     </div>
     {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     <MediaLibraryDialog open={choosing} onOpenChange={setChoosing} title="Välj bakgrundsbild" media={media} busy={busy} onChoose={(item) => choose(item.url)} testId="post-background-media" />

@@ -53,8 +53,10 @@ export function SharedBasicsPanel({ holder, holderReadable, description, testId 
   </Panel>;
 }
 
-export function SharedBasicsFields({ value, customers, projects, members, disabled = false, idPrefix = "task", hideTitle = false, titleLabel = "Rubrik", projectSlot, afterProject, planningExtras, extras, afterGrid,
+export function SharedBasicsFields({ value, customers, projects, members, disabled = false, idPrefix = "task", hideTitle = false, titleLabel = "Rubrik", projectSlot, afterProject, planningExtras, extras, afterGrid, afterCustomer,
   onTitle, onDescription, onCustomer, onResponsible, onSchedule, onDueDate, memberNote, assigneeNote, customer, hideProject = false, hideDescription = false, schedule, title: titleOptions, assignee: assigneeOptions, description: descriptionOptions }: {
+  /** Right after the customer and place (Var, 2026-12-02): a work order's machine in Underhåll. */
+  afterCustomer?: ReactNode;
   value: SharedBasicsValue;
   customers: CustomerItem[];
   projects: ProjectItem[];
@@ -110,6 +112,7 @@ export function SharedBasicsFields({ value, customers, projects, members, disabl
       {afterProject}
       <CustomerField id={idPrefix} customers={customers} customerId={value.customerId} facilityId={value.facilityId ?? null} locked={customer.locked} lockedNote={customer.lockedNote}
         placeNote={customer.placeNote} disabled={disabled} savePlace={customer.savePlace} quick={customer.quick} search={customer.search} placeOpenRequest={customer.placeOpenRequest} autoPlace={customer.autoPlace} onChange={onCustomer} />
+      {afterCustomer}
       {members.length || assigneeOptions ? <label className={label}>{assigneeOptions?.label ?? "Ansvarig"}<select id={id("assignee")} className="form-select" value={value.assignedToUserId ?? ""} disabled={disabled} aria-describedby={someoneLeftOut ? id("assignee-hint") : undefined}
         onChange={(event) => onResponsible(event.target.value)}>
         <option value="">{assigneeOptions?.empty ?? "Inte tilldelad"}</option>

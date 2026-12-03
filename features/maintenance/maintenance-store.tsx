@@ -157,8 +157,14 @@ export function StoreView() {
       draggedRow.current = null;
       if (!row || verdict.same) return;
       if (verdict.problem) { announce(verdict.problem, true); return; }
-      void maintenancePost({ action: "update_location", id: row.id, location: { name: row.label, kind: row.kind, isActive: row.isActive, parentId: target.id === "all" ? null : target.id } })
-        .then(async () => { announce(`${row.label} är flyttad.`); await reload(); }).catch((cause: Error) => announce(cause.message, true));
+      // Dra och släpp sparar direkt och ger Ångra (Spara-regeln, 2026-12-02): Ångra puts it back where it lay.
+      const moveTo = (parentId: string | null) => maintenancePost({ action: "update_location", id: row.id, location: { name: row.label, kind: row.kind, isActive: row.isActive, parentId } });
+      const back = row.parentId ?? null;
+      void moveTo(target.id === "all" ? null : target.id)
+        .then(async () => {
+          announce(`${row.label} är flyttad.`, false, [{ label: "Ångra", run: () => void moveTo(back).then(async () => { announce(`${row.label} ligger där den låg.`); await reload(); }).catch((cause: Error) => announce(cause.message, true)) }]);
+          await reload();
+        }).catch((cause: Error) => announce(cause.message, true));
     },
   } : undefined;
   const icon = (item: TreeItem): LucideIcon => item.id === "all" ? Boxes : item.kind === "VEHICLE" && !item.parentId ? Truck : item.parentId ? Layers : Warehouse;

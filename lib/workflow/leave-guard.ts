@@ -4,23 +4,31 @@
  * lets the person go; one that cannot save asks with the in-app card. Browser-only module state, no React.
  */
 type LeaveGuard = () => Promise<boolean>;
-const guards = new Set<LeaveGuard>();
+const guards = new Map<LeaveGuard, { saves: boolean }>();
 /** Until when the way out that follows an answered Avbryt goes without a second question (see leaveWithoutAsking). */
 let leavingUntil = 0;
 
-/** Registers a guard; the returned function removes it. */
-export function registerLeaveGuard(guard: LeaveGuard): () => void {
+/**
+ * Registers a guard; the returned function removes it. `saves`: an editor that saves itself on the way out (a flush).
+ * A guard that asks and gets "Kasta" calls leaveWithoutAsking(), so the page's other guards let the person go without a
+ * second question (Spara-regeln, 2026-12-02: one question per way out, however many cards on the page are changed).
+ */
+export function registerLeaveGuard(guard: LeaveGuard, options: { saves?: boolean } = {}): () => void {
   // Something new to guard: an earlier Avbryt's moment of leaving without a question is over (2026-10-13 natt: a form
   // changed right after another one was cancelled could be left without the question).
   leavingUntil = 0;
-  guards.add(guard);
+  guards.set(guard, { saves: Boolean(options.saves) });
   return () => { guards.delete(guard); };
 }
 
-/** True when every open editor and view lets the person leave (saved, or the person chose to leave without saving). */
+/**
+ * True when every open editor and view lets the person leave (saved, or the person chose to leave without saving). The editors
+ * that save themselves go first, so they save before any question; then the first changed form asks the one question.
+ */
 export async function confirmLeave(): Promise<boolean> {
   if (leavingWithoutAsking()) return true;
-  for (const guard of [...guards]) {
+  const ordered = [...guards].sort(([, a], [, b]) => Number(b.saves) - Number(a.saves)).map(([guard]) => guard);
+  for (const guard of ordered) {
     if (!(await guard().catch(() => false))) return false;
   }
   return true;

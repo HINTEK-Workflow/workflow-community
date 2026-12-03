@@ -198,13 +198,15 @@ export const workflowTaskInputSchema = z.object({
   // Driftrond i arbetsordern (2026-10-27, punkt 3): a work order that holds a round for its period (Start – Klart
   // senast). Left out = unchanged on a save; only a work order may have it.
   roundScheduleId: z.string().min(1).max(100).nullable().optional(),
+  // Var (2026-12-02): the machine in Underhåll a work order is done at (instead of a customer's place). Left out = unchanged
+  // on a save; read only on a work order (Cloud checks it is the company's and that Underhåll is on); any other task's is ignored.
+  machinePartId: z.string().min(1).max(100).nullable().optional(),
   data: workflowTaskDataSchema,
 }).superRefine((value, context) => {
   if (value.kind !== value.data.kind) context.addIssue({ code: "custom", path: ["data", "kind"], message: "Uppgiftstypen stämmer inte." });
   const linkIssue = workOrderLinkShapeError(value);
   if (linkIssue) context.addIssue({ code: "custom", path: ["workOrderId"], message: linkIssue });
-  if (value.roundScheduleId && value.kind !== "WORK_ORDER") context.addIssue({ code: "custom", path: ["roundScheduleId"], message: "Bara en arbetsorder kan hålla en driftrond." });
-});
+  if (value.roundScheduleId && value.kind !== "WORK_ORDER") context.addIssue({ code: "custom", path: ["roundScheduleId"], message: "Bara en arbetsorder kan hålla en driftrond." });});
 
 type TaskData = z.infer<typeof workflowTaskDataSchema>;
 type CompletionTask = {

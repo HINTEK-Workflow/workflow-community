@@ -17,7 +17,7 @@ import { recordChange } from "@/lib/traceability/record-changes-server";
 import { plantTemplate, plantTemplateNotes } from "./plant-templates";
 import { capRefusal, effectiveCap, MACHINE_CAP_DEFAULT } from "./caps";
 import { machinePosition, nextPosition } from "./location";
-import { partRemoval, type Removal } from "./removal";
+import { partRemoval, type PartFiles, type Removal } from "./removal";
 
 /**
  * Underhåll (2026-10-30) on the server: the machine tree and the maintenance items. The store is ./store-server.ts,
@@ -242,20 +242,33 @@ export async function partHistoryRefusal(db: Db, organizationId: string, id: str
   return partRemoval({ children: 0, ...(await partHistoryCounts(db, organizationId, id)) })?.text ?? null;
 }
 
-/** Ta bort's answer before the question (2026-12-01): only a part of the caller's company (404 otherwise). */
-export async function partRemovalCheck(caller: MaintenanceCaller, id: string): Promise<{ removal: Removal }> {
+/**
+ * Ta bort's answer before the question (2026-12-01): only a part of the caller's company (404 otherwise). Since 0.98.0 also how many
+ * pictures and documents of its own go with it, so the question says so before (nothing is removed without a question).
+ */
+export async function partRemovalCheck(caller: MaintenanceCaller, id: string): Promise<{ removal: Removal; files: PartFiles }> {
   requireMaintenance(caller, "read");
   await readPart(prisma, caller.organizationId, id);
-  return { removal: await partRemovalOf(prisma, caller.organizationId, id) };
+  const [removal, images, documents] = await Promise.all([
+    partRemovalOf(prisma, caller.organizationId, id),
+    prisma.machinePartImage.count({ where: { organizationId: caller.organizationId, partId: id } }),
+    prisma.machineDocument.count({ where: { organizationId: caller.organizationId, machinePartId: id } }),
+  ]);
+  return { removal, files: { images, documents } };
 }
 
-/** The removal itself, after the rule: the row (its pictures' rows follow it), the company's history line, and the files to remove afterwards. */
+/**
+ * The removal itself, after the rule: the row (its pictures' and its own documents' rows follow it), the company's history line, and
+ * the files to remove afterwards.
+ */
 export async function removePartRow(tx: Db, caller: MaintenanceCaller, part: { id: string; name: string }): Promise<{ removedFiles: string[] }> {
   const files = await tx.machinePartImage.findMany({ where: { organizationId: caller.organizationId, partId: part.id }, select: { storagePath: true } });
+  // Dokument på maskinen (0.98.0): an infected document has no bytes left.
+  const documents = await tx.machineDocument.findMany({ where: { organizationId: caller.organizationId, machinePartId: part.id, storagePath: { not: null } }, select: { storagePath: true } });
   await tx.machinePart.deleteMany({ where: { id: part.id, organizationId: caller.organizationId } });
   await audit(tx, caller, "maintenance_part_removed", `Underhåll: tog bort ${part.name}.`);
   await recordChange(tx, { organizationId: caller.organizationId, entityType: "MACHINE", entityId: part.id, actorId: caller.userId, action: "DELETED" });
-  return { removedFiles: files.map((file) => file.storagePath) };
+  return { removedFiles: [...files.map((file) => file.storagePath), ...documents.flatMap((document) => document.storagePath ? [document.storagePath] : [])] };
 }
 
 // ---------- the part page ----------

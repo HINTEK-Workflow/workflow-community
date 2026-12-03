@@ -658,7 +658,8 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
   const [confirm, confirmElement] = useConfirm();
   const dirty = comparable(state) !== comparable(stateOf(program));
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
-  useUnsavedGuard(dirty, confirm);
+  // The browser's Bakåt asks too (Spara-regeln, 2026-12-02); the extra history entry is there only while the text is changed.
+  useUnsavedGuard(dirty, confirm, undefined, { browserBack: true });
 
   // Programmets uppgifter (2026-11-25): set from the ribbon in a dialog of their own, never in the text.
   const [factsOpen, setFactsOpen] = useState(false);

@@ -54,6 +54,7 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   SecurityEvent: excluded(log), RateLimitBucket: excluded("Technical rate-limit counter of the platform."),
   IdempotencyKey: excluded("Technical 24-hour guard against a create request sent twice: a key, a hash and the new record's id."),
   OrganizationInvitation: excluded("Invitations carry a one-time token; open invitations are not business data."),
+  CompanyInvitation: excluded("The product administration's invitation of a customer company (Cloud only); not the company's own business data."),
   OAuthClient: excluded(secrets), OAuthAuthorizationCode: excluded(secrets), OAuthGrant: excluded(secrets), OAuthToken: excluded(secrets),
   IntegrationKey: excluded(secrets), OrganizationDataKey: excluded(secrets),
   // Supportåtkomst (K2.3, 2026-11-28): who let support read, when, and what was read; access control, not business data.
@@ -212,6 +213,8 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   MachinePart: archive("maskiner", "The machine tree."),
   MaintenancePlace: archive("underhallsplatser", "The maintenance place tree."),
   MachinePartImage: archive("maskinbilder", "Pictures of machines, with the files.", { files: true }),
+  // Dokument på maskinen (0.98.0): files filed directly on a machine (an infected one has none).
+  MachineDocument: archive("maskindokument", "Documents filed on machines: name, machine, virus-scan status and who uploaded them, with the files.", { files: true }),
   MachinePartArticle: archive("maskindelar", "Articles tied to machines."),
   StoreLocation: archive("lager-platser", "Store locations."), StoreItem: archive("lager-artiklar", "Store articles."),
   StoreBalance: archive("lager-saldon", "Store balances."), StoreTransaction: archive("lager-rorelser", "Store movements."),

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Coins, LoaderCircle, Save } from "lucide-react";
 import { Panel } from "@/features/kfid/ui";
+import { useConfirm } from "@/features/kfid/confirm";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { quotaKrText, weeklyQuotaOre } from "@/lib/ai/weekly-quota";
@@ -52,12 +54,20 @@ export function AiCreditSettingsPanel() {
     fetch("/api/superadmin/ai-credit-settings", { cache: "no-store" }).then((response) => (response.ok ? response.json() : null)).then((result: Data | null) => { if (active && result) load(result); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
-  if (!data) return null;
   const usdSek = Number(rate.replace(",", ".").replace(/\s/g, ""));
-  const rateValid = Number.isFinite(usdSek) && usdSek >= data.limits.usdSekMin && usdSek <= data.limits.usdSekMax;
+  const validRate = (limits: Data["limits"]) => Number.isFinite(usdSek) && usdSek >= limits.usdSekMin && usdSek <= limits.usdSekMax;
+  const changedFrom = (read: Data) => {
+    const was = read.settings;
+    return markup !== was.markupPercent || chat !== was.chatMinimumCredits || document !== was.documentMinimumCredits || provider !== was.provider
+      || budget !== was.monthlyBudgetKr || share !== was.aiSharePercent || quotaMin !== was.weeklyQuotaMinKr || quotaMax !== was.weeklyQuotaMaxKr || (validRate(read.limits) && Math.round(usdSek * 100) !== Math.round(was.usdSek * 100));
+  };
+  // Spara-regeln (2026-12-02): changed and not saved asks "Kasta ändringarna?" before a link, a tab or Hem.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(Boolean(data && changedFrom(data)) && !busy, confirm);
+  if (!data) return null;
+  const rateValid = validRate(data.limits);
   const saved = data.settings;
-  const changed = markup !== saved.markupPercent || chat !== saved.chatMinimumCredits || document !== saved.documentMinimumCredits || provider !== saved.provider
-    || budget !== saved.monthlyBudgetKr || share !== saved.aiSharePercent || quotaMin !== saved.weeklyQuotaMinKr || quotaMax !== saved.weeklyQuotaMaxKr || (rateValid && Math.round(usdSek * 100) !== Math.round(saved.usdSek * 100));
+  const changed = changedFrom(data);
   async function save() {
     setBusy(true); setNotice("");
     try {
@@ -73,6 +83,7 @@ export function AiCreditSettingsPanel() {
   const providerName = data.providers.find((item) => item.id === provider)?.name ?? provider;
   // Its own card (C6, UX-punkt 6): under Priser → Avancerat, not an inner heading in the provider card.
   return <Panel icon={Coins} title="Kostnad per AI-svar" description="Vanliga frågor och förslag ingår i abonnemanget. Här ställer du in budget, veckokvot per företag och vad krediterna kostar."><section data-testid="ai-credit-settings">
+    {confirmElement}
     <p className="text-xs leading-5 text-muted-foreground" data-testid="ai-included-text">
       Chatten, förslagen, Skriv och Granska med AI, import och dagsammanställningen drar inga krediter, upp till företagets veckokvot. Varje körning sparas ändå med leverantörens verkliga kostnad i AI-loggen.
     </p>

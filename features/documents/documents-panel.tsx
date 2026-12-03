@@ -15,7 +15,7 @@ import { announce } from "@/lib/workflow/toast";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import {
-  DOCUMENT_PREVIEW, DOCUMENT_SCAN_PILL, DOCUMENT_SCAN_TONE, documentKindLabel, documentSizeLabel, type DocumentView,
+  DOCUMENT_PREVIEW, DOCUMENT_SCAN_PILL, DOCUMENT_SCAN_TONE, documentAddresses, documentAddressOf, documentKindLabel, documentSizeLabel, isMachineOwner, type DocumentOwner, type DocumentView,
 } from "@/lib/documents/model";
 
 /**
@@ -24,8 +24,14 @@ import {
  * level 1 on a phone (`"native"`, the app's rows). Ladda upp top right of the card, and per row Ladda ner, Byt namn and Ta bort
  * (to the papperskorg, with Ångra). A file is downloaded only once the virus scan says it is clean; until then its row says so.
  * The server decides every call (lib/documents/server.ts); without the right to edit the buttons are simply not drawn.
+ * Dokument på maskinen (0.98.0): with `machinePartId` the same list shows a machine's own documents (lib/documents/machine-server.ts);
+ * there Ta bort removes the file for good after the question, since a machine's files have no papperskorg.
  */
-export type DocumentListing = { items: DocumentView[]; total: number; page: number; pages: number; counts: { all: number; pending: number; trash: number }; canEdit: boolean; canPurge?: boolean; scan: "clamav" | "off" };
+export type DocumentListing = {
+  items: DocumentView[]; total: number; page: number; pages: number; counts: { all: number; pending: number; trash: number }; canEdit: boolean; canPurge?: boolean; scan: "clamav" | "off";
+  /** Mer › Dokument (0.98.0): Byt namn and Ta bort on a machine's row, and which kinds the person may see (absent in the demo). */
+  canEditMachines?: boolean; sources?: { customers: boolean; machines: boolean };
+};
 
 export const DOCUMENT_ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,.txt,.docx,.xlsx";
 const DAY = { dateStyle: "medium" } as const;
@@ -58,15 +64,15 @@ export function downloadDocument(item: DocumentView) {
   link.remove();
 }
 
-/** Uploads the chosen files one at a time and says how it went. */
-export async function uploadDocuments(files: readonly File[], target: { customerId: string; placeId?: string | null }) {
+/** Uploads the chosen files one at a time to a customer, a place or a machine, and says how it went. */
+export async function uploadDocuments(files: readonly File[], target: DocumentOwner) {
+  const addresses = documentAddresses(target);
   let waiting = 0, done = 0;
   for (const file of files) {
     const form = new FormData();
-    form.set("customerId", target.customerId);
-    if (target.placeId) form.set("placeId", target.placeId);
+    for (const [key, value] of addresses.fields) form.set(key, value);
     form.set("file", file);
-    const saved = await api<DocumentView>("/api/documents", { method: "POST", body: form });
+    const saved = await api<DocumentView>(addresses.upload, { method: "POST", body: form });
     done += 1;
     if (saved.scanStatus === "pending") waiting += 1;
     if (saved.scanStatus === "infected") announce(`${file.name} innehöll skadlig kod och togs bort.`, true);
@@ -74,12 +80,12 @@ export async function uploadDocuments(files: readonly File[], target: { customer
   if (done) announce(waiting ? `${done === 1 ? "Filen är uppladdad" : `${done} filer är uppladdade`} och virussöks. Den kan laddas ner när sökningen är klar.` : done === 1 ? "Filen är uppladdad." : `${done} filer är uppladdade.`);
 }
 
-/** The list of one customer (all its documents, with the place on each row) or one place. */
-function useDocumentList(customerId: string, placeId: string | null) {
+/** The list of one customer (all its documents, with the place on each row), one place, or one machine. */
+function useDocumentList(customerId: string, placeId: string | null, machinePartId: string | null) {
   const [listing, setListing] = useState<DocumentListing | null>(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
-  const address = useCallback((upTo: number) => `/api/documents?${new URLSearchParams({ customerId, ...(placeId ? { placeId } : {}), limit: String(Math.min(100, upTo * 25)) })}`, [customerId, placeId]);
+  const address = useCallback((upTo: number) => documentAddresses(machinePartId ? { machinePartId } : { customerId, placeId }).list(Math.min(100, upTo * 25)), [customerId, placeId, machinePartId]);
   const load = useCallback(async (upTo = page) => {
     try { setListing(await api<DocumentListing>(address(upTo), { cache: "no-store" })); setError(""); }
     catch (cause) { setError((cause as Error).message); }
@@ -97,17 +103,24 @@ function useDocumentList(customerId: string, placeId: string | null) {
   return { listing, error, load: () => { polls.current = 0; return load(); }, more };
 }
 
-export function DocumentsSection({ customerId, placeId = null, variant, readOnly = false, title = "Dokument", description }: {
-  customerId: string;
+export function DocumentsSection({ customerId = "", placeId = null, machinePartId = null, variant, readOnly = false, title = "Dokument", description, empty }: {
+  /** The customer whose documents are shown (not with `machinePartId`). */
+  customerId?: string;
   /** One place's documents; without it the customer's, with the place on each row. */
   placeId?: string | null;
+  /** Dokument på maskinen (0.98.0): a machine's own documents instead of a customer's. */
+  machinePartId?: string | null;
   variant: "panel" | "inline" | "native";
   /** The customer is in the papperskorg: the documents are read, nothing is added or changed. */
   readOnly?: boolean;
   title?: string;
   description?: string;
+  /** The words of an empty list ("Inga dokument här ännu." by default). */
+  empty?: string;
 }) {
-  const { listing, error, load, more } = useDocumentList(customerId, placeId);
+  const owner: DocumentOwner = machinePartId ? { machinePartId } : { customerId, placeId };
+  const machine = isMachineOwner(owner);
+  const { listing, error, load, more } = useDocumentList(customerId, placeId, machinePartId);
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<DocumentView | null>(null);
   const [confirm, confirmElement] = useConfirm();
@@ -120,16 +133,21 @@ export function DocumentsSection({ customerId, placeId = null, variant, readOnly
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
-    try { await uploadDocuments([...files], { customerId, placeId }); }
+    try { await uploadDocuments([...files], owner); }
     catch (cause) { announce((cause as Error).message, true); }
     finally { setBusy(false); await load(); }
   };
   const remove = async (item: DocumentView) => {
-    if (!(await confirm({ title: "Flytta dokumentet till papperskorgen?", message: `${item.name} kan återställas från papperskorgen under Mer › Dokument.`, confirmLabel: "Flytta till papperskorgen", tone: "danger" }))) return;
+    // A machine's file has no papperskorg: the question says it goes for good.
+    const question = machine
+      ? { title: "Ta bort dokumentet?", message: `${item.name} tas bort från maskinen för gott. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" as const }
+      : { title: "Flytta dokumentet till papperskorgen?", message: `${item.name} kan återställas från papperskorgen under Mer › Dokument.`, confirmLabel: "Flytta till papperskorgen", tone: "danger" as const };
+    if (!(await confirm(question))) return;
     setBusy(true);
     try {
-      await api(`/api/documents/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-      announce("Dokumentet ligger i papperskorgen.", false, [{ label: "Ångra", run: () => void restore(item) }]);
+      await api(documentAddressOf(item), { method: "DELETE" });
+      if (machine) announce("Dokumentet togs bort.");
+      else announce("Dokumentet ligger i papperskorgen.", false, [{ label: "Ångra", run: () => void restore(item) }]);
     } catch (cause) { announce((cause as Error).message, true); }
     finally { setBusy(false); await load(); }
   };
@@ -150,10 +168,12 @@ export function DocumentsSection({ customerId, placeId = null, variant, readOnly
     {canEdit ? <RemoveButton label={`Ta bort ${item.name}`} disabled={busy} onClick={() => void remove(item)} data-testid="document-remove" /> : null}
   </>;
 
+  // On a phone a list with its own title (a machine's tab shows two lists) has it over its first group; the customer's page has none.
+  const nativeTitle = title === "Dokument" ? undefined : title;
   if (variant === "native") return <div data-testid="documents-section">
     {confirmElement}{picker}{rename}
-    {canEdit ? <ListGroup><ListRow type="new" icon={Upload} title={busy ? "Laddar upp…" : "Ladda upp"} chevron={false} onClick={() => { if (!busy) chooser.current?.click(); }} testId="document-upload" /></ListGroup> : null}
-    <ListGroup testId="documents-list" footer={listing?.scan === "off" ? "Virussökning är inte påslagen. Filerna märks Inte virussökt." : "En fil kan laddas ner när virussökningen är klar."}>
+    {canEdit ? <ListGroup title={nativeTitle}><ListRow type="new" icon={Upload} title={busy ? "Laddar upp…" : "Ladda upp"} chevron={false} onClick={() => { if (!busy) chooser.current?.click(); }} testId="document-upload" /></ListGroup> : null}
+    <ListGroup testId="documents-list" title={canEdit ? undefined : nativeTitle} footer={listing?.scan === "off" ? "Virussökning är inte påslagen. Filerna märks Inte virussökt." : "En fil kan laddas ner när virussökningen är klar."}>
       {error && !listing ? <ListEmpty><span className="text-destructive" role="alert">{error}</span></ListEmpty>
         : !listing ? <ListEmpty>Hämtar dokumenten…</ListEmpty>
         : items.length ? items.map((item) => <ListRow key={item.id} type="customer" icon={FileText} title={item.name} twoLines subtitle={documentMeta(item, { place: !placeId })} testId={`document-row-${item.id}`}
@@ -162,7 +182,7 @@ export function DocumentsSection({ customerId, placeId = null, variant, readOnly
             <IconButton label={`Byt namn på ${item.name}`} title="Byt namn" onClick={() => setRenaming(item)} data-testid="document-rename"><Pencil aria-hidden="true" /></IconButton>
             <RemoveButton label={`Ta bort ${item.name}`} onClick={() => void remove(item)} data-testid="document-remove" />
           </> : undefined} />)
-        : <ListEmpty>Inga dokument ännu.</ListEmpty>}
+        : <ListEmpty>{empty ?? "Inga dokument ännu."}</ListEmpty>}
       {listing && items.length < listing.total ? <ListRow title={<span className="text-primary">Visa fler</span>} chevron={false} onClick={more} testId="documents-more" /> : null}
     </ListGroup>
   </div>;
@@ -180,8 +200,10 @@ export function DocumentsSection({ customerId, placeId = null, variant, readOnly
         </span>
         <span className="flex shrink-0 items-center gap-1"><DocumentScanPill item={item} />{actions(item)}</span>
       </li>)}</ul>
-    : variant === "inline" ? <p className="mt-1 text-sm text-muted-foreground">Inga dokument här ännu.</p>
-    : <Empty compact title="Inga dokument" description={canEdit ? "Ladda upp ritningar, intyg, avtal och andra filer som hör till kunden." : "Kunden har inga dokument ännu."} />;
+    : variant === "inline" ? <p className="mt-1 text-sm text-muted-foreground">{empty ?? "Inga dokument här ännu."}</p>
+    : <Empty compact title="Inga dokument" description={machine
+      ? canEdit ? "Ladda upp manualer, ritningar, intyg och andra filer som hör till maskinen." : "Maskinen har inga dokument ännu."
+      : canEdit ? "Ladda upp ritningar, intyg, avtal och andra filer som hör till kunden." : "Kunden har inga dokument ännu."} />;
   const footer = <>
     {variant === "panel" && items.length > DOCUMENT_PREVIEW ? <div className="mt-3 flex justify-center"><Button type="button" size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)} data-testid="documents-all">{all ? "Visa färre" : `Visa alla (${listing?.total ?? items.length})`}</Button></div> : null}
     {listing && (variant !== "panel" || all) ? <ShowMore shown={items.length} total={listing.total} onMore={more} testId="documents-more" /> : null}
@@ -209,7 +231,7 @@ export function RenameDialog({ item, onClose, onSaved }: { item: DocumentView; o
     if (!name.trim()) { setError("Skriv ett namn på dokumentet."); return; }
     setBusy(true);
     try {
-      const answer = await api<{ document: DocumentView }>(`/api/documents/${encodeURIComponent(item.id)}`, { method: "PATCH", body: JSON.stringify({ action: "rename", name }) });
+      const answer = await api<{ document: DocumentView }>(documentAddressOf(item), { method: "PATCH", body: JSON.stringify({ action: "rename", name }) });
       announce("Namnet är ändrat.");
       onSaved(answer.document);
     } catch (cause) { setError((cause as Error).message); }

@@ -3,10 +3,9 @@
 import { useCallback, useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DownloadButton } from "@/components/ui/download-button";
 import { api } from "@/features/kfid/api";
-import { Panel } from "@/features/kfid/ui";
+import { Panel, SwitchRow } from "@/features/kfid/ui";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { formatSwedish } from "@/lib/swedish-time";
 import { saveResponse } from "@/lib/download";
@@ -49,12 +48,10 @@ export function AccessReview({ notify }: { notify: (message: string, error?: boo
           <span className="block text-xs text-muted-foreground">{data.review.due ? "Dags att granska. Gå igenom listan och tryck Granskad." : "Gå igenom listan och tryck Granskad när allt stämmer. Det sparas i historiken."}</span></span>
         <Button type="button" disabled={busy} data-testid="access-review-sign" onClick={() => void post({ action: "sign_off" }, "Granskningen är sparad.")}>Granskad</Button>
       </div>
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-        <Checkbox className="mt-0.5" checked={data.review.reminderOn} disabled={busy} aria-label="Påminn varje kvartal" data-testid="access-review-reminder"
-          onCheckedChange={(value) => void post({ action: "reminder", on: value === true }, value === true ? "Du påminns på Översikt varje kvartal." : "Påminnelsen är av.")} />
-        <span><span className="block font-medium">Påminn varje kvartal</span>
-          <span className="block text-xs text-muted-foreground">Av från början. På: Översikt påminner administratörerna tre månader efter senaste granskningen{data.review.reminderOn ? `, nästa gång ${formatSwedish(data.review.dueAt, { dateStyle: "medium" })}` : ""}.</span></span>
-      </label>
+      {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
+      <SwitchRow id="access-review-reminder" testId="access-review-reminder" title="Påminn varje kvartal" checked={data.review.reminderOn} disabled={busy} className="rounded-lg border px-3"
+        text={`Av från början. På: Översikt påminner administratörerna tre månader efter senaste granskningen${data.review.reminderOn ? `, nästa gång ${formatSwedish(data.review.dueAt, { dateStyle: "medium" })}` : ""}.`}
+        onCheckedChange={(on) => void post({ action: "reminder", on }, on ? "Du påminns på Översikt varje kvartal." : "Påminnelsen är av.")} />
       {groups.map((group) => <div key={group} className="space-y-1">
         <p className="field-label text-xs font-medium">{group}</p>
         <ul className="divide-y rounded-lg border text-sm" data-testid="access-review-group">

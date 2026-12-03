@@ -12,6 +12,7 @@ import { WORK_LIST_SCOPES, WORK_LIST_SORTS, workListCountsAllowed } from "@/lib/
 import { maintenanceListFilterSchema } from "@/lib/workflow/maintenance";
 import { workOrderItemFilterSql, workOrderPrioritySql } from "@/lib/maintenance/work-order-sql";
 import { listPlaceLabel, tempPlaceOf } from "@/lib/workflow/temp-place";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { dormantDay, notDormantSql } from "@/lib/maintenance/plan-server";
 
@@ -42,7 +43,7 @@ type Row = {
   id: string; kind: string; title: string; status: string; updatedAt: Date; projectId: string | null; projectName: string | null;
   progress: number | null; customerName: string | null; facilityId: string | null; responsibleName: string | null;
   dueDate: string | null; isMine: boolean; priority: string | null; waitingOn: string | null; tempPlace: unknown;
-  workOrderId: string | null; workOrderTitle: string | null; roundScheduleId: string | null;
+  workOrderId: string | null; workOrderTitle: string | null; roundScheduleId: string | null; machinePartId: string | null;
 };
 
 /**
@@ -76,7 +77,8 @@ export async function GET(request: Request) {
         case when t.kind = 'WORK_ORDER' then ${workOrderPrioritySql} end as priority,
         case when t.kind = 'WORK_ORDER' then t.data->'details'->>'waitingOn' end as "waitingOn",
         t.data->'tempPlace' as "tempPlace",
-        t."workOrderId", ${can("work-order") ? Prisma.sql`wo.title` : Prisma.sql`null::text`} as "workOrderTitle", t."roundScheduleId"
+        t."workOrderId", ${can("work-order") ? Prisma.sql`wo.title` : Prisma.sql`null::text`} as "workOrderTitle", t."roundScheduleId",
+        case when t.kind = 'WORK_ORDER' then t."machinePartId" end as "machinePartId"
       from "WorkflowTask" t left join "Project" p on p.id = t."projectId" left join "Customer" cu on cu.id = t."customerId"
         left join "WorkflowTask" wo on wo.id = t."workOrderId" and wo."organizationId" = t."organizationId"
       where t."organizationId" = ${ctx.organizationId} and ${readableTaskSql(can)}
@@ -124,7 +126,7 @@ export async function GET(request: Request) {
       prisma.$queryRaw<Record<string, number>[]>`select ${Prisma.join(countFilters.map((filter) => Prisma.sql`count(*) filter (where ${predicates[filter]})::int as ${Prisma.raw(`"${filter}"`)}`))} from (${union}) x where ${search}`,
       prisma.$queryRaw<Row[]>`
         select x.id, x.kind, x.title, x.status, x."updatedAt", x."projectId", x."projectName", x.progress,
-          x."customerName", x."facilityId", x."responsibleName", x."dueDate", x."isMine", x.priority, x."waitingOn", x."tempPlace", x."workOrderId", x."workOrderTitle", x."roundScheduleId"
+          x."customerName", x."facilityId", x."responsibleName", x."dueDate", x."isMine", x.priority, x."waitingOn", x."tempPlace", x."workOrderId", x."workOrderTitle", x."roundScheduleId", x."machinePartId"
         from (${union}) x where ${search} and ${predicates[input.filter]}
         order by ${order[input.sort]} limit ${input.limit} offset ${(input.page - 1) * input.limit}`,
     ]);
@@ -132,8 +134,10 @@ export async function GET(request: Request) {
     // The next planned time is read only for the returned page, through the organization's index (quality check
     // 2026-10-05, F2: a subquery per row in the union scanned every organization's planned activities).
     const taskIds = rows.map((row) => row.id);
-    const [places, planned] = await Promise.all([
+    const [places, machines, planned] = await Promise.all([
       loadPlaceSummaries(ctx.organizationId, rows.map((row) => row.facilityId)),
+      // Var (2026-12-02): a work order at a machine shows the machine and where it stands.
+      loadMachinePlaces(ctx.organizationId, rows.map((row) => row.facilityId ? null : row.machinePartId)),
       taskIds.length ? prisma.plannedActivity.groupBy({
         by: ["workflowTaskId"],
         where: { organizationId: ctx.organizationId, workflowTaskId: { in: taskIds }, deletedAt: null, endsAt: { gte: new Date() } },
@@ -145,7 +149,7 @@ export async function GET(request: Request) {
     const shared = (row: Row) => ({
       id: row.id, title: row.title, status: row.status, updatedAt: row.updatedAt, projectId: row.projectId, projectName: row.projectName ?? "",
       customerName: row.customerName ?? "", // Tillfällig plats (2026-10-08): where the place shows, marked, beside a register place when both exist.
-      placeName: listPlaceLabel(row.facilityId ? places.get(row.facilityId)?.name : "", tempPlaceOf({ tempPlace: row.tempPlace })), responsibleName: row.responsibleName ?? "",
+      placeName: listPlaceLabel(row.facilityId ? places.get(row.facilityId)?.name : row.machinePartId ? machines.get(row.machinePartId)?.label : "", tempPlaceOf({ tempPlace: row.tempPlace })), responsibleName: row.responsibleName ?? "",
       dueDate: row.dueDate ?? "", plannedAt: plannedAt.get(row.id) ?? null, isMine: row.isMine,
       // Hör till arbetsorder (Fas 2): shown compactly in the row; the title only for those who may read work orders.
       ...(row.workOrderId ? { workOrderId: row.workOrderId, workOrderTitle: row.workOrderTitle ?? "" } : {}),

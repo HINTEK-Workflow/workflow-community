@@ -12,7 +12,9 @@ import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { CheckField, DangerZone, DialogActions, Empty, Field, Modal, Panel } from "@/features/kfid/ui";
+import { CheckField, DangerZone, DialogActions, Empty, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { useConfirm } from "@/features/kfid/confirm";
 import { api } from "@/features/kfid/api";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -261,19 +263,27 @@ function Reports({ data, busy, post }: { data: View; busy: boolean; post: Post }
   const list = causes.split("\n").map((item) => item.trim()).filter(Boolean);
   const minutesValue = Number(minutes);
   const minutesProblem = !Number.isInteger(minutesValue) || minutesValue < INACTIVITY_MIN || minutesValue > INACTIVITY_MAX ? `Mellan ${INACTIVITY_MIN} och ${INACTIVITY_MAX} minuter.` : "";
+  // Spara-regeln (2026-12-02): the causes and the time are a card of their own with Spara and the question before a way out;
+  // the radio choice and the switch are saved at once and stand outside that card.
+  const dirty = list.join("\n") !== data.settings.causes.join("\n") || minutes.trim() !== String(data.settings.inactivityMinutes);
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(dirty && !busy, confirm);
   return <Panel className="min-w-0" icon={Wrench} title="Felanmälan"><div className="space-y-3" data-testid="operator-settings">
-    <Field id="op-causes" label="Orsaker" multiline value={causes} onChange={setCauses} help="En orsak per rad. Visas i den här ordningen." />
+    {confirmElement}
     <div role="radiogroup" aria-label="Felanmälan blir" className="grid gap-2">
       <span className="text-xs font-medium">Felanmälan blir</span>
-      {INTAKES.map((intake) => <CheckField key={intake} id={`op-intake-${intake}`} label={INTAKE_LABELS[intake as Intake]} checked={data.settings.intake === intake}
+      {INTAKES.map((intake) => <ChoiceCard key={intake} name="op-intake" value={intake} title={INTAKE_LABELS[intake as Intake]} checked={data.settings.intake === intake}
         description={intake === "approval" ? "Akut och Hög utanför arbetstid går alltid direkt till jouren." : undefined}
         onChange={() => { if (data.settings.intake !== intake) void post({ action: "settings", intake }, "Sparat."); }} disabled={busy} />)}
     </div>
-    <Field id="op-inactivity" label="Logga ut efter minuter utan aktivitet" type="number" value={minutes} onChange={setMinutes} help={minutesProblem || `Mellan ${INACTIVITY_MIN} och ${INACTIVITY_MAX}.`} />
-    {data.product.aiTroubleshooting ? <CheckField id="op-ai" label="AI-felsökning före felanmälan" description="Förslagen bygger på företagets historik och maskinens larm. Operatören kan hoppa över dem, och beslut om säkerhet tas alltid av en person."
-      checked={data.settings.aiTroubleshooting} disabled={busy} onChange={(on) => void post({ action: "settings", aiTroubleshooting: on }, on ? "AI-felsökning är på." : "AI-felsökning är av.")} /> : null}
-    <Button type="button" size="sm" variant="outline" disabled={busy || Boolean(minutesProblem) || !list.length}
-      onClick={() => void post({ action: "settings", causes: list, inactivityMinutes: minutesValue }, "Felanmälan är sparad.")} data-testid="operator-settings-save">Spara orsaker och tid</Button>
+    {data.product.aiTroubleshooting ? <SwitchRow id="op-ai" title="AI-felsökning före felanmälan" text="Förslagen bygger på företagets historik och maskinens larm. Operatören kan hoppa över dem, och beslut om säkerhet tas alltid av en person."
+      checked={data.settings.aiTroubleshooting} disabled={busy} onCheckedChange={(on) => void post({ action: "settings", aiTroubleshooting: on }, on ? "AI-felsökning är på." : "AI-felsökning är av.")} /> : null}
+    <div className="space-y-3 rounded-lg border p-3" data-testid="operator-settings-card">
+      <Field id="op-causes" label="Orsaker" multiline value={causes} onChange={setCauses} help="En orsak per rad. Visas i den här ordningen." />
+      <Field id="op-inactivity" label="Logga ut efter minuter utan aktivitet" type="number" value={minutes} onChange={setMinutes} help={minutesProblem || `Mellan ${INACTIVITY_MIN} och ${INACTIVITY_MAX}.`} />
+      <Button type="button" size="sm" variant="outline" disabled={busy} disabledReason={!dirty ? "Inget är ändrat." : minutesProblem || (!list.length ? "Skriv minst en orsak." : null)}
+        onClick={() => void post({ action: "settings", causes: list, inactivityMinutes: minutesValue }, "Felanmälan är sparad.")} data-testid="operator-settings-save">Spara orsaker och tid</Button>
+    </div>
   </div></Panel>;
 }
 
@@ -321,6 +331,8 @@ function MicrosoftGroup({ data, busy, post, open }: { data: View; busy: boolean;
   const ms = data.settings.microsoft;
   const [groupId, setGroupId] = useState(ms.groupId ?? "");
   const [groupName, setGroupName] = useState(ms.groupName);
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard((groupId.trim() !== (ms.groupId ?? "") || groupName.trim() !== (ms.groupName ?? "").trim()) && !busy, confirm);
   const step = (done: boolean, text: string) => <li className="flex items-start gap-2"><Badge variant="outline" className={indicatorBadge(done ? "success" : "neutral")}>{done ? "Klart" : "Kvar"}</Badge><span className="min-w-0 break-words">{text}</span></li>;
   return <Panel className="min-w-0" icon={LogIn} title="Inloggning med Microsoft" description="Valfritt, för företag med Microsoft 365. Det gäller bara operatörerna, inte inloggningen till Workflow i övrigt." collapsible defaultCollapsed={!open}><div className="space-y-3" data-testid="operator-microsoft">
     <p className="text-xs text-muted-foreground">Medlemmar i en grupp i företagets Microsoft-katalog loggar in direkt och får ett operatörskonto som inte ser några maskiner förrän du väljer. Den som tas bort ur gruppen kommer inte in.</p>
@@ -332,19 +344,23 @@ function MicrosoftGroup({ data, busy, post, open }: { data: View; busy: boolean;
     <div className="flex flex-wrap gap-2">
       {/* A full navigation (a plain link): the route sends the browser on to Microsoft. Not a form (2026-11-26): the CSP's
           form-action 'self' also covers where a form's answer redirects, so an enforced policy would stop the step to Microsoft. */}
-      <Button asChild variant="outline" size="sm"><a href={`${MICROSOFT_START}?connect=1`} data-testid="operator-ms-connect">{ms.tenantId ? "Koppla igen" : "Koppla katalogen"}</a></Button>
-      {ms.tenantId ? <Button asChild variant="outline" size="sm"><a href={`${MICROSOFT_START}?consent=1`} data-testid="operator-ms-consent">Ge medgivande</a></Button> : null}
+      <Button asChild variant="outline" size="sm"><a href={`${MICROSOFT_START}?connect=1`} data-full-navigation="" data-testid="operator-ms-connect">{ms.tenantId ? "Koppla igen" : "Koppla katalogen"}</a></Button>
+      {ms.tenantId ? <Button asChild variant="outline" size="sm"><a href={`${MICROSOFT_START}?consent=1`} data-full-navigation="" data-testid="operator-ms-consent">Ge medgivande</a></Button> : null}
     </div>
-    {ms.tenantId ? <div className="grid gap-3 sm:grid-cols-2">
-      <Field id="op-ms-group" label="Gruppens objekt-id" value={groupId} onChange={setGroupId} placeholder="00000000-0000-0000-0000-000000000000" help="Finns under Grupper i Microsoft Entra." />
-      <Field id="op-ms-group-name" label="Gruppens namn" value={groupName} onChange={setGroupName} help="Fylls i när du kontrollerar." />
+    {/* Spara-regeln (2026-12-02): the group is a card of its own with Spara grupp; the switch below is saved at once. */}
+    {ms.tenantId ? <div className="space-y-3 rounded-lg border p-3" data-testid="operator-ms-group">
+      {confirmElement}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field id="op-ms-group" label="Gruppens objekt-id" value={groupId} onChange={setGroupId} placeholder="00000000-0000-0000-0000-000000000000" help="Finns under Grupper i Microsoft Entra." />
+        <Field id="op-ms-group-name" label="Gruppens namn" value={groupName} onChange={setGroupName} help="Fylls i när du kontrollerar." />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={busy || !groupId.trim()} onClick={() => void post({ action: "microsoft", groupId: groupId.trim(), groupName: groupName.trim() }, "Gruppen är sparad.")}>Spara grupp</Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy || !ms.groupId} onClick={() => void post({ action: "check_microsoft" }, "Kontrollerat.")}>Kontrollera</Button>
+      </div>
     </div> : null}
-    {ms.tenantId ? <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" disabled={busy || !groupId.trim()} onClick={() => void post({ action: "microsoft", groupId: groupId.trim(), groupName: groupName.trim() }, "Gruppen är sparad.")}>Spara grupp</Button>
-      <Button type="button" size="sm" variant="outline" disabled={busy || !ms.groupId} onClick={() => void post({ action: "check_microsoft" }, "Kontrollerat.")}>Kontrollera</Button>
-    </div> : null}
-    <CheckField id="op-ms-on" label="Operatörer får logga in med Microsoft" checked={ms.enabled} disabled={busy || !ms.tenantId || !ms.consentAt || !ms.groupId}
-      description={!ms.tenantId || !ms.consentAt || !ms.groupId ? "Koppla katalogen, ge medgivande och välj grupp först." : undefined}
-      onChange={(on) => void post({ action: "microsoft", enabled: on }, on ? "Inloggning med Microsoft är på." : "Inloggning med Microsoft är av.")} />
+    <SwitchRow id="op-ms-on" title="Operatörer får logga in med Microsoft" checked={ms.enabled} disabled={busy || !ms.tenantId || !ms.consentAt || !ms.groupId}
+      reason={!ms.tenantId || !ms.consentAt || !ms.groupId ? "Koppla katalogen, ge medgivande och välj grupp först." : null}
+      onCheckedChange={(on) => void post({ action: "microsoft", enabled: on }, on ? "Inloggning med Microsoft är på." : "Inloggning med Microsoft är av.")} />
   </div></Panel>;
 }

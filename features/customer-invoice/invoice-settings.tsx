@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { CheckField, Field, Panel } from "@/features/kfid/ui";
+import { Field, Panel, SwitchRow } from "@/features/kfid/ui";
 import { announce } from "@/lib/workflow/toast";
 import type { InvoiceSettingsView } from "@/lib/customer-invoice/model";
 
@@ -62,7 +62,8 @@ export function CustomerInvoiceSettings() {
     {confirmDialog}
     <div className="space-y-4">
       {view.connected ? <p className="notice text-sm" data-testid="customer-invoice-overlap">Företaget är kopplat till {view.connected}. Fakturera bara på ett ställe, annars kan samma arbete faktureras två gånger.</p> : null}
-      <CheckField id="invoice-enabled" label="Utfärda fakturor i Workflow" description="Av: ingen faktura kan skapas och inget om fakturor visas." checked={settings.enabled} disabled={disabled} onChange={(on) => void turn(on)} testId="customer-invoice-enabled" />
+      {/* The choices are saved at once, so switches; the text fields are saved when the field is left (Spara-regeln, 2026-12-02). */}
+      <SwitchRow id="invoice-enabled" title="Utfärda fakturor i Workflow" text="Av: ingen faktura kan skapas och inget om fakturor visas." checked={settings.enabled} disabled={disabled} onCheckedChange={(on) => void turn(on)} testId="customer-invoice-enabled" />
       <div className="field-group grid gap-4 rounded-lg border p-3 sm:grid-cols-3" onBlur={leave}>
         <Field id="invoice-next" label="Startnummer" {...text("nextNumber")} disabled={disabled || settings.issued > 0} help={settings.issued ? "Låst: företaget har utfärdat fakturor." : "Nästa faktura får det här numret."} />
         <Field id="invoice-prefix" label="Prefix (valfritt)" {...text("prefix")} help="Till exempel 2026-." />
@@ -71,8 +72,10 @@ export function CustomerInvoiceSettings() {
         <Field id="invoice-bic" label="BIC (valfritt)" {...text("bic")} />
         <Field id="invoice-late" label="Vid försenad betalning (valfritt)" {...text("lateTerms")} className="sm:col-span-3" multiline help="Tomt: mallens text används." />
       </div>
-      <CheckField id="invoice-ocr" label="Använd OCR-nummer" description="Workflow räknar ut ett OCR-nummer med kontrollsiffra. Bankgirot måste vara anslutet till OCR hos banken. Av: fakturanumret är betalningsreferens." checked={settings.useOcr} disabled={disabled} onChange={(useOcr) => save({ useOcr }, fields)} testId="customer-invoice-ocr" />
-      <CheckField id="invoice-exempt" label="Företaget säljer utan moms" description="Undantaget för liten omsättning. Inget momsregistreringsnummer krävs och ingen moms läggs på." checked={settings.vatExempt} disabled={disabled} onChange={(vatExempt) => save({ vatExempt }, fields)} testId="customer-invoice-exempt" />
+      <div className="divide-y">
+        <SwitchRow id="invoice-ocr" title="Använd OCR-nummer" text="Workflow räknar ut ett OCR-nummer med kontrollsiffra. Bankgirot måste vara anslutet till OCR hos banken. Av: fakturanumret är betalningsreferens." checked={settings.useOcr} disabled={disabled} onCheckedChange={(useOcr) => save({ useOcr }, fields)} testId="customer-invoice-ocr" />
+        <SwitchRow id="invoice-exempt" title="Företaget säljer utan moms" text="Undantaget för liten omsättning. Inget momsregistreringsnummer krävs och ingen moms läggs på." checked={settings.vatExempt} disabled={disabled} onCheckedChange={(vatExempt) => save({ vatExempt }, fields)} testId="customer-invoice-exempt" />
+      </div>
       {view.sellerProblems.length ? <div className="notice text-sm" data-testid="customer-invoice-seller-problems"><p className="font-medium">Det här saknas innan en faktura kan utfärdas:</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{view.sellerProblems.map((problem) => <li key={problem.key}>{problem.text}</li>)}</ul></div> : null}
       <p className="text-xs text-muted-foreground">Bankgiro, plusgiro, säte och F-skatt anges under Företagsuppgifter. Vem som får fakturera styrs av rätten Fakturera på varje användare.</p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

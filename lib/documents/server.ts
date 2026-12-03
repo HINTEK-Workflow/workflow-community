@@ -46,7 +46,8 @@ const include = {
 } as const;
 type Loaded = Prisma.CustomerDocumentGetPayload<{ include: typeof include }>;
 
-async function uploaderNames(organizationId: string, ids: string[]) {
+/** Who uploaded, by name (a member who has left: "Tidigare medlem"); also the machines' documents (./machine-server.ts). */
+export async function uploaderNames(organizationId: string, ids: string[]) {
   if (!ids.length) return new Map<string, string>();
   const members = await prisma.organizationMember.findMany({ where: { organizationId, userId: { in: [...new Set(ids)] } }, select: { userId: true, user: { select: { name: true, email: true } } } });
   return new Map(members.map((member) => [member.userId, member.user.name || member.user.email]));

@@ -75,7 +75,7 @@ import { WORK_VIEW_LABEL, type WorkViewSetting } from "@/lib/workflow/work-view"
 import { announce } from "@/lib/workflow/toast";
 import { WorkProfileContext, WorkViewContext } from "@/features/workflow/use-work-view";
 import { workProfileFirstSteps, workProfileMenuFirst, workProfileNewFirst, workProfileTucked, type ShellWorkProfile } from "@/lib/workflow/work-profile";
-import { moduleInList, moduleOfPage, moduleOfView, moduleOffNotice } from "@/lib/workflow/modules";
+import { moduleInList, moduleOfPage, moduleOfView, moduleOffNotice, sharedModuleOff } from "@/lib/workflow/modules";
 import { ModulesContext } from "@/features/workflow/use-modules";
 import { ASSISTANT_ASK_EVENT } from "@/lib/workflow/flow-advisor";
 import type { AssistantAsk } from "@/lib/extensions/types";
@@ -678,7 +678,12 @@ export function AppShell({
   const menuView = menuViewOfPage(view, shellTrail.labels, navParams.fromCustomer);
   // A page of a module that is off, opened through a direct link or the archive (0.39.0): readable, and it says so. The company's own places count as the company's.
   // A customer's own card has no line: it may be the company's own places, known only when the card is read, and then nothing moves.
-  const offModule = (() => { const key = view === "customers" && navParams.customerId ? null : moduleOfPage(view, searchParams.get("section")) ?? moduleOfView(menuView); return key && !moduleInList(user?.modules, key) ? key : null; })();
+  // A page shared by two modules (Dokument: Kunder and Underhåll, 0.98.0) is off only when both are.
+  const offModule = (() => {
+    const shared = sharedModuleOff(view, user?.modules);
+    if (shared !== undefined) return shared;
+    const key = view === "customers" && navParams.customerId ? null : moduleOfPage(view, searchParams.get("section")) ?? moduleOfView(menuView); return key && !moduleInList(user?.modules, key) ? key : null;
+  })();
   // A yrkesprofil's buttons stand first (2026-11-01); display only.
   // The demo shows every button there is (2026-11-13: "i demo visa alla knappar som finns"): no yrkesprofil order or tucking in its menu.
   const menuFirst = demo ? [] : workProfileMenuFirst(profileInForce);

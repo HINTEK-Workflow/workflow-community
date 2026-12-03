@@ -16,6 +16,15 @@ let invitedMembers: ReadonlySet<string> = new Set();
 export const isInvitedMember = (email: string) => invitedMembers.has(email.trim().toLowerCase());
 export function setInvitedMembers(emails: Iterable<string>) { invitedMembers = new Set([...emails].map((email) => email.trim().toLowerCase())); }
 
+/**
+ * Bjud in kundföretag (0.98.0; in place of the beta testers list): the addresses the product administration's invitations let in
+ * whatever "Vem får logga in" says – an open invitation (so its account can be created), and the owner of a company created from
+ * one while both are active. Read with the other values (lib/auth/registration.ts); always empty without ee/.
+ */
+let companyInvitees: ReadonlySet<string> = new Set();
+export const isCompanyInvitee = (email: string) => companyInvitees.has(email.trim().toLowerCase());
+export function setCompanyInvitees(emails: Iterable<string>) { companyInvitees = new Set([...emails].map((email) => email.trim().toLowerCase())); }
+
 /** On a loopback test instance only synthetic addresses may register or sign in this way; never a real identity. */
 export function registrationAllowsEmail(email: string, appUrl = process.env.APP_URL ?? "") {
   let loopback = false;

@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { companyValuesHref } from "@/lib/workflow/company-values-view";
 import { RiskStepFormSetting } from "@/features/workflow/risk-step-form-setting";
 import { formatSwedish } from "@/lib/swedish-time";
+import { saveIndicator } from "@/lib/workflow/autosave";
 import { formDocumentSchema, formLeafBlocks, validateFormDocument, type FormLeafBlock, type FormSection } from "@/lib/workflow/form-document";
 import { PENDING_FORM_IMPORT_KEY } from "@/lib/workflow/form-import";
 import { createBlock, duplicateBlock, emptySection, findEditorBlock, insertBlock, insertionPoint, insertSection, locate, moveBlock, moveBlockTo, moveSectionTo, removeBlock, uniqueKey, updateBlock, type EditorDocument } from "@/lib/workflow/form-editor";
@@ -345,9 +346,12 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
     window.setTimeout(() => window.document.querySelector(`[data-block-id="${issue.blockId}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
   };
 
-  const saveText = draft.status.kind === "saving" ? "Sparar…" : draft.status.kind === "conflict" ? "Ändrat i en annan flik" : draft.status.kind === "error" ? "" // the reason is the alert below: one error, not two (KTR-06)
-    : !draft.templateId ? (draft.dirty ? "Inte sparat, bara på den här enheten" : "Tomt formulär") : draft.dirty ? "Osparade ändringar"
-    : draft.status.kind === "saved" ? `Sparad ${clock(draft.status.at)}` : detail ? `Sparad ${clock(detail.updatedAt)}` : "";
+  // Spara-regeln (2026-12-02): a draft that is on the server saves itself with the same status words and pause as every
+  // autosaving document (saveIndicator, AUTOSAVE_DELAY_MS): Sparar… from the first change, Sparat <tid>, Inte sparat.
+  const saveText = draft.status.kind === "conflict" ? "Ändrat i en annan flik"
+    : !draft.templateId && draft.status.kind !== "saving" ? (draft.dirty ? "Inte sparat, bara på den här enheten" : "Tomt formulär")
+    : saveIndicator({ state: draft.status.kind === "saving" ? "saving" : draft.status.kind === "error" ? "error" : "idle", dirty: draft.dirty, autosave: Boolean(draft.templateId),
+      savedAt: draft.status.kind === "saved" ? clock(draft.status.at) : detail ? clock(detail.updatedAt) : "" }).label;
 
   if (draft.loading) return <p role="status" className="text-sm text-muted-foreground">Öppnar formulärbyggaren…</p>;
 
@@ -403,6 +407,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
       settings={{ report: document.report, moments: document.moments, task: document.task }} onSettings={(value, group) => draft.changeDocument((current) => ({ ...current, ...value }), group)}
       titleFields={formLeafBlocks(document).flatMap((block) => block.type === "field" && block.input === "text" ? [{ key: block.key, label: block.label }] : [])}
       limits={<LimitsEditor document={document} onChange={(patch) => draft.changeDocument((current) => ({ ...current, ...patch }), "limits")} />}
+      family={originalId}
       riskClass={<RiskClassSetting formId={originalId} category={snapshot.meta.category} />} valuesHref={originalId ? companyValuesHref(originalId) : undefined}
       riskStep={originalId !== RISK_FORM_ID ? <RiskStepFormSetting family={originalId} /> : undefined} /></div>
 

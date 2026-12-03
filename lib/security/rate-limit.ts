@@ -80,6 +80,10 @@ export const RATE_RULES = {
   // Where AI has no credits (Community) one company must not use up the installation's key either; lib/ai/company-limit.ts.
   aiOrganization: { name: "ai-org", limit: 300, windowSeconds: 60 * 60 },
   invitation: { name: "invitation-ip", limit: 20, windowSeconds: 60 * 60 },
+  // Bjud in kundföretag (0.98.0): the product administration's invitation mails, per superadmin an hour and per address a day
+  // (Skicka igen included), so a stuck button or a mistake never becomes a flood of mail.
+  companyInviteUser: { name: "company-invite-user", limit: 30, windowSeconds: 60 * 60 },
+  companyInviteAddress: { name: "company-invite-address", limit: 5, windowSeconds: 24 * 60 * 60 },
   // Trattmätningens signaler (2026-10-07): a few per visit; never unlimited from one address.
   funnel: { name: "funnel-ip", limit: 300, windowSeconds: 60 * 60 },
   // The public demo reports each page it shows (2026-11-04): more than a funnel step, still never unlimited from one address.

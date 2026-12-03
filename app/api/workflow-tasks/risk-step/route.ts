@@ -7,6 +7,7 @@ import { readRiskExceptionAllowed, riskStepOf } from "@/lib/workflow/risk-step-s
 import { riskQuestionsForStep, riskStepOffForTask } from "@/lib/workflow/risk-questions-server";
 import { roundSafetyRequired } from "@/lib/workflow/round-safety";
 import { loadRoundSafetyRisk } from "@/lib/workflow/round-safety-server";
+import { carriedRiskOffer } from "@/lib/workflow/round-risk-server";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,9 @@ export async function GET(request: Request) {
     const workOrder = await visible(riskContext.workOrder);
     // The step's own questions only where the step is answered: the work order, or a draft not yet in one.
     const questions = task.kind === "WORK_ORDER" || (task.kind === "FORM" && !task.workOrderId) ? await riskQuestionsForStep(ctx.organizationId, task, { hintTemplateId }) : null;
-    return NextResponse.json({ exceptionAllowed, state, questions, context: { ...riskContext, extended: await visible(riskContext.extended), workOrder }, roundRisk: roundRisk && workOrder && !workOrder.title ? { ...roundRisk, title: "" } : roundRisk });
+    // Använd gällande riskbedömning (2026-12-02): a new period of a round whose earlier work order's assessment was made for the same grund.
+    const carry = task.kind === "WORK_ORDER" && !state.done ? await carriedRiskOffer(ctx.organizationId, task) : null;
+    return NextResponse.json({ exceptionAllowed, state, questions, context: { ...riskContext, extended: await visible(riskContext.extended), workOrder }, roundRisk: roundRisk && workOrder && !workOrder.title ? { ...roundRisk, title: "" } : roundRisk, ...(carry ? { carry } : {}) });
   } catch (error) {
     return failure(error);
   }

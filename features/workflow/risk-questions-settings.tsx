@@ -11,11 +11,12 @@ import { RemoveButton } from "@/components/ui/remove-button";
 import { PageHeader } from "@/components/page-shell";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
+import { DialogActions, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/workflow/toast";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import {
   DEFAULT_RISK_QUESTIONS, newRiskQuestion, RISK_BANK_MAX, RISK_OUTCOME_LABELS, RISK_OUTCOMES, RISK_QUESTION_TYPE_LABELS, RISK_QUESTION_TYPES, riskQuestionLabel, riskQuestionSchema,
   riskQuestionsHref, riskRuleText, type RiskOutcome, type RiskQuestion, type RiskQuestionsView, type RiskQuestionType,
@@ -61,8 +62,9 @@ export function RiskQuestionsSettings() {
     {error ? <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
     {!view ? (error ? null : <p className="text-sm text-muted-foreground">Läser…</p>)
       : family ? <Panel icon={ListChecks} keepOpen title="Uppgiftstypens frågor" description={own ? `${own.questions.length} av högst ${RISK_BANK_MAX} frågor.` : "Uppgiftstypen använder företagets frågor."}>
-        <label className="mb-4 flex items-center gap-2 text-sm"><Checkbox data-testid="risk-step-off" checked={view.off.some((item) => item.family === family)} disabled={busy || !view.canEdit}
-          onCheckedChange={(value) => void change({ action: "risk_off", family, off: value === true }, value === true ? "Uppgiftstypen har ingen riskbedömning." : "Uppgiftstypen har riskbedömning igen.")} />Ingen riskbedömning för uppgiftstypen</label>
+        {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
+        <SwitchRow id="risk-step-off" testId="risk-step-off" className="mb-4" title="Ingen riskbedömning för uppgiftstypen" checked={view.off.some((item) => item.family === family)} disabled={busy || !view.canEdit}
+          onCheckedChange={(on) => void change({ action: "risk_off", family, off: on }, on ? "Uppgiftstypen har ingen riskbedömning." : "Uppgiftstypen har riskbedömning igen.")} />
         {own ? <div className="space-y-3">
           <BankList questions={own.questions} busy={busy} canEdit={view.canEdit} testId="risk-bank-own"
             onSave={(questions, done) => change({ action: "bank", family, questions }, done)} />
@@ -94,7 +96,11 @@ function DrawSettings({ view, busy, onSave }: { view: RiskQuestionsView; busy: b
   const number = Number(size);
   const problem = !Number.isInteger(number) || number < 1 || number > RISK_BANK_MAX ? `Skriv ett antal mellan 1 och ${RISK_BANK_MAX}.` : "";
   const changed = on !== view.draw.on || number !== view.draw.size;
+  // Spara-regeln (2026-12-02): an unsaved Urval asks "Kasta ändringarna?" before a link, a tab or Hem.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(changed && view.canEdit && !busy, confirm);
   return <Panel icon={Shuffle} keepOpen title="Urval" description="Hur många frågor som ställs varje gång. Obligatoriska frågor ställs alltid och räknas in i antalet.">
+    {confirmElement}
     <form className="grid gap-3 sm:max-w-md" noValidate data-testid="risk-draw" onSubmit={(event) => { event.preventDefault(); if (!problem) void onSave({ on, size: number }); }}>
       <label className="flex items-center gap-2 text-sm"><Checkbox checked={on} disabled={!view.canEdit || busy} onCheckedChange={(value) => setOn(value === true)} data-testid="risk-draw-on" />Välj frågor slumpvis varje gång</label>
       {on ? <Field id="risk-draw-size" label="Antal frågor" value={size} onChange={setSize} disabled={!view.canEdit || busy} error={problem || undefined}

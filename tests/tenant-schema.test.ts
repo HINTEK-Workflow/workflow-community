@@ -16,6 +16,9 @@ const ALLOWED_OPTIONAL: Record<string, string> = {
   "LegalAcceptance.organizationId": "acceptance of person-level terms, kept as evidence",
   // Bilder i Rapportera fel eller förslag (2026-12-02): a picture sent to the product administration; a signed-in person without an
   // active company may send one too. Its bytes are removed with the company (lib/auth/erasure.ts) and after two years.
+  // Bjud in kundföretag (0.98.0): the product administration invites an address before any company exists; the company is set
+  // when the account is created (ACCEPTED) and the row goes with the company (Cascade).
+  "CompanyInvitation.organizationId": "an invitation to a customer company that does not exist yet",
   "IssueReportImage.organizationId": "a report picture to the product administration, the sender may have no active company",
   // A payment provider's webhook record; an event may arrive before (or without) a known organization, and the record
   // stays when the company is removed (SetNull) for the accounts.

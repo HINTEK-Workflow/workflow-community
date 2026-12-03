@@ -17,6 +17,7 @@ import { customerTitle } from "@/lib/kfid/customer-name";
 import { companySenderOf } from "@/lib/kfid/company";
 import type { ReportFontSet } from "./report-fonts";
 import { pdfTemplateOverrides } from "@/lib/pdf-templates/server";
+import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 
 /**
  * The report's parts from the address. Without `sections` every part is included – except the prices (2026-10-09),
@@ -90,7 +91,7 @@ export async function cloudWorkflowReportTask(organizationId: string, id: string
       facility: { select: facilitySummarySelect },
       customer: { select: { name: true, company: true, customerType: true } },
       // Hör till arbetsorder (Fas 4B): printed on the report when the task belongs to one.
-      workOrder: { select: { title: true, data: true } },
+      workOrder: { select: { title: true, data: true, machinePartId: true } },
       timeEntries: true,
       attachments: { orderBy: { createdAt: "asc" } },
     },
@@ -111,6 +112,9 @@ export async function cloudWorkflowReportTask(organizationId: string, id: string
   const iso = (value: Date | null) => value?.toISOString() ?? null;
   // Reports print a place's whole way with the facility's address (Platser, 2026-10-04).
   const [place, projectPlace] = await Promise.all([loadPlaceSummary(organizationId, task.facilityId), loadPlaceSummary(organizationId, task.project?.facility?.id)]);
+  // Var (2026-12-02): a work order at a machine in Underhåll – and the tasks in it – print the machine and where it stands.
+  const machinePartId = place || task.facility ? null : task.kind === "WORK_ORDER" ? task.machinePartId : task.workOrder?.machinePartId ?? null;
+  const machine = machinePartId ? (await loadMachinePlaces(organizationId, [machinePartId])).get(machinePartId) : undefined;
   const attachments = await Promise.all(task.attachments.map(async (item) => ({
     id: item.id,
     filename: item.filename,
@@ -136,7 +140,7 @@ export async function cloudWorkflowReportTask(organizationId: string, id: string
     customerReceipt: customerReceiptOf(data) ?? customerReceiptOf(task.workOrder?.data),
     projectFields: task.project ? projectFieldRows({ ...task.project, facility: projectPlace ?? task.project.facility }) : undefined,
     customerName: customerTitle(task.customer),
-    facilityName: place ? facilityLabel(place) : task.facility ? facilityLabel(task.facility) : undefined,
+    facilityName: place ? facilityLabel(place) : task.facility ? facilityLabel(task.facility) : machine?.label,
     assignedToName: task.assignedToName,
     dueDate: task.dueDate,
     totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - entry.startedAt.getTime()) / 1000)) : 0), 0),

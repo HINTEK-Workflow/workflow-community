@@ -8,6 +8,7 @@ import { ListGroup, ListRow, StepBar } from "@/components/native";
 import { api } from "@/features/kfid/api";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
 import { formatSwedish } from "@/lib/swedish-time";
+import { answerText, draftMatches, typedAnswer } from "@/lib/workflow/risk-typed-answer";
 import { RISK_FORM_ID } from "@/lib/workflow/builtin-originals";
 import { initialFormValues, type FormDocument } from "@/lib/workflow/form-document";
 import {
@@ -28,7 +29,7 @@ import { HolderLine } from "./shared-basics";
  * again when the time starts and when the task is completed.
  */
 export const RISK_STEP_TARGET = "task-risk-step";
-type RiskTask = { id: string; kind: string; formArea?: string | null; status: string; title: string; data: unknown; workOrderId?: string | null };
+type RiskTask = { id: string; kind: string; formArea?: string | null; status: string; title: string; data: unknown; workOrderId?: string | null; roundScheduleId?: string | null; version?: number };
 type StoredTask = { id: string; kind: string; title: string; status: string; data: unknown; workOrderId?: string | null };
 const workOrderIdOf = (task: unknown) => { const value = (task as { workOrderId?: unknown }).workOrderId; return typeof value === "string" && value ? value : null; };
 
@@ -42,7 +43,7 @@ export function useRiskStep({ task, local, preview, templateId }: { task: RiskTa
   const data = useMemo(() => task.id && !draft ? task.data : { ...(task.data as object), riskStep: true }, [task.id, task.data, draft]);
   const extendedId = riskCheckOf(task.data)?.extendedTaskId ?? "";
   const workOrderId = workOrderIdOf(task);
-  const [remote, setRemote] = useState<{ key: string; context: RiskStepContext; roundRisk: RoundSafetyRisk | null } | null>(null);
+  const [remote, setRemote] = useState<{ key: string; context: RiskStepContext; roundRisk: RoundSafetyRisk | null; carry: RiskCarry | null } | null>(null);
   // Arbetet är redan utfört (2026-11-02): offered once the company's choice is known. A new work order has no id, so it asks for that alone.
   const [remoteExceptionAllowed, setRemoteExceptionAllowed] = useState(false);
   // Riskfrågor (2026-11-30): the questions drawn for the step. A saved step's draw follows its id on the server; an unsaved
@@ -51,16 +52,17 @@ export function useRiskStep({ task, local, preview, templateId }: { task: RiskTa
   const [remoteQuestions, setRemoteQuestions] = useState<{ id: string; questions: RiskQuestion[] } | null>(null);
   const formId = templateId ?? (task.data && typeof task.data === "object" ? (task.data as { details?: { templateId?: unknown } }).details?.templateId : undefined);
   const hint = typeof formId === "string" && formId && formId !== "preview" ? `&templateId=${encodeURIComponent(formId)}` : "";
-  const key = `${task.id}|${extendedId}|${workOrderId ?? ""}|${task.status}`;
+  // A round's work order is read again after each save (2026-12-02): a change of its place or description may mean Behöver ses över.
+  const key = `${task.id}|${extendedId}|${workOrderId ?? ""}|${task.status}${task.kind === "WORK_ORDER" && task.roundScheduleId ? `|${task.version ?? 0}` : ""}`;
   // A new task opened in a work order is read with the order's id, so it follows the order's step from the start like a saved
   // one (2026-10-29: the new round protocol asked its own risk questions and Starta tid did nothing).
   const query = task.id ? `taskId=${encodeURIComponent(task.id)}${hint}` : workOrderId ? `workOrderId=${encodeURIComponent(workOrderId)}${hint}` : `setting=1&seed=${seed}${hint}`;
   const refresh = useCallback(async () => {
     if (local || preview) return;
     try {
-      const result = await api<{ context?: RiskStepContext; roundRisk?: RoundSafetyRisk | null; exceptionAllowed?: boolean; questions?: RiskQuestion[] | null }>(`/api/workflow-tasks/risk-step?${query}`);
+      const result = await api<{ context?: RiskStepContext; roundRisk?: RoundSafetyRisk | null; exceptionAllowed?: boolean; questions?: RiskQuestion[] | null; carry?: RiskCarry | null }>(`/api/workflow-tasks/risk-step?${query}`);
       setRemoteExceptionAllowed(result.exceptionAllowed === true);
-      if (result.context) setRemote({ key, context: result.context, roundRisk: result.roundRisk ?? null });
+      if (result.context) setRemote({ key, context: result.context, roundRisk: result.roundRisk ?? null, carry: result.carry ?? null });
       if (result.questions?.length) setRemoteQuestions({ id: task.id ?? "", questions: result.questions });
     }
     // The server decides anyway; the page keeps what it knows, and without an answer asks Workflow's starting questions.
@@ -81,8 +83,13 @@ export function useRiskStep({ task, local, preview, templateId }: { task: RiskTa
   // Säkerhetsavstämning (2026-10-27): the work order's risk assessment a round occurrence is checked against.
   const roundRisk = local ? roundSafetyRiskFrom(local.tasks as Parameters<typeof roundSafetyRiskFrom>[0], workOrderId) : remote && remote.key === key ? remote.roundRisk : null;
   const exceptionAllowed = preview ? false : local ? local.riskExceptionAllowed !== false : remoteExceptionAllowed;
-  return { state, context, refresh, roundRisk, exceptionAllowed, questions };
+  // Använd gällande riskbedömning (2026-12-02, Cloud): an earlier period's assessment made for the same round and place.
+  const carry = !local && remote && remote.key === key ? remote.carry : null;
+  return { state, context, refresh, roundRisk, exceptionAllowed, questions, carry };
 }
+
+/** Använd gällande riskbedömning: the round's earlier work order whose confirmed assessment holds for this one too. */
+export type RiskCarry = { workOrderId: string; title: string; confirmedAt: string; answers: RiskCheck["answers"]; questions?: RiskCheck["questions"] };
 
 type JobForAssessment = { id: string; workOrderId?: string | null; title: string; projectId: string | null; customerId: string | null; facilityId?: string | null; assignedToUserId: string | null; assignedToName: string; data: unknown };
 type PublishedForm = { id: string; baseId?: string | null; allowInProject?: boolean; allowStandalone?: boolean };
@@ -145,7 +152,9 @@ function RiskExceptionButton({ onSkip, disabled, busy, className }: { onSkip: (r
   </>;
 }
 
-export function RiskStepPanel({ state, context, check, userName, disabled, busy, onChange, onCreateExtended, paged = false, workOrder = null, holder = null, exceptionAllowed = false, questions = null }: {
+export function RiskStepPanel({ state, context, check, userName, disabled, busy, onChange, onCreateExtended, paged = false, workOrder = null, holder = null, exceptionAllowed = false, questions = null, carry = null }: {
+  /** Använd gällande riskbedömning (2026-12-02): an earlier period's assessment of the same round and place, offered while none is made here. */
+  carry?: RiskCarry | null;
   /** The company allows Arbetet är redan utfört (Inställningar → Arbetssätt). */
   exceptionAllowed?: boolean;
   /** Riskfrågor (2026-11-30): the questions drawn for the step (useRiskStep); a check that has its own list keeps it. */
@@ -197,8 +206,15 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
   // An answer that shows a risk never offers Bekräfta (kundresan 2026-11-07, L37: "bekräfta" after Nej, the same sentence two or
   // three times): the hint says once that the extended risk assessment is needed, and its button is the way on.
   const riskShown = state.riskAnswers.length > 0;
-  const confirmBlocked = state.unanswered.length ? "Svara på alla frågor så kan du bekräfta." : "";
-  const confirm = () => set({ level: "simplified", confirmedAt: new Date().toISOString(), confirmedBy: userName ?? "" });
+  const confirmBlocked = state.unanswered.length && !(state.review?.length && current.extendedTaskId) ? "Svara på alla frågor så kan du bekräfta." : "";
+  // Behöver ses över (2026-12-02): Bekräfta igen tells the server the answers were looked over after the change.
+  const reviewing = Boolean(state.review?.length);
+  // A färdigställd extended assessment looked over again keeps its level (the confirmation says it still holds after the change).
+  const reviewingExtended = reviewing && Boolean(current.extendedTaskId);
+  const confirm = () => set({ level: reviewingExtended ? current.level : "simplified", confirmedAt: new Date().toISOString(), confirmedBy: userName ?? "", ...(reviewing ? { reconfirm: true } : {}) });
+  // The server takes the earlier assessment's answers and questions; the confirmation is this person's, now.
+  const takeCarried = (from: RiskCarry) => onChange({ ...emptyRiskCheck(), level: "simplified", answers: from.answers, ...(from.questions ? { questions: from.questions } : {}), carriedFrom: from.workOrderId, confirmedAt: new Date().toISOString(), confirmedBy: userName ?? "" });
+  const carryOffered = carry && !disabled && !current.confirmedAt && !Object.keys(current.answers).length && !current.exception ? carry : null;
   // Who and when are set where it is saved; the time here only shows it until then.
   const skip = (reason: string) => set({ exception: { reason, by: userName ?? "", at: new Date().toISOString() } });
   const exceptionButton = exceptionAllowed && !disabled ? <RiskExceptionButton onSkip={skip} disabled={disabled} busy={busy} /> : null;
@@ -206,7 +222,7 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
     : state.via === "extended" ? `Den utökade riskbedömningen${linked?.title ? ` ”${linked.title}”` : ""} är färdigställd.`
     : state.via === "simplified" || (state.via === "completed" && current.confirmedAt) ? `Förenklad riskbedömning bekräftad${current.confirmedBy ? ` av ${current.confirmedBy}` : ""}${current.confirmedAt ? ` ${formatSwedish(current.confirmedAt, { dateStyle: "short", timeStyle: "short" })}` : ""}.`
     : state.via === "completed" ? "Riskbedömningen är avslutad med uppgiften." : "";
-  const confirmButton = <Button type="button" data-testid="risk-step-confirm" disabled={busy || disabled} disabledReason={confirmBlocked} aria-describedby={confirmBlocked ? "risk-step-confirm-reason" : undefined} onClick={confirm}><CheckCircle2 />Bekräfta riskbedömningen</Button>;
+  const confirmButton = <Button type="button" data-testid="risk-step-confirm" disabled={busy || disabled} disabledReason={confirmBlocked} aria-describedby={confirmBlocked ? "risk-step-confirm-reason" : undefined} onClick={confirm}><CheckCircle2 />{reviewing ? "Bekräfta igen" : "Bekräfta riskbedömningen"}</Button>;
   // The step's buttons side by side as long as they fit, then wrapped (2026-11-02). The paged app questions have Bekräfta on their own summary.
   const stepButtons = (withConfirm: boolean) => <div className="flex flex-wrap items-center gap-2" data-testid="risk-step-actions">
     {withConfirm ? confirmButton : null}
@@ -232,6 +248,10 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
         {state.via === "simplified" && !disabled ? <Button type="button" variant="outline" data-testid="risk-step-change" onClick={() => set({ confirmedAt: null, confirmedBy: "" })}>Ändra svaren</Button> : null}
         {state.via === "completed" && current.level === "simplified" && current.confirmedAt ? <AnswerList check={current} questions={asked} /> : null}
       </div> : <div className="space-y-4">
+        {carryOffered ? <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3" data-testid="risk-step-carry">
+          <p className="min-w-0 flex-1 text-sm">Ronden har en gällande riskbedömning för samma plats i ”{carryOffered.title || "Arbetsorder"}”, bekräftad {formatSwedish(carryOffered.confirmedAt, { dateStyle: "short" })}.</p>
+          <Button type="button" disabled={busy} onClick={() => takeCarried(carryOffered)} data-testid="risk-step-carry-use"><CheckCircle2 />Använd gällande riskbedömning</Button>
+        </div> : null}
         {showQuestions && waiting ? <p className="text-sm text-muted-foreground" data-testid="risk-step-loading">Hämtar frågorna…</p>
         : showQuestions && paged ? <RiskQuestionsPaged questions={asked} check={current} disabled={disabled} busy={busy} hint={state.hint} confirmBlocked={confirmBlocked} riskShown={riskShown} onAnswer={answer} onConfirm={confirm} extendedRow={stepButtons(false)} exceptionButton={exceptionAllowed && !disabled ? <RiskExceptionButton onSkip={skip} disabled={disabled} busy={busy} className="h-12 w-full" /> : null} /> : <>
         <p role="note" className="notice flex items-start gap-2 text-sm" data-testid="risk-step-hint"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{state.hint}</p>
@@ -254,7 +274,7 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
         </fieldset> : null}
         {/* Never a dead button (docs/ui-system.md 1): while Bekräfta waits it looks inactive, and a tap tells why. */}
         <div className="space-y-2">
-          {stepButtons(showQuestions && !riskShown)}
+          {stepButtons((showQuestions && !riskShown) || reviewingExtended)}
           {showQuestions && !riskShown ? confirmBlocked ? <p id="risk-step-confirm-reason" className="text-xs text-muted-foreground" data-testid="risk-step-confirm-reason">{confirmBlocked}</p> : <p className="text-xs text-muted-foreground">Jag har gått igenom frågorna på plats och svaren stämmer.</p> : null}
           {extendedNote}
         </div>
@@ -311,8 +331,8 @@ function RiskQuestionsPaged({ questions, check, disabled, busy, hint, confirmBlo
             {chosen ? <CheckCircle2 className="size-5" aria-hidden="true" /> : null}{choice.label}
           </Button>;
         })}</div>
-        // Tal and Kort text: the field, kept when the person moves on (Spara svaret, or leaving the field).
-        : <FreeAnswer key={question.id} question={question} value={check.answers[question.id]} disabled={disabled} large onCommit={choose} />}
+        // Tal and Kort text: the field, kept as a draft while it is written; Spara svaret (or Enter) goes on to the next question.
+        : <FreeAnswer key={question.id} question={question} value={check.answers[question.id]} disabled={disabled} large onCommit={choose} onDraft={(value) => { if (!disabled) onAnswer(question.id, value); }} />}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Button type="button" variant="outline" size="xl" disabled={index === 0} onClick={() => setIndex(index - 1)} data-testid="risk-step-previous"><ChevronLeft />Föregående fråga</Button>
@@ -345,27 +365,36 @@ function answerTone(outcome: RiskOutcome, hover = false) {
     : cn("border-red-600 bg-red-50 text-red-800 dark:border-red-600 dark:bg-red-950 dark:text-red-200", hover && "hover:border-red-600 hover:bg-red-50");
 }
 
-const numberOf = (text: string) => { const trimmed = text.trim().replace(/\s/g, "").replace(",", "."); return trimmed === "" ? null : Number(trimmed); };
 
 /**
- * Tal and Kort text (Riskfrågor, 2026-11-30): the answer is kept when the person leaves the field (in the app: Spara svaret) or presses Enter – never on
- * every key, since each answer is saved at once. An emptied field takes the answer back; a number that cannot be read says so.
+ * Tal and Kort text (Riskfrågor, 2026-11-30): on the computer the answer is kept when the person leaves the field or presses Enter.
+ * In the app (`onDraft`, Spara-regeln 2026-12-02) the typed answer is kept as a draft while it is written – in the check, which
+ * the task saves by itself – without moving the focus and without going on to the next question: only Spara svaret, Enter or Nästa
+ * fråga go on, so a keyboard that closes (the field losing focus) never jumps. An emptied field takes the answer back; a number that
+ * cannot be read says so and is not kept.
  */
-function FreeAnswer({ question, value, disabled, onCommit, large = false, className }: { question: RiskQuestion; value: unknown; disabled: boolean; onCommit: (value: RiskAnswerValue | null) => void; large?: boolean; className?: string }) {
-  const shown = riskAnswerValid(question, value) ? question.type === "number" ? String(value).replace(".", ",") : String(value) : "";
+function FreeAnswer({ question, value, disabled, onCommit, onDraft, large = false, className }: { question: RiskQuestion; value: unknown; disabled: boolean; onCommit: (value: RiskAnswerValue | null) => void;
+  /** The app: the typed answer kept as it is written, without going on. */ onDraft?: (value: RiskAnswerValue | null) => void; large?: boolean; className?: string }) {
+  const shown = answerText(question, value);
   const [draft, setDraft] = useState(shown);
   const [seen, setSeen] = useState(shown);
-  if (seen !== shown) { setSeen(shown); setDraft(shown); }
-  const parsed = question.type === "number" ? numberOf(draft) : draft.trim() || null;
-  const invalid = question.type === "number" && parsed !== null && !Number.isFinite(parsed as number);
-  const commit = () => { if (!invalid && draft.trim() !== shown.trim()) onCommit(parsed === null ? null : question.type === "number" ? parsed as number : String(parsed).slice(0, 300)); };
+  // A new answer from outside replaces the field, but not the draft's own answer coming back ("12," is kept while 12 is stored).
+  if (seen !== shown) { setSeen(shown); if (!draftMatches(question, draft, shown)) setDraft(shown); }
+  const { value: parsed, invalid } = typedAnswer(question, draft);
+  const commit = () => { if (!invalid && (onDraft || draft.trim() !== shown.trim())) onCommit(parsed); };
+  const type = (text: string) => {
+    setDraft(text);
+    if (!onDraft) return;
+    const next = typedAnswer(question, text);
+    if (!next.invalid && answerText(question, next.value) !== shown) onDraft(next.value);
+  };
   const label = question.type === "number" ? `Svar${question.unit ? ` (${question.unit})` : ""}` : "Svar";
   return <div className={cn("grid gap-1.5", className)}>
     <label className="grid gap-1.5 text-xs font-medium text-muted-foreground" htmlFor={`risk-answer-${question.id}-input`}>{label}
       <span className="flex items-center gap-2">
         <Input id={`risk-answer-${question.id}-input`} data-testid={`risk-answer-${question.id}-input`} value={draft} disabled={disabled} maxLength={question.type === "number" ? 30 : 300}
           inputMode={question.type === "number" ? "decimal" : undefined} aria-invalid={invalid || undefined} className={large ? "h-12 text-base" : undefined}
-          onChange={(event) => setDraft(event.target.value)} onBlur={large ? undefined : commit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
+          onChange={(event) => type(event.target.value)} onBlur={onDraft ? undefined : commit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
         {question.type === "number" && question.unit ? <span className="shrink-0 text-sm text-foreground">{question.unit}</span> : null}
       </span>
     </label>

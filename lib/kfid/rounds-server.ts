@@ -21,6 +21,13 @@ import { createRoundPaperPdf } from "@/lib/workflow/round-paper-pdf";
 import { workflowReportFont, workflowReportIdentity } from "@/lib/workflow/report-server";
 import { companySenderOf } from "@/lib/kfid/company";
 import { senderLegal } from "@/lib/workflow/report-kit";
+import { tempPlaceOf } from "@/lib/workflow/temp-place";
+import { roundPeriodError, type RoundHolderInput } from "@/lib/workflow/round-work-orders";
+import { verifyTaskReferences } from "@/lib/kfid/task-references-server";
+import { requireCustomersOrOwn } from "@/lib/kfid/own-company-server";
+import { requireWorkOrderMachine } from "@/lib/maintenance/work-order-machine-server";
+import { recordChange } from "@/lib/traceability/record-changes-server";
+import { recordAssignment } from "@/lib/workflow/task-assignment-notice";
 
 export const ROUND_WINDOW_DAYS = 45;
 
@@ -229,20 +236,26 @@ export async function startRound(ctx: Context, scheduleId: string, occurrence: s
   const holding = roundOrderForDay(orders, round.id, occurrence);
   if (holding) return { workOrderId: holding.id, created: false, href: roundHref(round, { date: occurrence, workOrderId: holding.id }) };
   requireWorkflowPermission(ctx, "work-order", "create");
-  // An older round's stored customer and place, only while they are still the company's.
-  const legacy = round.legacyPlace ?? null;
+  // Var (2026-12-02): a new period is done where the round's latest period was – its customer, place or machine, temporary
+  // place and description – so its risk assessment can be used again (Använd gällande riskbedömning). Without one: an older
+  // round's stored customer and place, only while they are still the company's.
+  const previous = await prisma.workflowTask.findFirst({
+    where: { organizationId: ctx.organizationId, kind: "WORK_ORDER", roundScheduleId: round.id, roundOccurrence: null, status: { not: "CANCELLED" }, plannedStartDate: { lt: occurrence } },
+    orderBy: [{ plannedStartDate: "desc" }, { createdAt: "desc" }], select: { customerId: true, facilityId: true, machinePartId: true, description: true, data: true },
+  });
+  const legacy = previous ? { customerId: previous.customerId, facilityId: previous.facilityId, tempPlace: tempPlaceOf(previous.data) } : round.legacyPlace ?? null;
   const [customer, facility] = await Promise.all([
     legacy?.customerId ? prisma.customer.findFirst({ where: { id: legacy.customerId, organizationId: ctx.organizationId }, select: { id: true } }) : null,
     legacy?.facilityId ? prisma.customerFacility.findFirst({ where: { id: legacy.facilityId, organizationId: ctx.organizationId, ...(legacy.customerId ? { customerId: legacy.customerId } : {}) }, select: { id: true } }) : null,
   ]);
   const period = startedRoundPeriod(round.rule, occurrence, orders);
   const draft = roundHolderDraft(round, period, { projectOpen: false, place: { customerId: customer?.id ?? null, facilityId: customer && facility ? facility.id : null, tempPlace: legacy?.tempPlace ?? null } });
-  const task = workflowTaskInputSchema.parse({ ...draft, projectId: null });
+  const task = workflowTaskInputSchema.parse({ ...draft, description: previous?.description ?? "", projectId: null });
   const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
   try {
     const created = await prisma.workflowTask.create({
       data: {
-        organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: round.id,
+        organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: round.id, machinePartId: previous?.machinePartId ?? null,
         kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
         assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: period.to, plannedStartDate: period.from,
         data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot: json(task), createdBy: ctx.user.id } },
@@ -289,4 +302,45 @@ export async function roundPaperPdf(ctx: Context, roundId: string, points: reado
     round: { title: data.round.title, ruleText: data.round.ruleText, workOrderTitle: data.round.workOrder?.title ?? "", assignedToName: data.round.assignedToName } });
   const safe = (data.round.title || "Driftrond").replace(/[<>:"/\|?*\u0000-\u001f]+/g, "-").slice(0, 120);
   return { bytes, filename: `${safe}-rondprotokoll.pdf` };
+}
+
+/**
+ * Ny driftrond i ett steg (2026-12-02, beslut 3): Spara makes the round AND its work order in one transaction – the data
+ * model of 2026-10-27 stays (the round is the time rules, where it is done lives on the work order), only the page is one step.
+ * The work order gets the round's name with its period, its responsible person, the period from Gäller and the place from Var:
+ * a customer's place, or a machine in Underhåll (its place is then where the round is done, and the work order shows in the
+ * machine's history). The same checks as a work order saved on its own: the right to create work orders, the customer and place
+ * within the company and the Kunder module, the machine within the company and Underhåll, and the period. `round` is the
+ * schedule's data as the route has checked it.
+ */
+export async function createRoundWithHolder(ctx: Context, round: Prisma.FormScheduleUncheckedCreateInput & { title: string; assignedToUserId: string | null; assignedToName: string }, raw: RoundHolderInput) {
+  requireWorkflowPermission(ctx, "work-order", "create");
+  const period = { from: raw.from, to: raw.to };
+  const periodError = roundPeriodError(period);
+  if (periodError) throw new ApiError(400, periodError);
+  const machine = raw.machinePartId ? await requireWorkOrderMachine(ctx, raw.machinePartId) : null;
+  // One place: a machine stands instead of a customer's place (the registers stay separate); the machine's owner is the customer.
+  const customerId = machine ? machine.customerId : raw.customerId;
+  const facilityId = machine ? null : raw.facilityId;
+  const draft = roundHolderDraft({ id: "pending", title: round.title, assignedToUserId: round.assignedToUserId, assignedToName: round.assignedToName }, period, { projectOpen: false, place: { customerId, facilityId } });
+  const task = workflowTaskInputSchema.parse({ ...draft, projectId: null });
+  if (task.customerId) await requireCustomersOrOwn(ctx, task.customerId);
+  await verifyTaskReferences(ctx.organizationId, { ...task, roundScheduleId: undefined }, { canReadWorkOrders: true, userId: ctx.user.id, subject: "work-order" });
+  const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+  return prisma.$transaction(async (tx) => {
+    const schedule = await tx.formSchedule.create({ data: round, select: { id: true } });
+    const snapshot = json({ ...task, roundScheduleId: schedule.id, machinePartId: machine?.id ?? null });
+    const order = await tx.workflowTask.create({
+      data: {
+        organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: schedule.id, machinePartId: machine?.id ?? null,
+        kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
+        assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: period.to, plannedStartDate: period.from,
+        data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } },
+      },
+      select: { id: true },
+    });
+    await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: order.id, previousUserId: null, nextUserId: task.assignedToUserId, actorId: ctx.user.id });
+    await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: order.id, actorId: ctx.user.id, action: "CREATED" });
+    return { id: schedule.id, workOrderId: order.id };
+  });
 }

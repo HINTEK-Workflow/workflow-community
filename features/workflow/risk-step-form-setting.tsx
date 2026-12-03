@@ -2,8 +2,8 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
+import { SwitchRow } from "@/features/kfid/ui";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { announce } from "@/lib/workflow/toast";
 import { riskQuestionsHref, type RiskQuestionsView } from "@/lib/workflow/risk-questions";
@@ -36,10 +36,11 @@ export function RiskStepFormSetting({ family }: { family: string | null }) {
     finally { setBusy(false); }
   };
   return <div className="grid gap-2" data-testid="form-risk-step">
-    <label className="flex items-center gap-2 text-sm"><Checkbox data-testid="form-no-risk-step" checked={off} disabled={busy || !view.canEdit} onCheckedChange={(value) => void change(value === true)} />Ingen riskbedömning</label>
-    <p className="text-xs text-muted-foreground">{off
-      ? "Protokollen har ingen riskbedömning före arbetet, och en arbetsorder med bara sådana protokoll har ingen heller. Gäller direkt för hela företaget."
-      : "Protokollen följer arbetsorderns korta riskbedömning. Gäller direkt för hela företaget."}</p>
+    {/* Saved at once for the whole company, so a switch (Spara-regeln, 2026-12-02: the documented variant inside the form
+        editor, whose draft is otherwise saved by itself – "Gäller direkt" says it is not part of the draft). */}
+    <SwitchRow id="form-no-risk-step" testId="form-no-risk-step" title="Ingen riskbedömning" checked={off} disabled={busy || !view.canEdit} onCheckedChange={(on) => void change(on)}
+      text={off ? "Protokollen har ingen riskbedömning före arbetet, och en arbetsorder med bara sådana protokoll har ingen heller. Gäller direkt för hela företaget."
+        : "Protokollen följer arbetsorderns korta riskbedömning. Gäller direkt för hela företaget."} />
     {off ? null : <p className="text-xs text-muted-foreground" data-testid="form-risk-questions-link">{own ? `Formuläret har ${own.questions.length} egna riskfrågor: ` : "Formuläret använder företagets riskfrågor: "}
       <Link href={riskQuestionsHref(family)} className="text-primary underline underline-offset-4">{view.canEdit ? "Ändra riskfrågorna" : "Visa riskfrågorna"}</Link>.</p>}
   </div>;

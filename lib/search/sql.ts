@@ -169,6 +169,8 @@ export type SearchSqlAccess = { organizationId: string; userId: string; admin: b
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 /** A task's temporary place (data.tempPlace) as searchable text: address, postcode and city. */
 const TEMP_PLACE_TEXT = Prisma.sql`t.data->'tempPlace'->>'address', t.data->'tempPlace'->>'postalCode', t.data->'tempPlace'->>'city'`;
+/** Var (2026-12-02): a work order at a machine in Underhåll is found and shown by the machine and the place it stands on. */
+const MACHINE_PLACE_TEXT = Prisma.sql`nullif(concat_ws(' · ', mp.name, mpl.name), '')`;
 const stamp = (value: unknown) => (value instanceof Date ? value : typeof value === "string" ? value : null);
 
 /** The queries this person may run, one per kind of record they may see and the filters allow. */
@@ -187,21 +189,23 @@ export function searchSpecs(ctx: SearchSqlAccess, parsed: ParsedSearch): Spec[] 
     const workOrders = can("work-order");
     list.push({
       type: "task", paths: true,
-      select: Prisma.sql`t.id, t.kind, t."formArea", t.title, left(t.description, 500) AS description, t.status, t."assignedToName", t."assignedToUserId", t."createdBy", t."updatedAt", t.data->'details'->>'templateName' AS "templateName", p.name AS "projectName", ${CUSTOMER_TITLE} AS "customerName", pp.path AS "placePath", t.data->'tempPlace' AS "tempPlace", ${workOrders ? Prisma.sql`wo.title` : Prisma.sql`NULL::text`} AS "workOrderTitle"`,
+      select: Prisma.sql`t.id, t.kind, t."formArea", t.title, left(t.description, 500) AS description, t.status, t."assignedToName", t."assignedToUserId", t."createdBy", t."updatedAt", t.data->'details'->>'templateName' AS "templateName", p.name AS "projectName", ${CUSTOMER_TITLE} AS "customerName", coalesce(pp.path, ${MACHINE_PLACE_TEXT}) AS "placePath", t.data->'tempPlace' AS "tempPlace", ${workOrders ? Prisma.sql`wo.title` : Prisma.sql`NULL::text`} AS "workOrderTitle"`,
       from: Prisma.sql`"WorkflowTask" t
         LEFT JOIN "Project" p ON p.id = t."projectId" AND p."organizationId" = t."organizationId"
         LEFT JOIN "Customer" cu ON cu.id = t."customerId" AND cu."organizationId" = t."organizationId"
+        LEFT JOIN "MachinePart" mp ON mp.id = t."machinePartId" AND mp."organizationId" = t."organizationId" AND t.kind = 'WORK_ORDER'
+        LEFT JOIN "MaintenancePlace" mpl ON mpl.id = mp."placeId" AND mpl."organizationId" = t."organizationId"
         LEFT JOIN paths pp ON pp.id = t."facilityId"${workOrders ? Prisma.sql`
         LEFT JOIN "WorkflowTask" wo ON wo.id = t."workOrderId" AND wo."organizationId" = t."organizationId" AND wo.kind = 'WORK_ORDER'` : Prisma.empty}`,
       id: Prisma.sql`t.id`, title: Prisma.sql`t.title`, updated: Prisma.sql`t."updatedAt"`,
       // The temporary place (2026-10-08) lives in the task's data and is found like the register place.
-      light: Prisma.sql`concat_ws(' ', p.name, cu.name, cu.company, pp.path, ${TEMP_PLACE_TEXT}${workOrders ? Prisma.sql`, wo.title` : Prisma.empty})`,
+      light: Prisma.sql`concat_ws(' ', p.name, cu.name, cu.company, pp.path, ${MACHINE_PLACE_TEXT}, ${TEMP_PLACE_TEXT}${workOrders ? Prisma.sql`, wo.title` : Prisma.empty})`,
       // Title, type, assignee, description and a protocol's answers or a work order's notes (never the form's own copy).
       stored: Prisma.sql`t."searchText"`,
       where: [Prisma.sql`t."organizationId" = ${organization}`, readableTaskSql(can, "t"), ...(kinds ? [Prisma.sql`t.kind IN (${Prisma.join(kinds)})`] : [])],
       status: (key) => key === "open" ? Prisma.sql`t.status NOT IN ('COMPLETED', 'CANCELLED')` : key === "done" ? Prisma.sql`t.status = 'COMPLETED'` : key === "cancelled" ? Prisma.sql`t.status = 'CANCELLED'`
         : key === "planned" ? Prisma.sql`t.status = 'PLANNED'` : key === "in_progress" ? Prisma.sql`t.status = 'IN_PROGRESS'` : key === "paused" ? Prisma.sql`t.status = 'PAUSED'` : key === "needs_action" ? Prisma.sql`t.status = 'NEEDS_ACTION'` : FALSE,
-      customer: Prisma.sql`concat_ws(' ', cu.name, cu.company)`, place: Prisma.sql`concat_ws(' ', pp.path, ${TEMP_PLACE_TEXT})`,
+      customer: Prisma.sql`concat_ws(' ', cu.name, cu.company)`, place: Prisma.sql`concat_ws(' ', pp.path, ${MACHINE_PLACE_TEXT}, ${TEMP_PLACE_TEXT})`,
       map: (row) => taskCandidate({ tempPlace: tempPlaceLabel(tempPlaceOf({ tempPlace: row.tempPlace })), id: text(row.id), kind: text(row.kind), title: text(row.title), description: text(row.description), status: text(row.status), assignedToName: text(row.assignedToName), assignedToUserId: text(row.assignedToUserId) || null, createdBy: text(row.createdBy), updatedAt: stamp(row.updatedAt), templateName: text(row.templateName), projectName: text(row.projectName), customerName: text(row.customerName), placePath: text(row.placePath), workOrderTitle: text(row.workOrderTitle), guaranteed: true }, me),
     });
   }

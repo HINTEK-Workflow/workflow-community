@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -99,7 +99,8 @@ function PdfEditor({ view, section, contentLinks, notify, onSaved, onReload }: {
 
   const dirtyDocs = useMemo(() => documents.filter((item) => !sameDrafts(drafts[item.type] ?? {}, saved[item.type] ?? {})), [documents, drafts, saved]);
   const dirty = dirtyDocs.length > 0;
-  useUnsavedGuard(dirty && !busy, confirm);
+  // The browser's Bakåt asks too (Spara-regeln, 2026-12-02); the extra history entry is there only while something is changed.
+  useUnsavedGuard(dirty && !busy, confirm, undefined, { browserBack: true });
 
   useEffect(() => {
     const element = host.current;
@@ -647,10 +648,11 @@ function BlockSettings({ doc, docType, block, blockDoc, docName, placeholders, d
       {elsewhere.length ? <div className="mt-1.5 flex flex-wrap gap-1.5">{elsewhere.map((item) => <Button key={item.key} type="button" variant="outline" size="sm" onClick={() => onShowVariant(item.key)}>Visa {item.label}</Button>)}</div> : null}
     </div> : null}
     <div className="flex flex-wrap items-center gap-2">
-      <span className="flex items-center gap-2 text-xs text-muted-foreground" title={block.mayHide ? undefined : "Krävs – kan inte döljas"}>
-        <Switch checked={visible} disabled={!block.mayHide} onCheckedChange={onVisible} aria-label={`Visa ${block.name}`} data-testid="pdf-template-visible" />
+      {/* A choice saved with the template's Spara, so a checkbox, never a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
+      <label className="flex items-center gap-2 text-xs text-muted-foreground" title={block.mayHide ? undefined : "Krävs – kan inte döljas"}>
+        <Checkbox checked={visible} disabled={!block.mayHide} onCheckedChange={(value) => onVisible(value === true)} aria-label={`Visa ${block.name}`} data-testid="pdf-template-visible" />
         {visible ? "Visas" : "Dold"}
-      </span>
+      </label>
       {groupName ? <span className="flex items-center gap-0.5" title={groupName}>
         <IconButton size="icon-sm" label={`Flytta upp i ${groupName.toLowerCase()}`} disabled={first} onClick={() => onMove(-1)} data-testid="pdf-template-panel-up"><ArrowUp /></IconButton>
         <IconButton size="icon-sm" label={`Flytta ned i ${groupName.toLowerCase()}`} disabled={last} onClick={() => onMove(1)} data-testid="pdf-template-panel-down"><ArrowDown /></IconButton>

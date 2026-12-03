@@ -19,7 +19,12 @@ import { defaultScheduleReminders, formScheduleInputSchema, occurrenceHandled, o
 import { indicatorBadge, indicatorText } from "./indicator-tone";
 import { PlaceMap, useMapStatus } from "./map-view";
 import { occurrenceChipDate, roundFormNotice, roundHref } from "@/lib/workflow/form-schedule";
-import { roundStartAction } from "@/lib/workflow/round-work-orders";
+import { ROUND_VALIDITY, roundPeriodError, roundStartAction, roundValidityPeriod, type RoundHolderInput, type RoundValidity } from "@/lib/workflow/round-work-orders";
+import type { WhereValue } from "@/lib/workflow/work-order-where";
+import type { CustomerItem } from "@/features/kfid/types";
+import { useCustomerOptions } from "@/features/kfid/customer-options";
+import { Segmented } from "@/components/list-filter-bar";
+import { WhereField } from "./where-field";
 import { RoundRuleFields } from "./round-rule-fields";
 import { PageHeader } from "@/components/page-shell";
 import { ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
@@ -47,13 +52,21 @@ type Option = { id: string; name: string };
  */
 type RoundsData = { schedules: (ScheduleView & { canEdit?: boolean })[]; canPlan: boolean; canPlanOthers?: boolean; today: string; hidden?: boolean; /** false: the person may not read rounds at all (canReadRounds) – the permission box. */ canRead?: boolean;
   /** Ej utfört is offered (Cloud only, 2026-10-28); absent in Local and the demo. Each marking is still decided by the server. */ canMarkNotDone?: boolean;
-  /** Starta rond makes the round's work order (Cloud only, issue #12); absent in Local and the demo, which keep "Skapa arbetsorder för ronden". */ canStartRound?: boolean };
+  /** Starta rond makes the round's work order (Cloud only, issue #12); absent in Local and the demo, which keep "Skapa arbetsorder för ronden". */ canStartRound?: boolean;
+  /**
+   * Ny driftrond i ett steg (2026-12-02): Spara makes the round and its work order (Var and Gäller) – Cloud, the demo and
+   * Local. `machines`: a machine in Underhåll can be chosen in Var (Cloud and the demo; Underhåll is Cloud's, a Local file has none).
+   */
+  oneStep?: { machines: boolean } };
 const mayEdit = (data: RoundsData, schedule: ScheduleView & { canEdit?: boolean }) => schedule.canEdit ?? data.canPlan;
 /** The same view in Cloud (API) and Local (the open file). */
 export type RoundsBackend = {
   load: () => Promise<RoundsData>;
-  save: (input: FormScheduleInput, templateName: string) => Promise<void>;
+  /** `holder` (Ny driftrond i ett steg, 2026-12-02): the new round's work order – its period and place – made with it. */
+  save: (input: FormScheduleInput, templateName: string, holder?: RoundHolderInput) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Local: the file's customers with their places, for Var (Cloud and the demo read them from the server). */
+  customers?: CustomerItem[];
   members?: Option[];
   /**
    * Ej utfört (2026-10-28, etapp 5): record or revoke that an occurrence will not be done. Cloud only – Local and the
@@ -70,7 +83,7 @@ export type RoundsBackend = {
 
 export const cloudRoundsBackend: RoundsBackend = {
   load: () => api("/api/form-schedules"),
-  save: async (schedule) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "save", schedule }) }); },
+  save: async (schedule, _templateName, holder) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "save", schedule, ...(holder ? { holder } : {}) }) }); },
   remove: async (id) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "delete", id }) }); },
   markNotDone: async (scheduleId, occurrence, reason) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "mark_not_done", scheduleId, occurrence, reason }) }); },
   revokeNotDone: async (id) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "revoke_not_done", id }) }); },
@@ -150,8 +163,9 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   const canMarkNotDone = Boolean(backend.markNotDone && backend.revokeNotDone && data?.canMarkNotDone);
   const markNotDone = (schedule: ScheduleView, date: string) => setNotDoneFor({ schedule, date });
   const revokeNotDone = async (id: string) => {
-    if (!(await confirm({ title: "Ångra Ej utfört?", message: "Tillfället blir öppet igen. Markeringen finns kvar i historiken som ångrad.", confirmLabel: "Ångra" }))) return;
-    try { await source.current.revokeNotDone?.(id); await reload(); announce("Ej utfört är ångrat"); } catch (issue) { setError((issue as Error).message); }
+    // Spara-regeln (2026-12-02): "Ångra" always undoes at once, so a button that asks first is called Öppna igen.
+    if (!(await confirm({ title: "Öppna tillfället igen?", message: "Ej utfört tas bort och tillfället blir öppet igen. Markeringen finns kvar i historiken som ångrad.", confirmLabel: "Öppna igen" }))) return;
+    try { await source.current.revokeNotDone?.(id); await reload(); announce("Tillfället är öppet igen."); } catch (issue) { setError((issue as Error).message); }
   };
   const notDoneDialog = <RoundNotDoneDialog target={notDoneFor ? { title: notDoneFor.schedule.title, date: notDoneFor.date } : null} onClose={() => setNotDoneFor(null)}
     onConfirm={async (reason) => {
@@ -209,7 +223,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
     const paper = own && backend === cloudRoundsBackend && !own.templateMissing ? roundPaperHref(own.id) : null;
     if (own && !(allowed && params.get("edit") === "1")) return <>{notDoneDialog}<RoundReadOnly schedule={own} action={action} labels={labels} onStart={startRound?.(own)} paper={paper} notice={roundFormNotice(own)} notDone={notDoneRow} edit={allowed ? `${roundScreen}&edit=1` : null} /></>;
     const closeEdit = own ? () => returnToWork(roundScreen, (address) => router.push(address)) : closeScreen;
-    return <>{confirmCard}{notDoneDialog}<ScheduleDialog screen schedule={own} backend={backend} planOthers={data?.canPlanOthers} onClose={closeEdit} onSaved={() => { closeEdit(); void reload(); }}
+    return <>{confirmCard}{notDoneDialog}<ScheduleDialog screen schedule={own} backend={backend} planOthers={data?.canPlanOthers} oneStep={own ? undefined : data?.oneStep} onClose={closeEdit} onSaved={() => { closeEdit(); void reload(); }}
       onRemove={own ? () => { void remove(own).then((done) => { if (done) closeScreen(); }); } : undefined} /></>;
   }
   // The page follows the menu (canReadRounds, decided by the server; webbplatskartan 2026-10-25): someone without it gets the
@@ -242,8 +256,8 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   // Ny driftrond is a page on displays 2 and 3 (plan 1Q): the form is larger than a popup the size of "Lägg till instrument"
   // (form, place, who, how often with its weekdays, reminders), so it stays a page in every display (a screen at level 1).
   if (formRequested) return <FormPage title={editing === "new" ? "Ny driftrond" : "Ändra rond"} size="page" back={roundsHref} testId="round-form-page"
-    description="Välj formulär, ansvarig och hur ofta ronden ska göras. Kund och plats följer arbetsordern.">
-    {(form) => editing === "new" && data && !data.canPlan ? <p role="status" className="text-sm text-muted-foreground" data-testid="round-no-permission">Du saknar behörighet att planera ronder.</p> : editing ? <ScheduleDialog page schedule={editing === "new" ? null : editing} backend={backend} planOthers={data?.canPlanOthers} onClose={form.cancel} onSaved={() => { void reload(); form.done(roundsHref); }} />
+    description={editing === "new" && data?.oneStep ? "Välj formulär, ansvarig, hur ofta, var och hur länge ronden gäller. Spara skapar ronden och dess arbetsorder." : "Välj formulär, ansvarig och hur ofta ronden ska göras. Kund och plats följer arbetsordern."}>
+    {(form) => editing === "new" && data && !data.canPlan ? <p role="status" className="text-sm text-muted-foreground" data-testid="round-no-permission">Du saknar behörighet att planera ronder.</p> : editing ? <ScheduleDialog page schedule={editing === "new" ? null : editing} backend={backend} planOthers={data?.canPlanOthers} oneStep={editing === "new" ? data?.oneStep : undefined} onClose={form.cancel} onSaved={() => { void reload(); form.done(roundsHref); }} />
       : <p role="status" className="text-sm text-muted-foreground">{data ? "Ronden hittades inte." : "Hämtar ronden…"}</p>}
   </FormPage>;
   return <div className="space-y-6" data-testid="form-rounds" data-view={prefs.view} data-scope={prefs.scope}>
@@ -443,7 +457,7 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
     {notDoneItems.length ? <ul className="mt-2 space-y-1" aria-label={`Ej utförda tillfällen för ${schedule.title}`} data-testid="round-not-done-history">
       {notDoneItems.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="min-w-0 break-words"><span className="font-medium text-foreground">{occurrenceChipDate(item.date, todayKey)}</span> · {notDoneLine(item)}</span>
-        {onRevokeNotDone ? <button type="button" className="underline underline-offset-4 hover:text-foreground" onClick={() => onRevokeNotDone(item.id)} data-testid="round-not-done-revoke">Ångra</button> : null}
+        {onRevokeNotDone ? <button type="button" className="underline underline-offset-4 hover:text-foreground" onClick={() => onRevokeNotDone(item.id)} data-testid="round-not-done-revoke">Öppna igen</button> : null}
       </li>)}
     </ul> : null}
   </li>;
@@ -453,6 +467,7 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
 const ROUND_SECTIONS = {
   ronden: { title: "Ronden", icon: FileText, testId: undefined },
   "hur-ofta": { title: "Hur ofta", icon: CalendarClock, testId: "round-how-often" },
+  var: { title: "Var och hur länge", icon: MapPin, testId: "round-where-validity" },
   paminnelser: { title: "Påminnelser", icon: Bell, testId: "round-reminders" },
 } as const;
 
@@ -461,7 +476,12 @@ const ROUND_SECTIONS = {
  * allt tidsreglerna som ställs in – kund och plats hänger med från arbetsordern"). No customer, place, temporary place or
  * project: they are the work order's that holds the round. "Hur ofta" is RoundRuleFields.
  */
-export function ScheduleDialog({ schedule, initial, heading, backend, onClose, onSaved, screen = false, start, notice = null, labels = null, onRemove, page = false, planOthers, notDone }: { schedule: ScheduleView | null;
+export function ScheduleDialog({ schedule, initial, heading, backend, onClose, onSaved, screen = false, start, notice = null, labels = null, onRemove, page = false, planOthers, notDone, oneStep }: { schedule: ScheduleView | null;
+  /**
+   * Ny driftrond i ett steg (2026-12-02; Cloud, the demo and Local): a new round also asks Var and Gäller, and Spara makes
+   * the round and its work order together. `machines`: Var offers a machine in Underhåll (not in Local, which has no Underhåll).
+   */
+  oneStep?: { machines: boolean };
   /** The form's fields and actions only, inside a FormPage (the Driftronder page's Ny rond / Ändra rond, plan 1O). */
   page?: boolean;
   /** false: the person plans only their own rounds (outside the projects they are responsible for); a line says so. */
@@ -486,6 +506,14 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     : initial ? { ...initial } : { title: "", templateId: "", assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: today, endDate: "" }, reminders: { ...defaultScheduleReminders } });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Var and Gäller (2026-12-02): where the round's work order is done and how long it holds – from the round's first day.
+  const withHolder = Boolean(oneStep) && !schedule;
+  const [where, setWhere] = useState<WhereValue>({ customerId: null, facilityId: null, machinePartId: null });
+  const [validity, setValidity] = useState<{ mode: RoundValidity; to: string }>({ mode: "open", to: "" });
+  // Local brings the file's customers; Cloud and the demo read them from the server.
+  const served = useCustomerOptions(withHolder && !backend.customers);
+  const customers = backend.customers ?? served;
+  const holderPeriod = roundValidityPeriod(draft.rule.startDate, validity, draft.rule.endDate);
   useEffect(() => {
     api<{ forms: PublishedForm[] }>("/api/forms").then((result) => setForms(result.forms)).catch(() => setForms([]));
     if (!backend.members) api<{ members?: Option[] }>("/api/workflow-tasks?members=only").then((result) => setMembers(result.members ?? [])).catch(() => undefined);
@@ -495,8 +523,13 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     if (!draft.templateId) { setError("Välj formulär."); return; }
     const parsed = formScheduleInputSchema.safeParse({ ...draft, title: draft.title.trim() || forms.find((form) => form.id === draft.templateId)?.name || "" });
     if (!parsed.success) { setError("Kontrollera uppgifterna: namn, datum och tider."); return; }
+    const periodError = withHolder ? roundPeriodError(holderPeriod) : null;
+    if (periodError) { setError(validity.mode === "date" && !validity.to ? "Välj till vilket datum ronden gäller." : periodError); return; }
     setBusy(true); setError("");
-    try { await backend.save(parsed.data, forms.find((form) => form.id === parsed.data.templateId)?.name ?? ""); announce("Rond sparad"); onSaved(); } catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
+    try {
+      await backend.save(parsed.data, forms.find((form) => form.id === parsed.data.templateId)?.name ?? "", withHolder ? { ...holderPeriod, ...where } : undefined);
+      announce(withHolder ? "Driftronden och dess arbetsorder är sparade" : "Rond sparad"); onSaved();
+    } catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
   };
   // Labels above their fields, one rule for the whole dialog (2026-09-30: "Frekvens" stood beside its field).
   const label = "grid content-start gap-1.5 text-xs font-medium text-muted-foreground";
@@ -518,13 +551,26 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
       <label className={cn(label, "sm:col-span-2")}>Formulär<select className="form-select" value={draft.templateId} onChange={(event) => setDraft({ ...draft, templateId: event.target.value, title: draft.title || forms.find((form) => form.id === event.target.value)?.name || "" })}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select></label>
       <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="T.ex. Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       {/* No customer, place, temporary place or project on the round (2026-10-27 kväll): the work order that holds it brings them. */}
-      <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="round-place-note">{schedule?.holder ? `Kund och plats följer arbetsordern ${schedule.holder.title?.trim() || ""}: ${roundWhereLabel(schedule.holder) || "ingen plats vald"}.` : "Kund och plats följer arbetsordern som håller ronden."}</p>
+      {withHolder ? null : <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="round-place-note">{schedule?.holder ? `Kund och plats följer arbetsordern ${schedule.holder.title?.trim() || ""}: ${roundWhereLabel(schedule.holder) || "ingen plats vald"}.` : "Kund och plats följer arbetsordern som håller ronden."}</p>}
       <label className={label}>Ansvarig (valfritt)<select className="form-select" value={draft.assignedToUserId ?? ""} onChange={(event) => { const member = members.find((item) => item.id === event.target.value); setDraft({ ...draft, assignedToUserId: member?.id ?? null, assignedToName: member?.name ?? "" }); }}><option value="">Ingen</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select>{planOthers === false ? <span className="font-normal" data-testid="round-own-only">Du planerar ronder åt dig själv. Ronder åt andra planeras av en administratör eller projektansvarig.</span> : null}</label>
       </>)}
       {section("hur-ofta", <div className="grid gap-4 sm:col-span-2">
         <RoundRuleFields rule={draft.rule} today={today} onChange={(rule) => setDraft((current) => ({ ...current, rule }))}
           holder={schedule?.holder && !schedule.holder.occurrence ? schedule.holder : null} />
       </div>)}
+      {/* Var och Gäller (2026-12-02): the round's work order is made with the round – where it is done (a customer's place
+          or a machine in Underhåll) and from the round's first day Tills vidare or till ett datum. */}
+      {withHolder ? section("var", <>
+        <WhereField id="round-holder" value={where} onChange={setWhere} customers={customers} machines={Boolean(oneStep?.machines)} search={!backend.customers} />
+        <div className="grid content-start gap-1.5 sm:col-span-2"><span className="text-xs font-medium text-muted-foreground">Gäller</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented label="Gäller" value={validity.mode} testId="round-validity" onChange={(mode) => setValidity((current) => ({ mode, to: current.to || (mode === "date" ? roundValidityPeriod(draft.rule.startDate, { mode: "open" }).to : "") }))}
+              options={ROUND_VALIDITY.map((item) => ({ value: item.id, label: item.label }))} />
+            {validity.mode === "date" ? <Input type="date" className="w-44" aria-label="Gäller till och med" value={validity.to} min={draft.rule.startDate} data-testid="round-validity-date" onChange={(event) => setValidity({ mode: "date", to: event.target.value })} /> : null}
+          </div>
+          <span className="text-xs font-normal text-muted-foreground" data-testid="round-validity-period">Arbetsordern gäller {holderPeriod.from}–{holderPeriod.to || "…"}{validity.mode === "open" && !draft.rule.endDate ? ", fem år i taget. Sedan skapas nästa period på samma plats." : "."}</span>
+        </div>
+      </>) : null}
       {/* Reminders (2026-09-30): the bell in the top bar, and an e-mail, to the responsible person – or the admins.
           Aktiv stands first: a paused round sends none. */}
       {section("paminnelser", <div className="grid gap-2 sm:col-span-2">

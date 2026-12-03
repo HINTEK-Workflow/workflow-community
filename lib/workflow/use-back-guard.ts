@@ -79,7 +79,22 @@ export function useBrowserBackGuard(active: boolean, options: { ask: () => Promi
       if (!armed || !onOwnEntry()) return;
       // Still the kept address: step off the extra entry. Another address took it over (a save quicker than the step
       // back): stay, and only take the mark away so it is an ordinary entry.
-      if (window.location.href === kept) pendingBack.current = window.setTimeout(() => { pendingBack.current = null; if (onOwnEntry() && window.location.href === kept) window.history.back(); }, 0);
+      if (window.location.href === kept) {
+        pendingBack.current = window.setTimeout(() => { pendingBack.current = null; if (onOwnEntry() && window.location.href === kept) window.history.back(); }, 0);
+        // A save that moves on right after it saved (Spara-regeln 2026-12-02: a saved offert or inköp that opens another page) calls
+        // release while that step off is still waiting: it is taken now and waited for, so the new page never lands on top of
+        // the extra entry (which would make Bakåt show the same document once more).
+        releaseRef.current = () => new Promise<void>((resolve) => {
+          if (pendingBack.current === null || !onOwnEntry() || window.location.href !== kept) { resolve(); return; }
+          window.clearTimeout(pendingBack.current);
+          pendingBack.current = null;
+          let done = false;
+          const finish = () => { if (done) return; done = true; window.removeEventListener("popstate", finish); resolve(); };
+          window.addEventListener("popstate", finish);
+          window.setTimeout(finish, 800);
+          window.history.back();
+        });
+      }
       else { const { [MARK]: _mark, ...rest } = (window.history.state ?? {}) as Record<string, unknown>; void _mark; window.history.replaceState(rest, ""); }
     };
   }, [active, waited, ownPage]);

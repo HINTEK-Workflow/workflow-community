@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
-  locationRemoval, PART_CHILDREN_REFUSAL, partHistoryList, partRemoval, partRemovalStep, pauseRemovalStep, PLAN_ORDERS_REFUSAL, storeItemRemoval, STORE_ITEM_LOG_REFUSAL,
+  locationRemoval, PART_CHILDREN_REFUSAL, partFilesList, partHistoryList, partRemoval, partRemovalStep, pauseRemovalStep, PLAN_ORDERS_REFUSAL, storeItemRemoval, STORE_ITEM_LOG_REFUSAL,
 } from "../lib/maintenance/removal";
 import { partIsActive, partStatusOf } from "../lib/maintenance/model";
 
@@ -34,6 +34,21 @@ test("part removal step: grey reason, Avveckla instead of Ta bort, or the ordina
   const already = partRemovalStep({ name: "Kabel", status: "DECOMMISSIONED" }, partRemoval({ children: 0, items: 1, moves: 0, orders: 0 }));
   assert.equal(already.act, "blocked", "an Avvecklad part with history is not offered Avveckla again");
   assert.equal(partRemovalStep(kabel, null).act, "delete");
+});
+
+test("the ordinary question names the pictures and documents that go with the part (0.98.0: nothing is removed without a question)", () => {
+  const kabel = { name: "Kabel", status: "IN_SERVICE" as const };
+  const message = (files: Parameters<typeof partRemovalStep>[2]) => { const step = partRemovalStep(kabel, null, files); return step.act === "delete" ? step.message : ""; };
+  assert.equal(message({ images: 3, documents: 2 }), "Den tas bort tillsammans med 3 bilder och 2 dokument. Det går inte att ångra.");
+  assert.equal(message({ images: 1, documents: 0 }), "Den tas bort tillsammans med 1 bild. Det går inte att ångra.");
+  assert.equal(message({ images: 0, documents: 1 }), "Den tas bort tillsammans med 1 dokument. Det går inte att ångra.");
+  assert.equal(message({ images: 0, documents: 0 }), "Den tas bort. Det går inte att ångra.");
+  assert.equal(message(null), "Den tas bort med sina bilder och dokument. Det går inte att ångra.", "an older answer names both kinds");
+  assert.equal(partFilesList({ images: 2, documents: 0 }), "2 bilder");
+  const server = text("lib/maintenance/server.ts");
+  assert.match(server, /partRemovalCheck[\s\S]*?prisma\.machinePartImage\.count\(\{ where: \{ organizationId: caller\.organizationId, partId: id \} \}\)[\s\S]*?prisma\.machineDocument\.count\(\{ where: \{ organizationId: caller\.organizationId, machinePartId: id \} \}\)/);
+  const page = text("features/maintenance/maintenance-page.tsx");
+  assert.match(page, /partRemovalStep\(row, answer\.removal, answer\.files\)/);
 });
 
 test("plan and store place: history offers Pausa, a balance or places under it block, an article with a log blocks", () => {
@@ -69,7 +84,8 @@ test("the server's delete and the question before it use the same rule", () => {
   const route = text("app/api/maintenance/route.ts");
   assert.match(route, /case "removal"/);
   for (const file of ["features/maintenance/maintenance-page.tsx", "features/maintenance/maintenance-plans.tsx", "features/maintenance/maintenance-store.tsx", "features/maintenance/store-cards.tsx"]) {
-    assert.match(text(file), /removalOf\("/, `${file} asks before the question`);
+    // A part asks with partRemovalOf (0.98.0: also how many pictures and documents go with it).
+    assert.match(text(file), /[rR]emovalOf\(("|row\.id)/, `${file} asks before the question`);
   }
 });
 

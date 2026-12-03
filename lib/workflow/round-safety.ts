@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { formDocumentSchema, formLeafBlocks, formValuesSchema, formWorkContent, type FormBlock } from "./form-document";
 import { riskCheckOf } from "./risk-step";
+import { riskReviewHint } from "./round-risk-basis";
 import { isTaskOpen } from "./task-cancel";
 
 /**
@@ -28,9 +29,18 @@ export const ROUND_SAFETY_ANSWERS = ["yes", "no"] as const;
 export type RoundSafetyAnswer = (typeof ROUND_SAFETY_ANSWERS)[number];
 export const ROUND_SAFETY_ANSWER_LABELS: Record<RoundSafetyAnswer, string> = { yes: "Ja", no: "Nej" };
 
+/**
+ * Inget har ändrats (2026-12-02, beslut 4): the risk assessment holds until something changes, so before each occurrence
+ * ONE tap is enough. "Något har ändrats" (`unchanged: false`) brings the three questions above, as before 0.98; a check without
+ * the choice (every one before then) is the three questions.
+ */
+export const ROUND_SAFETY_UNCHANGED_LABEL = "Inget har ändrats";
+export const ROUND_SAFETY_CHANGED_LABEL = "Något har ändrats";
+
 const answer = z.enum(ROUND_SAFETY_ANSWERS).optional();
 export const roundSafetySchema = z.object({
   answers: z.object({ stillValid: answer, changed: answer, newRisks: answer }).default({}),
+  unchanged: z.boolean().optional(),
   confirmedBy: z.string().trim().max(160).default(""),
   confirmedById: z.string().max(100).optional(),
   // Set by the persistence boundary (the server, Local's store, the demo), never trusted from a client.
@@ -59,8 +69,14 @@ export function roundSafetyRequired(task: { kind: string; data: unknown }) {
   return task.kind === "FORM" && Boolean(task.data && typeof task.data === "object" && (task.data as { roundSafetyStep?: unknown }).roundSafetyStep === true);
 }
 
-/** The work order's risk assessment as the rule needs it: when it was last confirmed (simplified) or completed (extended). */
-export type RoundSafetyRisk = { workOrderId: string; title: string; updatedAt: string | null };
+/**
+ * The work order's risk assessment as the rule needs it: when it was last confirmed (simplified) or completed (extended), and
+ * (2026-12-02) what has changed since it was confirmed – then it needs to be looked over before the occurrence starts.
+ */
+export type RoundSafetyRisk = { workOrderId: string; title: string; updatedAt: string | null; review?: readonly string[] };
+
+/** One tap said nothing has changed: the three questions are then not asked. */
+const saidUnchanged = (check: RoundSafety | null) => check?.unchanged === true;
 
 export type RoundSafetyState = {
   applies: boolean;
@@ -72,14 +88,22 @@ export type RoundSafetyState = {
 };
 const NOT_REQUIRED: RoundSafetyState = { applies: false, done: true, changed: false, unanswered: [], hint: "" };
 
-/** The rule: whether the occurrence's check is done, and what is left. */
-export function roundSafetyState(task: { kind: string; status: string; data: unknown }, risk: RoundSafetyRisk | null): RoundSafetyState {
-  if (!roundSafetyRequired(task)) return NOT_REQUIRED;
+/**
+ * The rule: whether the occurrence's check is done, and what is left. `riskOff` (Ingen riskbedömning, 2026-11-30): the company has
+ * turned the risk step off for the protocol's form, so no question at all is asked before the occurrence (fixed 2026-12-02).
+ */
+export function roundSafetyState(task: { kind: string; status: string; data: unknown }, risk: RoundSafetyRisk | null, riskOff = false): RoundSafetyState {
+  if (riskOff || !roundSafetyRequired(task)) return NOT_REQUIRED;
   const check = roundSafetyOf(task.data);
-  const unanswered = ROUND_SAFETY_QUESTIONS.filter((question) => !check?.answers[question.id]).map((question) => question.id);
-  const changed = ROUND_SAFETY_QUESTIONS.some((question) => { const value = check?.answers[question.id]; return Boolean(value) && value !== question.safe; });
+  const unchanged = saidUnchanged(check);
+  const unanswered = unchanged ? [] : ROUND_SAFETY_QUESTIONS.filter((question) => !check?.answers[question.id]).map((question) => question.id);
+  const changed = !unchanged && ROUND_SAFETY_QUESTIONS.some((question) => { const value = check?.answers[question.id]; return Boolean(value) && value !== question.safe; });
   const base = { applies: true, changed, unanswered };
   if (task.status === "COMPLETED") return { ...base, done: true, hint: "" };
+  // Behöver ses över (2026-12-02): the work order's risk assessment no longer covers what it was confirmed for.
+  if (risk?.review?.length) return { ...base, done: false, hint: `${riskReviewHint(risk.review).replace(/ Gå igenom svaren och bekräfta igen\.$/, "")} Uppdatera den i arbetsordern${risk.title ? ` ”${risk.title}”` : ""} innan rondtillfället startar.` };
+  const chosen = unchanged || check?.unchanged === false || ROUND_SAFETY_QUESTIONS.some((question) => Boolean(check?.answers[question.id]));
+  if (!chosen) return { ...base, done: false, hint: `Välj ${ROUND_SAFETY_UNCHANGED_LABEL} eller ${ROUND_SAFETY_CHANGED_LABEL}.` };
   if (unanswered.length) return { ...base, done: false, hint: "Svara på frågorna i säkerhetsavstämningen." };
   if (!check?.confirmedAt) return { ...base, done: false, hint: "Bekräfta säkerhetsavstämningen." };
   if (!changed) return { ...base, done: true, hint: "" };
@@ -176,7 +200,7 @@ export function workOrderRiskUpdatedAt(order: { data: unknown }, extended: { sta
   return latest.length ? latest[latest.length - 1] : null;
 }
 
-const sameAnswers = (a: RoundSafety | null, b: RoundSafety | null) => Boolean(a && b && ROUND_SAFETY_QUESTIONS.every((question) => a.answers[question.id] === b.answers[question.id]));
+const sameAnswers = (a: RoundSafety | null, b: RoundSafety | null) => Boolean(a && b && a.unchanged === b.unchanged && ROUND_SAFETY_QUESTIONS.every((question) => a.answers[question.id] === b.answers[question.id]));
 
 /**
  * The persistence boundary: a new protocol in a round's work order gets `roundSafetyStep`; a saved one keeps what it was
@@ -201,6 +225,8 @@ export function stampRoundSafety<T extends object>(data: T, input: { created: bo
 export function roundSafetyReportFacts(data: unknown): { rows: { label: string; value: string; changed: boolean }[]; confirmedBy: string; confirmedAt: string | null } | null {
   const check = roundSafetyOf(data);
   if (!check) return null;
+  // One tap (2026-12-02): the report says so in one row.
+  if (check.unchanged === true) return { rows: [{ label: ROUND_SAFETY_UNCHANGED_LABEL, value: ROUND_SAFETY_ANSWER_LABELS.yes, changed: false }], confirmedBy: check.confirmedBy, confirmedAt: check.confirmedAt };
   const rows = ROUND_SAFETY_QUESTIONS.flatMap((question) => {
     const value = check.answers[question.id];
     return value ? [{ label: question.short, value: ROUND_SAFETY_ANSWER_LABELS[value], changed: value !== question.safe }] : [];

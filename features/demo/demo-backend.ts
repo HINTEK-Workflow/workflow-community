@@ -33,11 +33,12 @@ import { DemoConnectionsError, demoIntegrationKeys, demoMachineSources } from ".
 import { claimClosedText, claimDecision, claimTakenText } from "@/lib/machine/alarm-notice";
 import { DEMO_MACHINE_CREATORS, demoMachineNotices } from "./machine/orders";
 import { isDemoBrowserKey } from "@/lib/analytics/catalog";
-import { DemoMaintenanceError, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
+import { DemoMaintenanceError, demoMachineLookup, demoMachinePlace, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
+import { formUsedAs } from "@/lib/workflow/work-order-form";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
 import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
 import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
-import { roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
+import { roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRequired, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import { projectTimeState } from "@/lib/workflow/time-owner";
 import { parseWorkOrderOrigin, workOrderOriginMatches } from "@/lib/workflow/work-items";
@@ -79,7 +80,7 @@ import { demoCustomerInvoices } from "./demo-customer-invoices";
 import { demoOverview, DemoOverviewError } from "./demo-overview";
 import { demoBoards, DemoBoardsError } from "./demo-boards";
 import { demoNews, DemoNewsError } from "./demo-news";
-import { demoDocuments, DemoDocumentsError } from "./demo-documents";
+import { demoDocuments, DemoDocumentsError, demoMachineDocuments } from "./demo-documents";
 import { demoAgents, DemoAgentsError } from "./demo-agents";
 import { DEMO_CHAT_QUESTIONS, demoChatAnswer } from "./demo-ai";
 import { demoAbsence, DemoAbsenceError } from "./demo-absence";
@@ -411,7 +412,8 @@ function formSchedules(ctx: Context, request: Request) {
     }
     const views = scheduleViews(schedules, ctx.db.tasks, today, orders, swedishClock()).map((view) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, stateOf(view)) }));
     const hidden = !views.length && !ctx.admin && ctx.db.schedules.length > 0;
-    return { canPlan: canPlanRounds(ctx.admin, ctx.user.permissions), canPlanOthers: ctx.admin, today, schedules: views, ...(hidden ? { hidden: true } : {}) };
+    // Ny driftrond i ett steg (2026-12-02): the demo makes the round's work order with it, as Cloud does (the film is recorded here).
+    return { canPlan: canPlanRounds(ctx.admin, ctx.user.permissions), canPlanOthers: ctx.admin, today, schedules: views, oneStep: { machines: true }, ...(hidden ? { hidden: true } : {}) };
   }
   // Ej utfört (2026-10-28) is Cloud only: the demo does not offer it (no canMarkNotDone) and refuses it if asked.
   const asked = (request.body as { action?: unknown } | null)?.action;
@@ -419,7 +421,7 @@ function formSchedules(ctx: Context, request: Request) {
   // Starta rond's work order (issue #12) is Cloud only: the demo keeps "Skapa arbetsorder för ronden" (no canStartRound).
   if (asked === "start_round") throw new DemoError(409, "I demon skapar du rondens arbetsorder med Skapa arbetsorder för ronden.");
   if (asked !== "save" && asked !== "delete") throw new DemoError(400, "Okänd åtgärd.");
-  const input = request.body as { action: "save"; schedule: unknown } | { action: "delete"; id: string };
+  const input = request.body as { action: "save"; schedule: unknown; holder?: unknown } | { action: "delete"; id: string };
   const currentId = input.action === "delete" ? input.id : (input.schedule as { id?: string } | null)?.id;
   const current = currentId ? ctx.db.schedules.find((schedule) => schedule.id === currentId) ?? null : null;
   if (currentId && !current) throw new DemoError(404, "Ronden hittades inte.");
@@ -445,9 +447,26 @@ function formSchedules(ctx: Context, request: Request) {
     ...schedule, id: current?.id ?? nextId(ctx, "schedule"), version: (current?.version ?? 0) + 1, templateName: form.name,
     assignedToName: assignee?.name ?? "", legacyPlace: current?.legacyPlace ?? null,
   };
+  // Ny driftrond i ett steg (2026-12-02), as Cloud: a new round with Var and Gäller gets its work order at once – checked first, so a
+  // refused work order leaves no round behind.
+  const holderInput = !current && input.holder !== undefined ? roundHolderInputSchema.safeParse(input.holder) : null;
+  if (holderInput && !holderInput.success) throw new DemoError(400, "Kontrollera var och hur länge ronden gäller.");
+  const holder = holderInput?.data ?? null;
+  if (holder) {
+    ctx.require("work-order", "create");
+    const periodError = roundPeriodError(holder);
+    if (periodError) throw new DemoError(400, periodError);
+    if (holder.machinePartId) { ctx.require("maintenance", "read"); if (!demoMachinePlace(ctx, holder.machinePartId)) throw new DemoError(400, "Maskinen hittades inte i Underhåll."); }
+    if (holder.customerId && !ctx.db.customers.some((item) => item.id === holder.customerId)) throw new DemoError(400, "Kunden hittades inte.");
+    if (holder.facilityId && !(ctx.db.facilities ?? []).some((item) => item.id === holder.facilityId && item.customerId === holder.customerId)) throw new DemoError(400, "Platsen hittades inte hos kunden.");
+  }
   if (current) ctx.db.schedules = ctx.db.schedules.map((item) => item.id === current.id ? saved : item);
   else ctx.db.schedules = [...ctx.db.schedules, saved];
-  return { id: saved.id };
+  if (!holder) return { id: saved.id };
+  const machine = holder.machinePartId ? demoMachinePlace(ctx, holder.machinePartId) : null;
+  const draft = roundHolderDraft({ ...saved, assignedToName: saved.assignedToName }, holder, { projectOpen: false, place: { customerId: machine ? machine.customerId : holder.customerId, facilityId: machine ? null : holder.facilityId } });
+  const made = workflowTasks(ctx, { method: "POST", url: request.url, body: { action: "save", task: { ...draft, version: 0, machinePartId: machine?.partId ?? null } } }) as { id: string };
+  return { id: saved.id, workOrderId: made.id };
 }
 
 /** The demo's round work orders (the ones holding a round for a period, and 0.24.0's per day), as the round views read them. */
@@ -457,8 +476,10 @@ const demoRoundOrders = (ctx: Context) => ctx.db.tasks.flatMap((task) => {
   if (!ref) return [];
   const customer = ref.customerId ? ctx.db.customers.find((item) => item.id === ref.customerId) : undefined;
   const place = ref.facilityId ? (ctx.db.facilities ?? []).find((item) => item.id === ref.facilityId) : undefined;
-  return [{ ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? "", projectName: ref.projectId ? ctx.db.projects.find((item) => item.id === ref.projectId)?.name ?? "" : "",
-    facilityPosition: typeof place?.latitude === "number" && typeof place.longitude === "number" ? { latitude: place.latitude, longitude: place.longitude } : null }];
+  // Var (2026-12-02): a work order at a machine is where the machine stands, as Cloud's lists show it.
+  const machine = !place && task.machinePartId ? demoMachinePlace(ctx, task.machinePartId) : null;
+  return [{ ...ref, customerName: customer ? customerTitle(customer) : "", facilityName: place?.name ?? machine?.label ?? "", projectName: ref.projectId ? ctx.db.projects.find((item) => item.id === ref.projectId)?.name ?? "" : "",
+    facilityPosition: typeof place?.latitude === "number" && typeof place.longitude === "number" ? { latitude: place.latitude, longitude: place.longitude } : machine?.position ?? null, ...(task.machinePartId ? { machinePartId: task.machinePartId } : {}) }];
 });
 /** The days registered in a work order (its protocols' `values.round`). */
 const demoRegisteredOccurrences = (ctx: Context, workOrderId: string) => ctx.db.tasks.flatMap((task) => { const round = task.workOrderId === workOrderId ? roundOfProtocolValues(task.data) : null; return round && task.status !== "CANCELLED" ? [round.occurrence] : []; });
@@ -1070,7 +1091,13 @@ function workflowTasks(ctx: Context, request: Request) {
   const scheduleError = taskScheduleError(data, scheduled ? { plannedStartDate: scheduled.plannedStartDate ?? "", dueDate: scheduled.dueDate, projectId: scheduled.projectId } : null, scheduleFrame ? { startDate: scheduleFrame.startDate ?? "", dueDate: scheduleFrame.dueDate } : null);
   if (scheduleError) throw new DemoError(400, scheduleError);
   const schedule = { ...(data.plannedStartDate !== undefined ? { plannedStartDate: data.plannedStartDate } : {}), ...(data.estimatedMinutes !== undefined ? { estimatedMinutes: data.estimatedMinutes } : {}), ...(data.stage !== undefined ? { stage: normalizeStage(data.stage) } : {}) };
-  const values = { projectId: data.projectId, customerId: data.customerId, facilityId: data.facilityId ?? null, workOrderId: data.workOrderId, ...(holderBefore?.roundOccurrence ? {} : { roundScheduleId }), title: data.title, description: data.description, status, assignedToUserId: data.assignedToUserId, assignedToName: data.assignedToUserId ? userName(ctx, data.assignedToUserId) : data.assignedToName, dueDate: data.dueDate, data: taskData as DemoTask["data"], completedAt: status === "COMPLETED" ? now : null, updatedAt: now, updatedBy: ctx.user.id };
+  // Var (2026-12-02), as the server: a work order's machine is one of the demo's own, chosen anew only with the right to see Underhåll.
+  const machinePartId = data.kind === "WORK_ORDER" ? data.machinePartId : undefined;
+  if (machinePartId && machinePartId !== holderBefore?.machinePartId) {
+    ctx.require("maintenance", "read");
+    if (!demoMachinePlace(ctx, machinePartId)) throw new DemoError(400, "Maskinen hittades inte i Underhåll.");
+  }
+  const values = { projectId: data.projectId, customerId: data.customerId, facilityId: data.facilityId ?? null, workOrderId: data.workOrderId, ...(holderBefore?.roundOccurrence ? {} : { roundScheduleId }), ...(machinePartId === undefined ? {} : { machinePartId }), title: data.title, description: data.description, status, assignedToUserId: data.assignedToUserId, assignedToName: data.assignedToUserId ? userName(ctx, data.assignedToUserId) : data.assignedToName, dueDate: data.dueDate, data: taskData as DemoTask["data"], completedAt: status === "COMPLETED" ? now : null, updatedAt: now, updatedBy: ctx.user.id };
   if (data.id) {
     const task = find(data.id);
     if (task.kind !== data.kind) throw new DemoError(409, "Uppgiftstypen kan inte ändras.");
@@ -1389,7 +1416,9 @@ function workOrderLinks(ctx: Context, request: Request) {
     if (!ctx.db.tasks.some((item) => item.id === linked && item.kind === "WORK_ORDER")) throw new DemoError(404, "Arbetsordern hittades inte.");
     const rows = readableTasks(ctx).filter((task) => task.workOrderId === linked).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return { tasks: rows.slice(0, WORK_ORDER_LINK_LIST_LIMIT).map((task) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), dueDate: task.dueDate, assignedToName: task.assignedToName,
-      durationSec: durationSec(entriesFor(ctx, linked).filter((entry) => entry.sourceTaskId === task.id), ctx.now), ...(roundOfProtocolValues(task.data) ? { occurrence: roundOfProtocolValues(task.data)!.occurrence } : {}), ...(linkedTaskFormName(task.data) ? { formName: linkedTaskFormName(task.data) } : {}) })), hasMore: rows.length > WORK_ORDER_LINK_LIST_LIMIT };
+      durationSec: durationSec(entriesFor(ctx, linked).filter((entry) => entry.sourceTaskId === task.id), ctx.now), ...(roundOfProtocolValues(task.data) ? { occurrence: roundOfProtocolValues(task.data)!.occurrence } : {}), ...(linkedTaskFormName(task.data) ? { formName: linkedTaskFormName(task.data) } : {}),
+      // Arbetsorderns form (2026-12-02), as Cloud: what the protocol's form is used as.
+      ...(task.data.kind === "FORM" ? { usedAs: formUsedAs(task.data.details.document, task.data.details.templateId) } : {}) })), hasMore: rows.length > WORK_ORDER_LINK_LIST_LIMIT };
   }
   // Fråga 8a (2026-10-27): without the right to read work orders, the ones the person is responsible for or booked on.
   const ownOnly = !ctx.can("work-order", "read");
@@ -1780,7 +1809,7 @@ function workItems(ctx: Context, request: Request) {
   const entries = [
     ...readableTasks(ctx).filter((task) => (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
       const item = { id: task.id, kind: task.kind, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, projectName: projectName(task.projectId), progress: workflowTaskProgress(task),
-        customerName: customerName(task.customerId), placeName: listPlaceLabel(placeName(task.facilityId), tempPlaceOf(task.data)), responsibleName: task.assignedToName, assignedToName: task.assignedToName, dueDate: task.dueDate,
+        customerName: customerName(task.customerId), placeName: listPlaceLabel(task.facilityId ? placeName(task.facilityId) : task.kind === "WORK_ORDER" ? demoMachinePlace(ctx, task.machinePartId)?.label ?? "" : "", tempPlaceOf(task.data)), responsibleName: task.assignedToName, assignedToName: task.assignedToName, dueDate: task.dueDate,
         plannedAt: nextPlannedAt(ctx.db.activities.filter((activity) => activity.workflowTaskId === task.id), new Date(ctx.now)), isMine: isMine(ctx, task) || booked.has(task.id),
         workOrderId: task.workOrderId ?? null, workOrderTitle: task.workOrderId && ctx.can("work-order", "read") ? ctx.db.tasks.find((other) => other.id === task.workOrderId)?.title ?? "" : "", roundScheduleId: task.roundScheduleId ?? null,
         ...(task.kind === "WORK_ORDER" ? { maintenance: demoOrderSummary(ctx.db, task) } : {}) };
@@ -1814,7 +1843,9 @@ function workspaceSearch(ctx: Context, request: Request) {
   if (!parsed.active || searchTooShort(parsed)) return { groups: [], fuzzy: false };
   const scoped = expand ? { ...parsed, filters: { ...parsed.filters, types: [expand] } } : parsed;
   // The demo's data as it is now, also what was made in this visit (customers, quotes: 2026-10-10).
-  const data = { customers: ctx.db.customers, customerFacilities: ctx.db.facilities ?? [], projects: ctx.db.projects, workflowTasks: ctx.db.tasks, formSchedules: [], quotes: demoQuoteSearchItems(ctx), reports: demoReportSearchItems(ctx) };
+  const data = { customers: ctx.db.customers, customerFacilities: ctx.db.facilities ?? [], projects: ctx.db.projects,
+    // Var (2026-12-02): a work order at a machine is found by the machine and where it stands, as in Cloud.
+    workflowTasks: ctx.db.tasks.map((task) => task.kind === "WORK_ORDER" && task.machinePartId ? { ...task, cloudOrigin: { machine: { name: demoMachinePlace(ctx, task.machinePartId)?.label ?? "" } } } : task), formSchedules: [], quotes: demoQuoteSearchItems(ctx), reports: demoReportSearchItems(ctx) };
   return searchLocalWorkspace(data, scoped, { me: ctx.user.id, can: (subject) => ctx.can(subject, "read"), local: true, perGroup: expand ? 30 : 6 });
 }
 function administration(ctx: Context, request: Request) {
@@ -1909,6 +1940,8 @@ function route(request: Request): Json | unknown {
       if (get && request.url.searchParams.get("id")) return placePage(ctx, request); break;
     case "/api/workflow-tasks": return workflowTasks(ctx, request);
     case "/api/maintenance": return maintenance(ctx, request);
+    // Dokument på maskinen (0.98.0): features/demo/demo-documents.ts, a few invented documents on two machines; nothing is uploaded or downloaded.
+    case "/api/maintenance/documents": try { return demoMachineDocuments(ctx, request, demoMachineLookup(ctx)); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
     case "/api/workflow-tasks/work-order-links": return workOrderLinks(ctx, request);
     // Riskbedömning som steg: the same answer as Cloud's /api/workflow-tasks/risk-step.
     case "/api/workflow-tasks/risk-step": if (get) {
@@ -2078,7 +2111,8 @@ function route(request: Request): Json | unknown {
     // Nyheter (2026-11-21): features/demo/demo-news.ts, a few invented posts of Kopplingsbyrån AB in memory.
     case "/api/news": try { return demoNews(ctx, request); } catch (error) { throw error instanceof DemoNewsError ? new DemoError(error.status, error.message) : error; }
     // Dokument (0.87.0): features/demo/demo-documents.ts, a few invented documents in memory; nothing is uploaded or downloaded.
-    case "/api/documents": try { return demoDocuments(ctx, request); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
+    // Dokument på maskinen (0.98.0): the machines' documents too, with their names and places from the demo's Underhåll.
+    case "/api/documents": try { return demoDocuments(ctx, request, demoMachineLookup(ctx)); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
     // Agenter (2026-11-21): features/demo/demo-agents.ts – the templates and invented runs; nothing runs in the demo.
     case "/api/agents": try { return demoAgents(ctx, request); } catch (error) { throw error instanceof DemoAgentsError ? new DemoError(error.status, error.message) : error; }
     // Offerter (2026-10-09): see quotes() above.
@@ -2093,7 +2127,9 @@ function route(request: Request): Json | unknown {
   if (path.startsWith("/api/self-inspection/deviation-photos/") && request.method === "DELETE")
     return demoDeviationPhotoRemove(ctx.db, ctx.user, ctx.admin, decodeURIComponent(path.slice("/api/self-inspection/deviation-photos/".length)))
       .catch((error) => { throw error instanceof SelfInspectionError ? new DemoError(error.status, error.message) : error; });
-  if (path.startsWith("/api/documents/")) try { return demoDocuments(ctx, request); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
+  if (path.startsWith("/api/documents/")) try { return demoDocuments(ctx, request, demoMachineLookup(ctx)); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
+  // Dokument på maskinen (0.98.0): renaming and removing one of a machine's documents (Byt namn, Ta bort).
+  if (path.startsWith("/api/maintenance/documents/")) try { return demoMachineDocuments(ctx, request, demoMachineLookup(ctx)); } catch (error) { throw error instanceof DemoDocumentsError ? new DemoError(error.status, error.message) : error; }
   if (path.startsWith("/api/billing")) throw new DemoError(403, "Krediter och betalning visas inte i demon. Se Priser för Local, Cloud och AI-krediter.");
   throw new DemoError(get ? 404 : 403, DEMO_UNAVAILABLE);
 }
@@ -2172,7 +2208,8 @@ async function demoSnapshotReport(form: FormData): Promise<Response> {
       projectId: project?.id ?? null, projectName: project?.name, workOrderTitle: workOrder?.title || undefined,
       protocolNumber: saved && saved.kind === "FORM" ? protocolNumberOf(saved.id) : undefined, completedAt: saved?.completedAt ?? null,
       projectFields: project ? projectFieldRows({ ...project, facility: facilitySummary(ctx, project.facilityId) ?? null } as Parameters<typeof projectFieldRows>[0]) : undefined,
-      customerName: customer ? customerTitle(customer) : undefined, facilityName: place ? facilityLabel(place) : undefined,
+      // Var (2026-12-02), as Cloud: a work order at a machine – and a task in it – prints the machine and where it stands.
+      customerName: customer ? customerTitle(customer) : undefined, facilityName: place ? facilityLabel(place) : demoMachinePlace(ctx, task.kind === "WORK_ORDER" ? task.machinePartId : workOrder?.machinePartId)?.label,
       assignedToName: task.assignedToName, dueDate: task.dueDate,
       totalDurationSec: saved ? ctx.db.timeEntries.filter((entry) => entryOwnerId(entry) === saved.id).reduce((sum, entry) => sum + entry.durationSec, 0) : 0,
       data: task.data, attachments: [],

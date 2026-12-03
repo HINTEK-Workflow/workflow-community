@@ -7,6 +7,8 @@ export const clientExtensions: ClientExtensions = {
   BillingRead: null,
   PricingAdministration: null,
   AccountingExport: null,
+  CompanyInvitations: null,
+  CompanyBetaEnd: null,
   LandingEditor: null,
   loadWebsiteAuto: null,
   FunnelBeacon: null,

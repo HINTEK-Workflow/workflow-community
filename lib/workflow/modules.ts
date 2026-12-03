@@ -155,9 +155,21 @@ export const MODULE_OF_MENU_ITEM: Readonly<Record<string, ModuleKey>> = {
   boards: "boards",
   web_posts: "web_posts",
   news: "news",
-  // Dokument (0.87.0): the customers' documents belong to Kunder.
-  documents: "customers",
+  // Dokument: shared by Kunder and Underhåll since 0.98.0, see MODULES_OF_SHARED.
 };
+
+/**
+ * Dokument på maskinen (0.98.0): a menu button, page and search command shared by two modules. Mer › Dokument holds the customers'
+ * documents (Kunder) and the machines' (Underhåll); it stays while either module is on, and shows only the kinds whose module is on
+ * (lib/documents/list-server.ts).
+ */
+export const MODULES_OF_SHARED: Readonly<Record<string, readonly ModuleKey[]>> = { documents: ["customers", "upkeep"] };
+/** A shared item's state: undefined when it is not shared, null while one of its modules is on, else the first module (for the line "… är avstängd"). */
+export function sharedModuleOff(key: string, modules: readonly string[] | null | undefined): ModuleKey | null | undefined {
+  const list = MODULES_OF_SHARED[key];
+  if (!list) return undefined;
+  return list.some((module) => moduleInList(modules, module)) ? null : list[0]!;
+}
 
 /** The pages of a module, for the line on a page opened through a direct link. Kunder's page is also the company's own places, which the caller tells apart. */
 const MODULE_OF_VIEW: Readonly<Record<string, ModuleKey>> = {
@@ -175,7 +187,7 @@ const MODULE_OF_VIEW: Readonly<Record<string, ModuleKey>> = {
   boards: "boards",
   web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts",
   news: "news",
-  documents: "customers",
+  // documents: shared by Kunder and Underhåll (MODULES_OF_SHARED).
 };
 export const moduleOfView = (view: string): ModuleKey | null => MODULE_OF_VIEW[view] ?? null;
 /** A page's module, also where the page is a section of a bigger page: Maskiner under Kopplingar is Underhåll's, Webb och sociala medier is Webb och inlägg's. */
@@ -196,7 +208,7 @@ export const MODULE_OF_COMMAND: Readonly<Record<string, ModuleKey>> = {
   boards: "boards", screens: "boards",
   web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts",
   news: "news", new_news: "news",
-  documents: "customers",
+  // documents: shared by Kunder and Underhåll (MODULES_OF_SHARED).
 };
 
 // ---------- the API routes of a module ----------
@@ -212,7 +224,8 @@ export const MODULE_ROUTES: Record<ModuleKey, { write: readonly string[]; read: 
   projects: { write: ["projects", "project-schedule"], read: ["project-portfolio", "project-statistics", "projects/[id]/report"] },
   planning: { write: ["planned-activities", "project-schedule"], read: ["planning-capacity"] },
   rounds: { write: ["form-schedules"], read: [] },
-  upkeep: { write: ["maintenance", "maintenance/images", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]"] },
+  // Dokument på maskinen (0.98.0): a machine's own files; the list and the download (GET) stay open with the module off, as the customers'.
+  upkeep: { write: ["maintenance", "maintenance/images", "maintenance/documents", "maintenance/documents/[id]", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]"] },
   time: { write: ["workflow-time", "time-periods", "payroll", "absence"], read: [] },
   quotes: { write: ["quotes", "quotes/export", "customer-quote", "ai/quote"], read: ["quotes/[id]/pdf", "customer-quote/pdf"] },
   invoicing: { write: ["invoice-bases", "invoice-bases/export"], read: [] },

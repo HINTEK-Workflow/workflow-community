@@ -7,8 +7,10 @@ import { Lightbulb, Save, Scale, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
+import { useConfirm } from "@/features/kfid/confirm";
 import { Field, Panel } from "@/features/kfid/ui";
 import { formatSwedish } from "@/lib/swedish-time";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { companyValueFilled, suggestionInputs, type CompanyValue, type CompanyValueGroup, type CompanyValueInput, type CompanyValueRow } from "@/lib/workflow/company-values";
 import { catalogForms, emptyValueFilter, isValueSort, valueFilterNarrowed, viewCompanyValues, VALUE_SORTS, type ValueFilter } from "@/lib/workflow/company-values-view";
 import { SUGGESTION_NOTE } from "@/lib/workflow/limit-suggestions";
@@ -77,6 +79,9 @@ export function CompanyValues({ backend, notify }: { backend: CompanyValuesBacke
   useEffect(() => { queueMicrotask(() => void load()); }, []);
   const valueOf = useCallback((key: string) => data?.values.find((value) => value.key === key), [data]);
   const changed = useMemo(() => Object.entries(drafts).filter(([key, draft]) => !sameDraft(draft, draftOf(valueOf(key)))), [drafts, valueOf]);
+  // Spara-regeln (2026-12-02): changed values ask "Kasta ändringarna?" before a link, a tab, Hem or closing the tab.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(changed.length > 0 && !busy, confirm);
   const shown = useMemo(() => data ? viewCompanyValues(data.catalog, data.values, filter) : null, [data, filter]);
   const forms = useMemo(() => data ? catalogForms(data.catalog) : [], [data]);
   // The suggestions fill what is listed: with a form chosen, only that form's empty rows.
@@ -109,6 +114,7 @@ export function CompanyValues({ backend, notify }: { backend: CompanyValuesBacke
   const narrowed = valueFilterNarrowed(filter);
   const flat = filter.sort !== "form";
   return <div className="space-y-5" data-testid="company-values">
+    {confirmElement}
     {heading}
     {data.canEdit && suggestions.length ? <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow-xs" data-testid="company-values-suggestions">
       <Lightbulb className="size-4 shrink-0 text-primary" aria-hidden="true" />

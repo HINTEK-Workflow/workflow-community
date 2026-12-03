@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Modal, Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { ScheduledPanel, useScheduled } from "@/features/schedule/scheduled-list";
@@ -18,6 +18,7 @@ import { ScheduleDialog } from "@/features/schedule/schedule-dialog";
 import { formatSwedish, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import type { ScheduledView } from "@/lib/schedule/labels";
 import {
   filterVideos, parseTags, PRIVACY_OPTIONS, privacyLabel, publishProblem, sizeText, TAGS_MAX_CHARS, tagsLength, THUMBNAIL_MAX_BYTES, TITLE_MAX, uploadPercent,
@@ -58,10 +59,16 @@ export function VideosPage({ video: chosen }: { video: string | null }) {
   useLoadEffect(load);
   const scheduled = useScheduled({ kind: "video" });
   const replace = useCallback((next: VideoView) => setListing((current) => current ? { ...current, videos: current.videos.map((item) => (item.id === next.id ? next : item)) } : current), []);
+  // Spara-regeln (2026-12-02), as Inlägg: the open film tells whether it has unsaved changes, and Ny film asks first.
+  const [confirm, confirmElement] = useConfirm();
+  const dirtyRef = useRef(false);
+  const trackDirty = useCallback((dirty: boolean) => { dirtyRef.current = dirty; }, []);
   const create = async () => {
+    if (dirtyRef.current && !(await confirm(DISCARD_QUESTION))) return;
     setCreating(true);
     try {
       const result = await api<{ video: VideoView }>("/api/youtube/videos", { method: "POST", body: JSON.stringify({ action: "create" }) });
+      dirtyRef.current = false;
       setListing((current) => current ? { ...current, videos: [result.video, ...current.videos] } : current);
       router.push(videoHref(result.video.id));
     } catch (cause) { setError((cause as Error).message); } finally { setCreating(false); }
@@ -77,6 +84,7 @@ export function VideosPage({ video: chosen }: { video: string | null }) {
   const counts = Object.fromEntries(VIDEO_FILTERS.map((item) => [item.key, item.key === "all" ? videos.length : videos.filter((video) => video.listStatus === item.key).length]));
   const connection = listing?.connection ?? null;
   return <div className="space-y-4" data-testid="videos-page">
+    {confirmElement}
     {header}
     {listing?.block ? <div className="notice flex flex-wrap items-center gap-3" data-testid="videos-guard">
       <p className="min-w-0 flex-1">{listing.block} Du kan ändå lägga in filmer och ladda upp filerna.</p>
@@ -97,7 +105,7 @@ export function VideosPage({ video: chosen }: { video: string | null }) {
           detail: [item.youtube ? privacyLabel(item.youtube.privacy) : null, item.status === "uploading" && item.upload ? `${uploadPercent(item.upload.sent, item.upload.total)} %` : null, formatSwedish(item.publishedAt ?? item.createdAt, { dateStyle: "medium" })].filter(Boolean).join(" · ") },
       }))} />
       : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="videos-empty">{videos.length ? "Ingen film matchar sökningen." : "Inga filmer ännu. Tryck Ny film och välj en färdig filmfil."}</div>}>
-      {open && connection ? <VideoEditor key={open.id} video={open} connection={connection} block={listing.block} maxBytes={listing.limits.maxBytes} onSaved={replace} onRemoved={remove}
+      {open && connection ? <VideoEditor key={open.id} video={open} connection={connection} block={listing.block} maxBytes={listing.limits.maxBytes} onSaved={replace} onRemoved={remove} onDirty={trackDirty}
         scheduled={scheduled.items?.find((item) => item.targetId === open.id && ["scheduled", "needs_approval", "running"].includes(item.status)) ?? null}
         onScheduleChanged={async () => { await scheduled.reload(); await load(); }} />
         : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj en film i listan.</div>}
@@ -109,8 +117,10 @@ type Draft = { title: string; description: string; tags: string; categoryId: str
 const draftOf = (video: VideoView): Draft => ({ title: video.title, description: video.description, tags: video.tags.join(", "), categoryId: video.categoryId ?? "", privacy: video.privacy, madeForKids: video.madeForKids, playlistId: video.playlistId ?? "" });
 const same = (left: Draft, right: Draft) => JSON.stringify(left) === JSON.stringify(right);
 
-function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, scheduled, onScheduleChanged }: {
+function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, onDirty, scheduled, onScheduleChanged }: {
   video: VideoView; connection: ConnectionInfo; block: string | null; maxBytes: number; onSaved: (video: VideoView) => void; onRemoved: (id: string) => void;
+  /** Spara-regeln (2026-12-02): told whenever the film gets or loses unsaved changes. */
+  onDirty: (dirty: boolean) => void;
   scheduled: ScheduledView | null; onScheduleChanged: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(video));
@@ -127,6 +137,10 @@ function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, s
   const [confirm, confirmElement] = useConfirm();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const dirty = !same(draft, saved);
+  // Spara-regeln (2026-12-02): another film, a link or Ny film asks "Kasta ändringarna?" while something is unsaved.
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  useUnsavedGuard(dirty && !busy, confirm);
   const uploading = video.status === "uploading";
   const published = video.status === "published" && Boolean(video.youtube);
   const tags = parseTags(draft.tags);

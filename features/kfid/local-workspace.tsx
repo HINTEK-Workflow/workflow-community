@@ -95,6 +95,7 @@ import {
   saveLocalFormLimitProfile,
   saveLocalCompanyValues,
   saveLocalFormSchedule,
+  saveLocalRoundWithHolder,
   removeLocalFormSchedule,
   saveLocalWorkflowTimeEntry,
   removeLocalWorkflowTimeEntry,
@@ -654,7 +655,7 @@ export function LocalWorkspace({
             // (app/api/workflow-tasks/snapshot-report; PDF review 2026-11-03, finding 2) – the editor's record carries neither.
             const storedTask = workspace.workflowTasks.find((task) => task.id === input.id);
             const reportWorkOrder = input.workOrderId ? workspace.workflowTasks.find((task) => task.id === input.workOrderId) : undefined;
-            const reportTask: WorkflowReportTask = { ...input, ...(input.kind === "FORM" && input.id ? { protocolNumber: protocolNumberOf(input.id) } : {}), completedAt: storedTask?.completedAt ?? null, customerReceipt: customerReceiptOf(input.data) ?? customerReceiptOf(reportWorkOrder?.data), projectName: reportProject?.name, workOrderTitle: localWorkOrderTitle(workspace, (input as { workOrderId?: string | null }).workOrderId), projectFields: reportProject ? projectFieldRows({ ...reportProject, facility: localFacility(reportProject.facilityId), customer: workspace.customers.find((customer) => customer.id === reportProject.customerId) ?? null }) : undefined, facilityName: localFacility(input.facilityId) ? facilityLabel(localFacility(input.facilityId)!) : undefined, customerName: workspace.customers.find((customer) => customer.id === input.customerId)?.company || workspace.customers.find((customer) => customer.id === input.customerId)?.name, attachments };
+            const reportTask: WorkflowReportTask = { ...input, ...(input.kind === "FORM" && input.id ? { protocolNumber: protocolNumberOf(input.id) } : {}), completedAt: storedTask?.completedAt ?? null, customerReceipt: customerReceiptOf(input.data) ?? customerReceiptOf(reportWorkOrder?.data), projectName: reportProject?.name, workOrderTitle: localWorkOrderTitle(workspace, (input as { workOrderId?: string | null }).workOrderId), projectFields: reportProject ? projectFieldRows({ ...reportProject, facility: localFacility(reportProject.facilityId), customer: workspace.customers.find((customer) => customer.id === reportProject.customerId) ?? null }) : undefined, facilityName: localFacility(input.facilityId) ? facilityLabel(localFacility(input.facilityId)!) : (input.kind === "WORK_ORDER" ? storedTask : reportWorkOrder)?.cloudOrigin?.machine?.name, customerName: workspace.customers.find((customer) => customer.id === input.customerId)?.company || workspace.customers.find((customer) => customer.id === input.customerId)?.name, attachments };
             const fileTitle = input.title.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-");
             // A protocol can also be taken out as Excel or as the empty form, like the control (2026-09-27).
             if ((variant === "xlsx" || variant === "xlsx-blank") && reportTask.data.kind === "FORM") {
@@ -701,11 +702,13 @@ export function LocalWorkspace({
         load: async () => {
           const today = swedishDayKey(new Date());
           // Driftrond i arbetsordern (2026-10-27): only read – the round's work order for a period is made by the person.
-          return { canPlan: true, today, schedules: scheduleViews(localScheduleItems(workspace), workspace.workflowTasks, today, localRoundOrderPlaces(workspace), swedishClock()) };
+          // Ny driftrond i ett steg (2026-12-02): the same as Cloud, without machines (Underhåll is Cloud's).
+          return { canPlan: true, today, schedules: scheduleViews(localScheduleItems(workspace), workspace.workflowTasks, today, localRoundOrderPlaces(workspace), swedishClock()), oneStep: { machines: false } };
         },
-        save: async (input, templateName) => { await commit(saveLocalFormSchedule(workspace, input, templateName).workspace); },
+        save: async (input, templateName, holder) => { await commit(holder ? saveLocalRoundWithHolder(workspace, input, templateName, holder).workspace : saveLocalFormSchedule(workspace, input, templateName).workspace); },
         remove: async (id) => { await commit(removeLocalFormSchedule(workspace, id)); },
         members: user ? [{ id: user.email, name: user.name || user.email }] : [],
+        customers: customerItems,
       }} />;
     }
     else if (view === "work_orders") {
@@ -715,7 +718,8 @@ export function LocalWorkspace({
         // Local has no maintenance items: the list knows only what a paused order waits for.
         maintenance: task.data.kind === "WORK_ORDER" ? { waitingOn: task.data.details.waitingOn ?? "" } : undefined,
         id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), responsibleName: task.assignedToName, isMine: true,
-        customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name, tempPlaceOf(task.data)),
+        // Var (2026-12-02): a work order from Cloud done at a machine shows the machine's name (the file has no Underhåll).
+        customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name ?? task.cloudOrigin?.machine?.name, tempPlaceOf(task.data)),
         dueDate: task.dueDate, projectId: task.projectId, projectName: workspace.projects.find((project) => project.id === task.projectId)?.name ?? "", updatedAt: task.updatedAt,
         plannedAt: nextPlannedAt(workspace.plannedActivities.filter((activity) => activity.workflowTaskId === task.id)), roundScheduleId: task.roundScheduleId ?? null,
       })) }} />;
@@ -1063,8 +1067,8 @@ export function LocalWorkspace({
             </div>
             <p className="text-sm leading-6 text-muted-foreground">
               {backend === "bundle"
-                ? "Spara och ladda sedan ned arbetsytefilen. Inga kontrolluppgifter skickas till servern."
-                : "Spara skriver till den valda mappen. Inga kontrolluppgifter skickas till servern."}
+                ? "Spara i formulären och ladda sedan ned arbetsytefilen här. Inga kontrolluppgifter skickas till servern."
+                : "Det du sparar i formulären skrivs till den valda mappen. Inga kontrolluppgifter skickas till servern."}
             </p>
             {backend === "bundle" && bundleDirty && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">

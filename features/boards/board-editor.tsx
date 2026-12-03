@@ -18,6 +18,7 @@ import type { CardData } from "@/lib/boards/shapes";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { announce, notice } from "@/lib/workflow/toast";
+import { AUTOSAVE_DELAY_MS, saveIndicator } from "@/lib/workflow/autosave";
 import { cn } from "@/lib/utils";
 import { CheckField, Panel } from "@/features/kfid/ui";
 import { appImageUrl, boardsGet, boardsPost, type BoardDetail, type BoardFeedAnswer, type TableListItem } from "./boards-api";
@@ -42,7 +43,8 @@ import { screenSize, TV_INCHES, tvInches } from "@/lib/boards/capacity";
  */
 type SaveState = "saved" | "saving" | "unsaved" | "error";
 type Mode = "build" | "preview";
-const SAVE_DELAY_MS = 900;
+/** The same pause as every document that saves itself (Spara-regeln, 2026-12-02; it was 900 ms here). */
+const SAVE_DELAY_MS = AUTOSAVE_DELAY_MS;
 
 /** The ribbon's groups. A card type not named here (a new one) lands in Fler, so the ribbon always offers every type. */
 const RIBBON_GROUPS: { label: string; types: readonly CardType[] }[] = [
@@ -141,6 +143,22 @@ function Editor({ initial }: { initial: BoardDetail }) {
   };
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
   useUnsavedGuard(state !== "saved", confirm, flush);
+  // Spara-regeln (2026-12-02), as the work order and the form builder: what waits is saved when the tab is hidden and when the
+  // page is left or closed (the browser keeps the request going with keepalive).
+  const latestFlush = useRef(flush);
+  useEffect(() => { latestFlush.current = flush; });
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === "hidden" && pending.current) void latestFlush.current(); };
+    const leaving = () => {
+      const next = pending.current;
+      if (!next || saving.current) return;
+      pending.current = null;
+      void fetch("/api/boards", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save_board", id: initial.id, revision: revision.current, board: next }) }).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", leaving);
+    return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", leaving); };
+  }, [initial.id]);
 
   const change = (next: BoardLayout, remember = true) => {
     const clean = normalizeLayout(next);
@@ -259,8 +277,9 @@ function Editor({ initial }: { initial: BoardDetail }) {
     <EditorUndoRedo canUndo={past.length > 0} canRedo={future.length > 0} onUndo={undo} onRedo={redo} />
     <EditorSegmented label="Läge" value={mode} onChange={(next) => { setMode(next); if (next === "preview") setPanelOpen(false); }} testId="board-mode" compactOnPhone
       options={[{ value: "build" as const, label: "Redigera", icon: Pencil }, { value: "preview" as const, label: "Förhandsgranska", icon: Eye }]} />
+    {/* The shared status words (saveIndicator; Spara-regeln, 2026-12-02): Sparar… from the change, Sparat, Inte sparat. */}
     <EditorStatus tone={state === "error" ? "error" : state === "unsaved" || state === "saving" ? "unsaved" : "saved"} testId="board-save-state">
-      {state === "saving" ? "Sparar…" : state === "unsaved" ? "Ej sparat" : state === "error" ? "Kunde inte spara" : "Sparat"}
+      {saveIndicator({ state: state === "error" ? "error" : state === "saving" ? "saving" : "idle", dirty: state === "unsaved", autosave: true, savedAt: "" }).label}
     </EditorStatus>
     <EditorActions>
       <Button type="button" variant="ghost" className={cn(EDITOR_BUTTON, "xl:hidden")} onClick={() => setPanelOpen(true)} disabled={mode !== "build"} data-testid="board-panel-open">

@@ -26,7 +26,7 @@ async function readPlan(db: Db, organizationId: string): Promise<UnplacedPlan> {
 /** What stays behind after the removal, by what the database does: nothing here is deleted by the script itself. */
 async function leftBehind(db: Db, organizationId: string, ids: string[]) {
   const where = { organizationId, machinePartId: { in: ids } };
-  const [sources, signals, events, alarmRows, faultReports, operatorLinks, images, spares, plans, contacts, summaries] = await Promise.all([
+  const [sources, signals, events, alarmRows, faultReports, operatorLinks, images, spares, plans, contacts, summaries, documents] = await Promise.all([
     db.machineSource.findMany({ where, select: { name: true } }),
     db.machineSignal.count({ where }),
     db.machineEvent.count({ where }),
@@ -38,6 +38,8 @@ async function leftBehind(db: Db, organizationId: string, ids: string[]) {
     db.maintenancePlan.count({ where: { organizationId, partId: { in: ids } } }),
     db.machineAlarmContact.count({ where }),
     db.machineDaySummary.count({ where }),
+    // Dokument på maskinen (0.98.0): go with the part, with their files (removePartRow).
+    db.machineDocument.count({ where }),
   ]);
   return {
     /** Stay, without the part: the link becomes empty. */
@@ -45,7 +47,7 @@ async function leftBehind(db: Db, organizationId: string, ids: string[]) {
     /** Stay, pointing at a part that is gone (plain ids with no key in the database). */
     faultReports, operatorLinks,
     /** Go with the part. */
-    images, spares, plans, contacts, summaries,
+    images, spares, plans, contacts, summaries, documents,
   };
 }
 

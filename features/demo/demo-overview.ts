@@ -15,6 +15,7 @@ import { riskCheckOf } from "@/lib/workflow/risk-step";
 import { addDays, isoWeek } from "@/lib/workflow/schedule";
 import { CLOSED_TASK_STATUSES } from "@/lib/workflow/task-cancel";
 import { workflowTaskProgress } from "@/lib/workflow/task-model";
+import { demoMachinePlace } from "./demo-maintenance";
 import { DEVIATION_KINDS, deviationHref, isDeviationOverdue, selfInspectionAccess } from "@/lib/self-inspection/model";
 import { quoteLabel, quoteTotals } from "@/lib/quotes/model";
 import { invoiceBasisTotals, timeSourceKey } from "@/lib/invoice-basis/model";
@@ -127,7 +128,9 @@ async function meTab(ctx: DemoOverviewContext, month: string | null): Promise<Me
       return { id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), dueDate: task.dueDate || null, plannedStartDate: task.plannedStartDate || null,
         updatedAt: task.updatedAt, isMine: isMine(ctx, task), priority: summary?.priority || null, obstacle: (task.data as { obstacle?: unknown }).obstacle ?? null, waitingOn: summary?.waitingOn || null,
         // A private customer by name, a company by its company name (as Cloud's my-day read).
-        customerName: (customerOf(ctx, task.customerId)?.customerType === "PRIVATE" ? customerOf(ctx, task.customerId)?.name : customerName(customerOf(ctx, task.customerId))) || null, placeName: ctx.db.facilities.find((place) => place.id === task.facilityId)?.name ?? null };
+        customerName: (customerOf(ctx, task.customerId)?.customerType === "PRIVATE" ? customerOf(ctx, task.customerId)?.name : customerName(customerOf(ctx, task.customerId))) || null, placeName: ctx.db.facilities.find((place) => place.id === task.facilityId)?.name
+          // Var (2026-12-02), as Cloud's Min dag: a work order at a machine names the machine.
+          ?? (task.kind === "WORK_ORDER" && task.machinePartId ? demoMachinePlace(ctx, task.machinePartId)?.machineName : undefined) ?? null };
     }) : [];
   const deviations: MyDayDeviation[] = readsDeviations ? (await demoDeviationEntries(ctx.db, deviationReader(ctx)))
     .filter((entry) => entry.responsibleId === ctx.user.id && (entry.status === "OPEN" || entry.status === "IN_PROGRESS"))

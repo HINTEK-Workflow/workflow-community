@@ -2,11 +2,12 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { isLegalDocumentRequired, legalTypeShown, requiredLegalTypes } from "@/lib/kfid/legal-policy";
+import { betaTermsApply } from "@/lib/beta-server";
 
 type LegalContext = {
   user: { id: string; emailVerifiedAt: Date | null };
   organizationId: string;
-  /** betaSince (2026-12-02): a beta company accepts the beta terms instead of the ordinary terms. */
+  /** betaSince (2026-12-02): a beta company accepts the beta terms instead of the ordinary terms (while that beta rule is on, 0.98.0). */
   organization: { storageMode: "LOCAL" | "HINTEK_CLOUD"; slug: string; betaSince?: Date | null };
 };
 
@@ -47,7 +48,7 @@ export async function legalStatus(ctx: LegalContext) {
 
   // Only the newest effective version of each document type/scope is actionable; the beta terms only for a beta company,
   // which does not see the ordinary terms until the beta ends.
-  const beta = Boolean(ctx.organization.betaSince);
+  const beta = await betaTermsApply(ctx.organization.betaSince);
   const current = published.filter(
     (document, index, all) =>
       legalTypeShown(document.type, beta) &&
@@ -103,7 +104,7 @@ export async function legalStatus(ctx: LegalContext) {
 export async function assertRequiredLegalAccess(ctx: LegalContext) {
   const now = new Date();
   // A beta company needs the beta terms instead of the ordinary terms (2026-12-02); when the beta ends the terms apply again.
-  const requiredTypes = requiredLegalTypes(ctx.organization.storageMode, Boolean(ctx.organization.betaSince));
+  const requiredTypes = requiredLegalTypes(ctx.organization.storageMode, await betaTermsApply(ctx.organization.betaSince));
   const published = await prisma.legalDocument.findMany({
     where: { ...activeDocumentWhere(now), ...environmentDocumentWhere(ctx), type: { in: requiredTypes } },
     orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],

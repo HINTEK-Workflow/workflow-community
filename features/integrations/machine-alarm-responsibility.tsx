@@ -1,13 +1,15 @@
 "use client";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Pencil, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { ALARM_HOURS, ALARM_HOURS_LABELS, ESCALATION_MINUTES_MAX, ESCALATION_MINUTES_MIN, type AlarmHours } from "@/lib/machine/alarm-escalation";
 
 /**
@@ -47,6 +49,11 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
   const settings = data?.settings;
   const current = draft ?? (settings ? { hours: settings.hours, minutes: String(settings.escalationMinutes) } : null);
   const changed = Boolean(settings && current && (current.hours !== settings.hours || Number(current.minutes) !== settings.escalationMinutes));
+  // Spara-regeln (2026-12-02): unsaved times or an unsaved choice of people ask "Kasta ändringarna?" before a link, a tab or Hem.
+  const [contactDirty, setContactDirty] = useState(false);
+  if (!editing && contactDirty) setContactDirty(false);
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard((changed || contactDirty) && !busy, confirm);
   const saveSettings = async () => {
     if (!current) return;
     if (await send({ action: "set_alarm_settings", hours: current.hours, escalationMinutes: Math.round(Number(current.minutes.replace(",", "."))) }, "Larmnotiserna är sparade.")) setDraft(null);
@@ -60,6 +67,7 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
   // Ett eget kort (2026-11-12) under källornas kort, not a part inside the Maskiner card.
   return <div data-testid={part === "hours" ? "machine-alarm-hours-section" : "machine-alarm-section"}><Panel icon={ShieldAlert} title={title} description={description}>
     <div className="space-y-3">
+    {confirmElement}
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : !data || !current ? <RowsSkeleton rows={2} dense label="Hämtar larmansvaret…" /> : <>
       {showHours ? <form className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); void saveSettings(); }} data-testid="machine-alarm-settings">
         <div className="grid gap-1.5"><label htmlFor={`${prefix}-hours`} className={label}>E-post, push och SMS för maskinlarm</label>
@@ -83,7 +91,7 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
             </div>
             {editing !== object.id ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(object.id)} data-testid="machine-alarm-edit"><Pencil />Ändra</Button> : null}
           </div>
-          {editing === object.id ? <ContactEditor object={object} people={data.people} busy={busy} onCancel={() => setEditing(null)}
+          {editing === object.id ? <ContactEditor object={object} people={data.people} busy={busy} onDirty={setContactDirty} onCancel={() => setEditing(null)}
             onSave={async (responsibleUserId, deputyUserId) => { if (await send({ action: "set_alarm_contacts", partId: object.id, responsibleUserId, deputyUserId }, "Larmansvaret är sparat.")) setEditing(null); }} /> : null}
         </li>)}</ul>}
       {showContacts ? <p className="text-xs text-muted-foreground" data-testid="machine-alarm-safety">{data.safety}</p> : null}
@@ -92,13 +100,20 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
   </Panel></div>;
 }
 
-function ContactEditor({ object, people, busy, onCancel, onSave }: { object: ObjectRow; people: Person[]; busy: boolean; onCancel: () => void; onSave: (responsible: string | null, deputy: string | null) => Promise<void> }) {
+function ContactEditor({ object, people, busy, onDirty, onCancel, onSave }: { object: ObjectRow; people: Person[]; busy: boolean; onDirty: (dirty: boolean) => void; onCancel: () => void; onSave: (responsible: string | null, deputy: string | null) => Promise<void> }) {
   const [responsible, setResponsible] = useState(object.responsible?.name ? object.responsible.userId : "");
   const [deputy, setDeputy] = useState(object.deputy?.name ? object.deputy.userId : "");
   const prefix = useId();
   const label = "field-label text-xs font-medium";
   const same = Boolean(responsible) && responsible === deputy;
+  // Spara-regeln (2026-12-02): a changed choice asks "Kasta ändringarna?" on Avbryt; the section's guard asks on the other ways out.
+  const dirty = responsible !== (object.responsible?.name ? object.responsible.userId : "") || deputy !== (object.deputy?.name ? object.deputy.userId : "");
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  const [confirm, confirmElement] = useConfirm();
+  const cancel = async () => { if (dirty && !(await confirm(DISCARD_QUESTION))) return; onCancel(); };
   return <form className="mt-2 grid gap-3 rounded-lg border p-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void onSave(responsible || null, deputy || null); }} data-testid="machine-alarm-editor">
+    {confirmElement}
     <div className="grid gap-1.5"><label htmlFor={`${prefix}-responsible`} className={label}>Ansvarig (får larmet först)</label>
       <select id={`${prefix}-responsible`} className="form-select" value={responsible} onChange={(event) => setResponsible(event.target.value)} data-testid="machine-alarm-responsible">
         <option value="">Ingen</option>{people.map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}
@@ -110,7 +125,7 @@ function ContactEditor({ object, people, busy, onCancel, onSave }: { object: Obj
     {same ? <p role="alert" className="text-xs text-destructive sm:col-span-2">Ansvarig och ersättare ska vara två olika personer.</p> : null}
     <p className="text-xs text-muted-foreground sm:col-span-2">Här visas bara medlemmar som får läsa arbetsordrar. Om larmet också kommer med e-post eller push väljer var och en under Mina inställningar › Notiser.</p>
     <div className="flex flex-wrap gap-2 sm:col-span-2">
-      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Avbryt</Button>
+      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void cancel()}>Avbryt</Button>
       <Button type="submit" size="sm" disabled={busy || same} data-testid="machine-alarm-save" busy={busy} busyLabel="Sparar…">Spara</Button>
     </div>
   </form>;

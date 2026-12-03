@@ -37,7 +37,8 @@ type LocalComment = LocalWorkspaceDocument["comments"][number];
 
 // Projekttid (2026-10-26): the project's own time entries follow it into the file (`timeEntries` on the project).
 const projectInclude = { events: { orderBy: { createdAt: "asc" } }, decisions: { orderBy: { createdAt: "asc" } }, timeEntries: { orderBy: { startedAt: "asc" } } } satisfies Prisma.ProjectInclude;
-const taskInclude = { timeEntries: { orderBy: { startedAt: "asc" } }, revisions: { orderBy: { version: "asc" } }, attachments: { orderBy: { createdAt: "asc" } } } satisfies Prisma.WorkflowTaskInclude;
+// Var (2026-12-02): a work order's machine in Underhåll – its name goes into the file with its Cloud id (Local has no Underhåll).
+const taskInclude = { timeEntries: { orderBy: { startedAt: "asc" } }, revisions: { orderBy: { version: "asc" } }, attachments: { orderBy: { createdAt: "asc" } }, machinePart: { select: { id: true, name: true } } } satisfies Prisma.WorkflowTaskInclude;
 const activityInclude = { events: { orderBy: { createdAt: "asc" } }, assignments: { select: { plannedMinutes: true, startsAt: true, endsAt: true, member: { select: { userId: true } } } } } satisfies Prisma.PlannedActivityInclude;
 type CloudCustomer = Prisma.CustomerGetPayload<Record<string, never>>;
 type CloudFacility = Prisma.CustomerFacilityGetPayload<Record<string, never>>;
@@ -247,7 +248,9 @@ function taskToLocal(task: CloudTask, ids: CloudExportIds): { task: LocalTask; a
       createdAt: entry.createdAt.toISOString(), updatedAt: entry.updatedAt.toISOString(), cloudOrigin: { id: entry.id },
     })),
     revisions: task.revisions.map((revision) => ({ id: randomUUID(), version: revision.version, createdAt: revision.createdAt.toISOString(), snapshot: portableTaskSnapshot(revision.snapshot, task) })),
-    cloudOrigin: { id: task.id, version: task.version, attachmentIds: task.attachments.map((attachment) => attachment.id).sort() },
+    cloudOrigin: { id: task.id, version: task.version, attachmentIds: task.attachments.map((attachment) => attachment.id).sort(),
+      // Var (2026-12-02): the machine a work order is done at, by its Cloud id and name, so a re-import keeps it.
+      ...(task.kind === "WORK_ORDER" && task.machinePart ? { machine: { id: task.machinePart.id, name: task.machinePart.name.slice(0, 200) } } : {}) },
   } };
 }
 

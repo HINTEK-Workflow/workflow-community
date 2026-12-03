@@ -18,7 +18,8 @@ export type LocalSearchData = {
   customerFacilities: { id: string; customerId: string; parentId?: string | null; kind?: string; name: string; description?: string; isActive: boolean; address?: string; city?: string; updatedAt?: Stamp }[];
   projects: { id: string; name: string; description?: string; client?: string; reference?: string; workSite?: string; contactPerson?: string; responsibleName?: string; responsibleUserId?: string | null; customerId?: string | null; facilityId?: string | null; archivedAt?: Stamp; closedAt?: Stamp; updatedAt?: Stamp }[];
   workflowTasks: { id: string; kind: string; title: string; description?: string; status: string; assignedToName?: string; assignedToUserId?: string | null; createdBy?: string | null; projectId?: string | null; customerId?: string | null; facilityId?: string | null; formArea?: string | null; workOrderId?: string | null; updatedAt?: Stamp; data?: unknown;
-    /** A work order that holds a round (2026-10-27): the round and its period, so a round is found by its work order's place. */ roundScheduleId?: string | null; roundOccurrence?: string | null; plannedStartDate?: string | null; dueDate?: string | null }[];
+    /** A work order that holds a round (2026-10-27): the round and its period, so a round is found by its work order's place. */ roundScheduleId?: string | null; roundOccurrence?: string | null; plannedStartDate?: string | null; dueDate?: string | null;
+    /** Var (2026-12-02): a Cloud work order's machine, carried by the export (the file has no Underhåll); found and shown as its place. */ cloudOrigin?: { machine?: { name: string } } | null }[];
   /** Offerter: the demo has them in memory (a Local file has none); found by title, number and customer as in Cloud. */
   quotes?: QuoteSearchInput[];
   /** Sparade rapporter: the demo has them (a Local file has no archive); `subject` is the permission area of what they report. */
@@ -83,7 +84,7 @@ function buildCandidates(data: LocalSearchData, options: LocalSearchOptions): Se
   if (can("projects")) for (const project of data.projects) candidates.push(projectCandidate({ ...project, customerName: customerName(project.customerId), placePath: pathOf(project.facilityId) }, me));
   for (const task of data.workflowTasks) {
     if (!can(workflowSubjectForTask(task.kind, task.formArea))) continue;
-    candidates.push(taskCandidate({ ...task, templateName: templateNameOf(task.data), projectName: task.projectId ? projectName.get(task.projectId) : "", customerName: customerName(task.customerId), placePath: pathOf(task.facilityId), tempPlace: tempPlaceLabel(tempPlaceOf(task.data)), workOrderTitle: task.workOrderId ? workOrderTitle.get(task.workOrderId) ?? "" : "", bodyText: searchableLeaves((task.data as { details?: unknown } | undefined)?.details) }, me));
+    candidates.push(taskCandidate({ ...task, templateName: templateNameOf(task.data), projectName: task.projectId ? projectName.get(task.projectId) : "", customerName: customerName(task.customerId), placePath: pathOf(task.facilityId) || (task.kind === "WORK_ORDER" ? task.cloudOrigin?.machine?.name ?? "" : ""), tempPlace: tempPlaceLabel(tempPlaceOf(task.data)), workOrderTitle: task.workOrderId ? workOrderTitle.get(task.workOrderId) ?? "" : "", bodyText: searchableLeaves((task.data as { details?: unknown } | undefined)?.details) }, me));
   }
   for (const customer of data.customers) if (!customer.deletedAt) candidates.push(customerCandidate(customer));
   for (const place of data.customerFacilities) {

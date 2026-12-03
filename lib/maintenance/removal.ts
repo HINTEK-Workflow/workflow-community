@@ -15,6 +15,20 @@ export const REMOVAL_SUBJECTS = ["part", "plan", "location", "store_item"] as co
 export type RemovalSubject = (typeof REMOVAL_SUBJECTS)[number];
 
 export type PartHistoryCounts = { items: number; moves: number; orders: number };
+/** What goes with a removed part (0.98.0): its own pictures and its own documents (Dokument på maskinen), counted before the question. */
+export type PartFiles = { images: number; documents: number };
+
+/** "3 bilder och 1 dokument", only what is there; "" when nothing. */
+export function partFilesList(files: PartFiles): string {
+  const parts = [files.images ? plural(files.images, "bild", "bilder") : "", files.documents ? plural(files.documents, "dokument", "dokument") : ""].filter(Boolean);
+  return parts.join(" och ");
+}
+/** The ordinary question's words: what goes with the part, said before. Without the counts (an older answer, the demo) both kinds are named. */
+export function partDeleteMessage(files?: PartFiles | null): string {
+  if (!files) return "Den tas bort med sina bilder och dokument. Det går inte att ångra.";
+  const list = partFilesList(files);
+  return list ? `Den tas bort tillsammans med ${list}. Det går inte att ångra.` : "Den tas bort. Det går inte att ångra.";
+}
 
 /** "2 underhållsposter, 1 uttag ur förrådet och 1 arbetsorder", only what is there. */
 export function partHistoryList(counts: PartHistoryCounts): string {
@@ -63,14 +77,14 @@ export type RemovalStep =
  * What Ta bort does on a part: the reason (blocked, or already Avvecklad with history), the question that offers Avveckla, or the
  * ordinary red question.
  */
-export function partRemovalStep(part: { name: string; status: PartStatus }, removal: Removal): RemovalStep {
+export function partRemovalStep(part: { name: string; status: PartStatus }, removal: Removal, files?: PartFiles | null): RemovalStep {
   if (removal?.kind === "blocked") return { act: "blocked", reason: removal.text };
   if (removal?.kind === "history") {
     if (part.status === "DECOMMISSIONED") return { act: "blocked", reason: `${part.name} är redan avvecklad. Den har historik och ligger kvar.` };
     return { act: "keep", title: `${part.name} kan inte tas bort`, confirmLabel: "Avveckla",
       message: `${removal.text.replace(/^Delen/, part.name)} Den ligger kvar med sin historik, syns som Avvecklad och kan filtreras bort.` };
   }
-  return { act: "delete", title: `Ta bort ${part.name}?`, message: "Den tas bort med sina bilder. Det går inte att ångra." };
+  return { act: "delete", title: `Ta bort ${part.name}?`, message: partDeleteMessage(files) };
 }
 
 /** The same for a plan or a store place, where the thing kept is Pausad. */

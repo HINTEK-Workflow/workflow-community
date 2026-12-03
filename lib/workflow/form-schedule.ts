@@ -296,6 +296,11 @@ export type RoundOrderPlace = {
   customerName?: string; facilityName?: string; projectName?: string;
   /** The place on the map: its own position or the nearest above (Platser, 2026-10-04). */
   facilityPosition?: { latitude: number; longitude: number } | null;
+  /**
+   * Var (2026-12-02): the machine in Underhåll the work order is done at. Then `facilityName` is the machine and where it stands
+   * ("Truck 3 · Lagret") and `facilityPosition` the machine's pin or its place's, so every list and the map show it unchanged.
+   */
+  machinePartId?: string | null;
 };
 /**
  * A round's work order as the views read it (2026-10-27, punkt 3): the work order holding the round for a period

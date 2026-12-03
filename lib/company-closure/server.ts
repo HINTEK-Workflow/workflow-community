@@ -153,6 +153,7 @@ export async function erasurePreview(organizationId: string): Promise<ErasurePre
     prisma.quote.count({ where: { organizationId } }),
     prisma.staffRegisterEvent.count({ where: { organizationId } }),
     prisma.$queryRaw<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM "CustomerInvoice" WHERE "organizationId" = ${organizationId}`.then((rows) => rows[0]?.count ?? 0),
+    // The stored files; Dokument (0.87.0) and Dokument på maskinen (0.98.0) only while they still have one (an infected one has none).
     prisma.$queryRaw<{ count: bigint }[]>`SELECT (
       (SELECT count(*) FROM "Attachment" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "WorkflowTaskAttachment" WHERE "organizationId" = ${organizationId}) +
@@ -161,7 +162,9 @@ export async function erasurePreview(organizationId: string): Promise<ErasurePre
       (SELECT count(*) FROM "SelfInspectionCredentialFile" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "SelfInspectionDeviationAttachment" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "MachinePartImage" WHERE "organizationId" = ${organizationId}) +
-      (SELECT count(*) FROM "ReportArchiveEntry" WHERE "organizationId" = ${organizationId})) AS count`.then((rows) => Number(rows[0]?.count ?? 0)),
+      (SELECT count(*) FROM "ReportArchiveEntry" WHERE "organizationId" = ${organizationId}) +
+      (SELECT count(*) FROM "CustomerDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL) +
+      (SELECT count(*) FROM "MachineDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL)) AS count`.then((rows) => Number(rows[0]?.count ?? 0)),
   ]);
   return { members: members.length, anonymised, customers, projects, tasks, quotes, files, keptRegisterRows, keptInvoices };
 }

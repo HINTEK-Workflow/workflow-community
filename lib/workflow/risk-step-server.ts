@@ -2,7 +2,9 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { loadKnownRiskQuestions, riskStepOffForTask } from "./risk-questions-server";
-import { isRiskAssessmentTask, riskCheckOf, riskExceptionOn, riskExceptionRefusal, riskStepApplies, riskStepExempt, riskStepRefusal, riskStepRequired, riskStepState, stampRiskStep, type RiskStepContext, type RiskStepState } from "./risk-step";
+import { isRiskAssessmentTask, riskCheckOf, riskExceptionOn, riskExceptionRefusal, riskStepApplies, riskStepExempt, riskStepRefusal, riskStepRequired, riskStepState, stampRiskStep, withRiskCheck, type RiskStepContext, type RiskStepState } from "./risk-step";
+import { carriedRiskCheck, currentRoundRiskBasis, roundRiskReview, type RoundOrderFacts } from "./round-risk-server";
+import type { RiskBasis } from "./round-risk-basis";
 
 /**
  * Riskbedömning som steg in Cloud (2026-10-08): the context the rule in ./risk-step.ts needs, read inside the
@@ -29,7 +31,9 @@ export async function loadRiskStepContext(organizationId: string, task: RiskStep
   }
   // Ingen riskbedömning (2026-11-30): a protocol of a form the company turned the step off for, or a work order of only such protocols.
   const riskOff = depth === 0 ? await riskStepOffForTask(organizationId, task, db) : false;
-  return { extended, workOrder, ...(riskOff ? { riskOff } : {}) };
+  // Behöver ses över (2026-12-02): a round's work order whose grund changed since its assessment was confirmed (read from the stored row).
+  const review = task.kind === "WORK_ORDER" && task.id && riskCheckOf(task.data)?.basis ? await roundRiskReview(organizationId, task.id, db) : [];
+  return { extended, workOrder, ...(riskOff ? { riskOff } : {}), ...(review.length ? { review } : {}) };
 }
 
 /** Whether the company allows Arbetet är redan utfört (Inställningar → Arbetssätt; on unless turned off). Read within the company. */
@@ -56,8 +60,24 @@ export async function requireRiskStep(organizationId: string, task: RiskStepTask
  * made the exception and when), checks that a linked extended risk assessment is one of the company's own, and refuses completion
  * until the step is done. `task.data` is replaced in place.
  */
-export async function applyRiskStepOnSave(organizationId: string, actor: { id: string; name?: string | null; email?: string | null }, task: { id?: string; kind: string; status: string; data: object }, form: { formArea: string | null; formTemplateId: string | null }, db: Db = prisma) {
+export async function applyRiskStepOnSave(organizationId: string, actor: { id: string; name?: string | null; email?: string | null }, task: { id?: string; kind: string; status: string; data: object } & Omit<RoundOrderFacts, "data">, form: { formArea: string | null; formTemplateId: string | null }, db: Db = prisma) {
   const stored = task.id ? await db.workflowTask.findFirst({ where: { id: task.id, organizationId } }) : null;
+  // Gäller tills något ändras (2026-12-02): a round's work order's grund now and as stored, read only when the save carries a check.
+  let basis: RiskBasis | null = null;
+  let priorBasis: RiskBasis | null = null;
+  if (task.kind === "WORK_ORDER" && riskCheckOf(task.data)) {
+    const next: RoundOrderFacts = {
+      roundScheduleId: task.roundScheduleId === undefined ? stored?.roundScheduleId ?? null : task.roundScheduleId, roundOccurrence: stored?.roundOccurrence ?? null,
+      machinePartId: task.machinePartId === undefined ? stored?.machinePartId ?? null : task.machinePartId,
+      customerId: task.customerId ?? null, facilityId: task.facilityId ?? null, description: task.description ?? "", data: task.data,
+    };
+    basis = await currentRoundRiskBasis(organizationId, next, db);
+    priorBasis = stored ? await currentRoundRiskBasis(organizationId, stored, db) : null;
+    // Använd gällande riskbedömning: an earlier period's assessment taken over, checked against this work order's grund.
+    const sent = riskCheckOf(task.data);
+    if (sent?.carriedFrom && sent.carriedFrom !== riskCheckOf(stored?.data)?.carriedFrom)
+      task.data = withRiskCheck(task.data, await carriedRiskCheck(organizationId, { ...next, id: task.id }, sent, basis, db));
+  }
   // Only a work order gets the step (Arbetsordern styr, 2026-10-26); its tasks inherit it.
   const exempt = riskStepExempt({ kind: task.kind, formArea: form.formArea, data: task.data });
   void isRiskAssessmentTask;
@@ -69,7 +89,7 @@ export async function applyRiskStepOnSave(organizationId: string, actor: { id: s
   // Riskfrågor (2026-11-30): a check's first list of asked questions is checked against the company's questions; read only then.
   const sentQuestions = riskCheckOf(task.data)?.questions;
   const known = sentQuestions?.length && !riskCheckOf(stored?.data)?.questions?.length ? await loadKnownRiskQuestions(organizationId, db) : undefined;
-  task.data = stampRiskStep(task.data, { created: !task.id, stored: stored?.data ?? null, exempt, actor: { id: actor.id, name: actor.name?.trim() || actor.email || "" }, now: new Date().toISOString(), known });
+  task.data = stampRiskStep(task.data, { created: !task.id, stored: stored?.data ?? null, exempt, actor: { id: actor.id, name: actor.name?.trim() || actor.email || "" }, now: new Date().toISOString(), known, basis, priorBasis });
   const linked = riskCheckOf(task.data)?.extendedTaskId;
   if (linked && linked !== riskCheckOf(stored?.data)?.extendedTaskId) {
     const row = await db.workflowTask.findFirst({ where: { id: linked, organizationId }, select: { kind: true, formArea: true, data: true } });

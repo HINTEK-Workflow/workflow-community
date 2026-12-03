@@ -44,6 +44,8 @@ export type DemoTask = {
   workOrderId?: string | null;
   /** Driftrond i arbetsordern (2026-10-27): the round a work order holds for its period (Start – Klart senast); 0.24.0 also had one per day (roundOccurrence). */
   roundScheduleId?: string | null; roundOccurrence?: string | null;
+  /** Var (2026-12-02): the machine in the demo's Underhåll a work order is done at. */
+  machinePartId?: string | null;
   /** Utgår (2026-10-09): when, by whom, why and the status before, as the server keeps them. */
   cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string; cancelledFromStatus?: string | null;
   /** Tidplan (Gantt v1, 2026-10-09): planned start ("" = utan datum) and estimated work time in minutes. */

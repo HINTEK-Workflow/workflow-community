@@ -111,7 +111,9 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
   }, [purchaseId, projectId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the purchase is read when the page opens
   useEffect(() => { void load(); }, [load]);
-  const releaseBack = useUnsavedGuard(dirty, confirm, undefined, { browserBack: !purchaseId });
+  // The browser's Bakåt asks on a new and a saved purchase alike (Spara-regeln, 2026-12-02). The extra history entry is only
+  // there while something is changed: Skapa steps off it before the address gets the id, and Spara takes it away again.
+  const releaseBack = useUnsavedGuard(dirty, confirm, undefined, { browserBack: true });
   // Avbryt on a new purchase (samband, 2026-10-26): one step back, asking first when something is filled in.
   const leavePage = useLeavePage();
   const way = useReturnTo();
@@ -215,13 +217,14 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
   const remove = async () => {
     if (!purchase || !await confirm({ title: "Ta bort utkastet?", message: `${purchase.label} tas bort. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" })) return;
     setBusy(true);
-    try { await api("/api/purchases", { method: "POST", body: JSON.stringify({ action: "delete", id: purchase.id }) }); setDirty(false); announce("Utkastet är borttaget."); router.push("/?view=purchases"); }
+    try { await api("/api/purchases", { method: "POST", body: JSON.stringify({ action: "delete", id: purchase.id }) }); setDirty(false); announce("Utkastet är borttaget."); await releaseBack(); router.push("/?view=purchases"); }
     catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
   /** Lägg i offert / Lägg som material: saved first, then the document opens with the purchase's lines added (saved there as usual). */
   const openWith = async (href: (id: string) => string) => {
     const id = !purchase || dirty ? await save() : purchase.id;
     // The quote or work order leads back to the purchase (samband, 2026-10-26).
+    if (id) await releaseBack();
     if (id) router.push(withReturn(href(id), `/?view=purchase&purchaseId=${encodeURIComponent(id)}`));
   };
 

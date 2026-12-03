@@ -12,6 +12,10 @@ import { AiProfileChoice } from "@/features/ai/ai-profile-choice";
 import { AiUsagePanel } from "@/features/ai/ai-usage-panel";
 import { CompanyKeyPanel } from "@/features/ai/company-key-panel";
 import { useInstance } from "@/components/instance-provider";
+import { announce, notice } from "@/lib/workflow/toast";
+
+/** A card's message as a toast: a success briefly (beslut 12), an error until it is read; an empty message says nothing. */
+const toast = (text: string, error = false) => { if (!text) return; if (error) announce(text, true); else notice(text); };
 
 type Policy = {
   enabled: boolean;
@@ -84,6 +88,8 @@ function usePolicy() {
       const data = await response.json() as { policy?: Policy; error?: string };
       if (!response.ok || !data.policy) throw new Error(data.error || "AI-inställningarna kunde inte sparas.");
       setPolicy(normal(data.policy));
+      // Spara-regeln (2026-12-02; beslut 12): a choice saved at once says so with a short toast.
+      notice("Sparat");
     } catch (cause) {
       setPolicy(before);
       setError(cause instanceof Error ? cause.message : "AI-inställningarna kunde inte sparas.");
@@ -127,9 +133,10 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
       </Panel>
       <AiProfileChoice key={String(Boolean(policy.requireEu))} requireEu={Boolean(policy.requireEu)} locked={locked} onChoose={(profile) => change({ profile })} />
       {/* Använd företagets egen AI-nyckel (2026-11-27): the admin's own card; it reads the EU choice again when that changes. */}
-      {canManage ? <CompanyKeyPanel key={`own-key-${Boolean(policy.requireEu)}`} /> : null}
+      {/* Spara-regeln (2026-12-02): both cards say what was saved, and what failed, with a toast (they were silent without notify). */}
+      {canManage ? <CompanyKeyPanel key={`own-key-${Boolean(policy.requireEu)}`} notify={toast} /> : null}
       {/* Användning (2026-11-21): the one place to follow Workflow AI; ?section=ai-usage leads here from the chat. */}
-      {quota || credits ? <div id="ai-usage"><AiUsagePanel /></div> : null}
+      {quota || credits ? <div id="ai-usage"><AiUsagePanel notify={toast} /></div> : null}
 
       {policy.enabled ? <AdvancedFold summary="Vad AI får läsa och göra, och dagsammanställningen" testId="ai-advanced">
         <Panel icon={Eye} title="Vad AI får läsa" description="AI får bara det den som frågar själv får se.">

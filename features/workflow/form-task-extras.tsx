@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel } from "@/features/kfid/ui";
 import { cn } from "@/lib/utils";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -14,6 +15,7 @@ import { formFillLimitFields, formLimitText, type FormDocument, type FormValues 
 import type { CompanyValue } from "@/lib/workflow/company-values";
 import { formLimitObject, resolveFormLimits, sameLimits, type FormLimitProfile, type FormLimitProfileInput, type LimitProfileValue } from "@/lib/workflow/form-limits";
 import { formTrendKeys, formTrendSeries, formTrendValue, type FormTrendSeries } from "@/lib/workflow/form-trend";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 
 /**
  * Local keeps its limit profiles and the company's values in the file; the editor gets them and a save function
@@ -41,6 +43,11 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
   const [editing, setEditing] = useState<Record<string, Record<keyof Omit<LimitProfileValue, "source">, string> & { source: string }> | null>(null);
   const [perObject, setPerObject] = useState(false);
   const [message, setMessage] = useState("");
+  // Spara-regeln (2026-12-02): Avbryt and every other way out ask "Kasta ändringarna?" while a value is changed and not saved
+  // with Spara gränsvärden. The protocol around the panel saves itself first; the page's guards ask once together (confirmLeave).
+  const [editStart, setEditStart] = useState("");
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(Boolean(editing) && JSON.stringify([editing, perObject]) !== editStart, confirm);
   const object = formLimitObject(document, values);
   const load = useCallback(async () => {
     if (local || !document.limits.length) return;
@@ -66,12 +73,18 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
   const startEditing = () => {
     const objectProfile = object ? profiles.find((profile) => profile.objectName.toLowerCase() === object.toLowerCase()) : undefined;
     setPerObject(Boolean(objectProfile));
-    setEditing(Object.fromEntries(document.limits.map((limit) => {
+    const start = Object.fromEntries(document.limits.map((limit) => {
       // Only the facility's own values are edited here; an empty box keeps following the company's value (2026-10-06).
       const shown = current(limit.key);
       const value = shown?.origin === "facility" || shown?.origin === "object" ? shown : null;
       return [limit.key, { low: numberText(value?.low ?? null), high: numberText(value?.high ?? null), warnLow: numberText(value?.warnLow ?? null), warnHigh: numberText(value?.warnHigh ?? null), source: value?.source ?? "" }];
-    })));
+    }));
+    setEditStart(JSON.stringify([start, Boolean(objectProfile)]));
+    setEditing(start);
+  };
+  const cancel = async () => {
+    if (editing && JSON.stringify([editing, perObject]) !== editStart && !(await confirm(DISCARD_QUESTION))) return;
+    setEditing(null);
   };
   const save = async () => {
     if (!editing || !facilityId) return;
@@ -93,6 +106,7 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
     description={facilityId ? `Gäller ${facilityName || "anläggningen"}${object ? ` · ${object}` : ""}. Anläggningens egna värden gäller före företagets under Inställningar → Arbetssätt → Värden och referenser.` : "Företagets värden från Inställningar → Arbetssätt → Värden och referenser. Koppla protokollet till en anläggning för att använda anläggningens egna."}
     icon={Gauge}
     actions={canEdit && !editing ? <Button type="button" size="sm" variant="outline" onClick={startEditing} data-testid="form-limits-edit"><Pencil />Ändra för anläggningen</Button> : undefined}>
+    {confirmElement}
     <div className="overflow-x-auto rounded-lg border" data-testid="form-limits">
       <table className="w-full min-w-[40rem] border-collapse text-sm">
         <thead><tr className="bg-[var(--panel-header)] text-left text-xs"><th className="px-3 py-2 font-semibold">Storhet</th><th className="px-2 py-2 font-semibold">Larm lägst</th><th className="px-2 py-2 font-semibold">Varning lägst</th><th className="px-2 py-2 font-semibold">Varning högst</th><th className="px-2 py-2 font-semibold">Larm högst</th><th className="px-3 py-2 font-semibold">Källa</th><th className="px-3 py-2 font-semibold">Gäller från</th></tr></thead>
@@ -107,7 +121,7 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
     </div>
     {editing ? <div className="mt-3 flex flex-wrap items-center gap-2">
       {object && document.limitObjectKey ? <label className="mr-auto inline-flex items-center gap-2 text-sm"><Checkbox checked={perObject} onCheckedChange={(value) => setPerObject(value === true)} />Bara för {object}</label> : <span className="mr-auto text-xs text-muted-foreground">Tomma rutor betyder att företagets värde gäller.</span>}
-      <Button type="button" variant="ghost" onClick={() => setEditing(null)}><X />Avbryt</Button>
+      <Button type="button" variant="ghost" onClick={() => void cancel()}><X />Avbryt</Button>
       <Button type="button" onClick={() => void save()}><Save />Spara gränsvärden</Button>
     </div> : null}
     {message ? <p role="status" className="mt-2 text-xs text-muted-foreground">{message}</p> : null}

@@ -78,6 +78,12 @@ export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: bo
   const azure = draft.provider === "azure-openai";
   return <div data-testid="company-ai-key">
     {confirmElement}
+    {/* The key cards' rule (2026-11-11; Spara-regeln 2026-12-02): on and off for the whole thing is saved at once and stands
+        above the card, as in the key pages' overview; everything inside the card waits for its one Spara. */}
+    <div className="mb-3 rounded-lg border px-3" data-testid="company-ai-key-overview">
+      <SwitchRow id="company-ai-key-on" testId="company-ai-key-on" title="Använd företagets egen AI-nyckel" checked={view.on} disabled={busy}
+        text={view.on ? "All AI i företaget går via er egen nyckel." : "Av: Workflow AI används."} onCheckedChange={(on) => void toggle(on)} />
+    </div>
     <KeyCard icon={KeyRound} title="Företagets egen AI-nyckel" status={status} statusTestId="company-ai-key-status" problemTestId="company-ai-key-problem"
       check={{ onClick: () => void check(), busy: checking, disabled: dirty, disabledReason: dirty ? "Spara först." : !view.key ? "Lägg in nyckeln först." : null, label: "Kontrollera företagets AI-nyckel", testId: "company-ai-key-check" }}
       save={{ dirty, onSave: save, blocked: azure && view.requireEu && !draft.euAttested ? "Företaget kräver EU: intyga att Azure-resursen ligger i EU." : !azure && view.requireEu ? "Företaget kräver EU: en OpenAI-nyckel kan inte användas." : null }}
@@ -89,8 +95,6 @@ export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: bo
         <p>Bilder och tal till text i chatten fungerar inte ännu med egen nyckel.</p>
         {view.updatedAt ? <p data-testid="company-ai-key-changed">Senast ändrad {when(view.updatedAt)}{view.updatedBy ? ` av ${view.updatedBy}` : ""}.</p> : null}
       </>}>
-      <SwitchRow id="company-ai-key-on" testId="company-ai-key-on" title="Använd företagets egen AI-nyckel" checked={view.on} disabled={busy}
-        text={view.on ? "All AI i företaget går via er egen nyckel." : "Av: Workflow AI används."} onCheckedChange={(on) => void toggle(on)} />
       <div className="grid gap-1.5">
         <Label htmlFor="company-ai-key-provider" className="field-label text-xs font-medium">Leverantör</Label>
         <select id="company-ai-key-provider" className="form-select" value={draft.provider} data-testid="company-ai-key-provider"

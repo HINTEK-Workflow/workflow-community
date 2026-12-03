@@ -26,7 +26,55 @@ export type EeRouteKey =
   | "pricing" | "administration/pricing" | "administration/price-versions"
   | "superadmin/accounting-export" | "superadmin/bank-payments" | "superadmin/invoice-replacements"
   | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "newsletter/subscribe"
-  | "report" | "report/images" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt";
+  | "report" | "report/images" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt"
+  | "superadmin/company-invites";
+
+/**
+ * Betaregler (0.98.0, Cloud only): what a beta company gets, each basic rule with its own switch under Installation ›
+ * Kundföretag. `free`: no payment and Stripe is never asked; `betaTerms`: the beta terms instead of the terms of service;
+ * `orgNumberOptional`: Skapa konto without an organisation number; `betaIdOnReports`: the betaid on issue reports;
+ * `earlyModules`: modules (lib/workflow/modules.ts) that start on for a new beta company; `endsOn`: the common last day of the
+ * beta (YYYY-MM-DD, Swedish time) for a company without its own, or null.
+ */
+export type BetaRules = {
+  free: boolean;
+  betaTerms: boolean;
+  orgNumberOptional: boolean;
+  betaIdOnReports: boolean;
+  earlyModules: string[];
+  endsOn: string | null;
+};
+
+/** An open invitation for one address, as Skapa konto needs it. */
+export type CompanyInviteMatch = { beta: boolean; companyName: string | null };
+
+/**
+ * Bjud in kundföretag (0.98.0, Cloud only): what the core asks the invitations. Absent without ee/: nobody is invited, nobody
+ * becomes a beta company at sign-up, and Skapa konto follows "Tillåt nya konton" alone.
+ */
+export type CompanyInvites = {
+  /** The open invitation (not sent, or sent and not expired) for the address, read from the database now; null when none. */
+  find(email: string): Promise<CompanyInviteMatch | null>;
+  /**
+   * The addresses the invitations let in whatever "Vem får logga in" says: an open invitation, and the owner of a company
+   * created from one while the company and the owner are active. null when it cannot be read.
+   */
+  signInEmails(): Promise<string[] | null>;
+  /** Whether any invitation is open (Skapa konto is shown although new accounts are closed). */
+  anyOpen(): Promise<boolean>;
+  /** The beta rules now (read again at most every 15 seconds). */
+  rules(): Promise<BetaRules>;
+  /**
+   * In the sign-up's transaction, after the company and its owner exist: the invitation becomes used (Konto skapat), and a beta
+   * company gets the early modules on. false when the invitation is no longer open (revoked or expired meanwhile).
+   */
+  accepted(tx: import("@prisma/client").Prisma.TransactionClient, input: { email: string; organizationId: string; userId: string; now: Date }): Promise<boolean>;
+  /**
+   * Förvarning före betaslut: the bell's notice for the beta company's owners and admins seven days before and the day before the
+   * end (kind BETA_END, one id per warning so each is read once); null otherwise.
+   */
+  endNotice(organizationId: string, now: Date): Promise<import("@/lib/workflow/task-notifications").TaskNotification | null>;
+};
 
 export type CloudWriteAccess = {
   allowed: boolean;
@@ -225,6 +273,8 @@ export type ServerExtensions = {
   serverOps?(): Promise<ServerOps>;
   /** Min webbsida: what ee/ adds to this company's own site, or null; absent without ee/. */
   websiteExtras?(organizationId: string): Promise<WebsiteExtras | null>;
+  /** Bjud in kundföretag and the beta rules (CompanyInvites); absent without ee/. */
+  companyInvites?(): Promise<CompanyInvites>;
   /** Called once when the server process starts (instrumentation.ts); absent without ee/. Never throws. */
   serverStarted?(): void;
 };
@@ -269,6 +319,13 @@ export type ClientExtensions = {
   PricingAdministration: ComponentType<{ notify: NotifyFn }> | null;
   /** Fakturor och bokföring under Kundföretag: Workflow's own invoices and credits for the accountant. */
   AccountingExport: ComponentType | null;
+  /**
+   * Bjud in kundföretag (0.98.0) on the Kundföretag page: the invitations with their status, and the beta rules; the page's own
+   * button opens the dialog (`inviteOpen`). null without ee/.
+   */
+  CompanyInvitations: ComponentType<{ inviteOpen: boolean; onInviteOpenChange: (open: boolean) => void }> | null;
+  /** Betans längd on a beta company's page: its own last day of the beta. null without ee/. */
+  CompanyBetaEnd: ComponentType<{ organizationId: string; endsAt: string | null; onSaved: () => void }> | null;
   /** The landing page's inline editor. */
   LandingEditor: ComponentType | null;
   /** Min webbsida: the extension's automatic blocks for the editor, loaded when the server says they apply; null without ee/. */

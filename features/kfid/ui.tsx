@@ -823,7 +823,13 @@ export function Modal({
   // The bar's leave guard: Hem, a breadcrumb or a back step while a changed view is open asks the same question.
   useEffect(() => {
     if (!open || !guarded || !dirty) return;
-    return registerLeaveGuard(requestClose);
+    // Kasta here answers for the whole way out: the page's other guards do not ask a second time (Spara-regeln, 2026-12-02).
+    return registerLeaveGuard(async () => {
+      const asks = latest.current.dirty && latest.current.savable;
+      const closed = await requestClose();
+      if (closed && asks) leaveWithoutAsking();
+      return closed;
+    });
   }, [open, guarded, dirty, requestClose]);
   // Bakåt closes the screen before it steps back a page, like the Ny and Mer sheets; the tab bar comes back if it had
   // slid away with the page's scrolling, so the screen never ends above an empty strip.
@@ -1269,16 +1275,22 @@ export function NoPermission({ className, page = false }: { className?: string; 
  * title, one short line under it and the switch at the right. The whole row is the touch target (44 px high). `reason`
  * says why it cannot be changed now; it replaces the line while the switch is disabled.
  */
-export function SwitchRow({ id, title, text, checked, disabled, reason, onCheckedChange, testId }: {
-  id: string; title: string; text?: string; checked: boolean; disabled?: boolean; reason?: string | null;
-  onCheckedChange: (checked: boolean) => void; testId?: string;
+export function SwitchRow({ id, title, text, note, checked, disabled, reason, onCheckedChange, testId, className }: {
+  /** The title; an icon may stand before the words (Notiser's channels). */
+  id: string; title: React.ReactNode; text?: string; checked: boolean; disabled?: boolean; reason?: string | null;
+  /** A further line under the text that is not part of the label (why a channel cannot be used here, 2026-12-02). */
+  note?: React.ReactNode;
+  onCheckedChange: (checked: boolean) => void; testId?: string; className?: string;
 }) {
   const line = disabled && reason ? reason : text;
-  return <div className="flex min-h-11 items-center justify-between gap-4 py-2" data-testid={testId ? `row-${testId}` : undefined}>
-    <label htmlFor={id} className={cn("min-w-0 cursor-pointer", disabled && "cursor-default")}>
-      <span className="block text-sm font-medium">{title}</span>
-      {line ? <span className="block text-xs leading-5 text-muted-foreground">{line}</span> : null}
-    </label>
+  return <div className={cn("flex min-h-11 items-center justify-between gap-4 py-2", className)} data-testid={testId ? `row-${testId}` : undefined}>
+    <div className="min-w-0">
+      <label htmlFor={id} className={cn("min-w-0 cursor-pointer", disabled && "cursor-default")}>
+        <span className="flex items-center gap-1.5 text-sm font-medium">{title}</span>
+        {line ? <span className="block text-xs leading-5 text-muted-foreground">{line}</span> : null}
+      </label>
+      {note}
+    </div>
     <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} data-testid={testId} />
   </div>;
 }

@@ -60,10 +60,14 @@ async function rows(...parts: [string, Promise<number>][]): Promise<ModuleImpact
 export async function saveModuleChanges(ctx: { organizationId: string; user: { id: string } }, changes: ModuleChanges) {
   const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${ctx.organizationId} FOR UPDATE`;
-    const organization = await tx.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { disabledModules: true } });
+    const organization = await tx.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { disabledModules: true, betaModulesOn: true } });
     const change = applyModuleChanges(organization.disabledModules, changes);
     if (!change.turnedOff.length && !change.turnedOn.length) return change;
-    await tx.organization.update({ where: { id: ctx.organizationId }, data: { disabledModules: change.disabled } });
+    // Tidiga funktioner (0.98.0, Organization.betaModulesOn): a module the company's admin turns on is the company's own from now,
+    // so the beta rules never turn it off again; one the admin turns off stays marked, so the rules never turn it on again either
+    // (lib/beta.ts betaModulePlan).
+    const turnedOn = new Set<string>(change.turnedOn);
+    await tx.organization.update({ where: { id: ctx.organizationId }, data: { disabledModules: change.disabled, betaModulesOn: organization.betaModulesOn.filter((key) => !turnedOn.has(key)) } });
     await tx.administrationEvent.create({ data: { actorId: ctx.user.id, organizationId: ctx.organizationId, action: "company_modules", detail: moduleChangeDetail(change) } });
     return change;
   });

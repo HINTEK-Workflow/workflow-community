@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Film, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
+import { useConfirm } from "@/features/kfid/confirm";
 import type { PostView } from "@/lib/meta/server";
 import { POST_VIDEO_MAX_BYTES, videoSummary } from "@/lib/meta/video";
 import { uploadVideoFile, type PieceAnswer } from "@/lib/youtube/piece-upload";
@@ -27,6 +28,7 @@ export function PostVideoField({ post, disabled, onSaved }: { post: PostView; di
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const stop = useRef(false);
+  const [confirm, confirmElement] = useConfirm();
   useEffect(() => {
     let active = true;
     void api<{ films: FilmChoice[] }>("/api/meta/posts?films=1", { cache: "no-store" }).then((result) => { if (active) setFilms(result.films); }).catch(() => undefined);
@@ -47,11 +49,16 @@ export function PostVideoField({ post, disabled, onSaved }: { post: PostView; di
       { progress: setShare, notice: setNotice, stopped: () => stop.current }));
   };
   const choose = (filmId: string) => { if (filmId) void run(async () => (await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "video-film", id: post.id, filmId }) })).post); };
-  const remove = () => void run(async () => (await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "video-remove", id: post.id }) })).post);
+  // Spara-regeln (2026-12-02: inget tas bort utan fråga): the film is saved at once, so Ta bort filmen asks first.
+  const remove = async () => {
+    if (!(await confirm({ title: "Ta bort filmen?", message: `Filmen tas bort från inlägget, och inlägget visar bilden igen.${post.video?.source === "film" ? " Filmen under Filmer finns kvar." : " Det går inte att ångra."}`, confirmLabel: "Ta bort", tone: "danger" }))) return;
+    await run(async () => (await api<{ post: PostView }>("/api/meta/posts", { method: "POST", body: JSON.stringify({ action: "video-remove", id: post.id }) })).post);
+  };
 
   const video = post.video;
   // One column that never grows past the card: a long film name in the list must not widen the card over the preview (2026-11-29).
   return <div className="field-stack grid-cols-[minmax(0,1fr)]" data-testid="post-video">
+    {confirmElement}
     <p className="text-xs text-muted-foreground" data-testid="post-video-state">{video
       ? `${video.source === "film" ? "Från Filmer" : "Uppladdad"}: ${video.name}. ${videoSummary(video.meta, video.size)}.`
       : "Ingen film. Inlägget visar bilden. Välj en film om inlägget ska bli en reel på Instagram och Facebook och en video på LinkedIn."}</p>
@@ -62,7 +69,7 @@ export function PostVideoField({ post, disabled, onSaved }: { post: PostView; di
       </select> : null}
       <input ref={file} type="file" accept="video/mp4" className="sr-only" aria-label="Ladda upp en film" onChange={(event) => upload(event.target.files?.[0])} data-testid="post-video-file" />
       <Button type="button" variant="outline" size="sm" disabled={disabled || busy} onClick={() => file.current?.click()} data-testid="post-video-upload"><Upload />{video ? "Byt film" : "Ladda upp film"}</Button>
-      {video ? <Button type="button" variant="ghost" size="sm" disabled={disabled || busy} onClick={remove} data-testid="post-video-remove"><X />Ta bort filmen</Button> : null}
+      {video ? <Button type="button" variant="ghost" size="sm" disabled={disabled || busy} onClick={() => void remove()} data-testid="post-video-remove"><X />Ta bort filmen</Button> : null}
       {busy && share !== null ? <Button type="button" variant="ghost" size="sm" onClick={() => { stop.current = true; }} data-testid="post-video-stop">Avbryt</Button> : null}
     </div>
     {busy ? <p className="text-xs text-muted-foreground" role="status" data-testid="post-video-progress"><Film className="mr-1 inline size-3.5 align-[-2px]" aria-hidden="true" />

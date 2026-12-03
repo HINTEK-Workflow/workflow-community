@@ -5,7 +5,7 @@ import type { ItemFields, ItemSource, ItemStatus, PartListItem, PartStatus, Stor
 import type { PlaceListItem } from "@/lib/maintenance/place-model";
 import type { MachinePosition } from "@/lib/maintenance/location";
 import type { ChecklistRow, PlanFollowUp, PlanOccurrenceState } from "@/lib/maintenance/plan-model";
-import type { Removal, RemovalSubject } from "@/lib/maintenance/removal";
+import type { PartFiles, Removal, RemovalSubject } from "@/lib/maintenance/removal";
 
 /** Förfallet och i tid (2026-11-27): the answer of ?part=follow_up (lib/maintenance/follow-up-server.ts). */
 export type FollowUpRow = { kind: "order" | "item"; id: string; workOrderId: string | null; title: string; partName: string; planName: string; due: string; state: PlanOccurrenceState; daysLate: number; assignedToName: string };
@@ -97,6 +97,11 @@ export const maintenancePost = <T = Record<string, unknown>,>(body: Record<strin
 export const partImageUrl = (id: string) => `/api/maintenance/images/${encodeURIComponent(id)}`;
 /** Ta bort säger det före (2026-12-01, lib/maintenance/removal.ts): the server's answer before the question is asked. */
 export const removalOf = async (kind: RemovalSubject, id: string) => (await maintenanceGet<{ removal: Removal }>(`part=removal&kind=${kind}&id=${encodeURIComponent(id)}`)).removal;
+/** A part's answer, with how many pictures and documents of its own go with it (0.98.0; null from an older answer or the demo). */
+export const partRemovalOf = async (id: string) => {
+  const answer = await maintenanceGet<{ removal: Removal; files?: PartFiles }>(`part=removal&kind=part&id=${encodeURIComponent(id)}`);
+  return { removal: answer.removal, files: answer.files ?? null };
+};
 
 export async function uploadPartImage(partId: string, file: File) {
   const form = new FormData();

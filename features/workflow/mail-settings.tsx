@@ -7,11 +7,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
+import { useConfirm } from "@/features/kfid/confirm";
 import { Panel } from "@/features/kfid/ui";
 import { SecretField } from "@/features/kfid/secret-field";
 import { KeyCardActions, KeyFields, KeySection, KeyTextField, useKeyCardPart } from "@/features/integrations/key-card";
 import type { PublicMailSettings } from "@/lib/mail/settings";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 
 type Form = Omit<PublicMailSettings, "source" | "hasPassword" | "blockedReason"> & { password: string; clearPassword: boolean };
 
@@ -32,6 +34,9 @@ const toForm = (settings: PublicMailSettings): Form => ({
 });
 
 const field = "grid gap-1.5 text-xs font-medium text-muted-foreground";
+/** The two delivery cards' own values: each card's Spara saves only these (2026-12-02). */
+const USER_MAILS: readonly (keyof Form)[] = ["invitations", "roundReminders", "notices"];
+const ALARM_MAILS: readonly (keyof Form)[] = ["alerts", "alertEmail"];
 
 /**
  * E-post (2026-09-30): the superadmin sets the installation's SMTP server, sender and which mail is sent here
@@ -56,25 +61,44 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
   // Inside the e-mail card on Tjänster och nycklar (2026-11-11) the card's one Spara saves the server's details.
   const dirty = Boolean(settings && form && JSON.stringify(form) !== JSON.stringify(toForm(settings)));
   const inCard = useKeyCardPart(part === "server" && dirty, () => save());
+  // Spara-regeln (2026-12-02): outside a key card (whose own guard asks) unsaved changes ask "Kasta ändringarna?" before a way out.
+  const [confirm, confirmElement] = useConfirm();
+  useUnsavedGuard(dirty && !inCard && !busy, confirm);
 
   const waiting = (text: React.ReactNode) => bare ? <div className="sm:col-span-2">{text}</div> : <Panel icon={part === "server" ? Mail : MailCheck} title={part === "server" ? "Utgående e-post (SMTP)" : "Mejl till användarna"}>{text}</Panel>;
   if (error) return waiting(<p role="alert" className="text-sm text-destructive">{error}</p>);
   if (!settings || !form) return waiting(<p className="text-sm text-muted-foreground">Hämtar inställningarna…</p>);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => current && { ...current, [key]: value });
 
-  async function save() {
-    if (!form) return false;
+  /**
+   * `keys`: one card's own values (Spara-regeln, 2026-12-02: one Spara per card, and it saves only that card); the rest is
+   * sent as it is saved, and what is changed but not saved in the other card stays in the form.
+   */
+  async function save(keys?: readonly (keyof Form)[]) {
+    if (!form || !settings) return false;
     setBusy("save");
     try {
-      const { password, clearPassword, ...rest } = form;
+      const sent: Form = keys ? { ...toForm(settings), ...Object.fromEntries(keys.map((key) => [key, form[key]])) } : form;
+      const { password, clearPassword, ...rest } = sent;
       const next = await api<PublicMailSettings>("/api/superadmin/mail-settings", {
         method: "PUT",
         body: JSON.stringify({ ...rest, ...(password ? { password } : {}), clearPassword }),
       });
-      setSettings(next); setForm(toForm(next)); notify("E-postinställningarna är sparade.");
+      setSettings(next);
+      setForm((current) => {
+        const fresh = toForm(next);
+        if (!keys || !current) return fresh;
+        const kept = (Object.keys(fresh) as (keyof Form)[]).filter((key) => !keys.includes(key));
+        return { ...fresh, ...Object.fromEntries(kept.map((key) => [key, current[key]])) } as Form;
+      });
+      notify(keys === USER_MAILS ? "Mejlen till användarna är sparade." : keys === ALARM_MAILS ? "Driftlarmen är sparade." : "E-postinställningarna är sparade.");
       return true;
     } catch (cause) { notify((cause as Error).message, true); return false; } finally { setBusy(""); }
   }
+  const savedForm = toForm(settings);
+  const changedIn = (keys: readonly (keyof Form)[]) => keys.some((key) => form[key] !== savedForm[key]);
+  const cardSave = (keys: readonly (keyof Form)[], label: string, testId: string) => <Button onClick={() => void save(keys)} disabled={Boolean(busy)}
+    disabledReason={!busy && !changedIn(keys) ? "Inget är ändrat." : null} data-testid={testId} busy={busy === "save"} busyLabel="Sparar…"><Save />{label}</Button>;
   const test = async () => {
     setBusy("test");
     try {
@@ -96,8 +120,9 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
 
   const saveButton = <Button onClick={() => void save()} disabled={Boolean(busy)} data-testid="mail-settings-save" busy={busy === "save"} busyLabel="Sparar…"><Save />Spara</Button>;
   // Two cards (2026-11-20, "dela upp kortet så man inte blandar ihop"): the mails that go to the people they
-  // concern, and Driftlarm, which goes only to the one saved address. Both save the same settings.
+  // concern, and Driftlarm, which goes only to the one saved address. Each card's Spara saves only its own values (2026-12-02).
   if (part === "delivery") return <div className="space-y-6" data-testid="mail-delivery">
+    {confirmElement}
     <Panel icon={MailCheck} title="Mejl till användarna" description="Mejl om lösenord och verifiering skickas alltid. De här mejlen går till de personer de gäller.">
       <div className="space-y-3" data-testid="mail-delivery-users">
         <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.invitations} onCheckedChange={(value) => set("invitations", value === true)} />
@@ -106,7 +131,7 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
           <span><span className="font-medium">Påminnelser om driftronder</span><span className="block text-muted-foreground">Den som är ansvarig för ronden får ett mejl på morgonen den dag ronden ska göras. Finns ingen ansvarig går mejlet till företagets administratörer.</span></span></label>
         <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.notices} onCheckedChange={(value) => set("notices", value === true)} data-testid="notices-switch" />
           <span><span className="font-medium">Påminnelser med e-post</span><span className="block text-muted-foreground">Påminnelserna i klockan skickas också med e-post till den som har valt det under Mina inställningar › Notiser. Samma påminnelse mejlas aldrig två gånger.</span></span></label>
-        <div className="pt-1">{saveButton}</div>
+        <div className="pt-1">{cardSave(USER_MAILS, "Spara mejlen", "mail-delivery-users-save")}</div>
       </div>
     </Panel>
     <Panel icon={Siren} title="Driftlarm" description="Larm om sådant som behöver åtgärdas i driften. De går bara till adressen nedan.">
@@ -118,7 +143,7 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
           <DisabledReason id="mail-alarm-reason" reason={alarmBlocked} />
         </div> : null}
         <div className="flex flex-wrap gap-3 pt-1">
-          {saveButton}
+          {cardSave(ALARM_MAILS, "Spara driftlarm", "mail-delivery-alerts-save")}
           {form.alerts ? <Button variant="outline" onClick={() => void testAlarm()} disabled={Boolean(busy)} disabledReason={alarmBlocked} aria-describedby="mail-alarm-reason"
             busy={busy === "alarm"} busyLabel="Skickar…" data-testid="mail-test-alarm"><Send />Skicka provlarm</Button> : null}
         </div>
@@ -130,6 +155,7 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
     {busy === "test" ? <Mail /> : <Send />}Skicka testmejl till mig
   </Button>;
   const server = <div className="@container space-y-3" data-testid="mail-settings-server">
+    {confirmElement}
     {settings.blockedReason ? <div className="notice" role="status"><p>{settings.blockedReason}</p></div> : null}
     <KeyFields>
       <KeyTextField id="smtp-user" label="Användarnamn" value={form.user} onChange={(value) => set("user", value)} removeLabel="Töm användarnamnet" />

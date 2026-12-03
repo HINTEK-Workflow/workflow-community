@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Panel } from "@/features/kfid/ui";
 import { FORM_CATEGORIES, FORM_ICONS, formCategoryLabel, formDisplayName, type FormMeta } from "@/lib/workflow/form-publish";
 import type { EditorDocument } from "@/lib/workflow/form-editor";
+import { formUsedAs, WORK_ORDER_FORM_LABELS, WORK_ORDER_FORMS, type WorkOrderForm } from "@/lib/workflow/work-order-form";
 import { FORM_ICON_COMPONENTS, FormIcon, FormTypeCardContent } from "../form-card";
 import { FORM_COLOR_OPTIONS, formColorClass } from "../form-colors";
 
@@ -24,8 +25,10 @@ type DocumentSettings = Pick<EditorDocument, "report" | "moments" | "task">;
  * The content uses the whole width of the card (2026-10-07): fields in rows of up to four, the limits in two
  * columns, so nothing ends far from the card's right edge.
  */
-export function MetaPanel({ meta, status, version, open, onToggle, onChange, settings, onSettings, titleFields = [], limits, riskClass, valuesHref, riskStep }: {
+export function MetaPanel({ meta, status, version, open, onToggle, onChange, settings, onSettings, titleFields = [], limits, riskClass, valuesHref, riskStep, family = null }: {
   meta: FormMeta; status: string; version: number | null; open: boolean; onToggle: () => void; onChange: (patch: Partial<FormMeta>, group: string) => void;
+  /** The form's family (Workflow's original's id, or its own): a built-in form's preset Används som. */
+  family?: string | null;
   settings: DocumentSettings; onSettings: (patch: Partial<DocumentSettings>, group: string) => void;
   /** The text fields the task's title can follow. */
   titleFields?: { key: string; label: string }[];
@@ -50,10 +53,15 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
     description={open ? undefined : `${meta.name || "Namnlöst formulär"} · visas som ”${formDisplayName(meta)}” · ${formCategoryLabel(meta.category)} · ${status}`}
     collapsible collapsed={!open} onCollapsedChange={(collapsed) => { if (collapsed === open) onToggle(); }}>
     <div id="form-meta-content" className="grid gap-5" data-testid="form-meta-body">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <label className={label}>Namn<Input id="form-meta-name" value={meta.name} maxLength={120} placeholder="t.ex. Isolationsmätning" onChange={(event) => set("name")(event.target.value)} /></label>
         <label className={label}>Namn under Ny uppgift<Input id="form-meta-displayName" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
         <label className={label}>Kategori<select id="form-meta-category" className="form-select" value={meta.category} onChange={(event) => set("category")(event.target.value as FormMeta["category"])}>{FORM_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+        {/* Används som (2026-12-02): the form the work order takes when it holds a protocol of this form; a built-in form has it preset. */}
+        <label className={label}>Används som<select id="form-meta-usedAs" className="form-select" value={formUsedAs({ task: settings.task }, family)} data-testid="form-meta-used-as"
+          onChange={(event) => onSettings({ task: { ...settings.task, usedAs: event.target.value as WorkOrderForm } }, "task:usedAs")}>
+          {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select>
+          <span className="text-[11px] font-normal">Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond.</span></label>
         <fieldset className="grid content-start gap-1.5"><legend className="mb-1.5 text-xs font-medium text-muted-foreground">Får användas</legend>
           <label className="flex items-center gap-2 text-sm"><Checkbox id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} />Utan projekt</label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} />I projekt</label>

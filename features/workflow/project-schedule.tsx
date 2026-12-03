@@ -19,6 +19,7 @@ import { typeOfTaskKind } from "@/lib/workflow/native-mode";
 import { groupProjectJobs } from "@/lib/workflow/project-jobs";
 import { groupByStage, stageSummary, type StageGroup } from "@/lib/workflow/job-planning";
 import { obstacleText } from "@/lib/workflow/obstacles";
+import { notice } from "@/lib/workflow/toast";
 import {
   barGeometry, bookingShiftWorkdays, datedJobs, bookingText, daysBetween, delayedByPredecessor, dependencyConflicts, followerMoves, followerShiftWorkdays, hoursText, jobsWithoutDue, movableBooking, jobPeriod, jobsByWeek, lateWorkdays, minutesFromHours, moveConsequences, movePeriod,
   axisGroupLabel, resizePeriodEnd, SCHEDULE_STATE_LABELS, scheduleAxis, schedulePeriodError, scheduleRange, scheduleState, shortDay, workdaysIn,
@@ -119,6 +120,8 @@ export function ProjectSchedule({ projectId, onChanged }: { projectId: string; o
         ...(samePredecessors(draft.predecessorIds, draft.job.predecessorIds) ? {} : { predecessorIds: draft.predecessorIds }),
       }) });
       setDraft(null);
+      // Spara-regeln (2026-12-02; beslut 12): a saved change says so.
+      notice("Tidplanen är sparad.");
       load();
       onChanged?.();
     } catch (cause) {

@@ -31,7 +31,9 @@ import { RoundNotDoneDialog } from "./round-not-done-dialog";
  * Samband (2026-10-26): Ny uppgift carries the way back (returnTo); the new task's "Tillbaka till arbetsordern"
  * comes back here with the task marked (pickTask), and its row is shown as just added.
  */
-export function LinkedTasksPanel({ workOrder, local, localRounds, canCreate = true, refreshKey }: {
+export function LinkedTasksPanel({ workOrder, local, localRounds, canCreate = true, refreshKey, onTasks }: {
+  /** The tasks as read (Cloud and the demo), so the page can tell the work order's form from them (2026-12-02). */
+  onTasks?: (tasks: readonly LinkedTaskRow[]) => void;
   workOrder: { id: string; title?: string; status: string; projectId: string | null; customerId: string | null; facilityId?: string | null; roundScheduleId?: string | null; roundOccurrence?: string | null; plannedStartDate?: string; dueDate?: string };
   /** Local: the file's tasks in the order; Cloud and the demo read them from the server. */
   local?: LinkedTaskRow[];
@@ -48,11 +50,13 @@ export function LinkedTasksPanel({ workOrder, local, localRounds, canCreate = tr
   usePicked("Task", (id) => { setAdded(id); });
   const addedRow = useRef<HTMLLIElement | null>(null);
   useEffect(() => { if (added && addedRow.current) addedRow.current.scrollIntoView({ block: "center" }); }, [added, fetched]);
+  const tasksRead = useRef(onTasks);
+  useEffect(() => { tasksRead.current = onTasks; });
   useEffect(() => {
     if (local) return;
     let active = true;
     api<{ tasks: LinkedTaskRow[]; hasMore: boolean }>(`/api/workflow-tasks/work-order-links?linked=${encodeURIComponent(workOrder.id)}`)
-      .then((result) => { if (active) { setFetched(result); setFailed(""); } })
+      .then((result) => { if (active) { setFetched(result); setFailed(""); tasksRead.current?.(result.tasks); } })
       .catch((issue) => { if (active) setFailed((issue as Error).message); });
     return () => { active = false; };
   }, [local, workOrder.id, refreshKey, added]);

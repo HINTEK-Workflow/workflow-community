@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { HardHat } from "lucide-react";
-import { CheckField, Panel } from "@/features/kfid/ui";
+import { Panel, SwitchRow } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 
@@ -26,7 +26,8 @@ export function OperatorProductSettings({ notify }: { notify: (message: string, 
   };
   return <Panel icon={HardHat} title="Operatörssidan" description="Felanmälan för operatörer. Företagen sköter sina konton själva." collapsible defaultCollapsed>
     {on === null ? <p className="text-sm text-muted-foreground" role="status">Hämtar…</p>
-      : <CheckField id="operator-product-ai" label="AI-felsökning före felanmälan" checked={on} disabled={busy} onChange={(next) => void save(next)}
-        description="När det är av visas inga förslag och inga frågor. När det är på väljer varje företag själv. Förslagen bygger på företagets egen historik och maskinens larm." testId="operator-product-ai" />}
+      // Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4).
+      : <SwitchRow id="operator-product-ai" title="AI-felsökning före felanmälan" checked={on} disabled={busy} onCheckedChange={(next) => void save(next)}
+        text="När det är av visas inga förslag och inga frågor. När det är på väljer varje företag själv. Förslagen bygger på företagets egen historik och maskinens larm." testId="operator-product-ai" />}
   </Panel>;
 }

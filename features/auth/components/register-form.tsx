@@ -27,7 +27,7 @@ type Document = { id: string; title: string; version: string; contentHash: strin
  * (säte, bankgiro, VAT number, F-skatt) is asked in Kom igång, so signing up stays short. Nobody is signed in, so the street is
  * a plain field here and the SCB lookup is the sign-up's own (open only while registration is open, limited per address).
  */
-export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: boolean; initialError?: string }) {
+export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }: { googleEnabled: boolean; /** New accounts are closed: only an invited address gets through. */ inviteOnly?: boolean; initialError?: string }) {
   const [documents, setDocuments] = useState<Document[] | null>(null);
   const [details, setDetails] = useState<CompanyDetailsValue>(blankCompanyDetails);
   const [addressOpen, setAddressOpen] = useState(false);
@@ -40,20 +40,22 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
   const [busy, setBusy] = useState<"email" | "google" | null>(null);
   const [error, setError] = useState(initialError ?? "");
   const [done, setDone] = useState<string | null>(null);
-  // Betatestare (2026-12-02): once the address is typed the page asks which documents apply to it; an address on the beta testers
-  // list gets the beta terms instead of the terms, and the box must be ticked again when the documents change.
-  const [beta, setBeta] = useState(false);
-  const [betaError, setBetaError] = useState("");
+  // Bjud in kundföretag (0.98.0; the beta testers list before): once the address is typed the page asks what applies to it. An
+  // invited address may sign up although new accounts are closed; an invited beta tester gets the beta rules that are on (the
+  // beta terms instead of the terms, the number optional), and the box must be ticked again when the documents change.
+  const [invite, setInvite] = useState<{ invited: boolean; beta: boolean; free: boolean; optionalNumber: boolean; note: string } | null>(null);
+  const [inviteError, setInviteError] = useState("");
   const typedEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? email.trim().toLowerCase() : "";
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       void fetch(typedEmail ? `/api/register?email=${encodeURIComponent(typedEmail)}` : "/api/register", { cache: "no-store" }).then((response) => response.json())
-        .then((data: { documents?: Document[]; beta?: boolean; error?: string }) => {
+        .then((data: { documents?: Document[]; invited?: boolean; beta?: boolean; free?: boolean; optionalNumber?: boolean; note?: string; error?: string }) => {
           if (!active) return;
           const next = data.documents ?? [];
           setDocuments((current) => { if (current && current.map((item) => item.id).join() !== next.map((item) => item.id).join()) setAccepted(false); return next; });
-          setBeta(Boolean(data.beta)); setBetaError(data.error ?? "");
+          setInvite(data.invited ? { invited: true, beta: Boolean(data.beta), free: Boolean(data.free), optionalNumber: Boolean(data.optionalNumber), note: data.note ?? "" } : null);
+          setInviteError(data.error ?? "");
         }).catch(() => { if (active) setDocuments([]); });
     }, typedEmail ? 400 : 0);
     return () => { active = false; clearTimeout(timer); };
@@ -71,8 +73,13 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     if (!response.ok) throw new Error((data as { error?: string }).error || "Kontot kunde inte skapas.");
     return data as { email?: string };
   };
-  // A beta tester may leave the number and the name empty (2026-12-02); the server decides from the list, this only lets the button on.
-  const companyReady = (numberOk || (beta && !orgNumber.trim())) && (companyName.trim().length >= 2 || (beta && !companyName.trim())) && accepted;
+  // A beta tester may leave the number and the name empty (2026-12-02, while that beta rule is on); the server decides from the
+  // invitation, this only lets the button on.
+  const optional = Boolean(invite?.optionalNumber);
+  const companyReady = (numberOk || (optional && !orgNumber.trim())) && (companyName.trim().length >= 2 || (optional && !companyName.trim())) && accepted;
+  // Only invited addresses while new accounts are closed: Google is offered once the invited address is typed (the server checks
+  // Google's own address again).
+  const inviteMissing = inviteOnly && !invite?.invited ? "Skriv e-postadressen som inbjudan skickades till under Du." : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -82,7 +89,7 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
   };
   const withGoogle = async () => {
     setBusy("google"); setError("");
-    try { await post({ mode: "google", ...company() }); await signIn("google", { callbackUrl: "/?view=setup" }); }
+    try { await post({ mode: "google", ...company(), ...(typedEmail ? { email: typedEmail } : {}) }); await signIn("google", { callbackUrl: "/?view=setup" }); }
     catch (cause) { setError((cause as Error).message); setBusy(null); }
   };
 
@@ -107,8 +114,8 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
       {showAddress ? null : <button type="button" className="text-xs font-medium text-primary underline underline-offset-4" onClick={() => setAddressOpen(true)} data-testid="register-add-address">Lägg till adress (valfritt)</button>}
     </fieldset>
 
-    {beta ? <p className="rounded-lg border p-3 text-sm" data-testid="register-beta-note">Du är inbjuden som betatestare. Betan är gratis och ingen betalning krävs, och du godkänner betavillkoren i stället för tjänstevillkoren. Organisationsnummer och företagsnamn kan du lämna tomma och fylla i senare.</p> : null}
-    {betaError ? <p role="alert" className="text-sm text-destructive" data-testid="register-beta-error">{betaError}</p> : null}
+    {invite?.note ? <p className="rounded-lg border p-3 text-sm" data-testid={invite.beta ? "register-beta-note" : "register-invite-note"}>{invite.note}</p> : null}
+    {inviteError ? <p role="alert" className="text-sm text-destructive" data-testid="register-beta-error">{inviteError}</p> : null}
     <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="register-accept">
       <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => setAccepted(value === true)} />
       <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.label ?? document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
@@ -119,7 +126,7 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     </label>
 
     {googleEnabled ? <>
-      <Button type="button" variant="outline" className="w-full" disabled={!companyReady || Boolean(busy)} onClick={() => void withGoogle()} data-testid="register-google">
+      <Button type="button" variant="outline" className="w-full" disabled={!companyReady || Boolean(busy)} disabledReason={inviteMissing} onClick={() => void withGoogle()} data-testid="register-google">
         {busy === "google" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto med Google
       </Button>
       <p className="text-center text-xs text-muted-foreground">eller med e-post och lösenord</p>
@@ -134,7 +141,7 @@ export function RegisterForm({ googleEnabled, initialError }: { googleEnabled: b
     </fieldset>
     <Button type="submit" className="w-full" disabled={!companyReady || Boolean(busy)} data-testid="register-submit">{busy === "email" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto</Button>
     {/* A new company starts in Cloud (2026-11-20); the Local note of 2026-11-01 is gone with the Local start. */}
-    {beta ? null : RegisterPriceNote ? <RegisterPriceNote /> : null}
+    {invite?.free ? null : RegisterPriceNote ? <RegisterPriceNote /> : null}
     <p className="text-center text-xs text-muted-foreground">Kontot är gratis. Har du redan ett konto? <Link href="/login" className="font-medium text-primary underline underline-offset-4">Logga in</Link></p>
   </form>;
 }

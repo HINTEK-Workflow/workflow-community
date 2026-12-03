@@ -16,6 +16,8 @@ const FIELD_HELP: Record<string, string> = {
   rows: "Raderna som läggs till.", quantity: "Antal.", unit: "Enhet.",
   decidedBy: "Vem som beslutade.",
   partId: "Id för maskinen eller delen (från list_maintenance_parts).", days: "Antal dagar bakåt, 1–90.",
+  // Dokument på maskinen (0.98.0): list_documents for one machine.
+  machinePartId: "Id för maskinen (från list_maintenance_parts).",
   "search_help.query": "Frågan med egna ord, till exempel hur gör jag ett fakturaunderlag.", "list_company_invoice_bases.status": "all, DRAFT (utkast som väntar) eller INVOICED (fakturerat).",
   "list_my_work.filter": "open, active, planned, action, done eller all.", "list_my_work.scope": "mine (egna, standard) eller all (alla som du får läsa).", "list_team_work.filter": "open, late, due_soon, action eller waiting.", "list_quotes.status": "open, all, DRAFT, SENT, ACCEPTED, DECLINED eller EXPIRED.",
   "update_task.status": "PLANNED planerad eller NEEDS_ACTION behöver åtgärdas.", "cancel_task.reason": "Kort orsak, 3–500 tecken.", "report_obstacle.reason": "MATERIAL, CUSTOMER, SHUTDOWN eller OTHER.",

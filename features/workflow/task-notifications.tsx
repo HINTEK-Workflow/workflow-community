@@ -28,7 +28,7 @@ import { assignHref, assignRefusal } from "@/lib/workflow/assign-work-order";
 import { followUpNotifications, NOTIFICATION_MAX, NOTIFICATION_PAGE, notificationToday, orderNotifications, taskNotifications, type FollowUpSource, type NotificationSource, type TaskNotification } from "@/lib/workflow/task-notifications";
 import { PageHeader } from "@/components/page-shell";
 
-const kindLabel = { WORK_ORDER: "Arbetsorder", RISK_ASSESSMENT: "Riskbedömning", FORM: "Formulär", ROUND: "Rond", FOLLOW_UP: "Arbetsorder färdigställd", SELF_INSPECTION: "Egenkontroll", NEWSLETTER_DRAFT: "Utskick", ASSIGNED: "Tilldelad dig", OBSTACLE: "Hinder rapporterat", QUOTE: "Offert besvarad", CLOSURE: "Avslutat avtal", MACHINE_ALARM: "Maskinlarm", MACHINE_NOTE: "Maskinlarm", SERVER_UPDATES: "Server", OPERATOR: "Operatörskonto", TEAM: "Teamet", COMMENT: "Kommentar", ISSUE_REPORT: "Felrapport", NEWS: "Nyhet" };
+const kindLabel = { WORK_ORDER: "Arbetsorder", RISK_ASSESSMENT: "Riskbedömning", FORM: "Formulär", ROUND: "Rond", FOLLOW_UP: "Arbetsorder färdigställd", SELF_INSPECTION: "Egenkontroll", NEWSLETTER_DRAFT: "Utskick", ASSIGNED: "Tilldelad dig", OBSTACLE: "Hinder rapporterat", QUOTE: "Offert besvarad", CLOSURE: "Avslutat avtal", MACHINE_ALARM: "Maskinlarm", MACHINE_NOTE: "Maskinlarm", SERVER_UPDATES: "Server", OPERATOR: "Operatörskonto", TEAM: "Teamet", COMMENT: "Kommentar", ISSUE_REPORT: "Felrapport", NEWS: "Nyhet", BETA_END: "Betan slutar" };
 /** "Tilldelad dig" already told with a toast in this browser tab's session, so a reload does not tell it again. */
 const TOLD_KEY = "hwf-assigned-told";
 function toldAssignments(): Set<string> {
@@ -91,7 +91,7 @@ function useAssignmentToasts(items: TaskNotification[] | null, bell: number | nu
 }
 
 /** The small line under a notice that has a date: what the date means. */
-const dateLabel = (kind: TaskNotification["kind"]) => kind === "ROUND" ? "Tillfälle" : kind === "FOLLOW_UP" ? "Färdigställd" : kind === "NEWSLETTER_DRAFT" ? "Utkast gjort" : kind === "QUOTE" ? "Besvarad" : kind === "CLOSURE" ? "Exportera senast" : kind === "SERVER_UPDATES" ? "Sedan" : kind === "ISSUE_REPORT" ? "Skickad" : "Klart senast";
+const dateLabel = (kind: TaskNotification["kind"]) => kind === "ROUND" ? "Tillfälle" : kind === "FOLLOW_UP" ? "Färdigställd" : kind === "NEWSLETTER_DRAFT" ? "Utkast gjort" : kind === "QUOTE" ? "Besvarad" : kind === "CLOSURE" ? "Exportera senast" : kind === "BETA_END" ? "Sista dag" :kind === "SERVER_UPDATES" ? "Sedan" : kind === "ISSUE_REPORT" ? "Skickad" : "Klart senast";
 
 export type TaskNotificationFeed = {
   items: TaskNotification[] | null;

@@ -11,6 +11,8 @@ import { ownWorkOrderWhere } from "@/lib/kfid/work-order-link-server";
 import { FORM_PERMISSION_AREAS } from "@/lib/workflow/permissions";
 import { roundOfProtocolValues } from "@/lib/workflow/round-work-orders";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { visibleFormsWhere } from "@/lib/kfid/form-scope";
+import { formUsedAs } from "@/lib/workflow/work-order-form";
 
 export const dynamic = "force-dynamic";
 
@@ -47,17 +49,23 @@ export async function GET(request: Request) {
       const rows = await prisma.workflowTask.findMany({
         where: { organizationId: ctx.organizationId, workOrderId: order.id, AND: [readableTaskWhere(can)] },
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: WORK_ORDER_LINK_LIST_LIMIT + 1,
-        select: { id: true, kind: true, title: true, status: true, progress: true, dueDate: true, assignedToName: true, data: true },
+        select: { id: true, kind: true, title: true, status: true, progress: true, dueDate: true, assignedToName: true, data: true, formTemplateId: true },
       });
       // Rapporterad från (2026-10-27): the time on the order reported from each task (a round occurrence's own time).
       const shown = rows.slice(0, WORK_ORDER_LINK_LIST_LIMIT);
       const sourced = shown.length ? await prisma.workflowTimeEntry.groupBy({ by: ["sourceTaskId"], where: { taskId: order.id, sourceTaskId: { in: shown.map((row) => row.id) }, endedAt: { not: null } }, _sum: { durationSec: true } }) : [];
+      // Arbetsorderns form (2026-12-02): what each protocol's form is used as, a company's version of a built-in form by its original.
+      const templateIds = [...new Set(shown.flatMap((row) => row.kind === "FORM" && row.formTemplateId ? [row.formTemplateId] : []))];
+      const families = new Map((templateIds.length ? await prisma.formTemplate.findMany({ where: { id: { in: templateIds }, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true, baseTemplateId: true } }) : [])
+        .map((template) => [template.id, template.baseTemplateId ?? template.id]));
       return NextResponse.json({
-        tasks: shown.map(({ data, ...row }) => {
+        tasks: shown.map(({ data, formTemplateId, ...row }) => {
           const parsed = workflowTaskDataSchema.safeParse(data);
           const round = roundOfProtocolValues(data);
+          const usedAs = parsed.success && parsed.data.kind === "FORM" ? formUsedAs(parsed.data.details.document, formTemplateId ? families.get(formTemplateId) ?? formTemplateId : null) : null;
           return { ...row, progress: parsed.success ? workflowTaskProgress({ ...row, data: parsed.data } as Parameters<typeof workflowTaskProgress>[0]) : row.progress,
-            durationSec: sourced.find((item) => item.sourceTaskId === row.id)?._sum.durationSec ?? 0, ...(round ? { occurrence: round.occurrence } : {}), ...(linkedTaskFormName(data) ? { formName: linkedTaskFormName(data) } : {}) };
+            durationSec: sourced.find((item) => item.sourceTaskId === row.id)?._sum.durationSec ?? 0, ...(round ? { occurrence: round.occurrence } : {}), ...(linkedTaskFormName(data) ? { formName: linkedTaskFormName(data) } : {}),
+            ...(usedAs ? { usedAs } : {}) };
         }),
         hasMore: rows.length > WORK_ORDER_LINK_LIST_LIMIT,
       }, { headers: { "Cache-Control": "private, no-store" } });

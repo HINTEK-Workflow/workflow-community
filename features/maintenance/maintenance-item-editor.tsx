@@ -12,8 +12,10 @@ import { MaintenanceFields } from "@/features/workflow/maintenance-fields";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { formatSwedish, swedishDayKey } from "@/lib/swedish-time";
 import { checklistDoneQuestion, itemOccurrenceState, PLAN_STATE_LABELS, PLAN_STATE_TONES } from "@/lib/maintenance/plan-model";
-import { useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { announce } from "@/lib/workflow/toast";
+import { leaveWithoutAsking } from "@/lib/workflow/leave-guard";
+import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { MAINTENANCE_PRIORITIES, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPE_LABELS, MAINTENANCE_TYPES } from "@/lib/workflow/maintenance";
 import { ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, ITEM_STATUSES, itemTimeProblem, itemTitle, PART_STATUS_LABELS, quantityText, type ItemFields, type ItemStatus } from "@/lib/maintenance/model";
@@ -53,12 +55,20 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
   }, [itemId]);
   useLoadEffect(load);
   usePageHeading(item ? itemTitle(item.partName) : undefined);
+  const checklist = item?.checklist ?? [];
+  const checklistChanged = ticked.some((done, index) => done !== checklist[index]?.done);
+  const changed = Boolean(item && fields) && (JSON.stringify(fields) !== JSON.stringify(fieldsOf(item!)) || status !== item!.status || workOrderId !== item!.workOrderId || checklistChanged);
+  // Spara-regeln (2026-12-02): unsaved changes ask "Kasta ändringarna?" on Tillbaka, a link, Hem, the browser's Bakåt and closing the tab.
+  const releaseBack = useUnsavedGuard(changed && !busy, confirm, undefined, { browserBack: true });
+  const back = async (partId: string | null) => {
+    if (changed && !(await confirm(DISCARD_QUESTION))) return;
+    await releaseBack();
+    leaveWithoutAsking();
+    onClose(partId);
+  };
   if (error) return <div className="space-y-4"><PageHeader title="Underhållspost" actions={<PageBackButton onClick={() => onClose(null)} />} />
     <p role="alert" className="notice text-destructive">{error}</p></div>;
   if (!item || !fields) return <PageSkeleton label="Hämtar underhållsposten…" />;
-  const checklist = item.checklist ?? [];
-  const checklistChanged = ticked.some((done, index) => done !== checklist[index]?.done);
-  const changed = JSON.stringify(fields) !== JSON.stringify(fieldsOf(item)) || status !== item.status || workOrderId !== item.workOrderId || checklistChanged;
   const problem = itemTimeProblem(fields);
   const save = async (nextStatus: ItemStatus = status) => {
     setBusy(true);
@@ -99,7 +109,7 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
     {confirmElement}
     <PageHeader title={itemTitle(item.partName)} description={item.partPath.join(" › ")}
       actions={<>
-        <PageBackButton onClick={() => onClose(item.partId)} testId="maintenance-item-back" />
+        <PageBackButton onClick={() => void back(item.partId)} testId="maintenance-item-back" />
         {item.canEdit ? <Button type="button" variant={item.status === "OPEN" && (item.checklist?.length || item.instruction) ? "outline" : "default"} busy={busy} busyLabel="Sparar…" disabledReason={!changed ? "Inget är ändrat." : problem || null} onClick={() => void save()} data-testid="maintenance-item-save">Spara</Button> : null}
       </>}>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
