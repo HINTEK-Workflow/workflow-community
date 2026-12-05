@@ -4,7 +4,7 @@ import { plural } from "@/lib/plural";
 import { Fragment, useMemo, useRef, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, ClipboardCheck, ClipboardList, ImagePlus, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/features/kfid/ui";
 import { NativeActions } from "@/components/native";
@@ -411,7 +411,7 @@ export function FormLeaf({ block, values, evaluation, onChange, readOnly = false
       else if (block.input === "textarea") control = <textarea id={`form-${block.id}`} className="form-textarea" placeholder={block.placeholder || undefined} value={typeof value === "string" ? value : ""} disabled={readOnly} onChange={(event) => setField(block.key, event.target.value)} />;
       else if (block.input === "choice" && block.multiple) {
         const selected = Array.isArray(value) ? value : [];
-        control = <div id={`form-${block.id}`} className="flex flex-wrap gap-3">{block.options.map((option) => <label key={option} className="flex items-center gap-2 text-sm"><Checkbox disabled={readOnly} checked={selected.includes(option)} onCheckedChange={(value) => setField(block.key, value === true ? [...selected, option] : selected.filter((item) => item !== option))} />{option}</label>)}</div>;
+        control = <div id={`form-${block.id}`} className="flex flex-wrap gap-3">{block.options.map((option) => <CheckboxRow key={option} disabled={readOnly} checked={selected.includes(option)} onCheckedChange={(value) => setField(block.key, value === true ? [...selected, option] : selected.filter((item) => item !== option))} label={option} />)}</div>;
       } else if (block.input === "choice") control = <select id={`form-${block.id}`} className="form-select" value={typeof value === "string" ? value : ""} disabled={readOnly} onChange={(event) => setField(block.key, event.target.value || null)}><option value="">{block.placeholder || "Välj"}</option>{block.options.map((option) => <option key={option} value={option}>{option}</option>)}{typeof value === "string" && value && !block.options.includes(value) ? <option value={value}>{value}</option> : null}</select>;
       else if (block.input === "yesno") control = <YesNo id={`form-${block.id}`} value={typeof value === "string" ? value : null} allowNotApplicable={block.allowNotApplicable} deviationOn={block.deviationOn} disabled={readOnly} onChange={(next) => setField(block.key, next)} label={block.label} />;
       else control = <Input id={`form-${block.id}`} type={block.input === "date" ? "date" : block.input === "datetime" ? "datetime-local" : "text"} inputMode={block.input === "number" ? "decimal" : undefined} placeholder={block.placeholder || undefined} aria-invalid={deviation || undefined} value={value === null || value === undefined ? "" : typeof value === "number" ? decimalText(value) : String(value)} disabled={readOnly} onChange={(event) => setField(block.key, event.target.value)} />;

@@ -21,10 +21,13 @@ test("a stamp passes only the form it was issued for", () => {
   assert.equal(checkFormStamp("issue-report-stamp", newsletter, now + MIN_FILL_MS), "invalid");
 });
 
-test("the report limits: five an hour per address, ten a day per person, fifty a day in all", () => {
+test("the report limits: five an hour per address, ten a day per person; a beta company's person 30 an hour and 60 a day; 150 a day in all", () => {
   assert.deepEqual([RATE_RULES.reportIp.limit, RATE_RULES.reportIp.windowSeconds], [5, 3600]);
   assert.deepEqual([RATE_RULES.reportUser.limit, RATE_RULES.reportUser.windowSeconds], [10, 86_400]);
-  assert.deepEqual([RATE_RULES.reportDay.limit, RATE_RULES.reportDay.windowSeconds], [50, 86_400]);
+  // Testagenterna och betatestarna (2026-12-04).
+  assert.deepEqual([RATE_RULES.reportBetaHour.limit, RATE_RULES.reportBetaHour.windowSeconds], [30, 3600]);
+  assert.deepEqual([RATE_RULES.reportBetaUser.limit, RATE_RULES.reportBetaUser.windowSeconds], [60, 86_400]);
+  assert.deepEqual([RATE_RULES.reportDay.limit, RATE_RULES.reportDay.windowSeconds], [150, 86_400]);
 });
 
 test("a report's notice: the number, the kind and GitHub's address only; anything else is no notice", () => {

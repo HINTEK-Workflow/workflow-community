@@ -9,7 +9,7 @@ import { Bot, Check, ChevronLeft, Gauge, History, Info, Maximize2, Minimize2, Mo
 import { useScrollLock } from "@/components/scroll-lock";
 import { ChatModePicker, type ChatPick } from "@/features/ai/chat-mode-picker";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import { formatSwedish } from "@/lib/swedish-time";
 import type { AssistantAsk } from "@/lib/extensions/types";
@@ -419,10 +419,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       <IconButton label="Stäng formulärläget" className="size-7 shrink-0" onClick={() => { setFormPick(false); setOwnProtocol(false); }} data-testid="assistant-form-leave"><X /></IconButton>
     </div> : null}
     {image && !agentPick ? <ChatImageChip image={image} onRemove={() => { setImage(null); setOwnProtocol(false); }} /> : null}
-    {image && formPick && !agentPick ? <label className="mx-auto mb-1.5 flex w-full max-w-3xl cursor-pointer items-center gap-2 px-1 text-xs font-medium" data-testid="assistant-form-own">
-      <Checkbox checked={ownProtocol} onCheckedChange={(value) => setOwnProtocol(value === true)} data-testid="assistant-form-own-check" />
-      {FORM_AI_OWN_PROTOCOL_LABEL}
-    </label> : null}
+    {image && formPick && !agentPick ? <CheckboxRow rowTestId="assistant-form-own" textSize="xs" className="mx-auto mb-1.5 w-full max-w-3xl px-1 font-medium" checked={ownProtocol} onCheckedChange={(value) => setOwnProtocol(value === true)} data-testid="assistant-form-own-check" label={FORM_AI_OWN_PROTOCOL_LABEL} /> : null}
     <form className="relative mx-auto w-full max-w-3xl text-left" onSubmit={(event) => { event.preventDefault(); submit(draft); }}>
       <textarea ref={input} id="ai-message-draft" rows={3} value={draft} maxLength={8_000} onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!photoWaits) submit(draft); } }}

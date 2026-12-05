@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Ban, CalendarClock, Film, Group, Heart, ImagePlus, Images, Layers, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, Ungroup, X } from "lucide-react";
+import { Ban, CalendarClock, CalendarDays, Film, Globe, Group, Heart, ImagePlus, Images, Layers, List, Megaphone, MessageCircle, Plug, Plus, Save, Send, ShieldCheck, Trash2, Ungroup, X } from "lucide-react";
 import { MediaLibraryDialog } from "@/features/website/media-picker";
 import { ExtraImagesField, extraImageHref } from "./post-images";
 import { PostVideoField, postVideoHref } from "./post-video-field";
@@ -15,25 +15,30 @@ import { PostLookFields, type LogoAvailability } from "./post-look-fields";
 import { HashtagField } from "./hashtag-field";
 import { ChannelChoices } from "./channel-choice";
 import { VideoLinkPicker } from "@/features/youtube/video-link-picker";
-import { postPlan, ScheduledPanel, useScheduled } from "@/features/schedule/scheduled-list";
+import { ChannelMarks, ScheduleLine, useScheduled, type ScheduleShow } from "@/features/schedule/scheduled-list";
+import { cancellable, postPlan, ScheduleItemButtons, useScheduleActions, type ScheduleActions } from "@/features/schedule/schedule-actions";
 import { GroupScheduleDialog, type GroupSchedulePlan, type SchedulePlan } from "@/features/schedule/schedule-dialog";
-import { GroupsOverview, SortableGroupPosts } from "@/features/schedule/post-groups";
-import type { ScheduledView } from "@/lib/schedule/labels";
+import { GroupBar, groupNext, SortableGroupPosts } from "@/features/schedule/post-groups";
+import { PostsCalendar, type UndatedRow } from "@/features/schedule/posts-calendar";
+import { channelText, type ScheduledView } from "@/lib/schedule/labels";
 import type { GroupView } from "@/lib/schedule/groups-server";
 import { GROUP_STATE_LABEL } from "@/lib/schedule/groups";
-import { groupNextText, groupSchedule } from "@/lib/schedule/summary";
-import { PageHeader, SplitPane, SplitPaneNav, splitPanePillWidth, type SplitPaneNavGroup, type SplitPaneNavItem } from "@/components/page-shell";
-import { useListPrefs, ViewToggle } from "@/components/list-filter-bar";
+import { rhythmText } from "@/lib/schedule/rhythm";
+import { calendarEntries, groupSchedule, movedTo, otherItems, otherItemState, POST_STATE_LABEL, postItem, postState, shortWhen, type CalendarEntry } from "@/lib/schedule/summary";
+import { PageHeader, SplitPane, SplitPaneNav, SplitPaneNavRow, splitPanePillWidth, type SplitPaneNavGroup, type SplitPaneNavItem } from "@/components/page-shell";
+import { Segmented } from "@/components/list-filter-bar";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { useFoldMemory } from "@/features/workflow/use-fold-memory";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { foldIsShut } from "@/lib/workflow/fold-memory";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { announce, notice } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
@@ -47,27 +52,38 @@ import { currentAppVersion } from "@/lib/release-notes";
 
 /**
  * Inlägg (2026-11-10): the company's posts for its Facebook page, Instagram account and – since 2026-11-11 – LinkedIn. A
- * post is always a draft until an admin presses Publicera: the list to the left (the company's drafts – also the ones Min
- * webbsida and a new version make – and what was published), the open post to the right with the picture's heading and text,
- * a template, the post's text, the channels, and a preview of exactly how it will look on each. Testpublicering tries the
- * whole way without anything becoming public. Each channel needs the company's switch under Kopplingar; the server refuses
+ * post is always a draft until an admin presses Publicera or Schemalägg: the tree to the left, the open post to the right. Testpublicering
+ * tries the whole way without anything becoming public. Each channel needs the company's switch under Kopplingar; the server refuses
  * otherwise.
  *
- * Grupper (2026-12-01): a group of posts is a row in the same list that folds out to its posts (in order by dragging). Ticking
+ * Grupper (2026-12-01): a group of posts is a row in the same tree that folds out to its posts (in order by dragging). Ticking
  * posts and pressing Schemalägg asks first for the group's name (or an existing group) and spreads them by the group's rhythm; Slå
- * ihop and Dela upp work on the ticked posts. The groups stand first in Schemalagt, each with its own Inställningar. Ny serie, I tur
- * och ordning, the header's rhythm button and the panel for API assignments are gone (the setting is on each key under Kopplingar → API och
- * MCP). Opening a post keeps the page where it is, unsaved changes ask Kasta ändringarna? before another post opens, and Spara says Sparat.
+ * ihop and Dela upp work on the ticked posts. Opening a post keeps the page where it is, unsaved changes ask Kasta ändringarna?
+ * before another post opens, and Spara says Sparat.
+ *
+ * 2026-12-03 ("otroligt klumpig och mycket att scrolla"):
+ * - No panel Schemalagt above the tree: one line at the top – the next publication, and how many wait for approval or failed as
+ *   filters of the tree and the calendar (ScheduleLine).
+ * - The tree shows everything: each post's planned (or published) time, its channels and its state – Schemalagt, Publicerat ✓,
+ *   Misslyckades, Väntar på godkännande, Utkast (Avbrutet never; a post with a time is never Utkast). A group's row says its rhythm
+ *   and its next time. The website's and the films' publications stand under a row of their own. Markera alla and the bulk buttons
+ *   (Schemalägg, Slå ihop, Dela upp, Avbryt markerade, Ta bort markerade) are in the tree's own head row.
+ * - The open post's publication is acted on in its own button row (Godkänn, Ändra tid, Försök igen, Publicera nu, Avbryt), beside
+ *   Spara and Schemalägg.
+ * - Lista | Kalender in the header (?visa=kalender): a month (a week on a phone) with every publication on its day; a click opens
+ *   it and dragging it to another day is Ändra tid.
+ * - The editor's parts fold to a short summary, and the preview is a tab of its own (Innehåll | Förhandsvisning).
  */
 export const POSTS_VIEW = "/?view=company_posts";
 const postHref = (id: string) => `${POSTS_VIEW}&post=${encodeURIComponent(id)}`;
+const CALENDAR_HREF = `${POSTS_VIEW}&visa=kalender`;
+const videoHref = (id: string) => `/?view=company_videos&video=${encodeURIComponent(id)}`;
+const WEBSITE_HREF = "/?view=company_website";
 const CONNECTIONS = "/?view=advanced&section=web";
-const GROUP_SORTS = ["name"] as const;
+/** The marks of a publication of the website or of a film in the tree (a post's own id is never one). */
+const ITEM_MARK = "item:";
 
-const STATUS: Record<string, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
-  draft: { label: "Utkast", tone: "neutral" }, publishing: { label: "Publiceras", tone: "info" }, published: { label: "Publicerat", tone: "success" },
-  partial: { label: "Delvis publicerat", tone: "warning" }, failed: { label: "Misslyckades", tone: "danger" },
-};
+const STATUS: Record<string, string> = { draft: "Utkast", publishing: "Publiceras", published: "Publicerat", partial: "Delvis publicerat", failed: "Misslyckades" };
 const SOURCE: Record<string, string> = { website: "Från Min webbsida", release: "Ny version", manual: "", api: "Uppdrag via API" };
 
 type Draft = Pick<PostView, "heading" | "body" | "caption" | "hashtags" | "link" | "template" | "logoVariant" | "logoSize" | "logoPlate" | "toFacebook" | "toInstagram" | "toLinkedIn" | "toNewsletter" | "newsletterMail" | "toStory"
@@ -100,15 +116,17 @@ export function linkedInBlock(linkedin: LinkedInView | null): string | null {
 const draftBlock = (draft: Pick<Draft, "toFacebook" | "toInstagram" | "toLinkedIn">, meta: string | null, linkedin: string | null) =>
   ((draft.toFacebook || draft.toInstagram) && meta) || (draft.toLinkedIn && linkedin) || null;
 
-/** The open group dialog: the posts it schedules, the group chosen from the start, and whether the group is fixed (a group's own card). */
+/** The open group dialog: the posts it schedules, the group chosen from the start, and whether the group is fixed (a group's own bar). */
 type GroupDialog = { postIds: string[]; groupId: string | null; fixed: boolean };
 
-export function PostsPage({ post: chosen, personId = "" }: { post: string | null; /** For the remembered Rader | Kort of the groups. */ personId?: string }) {
+export function PostsPage({ post: chosen }: { post: string | null }) {
   const router = useRouter();
   const params = useSearchParams();
   // Ny serie and I tur och ordning are gone (2026-12-01): their old addresses lead to the post list.
   const legacy = Boolean(params?.get("series") || params?.get("queue"));
   useEffect(() => { if (legacy) router.replace(POSTS_VIEW, { scroll: false }); }, [legacy, router]);
+  // Lista | Kalender (2026-12-03): in the address, so Tillbaka from a post opened in the calendar comes back to it.
+  const calendar = params?.get("visa") === "kalender";
   const [posts, setPosts] = useState<PostView[] | null>(null);
   const [connection, setConnection] = useState<MetaView | null>(null);
   const [linkedin, setLinkedin] = useState<LinkedInView | null>(null);
@@ -126,12 +144,13 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
     } catch (cause) { setError((cause as Error).message); }
   }, []);
   useLoadEffect(load);
-  // Schemalagt (2026-11-11): the company's scheduled posts and pages, above the list; the groups come with it (2026-12-01).
+  // The company's scheduled publications (posts, pages and films) and its groups: the top line, the tree, the calendar and the editor.
   const scheduled = useScheduled();
+  const items = scheduled.items;
   const groups = useMemo(() => scheduled.groups ?? [], [scheduled.groups]);
   const groupOf = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
   const reloadAll = useCallback(async () => { await Promise.all([load(), scheduled.reload()]); }, [load, scheduled]);
-  const prefs = useListPrefs("post-groups", personId, { sorts: GROUP_SORTS });
+  const [show, setShow] = useState<ScheduleShow>("all");
   const [creating, setCreating] = useState(false);
   const metaBlock = publishBlock(connection);
   const liBlock = linkedInBlock(linkedin);
@@ -154,11 +173,14 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
       router.push(postHref(result.post.id), { scroll: false });
     } catch (cause) { setError((cause as Error).message); } finally { setCreating(false); }
   };
-  const open = posts?.find((item) => item.id === chosen) ?? null;
+  const open = calendar ? null : posts?.find((item) => item.id === chosen) ?? null;
+  const openGroup = open?.groupId ? groupOf.get(open.groupId) ?? null : null;
+  // Ändra tid, Avbryt, Publicera nu, Godkänn, Försök igen: one set for the open post's row and the calendar's dragging.
+  const actions = useScheduleActions({ items, rhythm: openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, onChanged: reloadAll });
   // Innehållsuppdrag (2026-11-25): a change's answer has no assignment; the one read with the list stays on the post.
   const replace = useCallback((next: PostView) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? { ...next, assignment: next.assignment ?? item.assignment } : item))), []);
   const remove = (id: string) => { dirtyRef.current = false; setPosts((current) => (current ?? []).filter((item) => item.id !== id)); setSelected((current) => current.filter((one) => one !== id)); router.push(POSTS_VIEW, { scroll: false }); void scheduled.reload(); };
-  // Ta bort markerade (2026-11-28): a box per row and Markera alla in the list; the server skips what is published.
+  // Ta bort markerade (2026-11-28): a box per row and Markera alla in the tree; the server skips what is published.
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   // Ärende #14 (2026-12-03): what a bulk action answers is a toast that leaves by itself, never a band that stays on the page.
@@ -167,6 +189,12 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
   const markedPosts = (posts ?? []).filter((item) => marked.includes(item.id));
   const markedGroups = [...new Set(markedPosts.flatMap((item) => (item.groupId ? [item.groupId] : [])))];
   const markedLoose = markedPosts.filter((item) => !item.groupId).length;
+  // Avbryt markerade (2026-12-01, in the tree since 2026-12-03): the marked posts' planned publications and the marked pages' and films'.
+  const cancelIds = [...new Set([
+    ...markedPosts.flatMap((item) => { const one = items ? postItem(item.id, items) : null; return one && cancellable(one) ? [one.id] : []; }),
+    ...selected.flatMap((one) => { if (!one.startsWith(ITEM_MARK)) return []; const item = items?.find((entry) => entry.id === one.slice(ITEM_MARK.length)); return item && cancellable(item) ? [item.id] : []; }),
+  ])];
+  const cancelMarked = async () => { if (await actions.cancelMany(cancelIds)) setSelected([]); };
   const removeMarked = async () => {
     if (!marked.length) return;
     if (!(await confirm({ title: deleteManyQuestion(marked.length), message: "Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }))) return;
@@ -230,49 +258,96 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
       notice(answer.moved ? `Ordningen är sparad. ${answer.moved} inlägg fick nya tider.` : "Ordningen är sparad.");
     } catch (cause) { tell({ text: (cause as Error).message, error: true }); await scheduled.reload(); } finally { setOrdering(false); }
   };
-  // Which groups are folded out: the open post's group unless the person closed it.
+  // Which groups are folded out: the open post's group unless the person closed it; the website's and films' row starts folded.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const isOpen = (group: GroupView) => folded[group.id] ?? (open?.groupId === group.id);
+  // Kalender: Ändra tid by dragging keeps the clock; a click opens the post (in the list) or the film's or the page's own place.
+  const openEntry = (entry: CalendarEntry) => router.push(entry.kind === "post" ? postHref(entry.targetId) : entry.kind === "video" ? videoHref(entry.targetId) : WEBSITE_HREF, { scroll: false });
+  const moveEntry = (entry: CalendarEntry, day: string) => {
+    const item = items?.find((one) => one.id === entry.itemId);
+    const at = item ? movedTo(item.runAt, day) : null;
+    if (item && at) void actions.moveTo(item, at);
+  };
 
   const newButton = <Button type="button" onClick={() => void create()} disabled={creating || !posts} data-testid="post-new"><Plus />Nytt inlägg</Button>;
-  // Sidans huvudåtgärd (2026-11-15, 2026-12-01): only Nytt inlägg stands up to the right, also while a post is open; the open
-  // post's own buttons (Ta bort, Spara, Schemalägg, Publicera) stand in its row.
+  const viewToggle = <Segmented label="Visa som" value={calendar ? "calendar" : "list"} testId="posts-view"
+    onChange={async (value) => { if (value === "calendar" && !(await mayLeave())) return; router.push(value === "calendar" ? CALENDAR_HREF : chosen ? postHref(chosen) : POSTS_VIEW, { scroll: false }); }}
+    options={[{ value: "list", label: "Lista", icon: <List aria-hidden="true" /> }, { value: "calendar", label: "Kalender", icon: <CalendarDays aria-hidden="true" /> }]} />;
+  // Sidans huvudåtgärd (2026-11-15, 2026-12-01): only Nytt inlägg stands up to the right (with Lista | Kalender beside it, 2026-12-03),
+  // also while a post is open; the open post's own buttons stand in its row.
+  const headerActions = <>{viewToggle}{newButton}</>;
   if (error && !posts) return <div className="space-y-4"><PageHeader title="Webb och inlägg" actions={newButton} /><p className="notice text-destructive" role="alert">{error}</p></div>;
   // The page's notice: only when no channel can be used (LinkedIn's reason once LinkedIn is connected, else Meta's).
   const block = metaBlock && liBlock ? (linkedin?.connected ? liBlock : metaBlock) : null;
-  const rowOf = (item: PostView): SplitPaneNavItem => ({
-    href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: item.video ? Film : Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id, selectId: item.id,
-    status: { label: STATUS[item.status]?.label ?? item.status, tone: STATUS[item.status]?.tone ?? "neutral", detail: [SOURCE[item.source], formatSwedish(item.publishedAt ?? item.createdAt, { dateStyle: "medium" })].filter(Boolean).join(" · ") },
-  });
-  // The list: each group where its newest post would stand, folding out to its posts in the group's order; the loose posts as before.
+  const now = new Date();
+  const stateOf = (item: PostView) => (items ? postState(item, items) : null);
+  const visible = (item: PostView) => show === "all" || stateOf(item)?.state === show;
+  const rowOf = (item: PostView): SplitPaneNavItem => {
+    const row = stateOf(item);
+    const label = row ? POST_STATE_LABEL[row.state] : null;
+    // A post's row: its state, its time (planned or published) and the publication's own channels; nothing is guessed while the
+    // schedule is read ("Hämtar…"), so a planned post never shows as Utkast.
+    return { href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", icon: item.video ? Film : Megaphone, testId: `post-row-${item.id}`, current: item.id === open?.id, selectId: item.id,
+      status: row && label ? { label: label.label, tone: label.tone, detail: row.at ? shortWhen(row.at, now) : SOURCE[item.source] ?? "" } : null,
+      marks: row ? <ChannelMarks channels={row.channels} /> : null };
+  };
+  // The tree: each group where its newest post would stand, folding out to its bar and its posts in the group's order; the loose
+  // posts as before; the website's and the films' publications last, under a row of their own.
   const byId = new Map((posts ?? []).map((item) => [item.id, item]));
-  const pillWidth = splitPanePillWidth([...(posts ?? []).map(rowOf), ...groups.map((group) => ({ status: { label: GROUP_STATE_LABEL[group.state].label, tone: GROUP_STATE_LABEL[group.state].tone } }))]);
+  const others = items ? otherItems(items).filter((item) => show === "all" || item.status === show) : [];
+  const otherRow = (item: ScheduledView): SplitPaneNavItem => {
+    const label = POST_STATE_LABEL[otherItemState(item)];
+    return { href: item.kind === "video" ? videoHref(item.targetId) : WEBSITE_HREF, title: item.title.trim() || (item.kind === "video" ? "Utan titel" : "Sidan"), icon: item.kind === "video" ? Film : Globe,
+      testId: `scheduled-row-${item.id}`, current: false, selectId: cancellable(item) ? `${ITEM_MARK}${item.id}` : undefined,
+      status: { label: label.label, tone: label.tone, detail: shortWhen(item.publishedAt ?? item.runAt, now) }, marks: <ChannelMarks channels={item.channels} /> };
+  };
+  const pillWidth = splitPanePillWidth([...(posts ?? []).map(rowOf), ...groups.map((group) => ({ status: { label: GROUP_STATE_LABEL[group.state].label, tone: GROUP_STATE_LABEL[group.state].tone } })), ...others.map(otherRow)]);
   const listItems: (SplitPaneNavItem | SplitPaneNavGroup)[] = [];
   const shownGroups = new Set<string>();
   for (const item of posts ?? []) {
     const group = item.groupId ? groupOf.get(item.groupId) : null;
-    if (!group) { listItems.push(rowOf(item)); continue; }
+    if (!group) { if (visible(item)) listItems.push(rowOf(item)); continue; }
     if (shownGroups.has(group.id)) continue;
     shownGroups.add(group.id);
-    const children = group.postIds.flatMap((id) => { const child = byId.get(id); return child ? [rowOf(child)] : []; });
+    const children = group.postIds.flatMap((id) => { const child = byId.get(id); return child && visible(child) ? [rowOf(child)] : []; });
+    if (show !== "all" && !children.length) continue;
     const state = GROUP_STATE_LABEL[group.state];
     listItems.push({ group: true, key: group.id, title: group.name, icon: Layers, testId: `post-group-${group.id}`, open: isOpen(group), selectIds: children.flatMap((child) => (child.selectId ? [child.selectId] : [])),
       onToggle: () => setFolded((current) => ({ ...current, [group.id]: !isOpen(group) })),
-      status: { label: state.label, tone: state.tone, detail: `${group.count} inlägg · ${groupNextText(scheduled.items ? groupSchedule(group, scheduled.items) : { next: null, planned: group.planned, waiting: 0 }).toLowerCase()}` },
-      children: <SortableGroupPosts groupId={group.id} items={children} keepScroll pillWidth={pillWidth} disabled={ordering}
-        selection={{ selected, onChange: setSelected }} onMove={(order) => void reorder(group, order)} onNewPost={group.count < 60 ? () => void create(group) : undefined} /> });
+      status: { label: state.label, tone: state.tone, detail: `${rhythmText(group)} · ${groupNext(group, items, now)}` }, marks: <ChannelMarks channels={group.channels} />,
+      children: <>
+        <GroupBar group={group} items={items} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} campaignHost={host(campaignHosts)} actions={{ onSchedule: scheduleGroup, onChanged: reloadAll }} />
+        <SortableGroupPosts groupId={group.id} items={children} keepScroll pillWidth={pillWidth} disabled={ordering || show !== "all"}
+          selection={{ selected, onChange: setSelected }} onMove={(order) => void reorder(group, order)} onNewPost={group.count < 60 ? () => void create(group) : undefined} />
+      </> });
   }
-  const host = campaignHosts.find((one) => !one.startsWith("app.") && !one.startsWith("www.")) ?? campaignHosts[0] ?? null;
+  if (others.length) {
+    const rows = others.map(otherRow);
+    const upcoming = others.find(cancellable);
+    const lead = POST_STATE_LABEL[otherItemState(upcoming ?? others[others.length - 1])];
+    listItems.push({ group: true, key: "others", title: "Webbplatsen och filmer", icon: Globe, testId: "post-group-others", open: folded.others ?? false, selectIds: rows.flatMap((row) => (row.selectId ? [row.selectId] : [])),
+      onToggle: () => setFolded((current) => ({ ...current, others: !(current.others ?? false) })),
+      status: { label: lead.label, tone: lead.tone, detail: `${others.length} st · ${upcoming ? `Nästa: ${shortWhen(upcoming.runAt, now)}` : "Inget schemalagt"}` },
+      children: <ul className="divide-y" data-testid="post-others">{rows.map((row) => <SplitPaneNavRow key={row.href + row.testId} item={row} area="tools" selection={{ selected, onChange: setSelected }} pillWidth={pillWidth} indent />)}</ul> });
+  }
   const dialogPosts = groupDialog ? groupDialog.postIds.flatMap((id) => { const item = byId.get(id); return item ? [{ id, title: item.heading.trim() || "Utan rubrik" }] : []; }) : [];
-  const openGroup = open?.groupId ? groupOf.get(open.groupId) ?? null : null;
   const selectionActions = <>
-    <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={scheduleMarked} data-testid="posts-schedule-marked"><CalendarClock />Schemalägg ({marked.length})</Button>
+    {marked.length ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={scheduleMarked} data-testid="posts-schedule-marked"><CalendarClock />Schemalägg ({marked.length})</Button> : null}
     {markedGroups.length > 1 || (markedGroups.length === 1 && markedLoose) ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void merge()} data-testid="posts-merge-marked"><Group />Slå ihop</Button> : null}
     {markedGroups.length ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void split()} data-testid="posts-split-marked"><Ungroup />Dela upp</Button> : null}
-    <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void removeMarked()} data-testid="posts-delete-marked"><Trash2 />Ta bort markerade ({marked.length})</Button>
+    {cancelIds.length ? <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11 text-destructive" disabled={bulkBusy || Boolean(actions.busy)} onClick={() => void cancelMarked()} data-testid="posts-cancel-marked"><X />Avbryt markerade ({cancelIds.length})</Button> : null}
+    {marked.length ? <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={bulkBusy} onClick={() => void removeMarked()} data-testid="posts-delete-marked"><Trash2 />Ta bort markerade ({marked.length})</Button> : null}
   </>;
+  // Kalender: the publications on their days (the filter of the top line applies), and the drafts and the groups without a time beside them.
+  const entries = posts && items ? calendarEntries(posts, items).filter((entry) => show === "all" || entry.state === show) : [];
+  const undated: UndatedRow[] = [];
+  if (posts && items && show === "all") {
+    const idle = new Set(groups.filter((group) => !groupSchedule(group, items).planned && group.postIds.some((id) => { const one = byId.get(id); return Boolean(one) && stateOf(one!)?.state === "draft"; })).map((group) => group.id));
+    for (const group of groups) if (idle.has(group.id)) undated.push({ key: `group:${group.id}`, href: group.postIds[0] ? postHref(group.postIds[0]) : POSTS_VIEW, title: group.name, detail: `Grupp · ${group.count} inlägg · ${rhythmText(group)}`, kind: "group", testId: `posts-calendar-group-${group.id}` });
+    for (const item of posts) if (stateOf(item)?.state === "draft" && !(item.groupId && idle.has(item.groupId))) undated.push({ key: item.id, href: postHref(item.id), title: item.heading.trim() || "Utan rubrik", detail: [item.groupId ? `I gruppen ${groupOf.get(item.groupId)?.name ?? ""}` : "", SOURCE[item.source] ?? ""].filter(Boolean).join(" · ") || "Utkast", kind: item.video ? "film" : "post", testId: `posts-calendar-draft-${item.id}` });
+  }
   return <div className="space-y-4" data-testid="posts-page">
-    <PageHeader title="Webb och inlägg" description="Inlägg till Facebook, Instagram och LinkedIn. Inget publiceras förrän du trycker Publicera eller Schemalägg." actions={newButton} />
+    <PageHeader title="Webb och inlägg" description="Inlägg till Facebook, Instagram och LinkedIn. Inget publiceras förrän du trycker Publicera eller Schemalägg." actions={headerActions} />
     {block && connection ? <div className="notice flex flex-wrap items-center gap-3" data-testid="posts-guard">
       <p className="min-w-0 flex-1">{block}</p>
       <Button type="button" variant="outline" size="sm" asChild><Link href={CONNECTIONS} data-testid="posts-open-connections"><Plug />Öppna Kopplingar</Link></Button>
@@ -281,36 +356,63 @@ export function PostsPage({ post: chosen, personId = "" }: { post: string | null
       <p className="min-w-0 flex-1">{!metaBlock && connection?.status === "action" ? connection.statusMessage : `LinkedIn: ${linkedin?.statusMessage}`}</p>
       <Button type="button" variant="outline" size="sm" asChild><Link href={CONNECTIONS}><Plug />Öppna Kopplingar</Link></Button>
     </div> : null}
-    <ScheduledPanel items={scheduled.items} error={scheduled.error} summary check={scheduled.check} listTitle={groups.length ? "Publiceringar" : undefined} rhythm={scheduled.rhythm} onChanged={reloadAll} selectable groupNames={Object.fromEntries(groups.map((group) => [group.id, group.name]))}
-      actions={groups.length ? <ViewToggle value={prefs.view} onChange={prefs.setView} testId="post-groups-view" /> : undefined}>
-      <GroupsOverview groups={groups} items={scheduled.items} view={prefs.view} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} campaignHost={host}
-        actions={{ onSchedule: scheduleGroup, onNewPost: (group) => void create(group), onChanged: reloadAll }} />
-    </ScheduledPanel>
+    <ScheduleLine items={items} check={scheduled.check} show={show} onShow={(value) => { setShow(value); setSelected([]); }} error={scheduled.error} />
+    {show !== "all" ? <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" role="status" data-testid="scheduled-showing">
+      <span className="min-w-0 flex-1">{show === "failed" ? "Visar bara de som misslyckades." : "Visar bara de som väntar på godkännande."}</span>
+      <Button type="button" variant="ghost" size="sm" className="max-sm:min-h-11" onClick={() => setShow("all")} data-testid="scheduled-show-all">Visa alla</Button>
+    </p> : null}
     {confirmElement}
+    {actions.element}
     <GroupScheduleDialog open={Boolean(groupDialog)} title={groupDialog?.fixed ? "Schemalägg gruppen" : "Schemalägg inläggen"} posts={dialogPosts} groups={groups} defaultGroupId={groupDialog?.groupId ?? null} fixedGroup={groupDialog?.fixed}
-      rhythm={scheduled.rhythm} taken={postPlan(scheduled.items, scheduled.rhythm, groupDialog?.postIds ?? []).taken} busy={groupBusy} error={groupError}
+      rhythm={scheduled.rhythm} taken={postPlan(items, scheduled.rhythm, groupDialog?.postIds ?? []).taken} busy={groupBusy} error={groupError}
       onCancel={() => setGroupDialog(null)} onConfirm={(plan) => void confirmGroup(plan)} />
-    {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton> :<SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length
-      ? <SplitPaneNav label="Inlägg" area="tools" keepScroll selection={{ selected, onChange: setSelected, actions: selectionActions }} items={listItems} />
-      : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>
-      {open ? <PostEditor key={open.id} post={open} connection={connection} linkedin={linkedin} newsletter={newsletter} logos={logos} campaignHosts={campaignHosts} metaBlock={metaBlock} linkedInBlock={liBlock} onSaved={replace} onRemoved={remove}
-        scheduled={scheduled.items?.find((item) => item.kind === "post" && item.targetId === open.id && ["scheduled", "needs_approval", "running"].includes(item.status)) ?? null}
-        plan={postPlan(scheduled.items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}
-        onDirty={trackDirty}
-        onScheduleChanged={async () => { await scheduled.reload(); }} />
-        : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj ett inlägg i listan.</div>}
-    </SplitPane>}
+    {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton>
+      : calendar ? (items ? <PostsCalendar entries={entries} undated={undated} busy={Boolean(actions.busy)} onOpen={openEntry} onMove={moveEntry} />
+        : <div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar det schemalagda…" /></div>)
+      : <SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length || others.length
+        ? listItems.length ? <SplitPaneNav label="Inlägg" area="tools" keepScroll selection={{ selected, onChange: setSelected, actions: selectionActions }} items={listItems} />
+          : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-filter-empty">Inga inlägg här. Tryck Visa alla.</div>
+        : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>
+        {open ? <PostEditor key={open.id} post={open} connection={connection} linkedin={linkedin} newsletter={newsletter} logos={logos} campaignHosts={campaignHosts} metaBlock={metaBlock} linkedInBlock={liBlock} onSaved={replace} onRemoved={remove}
+          item={items ? postItem(open.id, items) : null} actions={actions}
+          plan={postPlan(items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}
+          onDirty={trackDirty}
+          onScheduleChanged={async () => { await scheduled.reload(); }} />
+          : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj ett inlägg i listan.</div>}
+      </SplitPane>}
   </div>;
 }
+
+/** The installation's own host for Kampanjlänkar (not app. or www.), or null. */
+const host = (hosts: readonly string[]) => hosts.find((one) => !one.startsWith("app.") && !one.startsWith("www.")) ?? hosts[0] ?? null;
 
 function Counter({ value, max }: { value: string; max: number }) {
   return <span className={cn("text-xs tabular-nums", value.length > max ? "text-destructive" : "text-muted-foreground")}>{value.length}/{max}</span>;
 }
 
-function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, scheduled, plan, group, onDirty, onScheduleChanged }: {
+/**
+ * A part of the editor that folds to a short summary (2026-12-03): the shared card, its fold remembered per person on this
+ * device (the fold memory); folded, the card's description is the summary, so a folded part is one line.
+ */
+function PostSection({ fold, title, help, summary, startFolded, children, testId }: { fold: string; title: string; help: string; summary: string; startFolded: boolean; children: React.ReactNode; testId?: string }) {
+  const memory = useFoldMemory(`post-${fold}`);
+  const [now, setNow] = useState<boolean | null>(null);
+  const collapsed = foldIsShut({ now, remembered: memory.remembered, start: startFolded });
+  return <Panel title={title} description={collapsed ? summary : help} collapsible collapsed={collapsed} onCollapsedChange={(next) => { setNow(next); memory.remember(next); }}>
+    <div className="space-y-3" data-testid={testId}>{children}</div>
+  </Panel>;
+}
+
+const firstLine = (text: string, max = 80) => { const line = text.trim().split("\n").find((part) => part.trim())?.trim() ?? ""; return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
+
+function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, item, actions, plan, group, onDirty, onScheduleChanged }: {
   post: PostView; connection: MetaView | null; linkedin: LinkedInView | null; newsletter: PostNewsletterInfo; logos: LogoAvailability | null; campaignHosts: string[]; metaBlock: string | null; linkedInBlock: string | null;
   onSaved: (post: PostView) => void; onRemoved: (id: string) => void;
-  scheduled: ScheduledView | null; plan: SchedulePlan;
+  /** The post's publication that matters (planned, waiting, running, or the latest when it failed), or null. */
+  item: ScheduledView | null;
+  /** Godkänn, Ändra tid, Försök igen, Publicera nu and Avbryt for it (the page's one set). */
+  actions: ScheduleActions;
+  plan: SchedulePlan;
   /** Grupper (2026-12-01): the post's group, or null. */
   group: GroupView | null;
   /** Kasta ändringarna? (2026-12-01): told whenever the post gets or loses unsaved changes. */
@@ -321,6 +423,8 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   const [saved, setSaved] = useState<Draft>(() => draftOf(post));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  // Innehåll | Förhandsvisning (2026-12-03): the preview in a tab of its own instead of a tall column.
+  const [tab, setTab] = useState<"content" | "preview">("content");
   // Publiceringens förlopp (2026-11-16): a run started here is always shown; one that finished while away for a while.
   const [startedHere, setStartedHere] = useState(false);
   const [openedAt] = useState(() => Date.now());
@@ -330,6 +434,8 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   const showProgress = Boolean(progress && (running || startedHere || (progress.finishedAt && openedAt - Date.parse(progress.finishedAt) < RECENT_RUN_MS)));
   const locked = post.status === "published" || post.status === "publishing" || running;
   const dirty = !same(draft, saved);
+  // The publication that waits for its time (or for approval): its own buttons replace Schemalägg, and Publicera nu replaces Publicera.
+  const active = item && cancellable(item) ? item : null;
   // Kasta ändringarna? (2026-12-01): another post, a link or Nytt inlägg asks first while something is unsaved.
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
@@ -371,9 +477,9 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
         // Även som nyhetsbrev: only the person with Utskick sends these; for anyone else the server keeps them as they are.
         ...(newsletter ? {} : { toNewsletter: undefined, newsletterMail: undefined }) }) });
       onSaved(answer.post); setSaved(draftOf(answer.post)); setDraft(draftOf(answer.post));
-      if (scheduled) void onScheduleChanged();
-      // Spara says Sparat (2026-12-01; the short message of beslut 12).
-      if (options.announce) notice(scheduled ? "Sparat. Ändringen behöver godkännas under Schemalagt." : "Sparat");
+      if (active) void onScheduleChanged();
+      // Spara says Sparat (2026-12-01; the short message of beslut 12); a planned post's change waits for Godkänn here in the row.
+      if (options.announce) notice(active ? "Sparat. Ändringen behöver godkännas – tryck Godkänn." : "Sparat");
       return answer.post;
     } catch (cause) { setMessage({ text: (cause as Error).message, error: true }); return null; } finally { setBusy(false); }
   };
@@ -419,8 +525,15 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
   const block = draftBlock(draft, metaBlock, liBlock);
   const publishReason = block ?? problem ?? (post.status === "published" || post.status === "publishing" ? "Inlägget är redan publicerat." : null);
   const testReason = block ?? problem;
-  const host = campaignHosts.find((one) => !one.startsWith("app.") && !one.startsWith("www.")) ?? campaignHosts[0] ?? null;
+  const campaignHost = host(campaignHosts);
   const previewHosts = draft.campaignLinks ? campaignHosts : [];
+  // The publication in words under the row: when, where, and what it waits for.
+  const scheduleNote = !item ? null : item.status === "needs_approval" ? `Ändrat efter schemaläggningen. Det publiceras inte ${shortWhen(item.runAt)} förrän du trycker Godkänn.`
+    : item.status === "running" ? "Publiceras just nu."
+    : item.status === "failed" ? `Publiceringen ${shortWhen(item.runAt)} misslyckades${item.lastError ? `: ${item.lastError.trim().replace(/[.!]?$/, ".")}` : "."} Försök igen med samma innehåll, eller schemalägg det som det ser ut nu.`
+    : `Schemalagt till ${shortWhen(item.runAt)} · ${channelText(item.channels)}${item.attempts > 0 ? ` · försöker igen ${formatSwedish(item.nextAttemptAt, { timeStyle: "short" })}` : ""}${item.autoApproved ? ` · godkänd automatiskt av nyckeln ${item.autoApproved.key}` : ""}.`;
+  // The parts' summaries while folded.
+  const channelSummary = [channelText([draft.toFacebook ? "facebook" : "", draft.toInstagram ? "instagram" : "", draft.toLinkedIn ? "linkedin" : ""].filter(Boolean)) || "Ingen kanal vald", story ? "även som story" : "", mailing ? "även som nyhetsbrev" : ""].filter(Boolean).join(" · ");
   return <div className="space-y-4" data-testid="post-editor">
     {confirmElement}
     <div className="flex flex-wrap items-center justify-end gap-2" data-testid="post-actions">
@@ -428,84 +541,97 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
         <Button type="button" variant="ghost" className="text-destructive" disabled={busy || post.status === "publishing"} onClick={() => void remove()} data-testid="post-delete"><Trash2 />Ta bort</Button>
         <Button type="button" variant="outline" {...disabledReasonProps({ reason: busy ? null : testReason, describedBy: "post-publish-reason", onClick: () => void publish("test") })} disabled={busy} data-testid="post-test"><ShieldCheck />Testpublicering</Button>
         <Button type="button" variant="outline" disabled={busy || locked || !dirty} onClick={() => void save({ announce: true })} data-testid="post-save"><Save />Spara</Button>
-        {/* The open post schedules itself; ticked posts are scheduled from the list bar only (2026-12-02: no repeated buttons). */}
-        <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={scheduled} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} />
-        <Button type="button" {...disabledReasonProps({ reason: busy ? null : publishReason, describedBy: "post-publish-reason", onClick: () => void publish("live") })} disabled={busy} data-testid="post-publish"><Send />Publicera</Button>
+        {/* Den schemalagda publiceringens knappar (2026-12-03): here in the post's own row; Godkänn and Publicera nu need the saved text. */}
+        {item && item.status !== "running" ? <ScheduleItemButtons item={item} actions={actions} id={(name) => `post-schedule-${name}`} size="default" inPost nowReason={dirty ? "Spara först." : null} /> : null}
+        {/* The open post schedules itself; ticked posts are scheduled from the tree's head row only (2026-12-02: no repeated buttons). */}
+        {!item || item.status === "failed" ? <PostScheduleButton postId={post.id} reason={publishReason} busy={busy} where={where} current={null} plan={plan} newsletter={mailing} beforeSchedule={async () => !dirty || Boolean(await save())} onScheduled={onScheduleChanged} /> : null}
+        {item?.status === "scheduled" ? null : <Button type="button" {...disabledReasonProps({ reason: busy ? null : publishReason, describedBy: "post-publish-reason", onClick: () => void publish("live") })} disabled={busy} data-testid="post-publish"><Send />Publicera</Button>}
       </>}
     </div>
     {running ? null : <DisabledReason id="post-publish-reason" reason={publishReason} className="text-right" />}
     {message ? <p className={cn("notice", message.error && "text-destructive")} role="status" data-testid="post-message">{message.text}</p> : null}
     {showProgress && progress ? <PublishProgressPanel progress={progress} /> : null}
+    {scheduleNote ? <p className={cn("text-xs", item?.status === "failed" ? "text-destructive" : "text-muted-foreground")} data-testid="post-scheduled">{scheduleNote}</p> : null}
     {group ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="post-group"><Layers className="size-3.5" aria-hidden="true" />I gruppen {group.name}. Gruppens inställningar gäller tills du ändrar dem här.</p> : null}
-    {scheduled ? <p className="text-xs text-muted-foreground" data-testid="post-scheduled">{scheduled.status === "needs_approval" ? "Ändrat efter schemaläggningen – godkänn under Schemalagt" : "Schemalagt"} till {formatSwedish(scheduled.runAt, { dateStyle: "medium", timeStyle: "short" })}.</p> : null}
     {post.status !== "draft" && !showProgress ? <p className="text-xs text-muted-foreground" data-testid="post-state">
-      {STATUS[post.status]?.label ?? post.status}{post.publishedAt ? ` ${formatSwedish(post.publishedAt, { dateStyle: "medium", timeStyle: "short" })}` : ""}{post.lastError ? `. ${post.lastError}` : "."}
+      {STATUS[post.status] ?? post.status}{post.publishedAt ? ` ${formatSwedish(post.publishedAt, { dateStyle: "medium", timeStyle: "short" })}` : ""}{post.lastError ? `. ${post.lastError}` : "."}
     </p> : null}
     {post.assignment ? <AssignmentPanel assignment={post.assignment} /> : null}
 
-    <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="space-y-4">
-        {/* Film i inlägg (0.93.0): a film instead of the pictures; the picture's own fields are hidden while there is one. */}
-        <Panel title="Film" description="En film i stället för bilden: reel på Instagram och Facebook, video på LinkedIn.">
-          <PostVideoField post={post} disabled={locked} onSaved={onSaved} />
-        </Panel>
-        <Panel title={film ? "Rubrik" : "Bilden"} description={film ? "Rubriken visas i listan och som filmens titel på LinkedIn." : "Rubrik och kort text i bilden, med företagets färg och logotyp."}>
-          <fieldset disabled={locked} className="space-y-3">
-            <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-heading" className="text-xs font-medium">Rubrik</label><Counter value={draft.heading} max={HEADING_MAX} /></div>
-              <Input id="post-heading" value={draft.heading} maxLength={HEADING_MAX} onChange={(event) => set("heading", event.target.value)} data-testid="post-heading" /></div>
-            {film ? null : <>
-              <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-body" className="text-xs font-medium">Kort text</label><Counter value={draft.body} max={BODY_MAX} /></div>
-                <textarea id="post-body" className="form-textarea min-h-20" value={draft.body} maxLength={BODY_MAX} onChange={(event) => set("body", event.target.value)} data-testid="post-body" /></div>
-              {/* Fler mallar (2026-11-12) and the logo's variant and size (2026-11-13). */}
-              <PostLookFields prefix="post" logos={logos} value={{ template: draft.template, logoVariant: draft.logoVariant, logoSize: draft.logoSize, logoPlate: draft.logoPlate }} onChange={(look) => setDraft((current) => ({ ...current, ...look }))} />
-            </>}
-          </fieldset>
+    <Segmented label="Visa" value={tab} onChange={setTab} testId="post-view" options={[{ value: "content", label: "Innehåll" }, { value: "preview", label: "Förhandsvisning" }]} />
+    <div className="space-y-3" hidden={tab !== "content"} data-testid="post-content">
+      {/* Film i inlägg (0.93.0): a film instead of the pictures; the picture's own fields are hidden while there is one. */}
+      <PostSection fold="film" title="Film" help="En film i stället för bilden: reel på Instagram och Facebook, video på LinkedIn." startFolded={!film}
+        summary={film ? `${film.name} · ${film.source === "film" ? "från Filmer" : "uppladdad"}` : "Ingen film. Inlägget får en bild."}>
+        <PostVideoField post={post} disabled={locked} onSaved={onSaved} />
+      </PostSection>
+      <PostSection fold="picture" title={film ? "Rubrik" : "Bilden"} help={film ? "Rubriken visas i listan och som filmens titel på LinkedIn." : "Rubrik och kort text i bilden, med företagets färg och logotyp."} startFolded={false}
+        summary={[draft.heading.trim() || "Ingen rubrik", film ? "" : pictures > 1 ? `${pictures} bilder` : "", draft.aiGenerated ? "AI-märkt" : ""].filter(Boolean).join(" · ")}>
+        <fieldset disabled={locked} className="space-y-3">
+          <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-heading" className="text-xs font-medium">Rubrik</label><Counter value={draft.heading} max={HEADING_MAX} /></div>
+            <Input id="post-heading" value={draft.heading} maxLength={HEADING_MAX} onChange={(event) => set("heading", event.target.value)} data-testid="post-heading" /></div>
           {film ? null : <>
-            <BackgroundField post={post} disabled={locked} onSaved={(next) => { onSaved(next); setBackgroundVersion(`${next.backgroundSource ?? ""}:${next.updatedAt}`); }} />
-            <ExtraImagesField post={post} disabled={locked} onSaved={onSaved} />
+            <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-body" className="text-xs font-medium">Kort text</label><Counter value={draft.body} max={BODY_MAX} /></div>
+              <textarea id="post-body" className="form-textarea min-h-20" value={draft.body} maxLength={BODY_MAX} onChange={(event) => set("body", event.target.value)} data-testid="post-body" /></div>
+            {/* Fler mallar (2026-11-12) and the logo's variant and size (2026-11-13). */}
+            <PostLookFields prefix="post" logos={logos} value={{ template: draft.template, logoVariant: draft.logoVariant, logoSize: draft.logoSize, logoPlate: draft.logoPlate }} onChange={(look) => setDraft((current) => ({ ...current, ...look }))} />
           </>}
-          <div className="field-stack" data-testid="post-ai">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.aiGenerated} disabled={locked} aria-describedby="post-ai-help" onCheckedChange={(value) => set("aiGenerated", value === true)} data-testid="post-ai-generated" />Innehåller AI-genererat ljud eller bild</label>
-            <p id="post-ai-help" className="text-xs text-muted-foreground" data-testid="post-ai-help">{aiHelp(draft)}</p>
+        </fieldset>
+        {film ? null : <>
+          <BackgroundField post={post} disabled={locked} onSaved={(next) => { onSaved(next); setBackgroundVersion(`${next.backgroundSource ?? ""}:${next.updatedAt}`); }} />
+          <ExtraImagesField post={post} disabled={locked} onSaved={onSaved} />
+        </>}
+        <div className="field-stack" data-testid="post-ai">
+          <CheckboxRow className="min-h-11" checked={draft.aiGenerated} disabled={locked} aria-describedby="post-ai-help" onCheckedChange={(value) => set("aiGenerated", value === true)} data-testid="post-ai-generated" label="Innehåller AI-genererat ljud eller bild" />
+          <p id="post-ai-help" className="text-xs text-muted-foreground" data-testid="post-ai-help">{aiHelp(draft)}</p>
+        </div>
+      </PostSection>
+      <PostSection fold="text" title="Inlägget" help="Texten som står i inlägget." startFolded={false} summary={firstLine(draft.caption) || "Ingen text än."}>
+        <fieldset disabled={locked} className="space-y-3">
+          <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-caption" className="text-xs font-medium">Text</label><Counter value={draft.caption} max={captionLimit(draft)} /></div>
+            <textarea id="post-caption" className="form-textarea min-h-32" value={draft.caption} maxLength={CAPTION_STORE_MAX} onChange={(event) => set("caption", event.target.value)} data-testid="post-caption" />
+            <p className="text-xs text-muted-foreground" data-testid="post-version-hint">Skriv {VERSION_TOKEN} i en text, så står den aktuella versionen där när inlägget visas och publiceras (nu {currentAppVersion()}).</p>
+            {draft.toLinkedIn ? <p className="text-xs text-muted-foreground" data-testid="post-linkedin-count">LinkedIn: {linkedInCommentary({ ...draft, link: draft.link?.trim() || null }, previewHosts).length}/{LINKEDIN_COMMENTARY_MAX} tecken med hashtaggar och länk.</p> : null}</div>
+          {/* Bara på Instagram (2026-11-16): e.g. "Länk i bio", after the text on Instagram only. */}
+          {draft.toInstagram ? <div className="field-stack" data-testid="post-instagram-extra"><div className="flex items-center justify-between gap-2"><label htmlFor="post-instagram-text" className="text-xs font-medium">Text bara på Instagram</label><Counter value={draft.instagramText} max={INSTAGRAM_TEXT_MAX} /></div>
+            <Input id="post-instagram-text" value={draft.instagramText} maxLength={INSTAGRAM_TEXT_MAX} placeholder="Länk i bio 👆" onChange={(event) => set("instagramText", event.target.value)} data-testid="post-instagram-text" />
+            <p className="text-xs text-muted-foreground">Läggs efter texten, bara på Instagram.</p></div> : null}
+          {/* Filmer (2026-11-20): a published film's YouTube address at the end of the text. */}
+          <VideoLinkPicker text={draft.caption} disabled={locked} onChange={(value) => set("caption", value)} />
+        </fieldset>
+      </PostSection>
+      <PostSection fold="hashtags" title="Hashtaggar" help="Läggs efter texten i inlägget." startFolded summary={draft.hashtags.trim() || "Inga hashtaggar."}>
+        <fieldset disabled={locked} className="space-y-3"><HashtagField value={draft.hashtags} onChange={(value) => set("hashtags", value)} /></fieldset>
+      </PostSection>
+      <PostSection fold="link" title="Länk" help="Visas på Facebook och LinkedIn. Instagram visar inga länkar i inlägg." startFolded summary={[draft.link?.trim() || "Ingen länk.", draft.link?.trim() && draft.campaignLinks ? "märkt per kanal" : ""].filter(Boolean).join(" · ")}>
+        <fieldset disabled={locked} className="space-y-3">
+          <div className="field-stack"><label htmlFor="post-link" className="text-xs font-medium">Länk</label>
+            <Input id="post-link" type="url" inputMode="url" value={draft.link ?? ""} maxLength={500} placeholder="https://" onChange={(event) => set("link", event.target.value)} data-testid="post-link" /></div>
+          {/* Kampanjlänkar (2026-11-16): ?via=<channel> on links to the installation's own addresses, for Beteendeanalys. */}
+          {campaignHost ? <div className="field-stack" data-testid="post-campaign">
+            <CheckboxRow className="min-h-11" checked={draft.campaignLinks} aria-describedby="post-campaign-help" onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="post-campaign-links" label="Märk länkarna per kanal" />
+            <p id="post-campaign-help" className="text-xs text-muted-foreground">Länkar till {campaignHost} får ?via=facebook, ?via=instagram eller ?via=linkedin. Då visar Beteendeanalys vilken kanal besöket kom från.</p>
+          </div> : null}
+        </fieldset>
+      </PostSection>
+      <PostSection fold="channels" title="Kanaler" help="Var inlägget publiceras." startFolded summary={channelSummary}>
+        <fieldset disabled={locked} className="space-y-3">
+          {/* Kanalerna (2026-11-11; 2026-12-01): a channel that cannot be used is greyed with its reason and Slå på under Kopplingar beside it. */}
+          <ChannelChoices value={draft} onChange={(key, on) => set(key, on)} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} prefix="post" />
+          <div className="field-stack" data-testid="post-story">
+            <CheckboxRow className={cn("min-h-11", !storyChannels && !draft.toStory ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")} checked={draft.toStory} disabled={!storyChannels && !draft.toStory} aria-describedby="post-story-help" onCheckedChange={(value) => set("toStory", value === true)} data-testid="post-to-story" label="Även som story" />
+            <p id="post-story-help" className="text-xs text-muted-foreground" data-testid="post-story-help">{film ? "Ett inlägg med film publiceras utan story." : !storyChannels ? "Välj Facebook eller Instagram först."
+              : "Bilden i 9:16 på de valda kanalerna. En story visas i 24 timmar och kan inte ha länk."}</p>
           </div>
-        </Panel>
-        <Panel title="Inlägget" description="Texten som står i inlägget.">
-          <fieldset disabled={locked} className="space-y-3">
-            <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-caption" className="text-xs font-medium">Text</label><Counter value={draft.caption} max={captionLimit(draft)} /></div>
-              <textarea id="post-caption" className="form-textarea min-h-32" value={draft.caption} maxLength={CAPTION_STORE_MAX} onChange={(event) => set("caption", event.target.value)} data-testid="post-caption" />
-              <p className="text-xs text-muted-foreground" data-testid="post-version-hint">Skriv {VERSION_TOKEN} i en text, så står den aktuella versionen där när inlägget visas och publiceras (nu {currentAppVersion()}).</p>
-              {draft.toLinkedIn ? <p className="text-xs text-muted-foreground" data-testid="post-linkedin-count">LinkedIn: {linkedInCommentary({ ...draft, link: draft.link?.trim() || null }, previewHosts).length}/{LINKEDIN_COMMENTARY_MAX} tecken med hashtaggar och länk.</p> : null}</div>
-            {/* Bara på Instagram (2026-11-16): e.g. "Länk i bio", after the text on Instagram only. */}
-            {draft.toInstagram ? <div className="field-stack" data-testid="post-instagram-extra"><div className="flex items-center justify-between gap-2"><label htmlFor="post-instagram-text" className="text-xs font-medium">Text bara på Instagram</label><Counter value={draft.instagramText} max={INSTAGRAM_TEXT_MAX} /></div>
-              <Input id="post-instagram-text" value={draft.instagramText} maxLength={INSTAGRAM_TEXT_MAX} placeholder="Länk i bio 👆" onChange={(event) => set("instagramText", event.target.value)} data-testid="post-instagram-text" />
-              <p className="text-xs text-muted-foreground">Läggs efter texten, bara på Instagram.</p></div> : null}
-            {/* Filmer (2026-11-20): a published film's YouTube address at the end of the text. */}
-            <VideoLinkPicker text={draft.caption} disabled={locked} onChange={(value) => set("caption", value)} />
-            <HashtagField value={draft.hashtags} onChange={(value) => set("hashtags", value)} />
-            <div className="field-stack"><label htmlFor="post-link" className="text-xs font-medium">Länk</label>
-              <Input id="post-link" type="url" inputMode="url" value={draft.link ?? ""} maxLength={500} placeholder="https://" onChange={(event) => set("link", event.target.value)} data-testid="post-link" />
-              <p className="text-xs text-muted-foreground">Visas på Facebook och LinkedIn. Instagram visar inga länkar i inlägg.</p></div>
-            {/* Kampanjlänkar (2026-11-16): ?via=<channel> on links to the installation's own addresses, for Beteendeanalys. */}
-            {host ? <div className="field-stack" data-testid="post-campaign">
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.campaignLinks} aria-describedby="post-campaign-help" onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="post-campaign-links" />Märk länkarna per kanal</label>
-              <p id="post-campaign-help" className="text-xs text-muted-foreground">Länkar till {host} får ?via=facebook, ?via=instagram eller ?via=linkedin. Då visar Beteendeanalys vilken kanal besöket kom från.</p>
-            </div> : null}
-            {/* Kanalerna (2026-11-11; 2026-12-01): a channel that cannot be used is greyed with its reason and Slå på under Kopplingar beside it. */}
-            <ChannelChoices value={draft} onChange={(key, on) => set(key, on)} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={liBlock} prefix="post" />
-            <div className="field-stack" data-testid="post-story">
-              <label className={cn("flex min-h-11 items-center gap-2 text-sm", !storyChannels && !draft.toStory ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
-                <Checkbox checked={draft.toStory} disabled={!storyChannels && !draft.toStory} aria-describedby="post-story-help" onCheckedChange={(value) => set("toStory", value === true)} data-testid="post-to-story" />Även som story</label>
-              <p id="post-story-help" className="text-xs text-muted-foreground" data-testid="post-story-help">{film ? "Ett inlägg med film publiceras utan story." : !storyChannels ? "Välj Facebook eller Instagram först."
-                : "Bilden i 9:16 på de valda kanalerna. En story visas i 24 timmar och kan inte ha länk."}</p>
-            </div>
-            <PostNewsletterFields info={newsletter} post={{ heading: draft.heading, body: draft.body, caption: draft.caption, link: draft.link?.trim() || null }} postId={post.id} disabled={locked}
-              checked={draft.toNewsletter} mail={draft.newsletterMail} onToggle={(value) => set("toNewsletter", value)} onMail={(value) => set("newsletterMail", value as Draft["newsletterMail"])}
-              beforePreview={async () => !dirty || Boolean(await save())} />
-            {film && (draft.toFacebook || draft.toInstagram) && connection?.page && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-video-local">Facebook och Instagram hämtar filmen från Workflows adress, och den här servern nås inte från internet. Testa med bara LinkedIn här.</p>
-              : draft.toInstagram && connection?.instagram && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa med bara Facebook här.</p> : null}
-          </fieldset>
-        </Panel>
-      </div>
+          <PostNewsletterFields info={newsletter} post={{ heading: draft.heading, body: draft.body, caption: draft.caption, link: draft.link?.trim() || null }} postId={post.id} disabled={locked}
+            checked={draft.toNewsletter} mail={draft.newsletterMail} onToggle={(value) => set("toNewsletter", value)} onMail={(value) => set("newsletterMail", value as Draft["newsletterMail"])}
+            beforePreview={async () => !dirty || Boolean(await save())} />
+          {film && (draft.toFacebook || draft.toInstagram) && connection?.page && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-video-local">Facebook och Instagram hämtar filmen från Workflows adress, och den här servern nås inte från internet. Testa med bara LinkedIn här.</p>
+            : draft.toInstagram && connection?.instagram && !connection.instagramReachable ? <p className="text-xs text-muted-foreground" data-testid="post-instagram-local">Instagram hämtar bilden från Workflows adress, och den här servern nås inte från internet. Testa med bara Facebook här.</p> : null}
+        </fieldset>
+      </PostSection>
+    </div>
+    <div hidden={tab !== "preview"} data-testid="post-preview-tab">
       <Panel title="Förhandsvisning" description="Så här ser inlägget ut.">
         <PostPreview draft={draft} picture={picture.url} rendering={picture.rendering} storyPicture={story ? storyPicture.url : null} connection={connection} linkedin={linkedin} hosts={previewHosts}
           extras={film ? [] : post.images.map((image) => extraImageHref(post.id, image.id))} video={film ? { src: postVideoHref(post)!, square: film.meta ? videoShape(film.meta.width, film.meta.height) === "square" : false } : null} />
@@ -513,6 +639,7 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
     </div>
   </div>;
 }
+
 
 /**
  * AI-märkning (2026-11-16, Meta's docs checked that day): Instagram takes the disclosure through the API (is_ai_generated on the
@@ -682,7 +809,7 @@ export function PostPreview({ draft, picture, rendering = false, storyPicture = 
   </div> : null;
   if (!draft.toFacebook && !draft.toInstagram && !draft.toLinkedIn) return <p className="text-sm text-muted-foreground">Välj Facebook, Instagram, LinkedIn eller flera.</p>;
   return <div className="@container space-y-3">
-    {draft.toInstagram && !video ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={grid} onCheckedChange={(value) => setGrid(value === true)} data-testid="preview-grid-toggle" />Visa vad Instagrams rutnät visar</label> : null}
+    {draft.toInstagram && !video ? <CheckboxRow className="min-h-11" checked={grid} onCheckedChange={(value) => setGrid(value === true)} data-testid="preview-grid-toggle" label="Visa vad Instagrams rutnät visar" /> : null}
     <div className="grid justify-items-center gap-4 @xl:grid-cols-2 @xl:items-start">
     {draft.toFacebook ? <figure className="w-full min-w-0 max-w-[22rem] overflow-hidden rounded-lg border bg-white text-slate-900" data-testid="preview-facebook" aria-label="Förhandsvisning på Facebook">
       <figcaption className="sr-only">Facebook</figcaption>

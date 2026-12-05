@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Plug } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import type { LinkedInView } from "@/lib/linkedin/server";
 import type { MetaView } from "@/lib/meta/server";
@@ -39,10 +39,7 @@ export function ChannelChoices({ value, onChange, connection, linkedin, metaBloc
   const row = (key: keyof Channels, label: string, reason: string | null, href: string, reasonId: string) => {
     const greyed = Boolean(reason) && !value[key];
     return <div key={key} className="flex flex-wrap items-center gap-x-3">
-      <label className={cn("flex min-h-11 items-center gap-2 text-sm", greyed ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")}>
-        <Checkbox checked={value[key]} disabled={greyed} aria-describedby={reason ? reasonId : undefined} onCheckedChange={(on) => onChange(key, on === true)} data-testid={`${prefix}-to-${key.slice(2).toLowerCase()}`} />
-        {label}
-      </label>
+      <CheckboxRow className={cn("min-h-11", greyed ? "cursor-not-allowed text-muted-foreground" : "cursor-pointer")} checked={value[key]} disabled={greyed} aria-describedby={reason ? reasonId : undefined} onCheckedChange={(on) => onChange(key, on === true)} data-testid={`${prefix}-to-${key.slice(2).toLowerCase()}`} label={label} />
       {reason ? <Reason id={reasonId} text={reason} href={href} testId={reasonId} /> : null}
     </div>;
   };

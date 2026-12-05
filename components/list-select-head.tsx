@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { selectionState, toggleAllOnPage } from "@/lib/kfid/bulk-selection";
 import { cn } from "@/lib/utils";
 
@@ -29,10 +29,7 @@ export function ListSelectHead({ ids, selected, onChange, actions, testId, allTe
   if (!all && !marked.length) return null;
   const state = selectionState(selected, ids);
   return <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5", className)} role="group" aria-label="Markera" data-testid={testId}>
-    {all ? <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-      <Checkbox checked={state === "all" ? true : state === "some" ? "indeterminate" : false} onCheckedChange={(value) => onChange(toggleAllOnPage(selected, ids, value === true || state === "none"))} data-testid={allTestId} />
-      Markera alla
-    </label> : <span className="flex min-h-11 items-center text-sm text-muted-foreground">1 markerad</span>}
+    {all ? <CheckboxRow className="min-h-11" checked={state === "all" ? true : state === "some" ? "indeterminate" : false} onCheckedChange={(value) => onChange(toggleAllOnPage(selected, ids, value === true || state === "none"))} data-testid={allTestId} label="Markera alla" /> : <span className="flex min-h-11 items-center text-sm text-muted-foreground">1 markerad</span>}
     {marked.length ? <div className="ml-auto flex flex-wrap items-center gap-2" role="status" aria-live="polite">{actions}</div> : null}
   </div>;
 }

@@ -403,8 +403,11 @@ const cardProfileInput = {
   educations: z.array(z.object({ title: z.string().trim().min(1, "Ange utbildningens namn.").max(160), school: z.string().trim().max(160).default(""), from: day.nullable().default(null), to: day.nullable().default(null) })).max(30).optional(),
   areaIds: z.array(id).max(100).optional(),
 };
-/** Next calibration must come after the last one (decision 8, KTR-07). */
-export const INSTRUMENT_ORDER_MESSAGE = "Nästa kalibrering måste ligga efter senaste.";
+/** Next calibration must come after the last one (decision 8, KTR-07); named by the fields' own labels (testrapport #23). */
+export const INSTRUMENT_ORDER_MESSAGE = "Nästa kalibrering måste vara efter datumet i Kalibrerad.";
+/** The same rule for the page, live: the message when both days are given in the wrong order, else "". */
+export const instrumentOrderProblem = (instrument: { calibratedAt?: string | null; nextCalibrationAt?: string | null }) =>
+  instrument.calibratedAt && instrument.nextCalibrationAt && instrument.nextCalibrationAt <= instrument.calibratedAt ? INSTRUMENT_ORDER_MESSAGE : "";
 /** A certificate cannot expire before it was taken (R2-KTR-05). */
 export const CREDENTIAL_ORDER_MESSAGE = "Giltig till kan inte vara före genomförd.";
 /** Vad hände, Varför, when and the three marks of a near miss or an accident (ignored for the other types). */

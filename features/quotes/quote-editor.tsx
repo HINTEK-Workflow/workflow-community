@@ -15,7 +15,7 @@ import { useNativeReduced } from "@/features/workflow/use-detail-level";
 import { returnToWork, useLeavePage } from "@/components/history-nav";
 import { leaveWithoutAsking } from "@/lib/workflow/leave-guard";
 import { parseQuoteScreen, QUOTE_SCREEN_TITLE, quoteLineGroups, quoteLineSubtitle, type QuoteScreen } from "@/lib/quotes/native";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { taskHref } from "@/features/workflow/next-steps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -927,9 +927,7 @@ function QuoteLineRow({ line, editable, unitListId, rot, onPatch, onRemove, onEn
     <div className="flex min-h-10 items-center justify-end">
       {editable ? <RemoveButton label="Ta bort raden" onClick={onRemove} data-testid="quote-line-remove" /> : null}
     </div>
-    {rot ? <label className="col-span-full flex min-h-8 items-center gap-2 text-xs text-muted-foreground @[50rem]:pt-1">
-      <Checkbox checked={Boolean(line.rotLabour)} disabled={!editable} onCheckedChange={(checked) => onPatch({ rotLabour: checked === true })} data-testid="quote-line-rot" />Arbetskostnad (ingår i ROT-underlaget)
-    </label> : null}
+    {rot ? <CheckboxRow textSize="xs" className="col-span-full min-h-8 text-muted-foreground @[50rem]:pt-1" checked={Boolean(line.rotLabour)} disabled={!editable} onCheckedChange={(checked) => onPatch({ rotLabour: checked === true })} data-testid="quote-line-rot" label="Arbetskostnad (ingår i ROT-underlaget)" /> : null}
     {line.product ? <RowProduct info={line.product} images={false} className="col-span-full @[50rem]:pb-1" /> : null}
     {line.catalogue ? <div className="col-span-full @[50rem]:pb-1"><ClearablePrice snapshot={line.catalogue} unitPrice={line.unitPrice} editable={editable} onClear={() => clearPriceWithUndo(line, onPatch)} /></div> : null}
   </LineCells></div>;

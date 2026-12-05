@@ -87,7 +87,11 @@ export type AccountingDocument = "quote" | "invoice_basis";
 export const ACCOUNTING_DOCUMENT_WORD: Record<AccountingDocument, string> = { quote: "Offert", invoice_basis: "Fakturaunderlag" };
 const isBasis = (document: { document?: AccountingDocument }) => document.document === "invoice_basis";
 
-export type AccountingQuoteLine = { articleNo?: string; kind: QuoteLineKind; name: string; quantity: string | number; unit: string; unitPrice: string | number | null; markupPercent: string | number | null; rotLabour?: boolean };
+export type AccountingQuoteLine = {
+  articleNo?: string; kind: QuoteLineKind; name: string; quantity: string | number; unit: string; unitPrice: string | number | null; markupPercent: string | number | null; rotLabour?: boolean;
+  /** Fakturaunderlag (ärende #18): the exact hours an Arbete line built from time is priced on; `quantity` is the antal as shown (two decimals). */
+  exactQuantity?: number;
+};
 export type AccountingQuote = {
   document?: AccountingDocument;
   /** A quote's status; a fakturaunderlag is DRAFT or INVOICED. */
@@ -110,10 +114,15 @@ const toOre = (kronor: number) => Math.round(Number((kronor * 100).toPrecision(1
 const oreText = (ore: number, decimal: "," | ".") => `${ore < 0 ? "-" : ""}${Math.floor(Math.abs(ore) / 100)}${decimal}${String(Math.abs(ore) % 100).padStart(2, "0")}`;
 const numberText = (value: number | null) => value === null ? "" : String(Math.round(value * 10000) / 10000).replace(".", ",");
 
-/** A line's selling numbers in öre: à-pris incl. markup and the amount, null without a price. */
+/**
+ * A line's selling numbers in öre: à-pris incl. markup and the amount, null without a price. A line with `exactQuantity` is
+ * priced on it (the basis's own amount) and shows its antal; `exactQuantity` is then what a system that counts the amount
+ * itself (Fortnox) is sent.
+ */
 export function lineOre(line: AccountingQuoteLine) {
-  const numbers = quoteLineNumbers(line);
-  return { quantity: numbers.quantity, unit: numbers.saleUnitPrice === null ? null : toOre(numbers.saleUnitPrice), amount: numbers.amount === null ? null : toOre(numbers.amount) };
+  const shown = quoteLineNumbers(line);
+  const numbers = line.exactQuantity === undefined ? shown : quoteLineNumbers({ ...line, quantity: line.exactQuantity });
+  return { quantity: shown.quantity, exactQuantity: numbers.quantity, unit: numbers.saleUnitPrice === null ? null : toOre(numbers.saleUnitPrice), amount: numbers.amount === null ? null : toOre(numbers.amount) };
 }
 
 /**

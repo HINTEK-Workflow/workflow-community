@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { keyRing } from "@/lib/security/key-ring";
 import { RATE_RULES, hitRateLimit } from "@/lib/security/rate-limit";
+import { addSwedishDays, endOfSwedishDateInput, swedishDayKey } from "@/lib/swedish-time";
 import { boardsAccess } from "./access";
 import { layoutHasPersonalData } from "./privacy";
 import { readLayout } from "./model";
@@ -55,8 +56,10 @@ const createSchema = z.object({
   until: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   code: linkCodeSchema.nullable().optional(),
 });
-const endOfDay = (day: string) => new Date(`${day}T23:59:59`);
-export const defaultLinkUntil = (now = new Date()) => new Date(now.getTime() + LINK_DEFAULT_DAYS * 86_400_000).toISOString().slice(0, 10);
+// The last second of the chosen day in Swedish time, whatever the server's own zone is (ärende #27, 2026-12-04: the server runs in
+// UTC, so "T23:59:59" lived until 00:59 the next day and the list showed the next date).
+const endOfDay = (day: string) => endOfSwedishDateInput(day);
+export const defaultLinkUntil = (now = new Date()) => swedishDayKey(addSwedishDays(now, LINK_DEFAULT_DAYS));
 
 export async function createLink(caller: BoardsCaller, input: unknown, now = new Date()) {
   requirePublish(caller);

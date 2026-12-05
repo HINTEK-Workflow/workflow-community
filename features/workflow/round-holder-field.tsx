@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import type { ScheduleView } from "@/lib/workflow/form-schedule";
 import { ROUND_PERIOD_PRESETS, roundPeriodEnd, roundPeriodError, type RoundPeriodPreset } from "@/lib/workflow/round-work-orders";
@@ -65,11 +65,7 @@ export function RoundHolderField({ value, period, onChange, onPeriod, onRound, r
   return <fieldset className="field-group space-y-3 rounded-lg border p-3 md:col-span-2 xl:col-span-3" disabled={disabled} data-testid="round-holder">
     <legend className="sr-only">Driftrond</legend>
     {fixed ? <p className="flex items-center gap-2 text-sm font-medium"><CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />Driftrond</p>
-      : <label className="flex items-center gap-2 text-sm font-medium">
-      <Checkbox checked={enabled} disabled={locked} data-testid="round-holder-toggle"
-        onCheckedChange={(value) => onChange(value === true ? "" : null)} />
-      <CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />Arbetsordern avser en driftrond
-    </label>}
+      : <CheckboxRow className="font-medium" checked={enabled} disabled={locked} data-testid="round-holder-toggle" onCheckedChange={(value) => onChange(value === true ? "" : null)} label={<><CalendarClock className="mr-2 inline size-4 align-[-3px] text-muted-foreground" aria-hidden="true" />Arbetsordern avser en driftrond</>} />}
     {enabled ? <div className="grid gap-3 md:grid-cols-2">
       <label className="space-y-2 text-xs font-medium text-muted-foreground">Driftrond
         <select className="form-select" value={value ?? ""} disabled={locked} data-testid="round-holder-round"

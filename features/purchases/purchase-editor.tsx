@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ban, ClipboardList, FileText, FolderKanban, Lock, Package, PackageCheck, Plus, RotateCcw, Save, Search, ShoppingCart, Trash2, Truck, Sigma } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { Input } from "@/components/ui/input";
 import { PageHeader, STANDARD_PAGE_WIDTH, usePageTrail } from "@/components/page-shell";
@@ -343,7 +343,7 @@ function PurchaseLineRow({ line, editable, deliverable, busy, unitListId, prices
       <p className="flex min-h-10 items-center text-sm tabular-nums sm:justify-end @[50rem]:justify-end" data-testid="purchase-line-amount">{pricesHidden ? <span className="text-muted-foreground">–</span> : amount === null ? <span className="font-normal text-muted-foreground">Inget pris</span> : <span className="truncate font-semibold text-foreground">{formatSek(amount)} kr</span>}</p>
     </div>
     <div className="flex min-h-10 items-center justify-end @[50rem]:justify-center">
-      {deliverable ? <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={Boolean(line.deliveredAt)} disabled={busy} onCheckedChange={(checked) => onDeliver(checked === true)} aria-label={`${line.name} har kommit`} data-testid="purchase-line-delivered" /><span className="@[50rem]:sr-only">Har kommit</span></label>
+      {deliverable ? <CheckboxRow textSize="xs" className="text-muted-foreground" checked={Boolean(line.deliveredAt)} disabled={busy} onCheckedChange={(checked) => onDeliver(checked === true)} aria-label={`${line.name} har kommit`} data-testid="purchase-line-delivered" label={<><span className="@[50rem]:sr-only">Har kommit</span></>} />
         : editable ? <RemoveButton label="Ta bort raden" onClick={onRemove} data-testid="purchase-line-remove" /> : null}
     </div>
     {line.product ? <RowProduct info={line.product} className="col-span-full @[50rem]:pb-1" /> : null}

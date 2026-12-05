@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, ChevronDown, FileSpreadsheet, FileText, FileUp, LoaderCircle, Paperclip, Search, Sparkles, Trash2, Upload, FileStack } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
+import { checkboxOffsetFor } from "@/lib/ui/checkbox-offset";
 import { Input } from "@/components/ui/input";
 import { CollapsibleSection, Empty, Panel } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -215,9 +217,7 @@ export function ImportPage({ canBuildForms = false, canImportArticles = false }:
         <p className="text-xs text-muted-foreground">{IMPORT_LIMITS}</p>
       </div>}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <label className={cn("flex items-center gap-2", !aiOn && "text-muted-foreground")}>
-          <Checkbox checked={useAi && aiOn} disabled={!aiOn} onCheckedChange={(value) => setUseAi(value === true)} /><Sparkles className="size-4 text-primary" />Låt Workflow AI hjälpa till när reglerna är osäkra
-        </label>
+        <CheckboxRow className={cn(!aiOn && "text-muted-foreground")} checked={useAi && aiOn} disabled={!aiOn} onCheckedChange={(value) => setUseAi(value === true)} label={<><Sparkles className="mr-1.5 inline size-4 align-[-3px] text-primary" aria-hidden="true" />Låt Workflow AI hjälpa till när reglerna är osäkra</>} />
         {!aiOn ? <span className="text-xs text-muted-foreground" data-testid="import-ai-unavailable">{aiAvailable?.reason || "AI är inte påslagen för företaget."}</span> : aiAvailable && !aiAvailable.ok ? <span className="text-xs text-muted-foreground" data-testid="import-ai-unavailable">{aiAvailable.reason}</span> : null}
       </div>
       {error ? <p role="alert" className={cn("mt-3 rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
@@ -397,7 +397,7 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
               const result = entry.results?.find((row) => row.index === item.index);
               const details = Object.entries(item.data).filter(([key, value]) => !["name", "title", "projectId", "customerId", "assignedToUserId", "responsibleUserId"].includes(key) && value !== "" && value !== null && value !== undefined).slice(0, 5).map(([key, value]) => `${fieldLabel(item.kind, key)}: ${String(value).slice(0, 60)}`).join(" · ");
               return <tr key={item.index} className={cn("border-b last:border-b-0", item.skip && "text-muted-foreground")} data-testid="import-row">
-                <td className="px-2 py-1.5 align-top"><Checkbox aria-label={`Importera ${item.title}`} checked={!item.skip} disabled={done} onCheckedChange={(value) => onItem(item.index, { skip: value !== true })} /></td>
+                <td className="px-2 py-1.5 align-top"><Checkbox style={{ marginTop: checkboxOffsetFor("sm") }} aria-label={`Importera ${item.title}`} checked={!item.skip} disabled={done} onCheckedChange={(value) => onItem(item.index, { skip: value !== true })} /></td>
                 <td className="px-3 py-1.5 align-top"><span className="font-medium">{item.title}</span><span className="block text-[11px] text-muted-foreground">{KIND_LABEL[item.kind]} · rad {item.index + 2}</span></td>
                 <td className="px-3 py-1.5 align-top text-xs text-muted-foreground">{details || "–"}</td>
                 <td className="px-3 py-1.5 align-top text-xs">

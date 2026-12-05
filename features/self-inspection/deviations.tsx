@@ -10,7 +10,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
 import { listSortOptions } from "@/lib/list-filter";
 import { DEVIATION_SORTS, sortDeviations } from "@/lib/self-inspection/deviation-list";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DialogActions, Empty, Field } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { CommentThread } from "@/features/workflow/comment-thread";
@@ -441,10 +441,10 @@ function IncidentFields({ value, set, idPrefix }: { value: Pick<DeviationDraft, 
     <Field id={`${idPrefix}-what`} multiline label="Vad hände" value={value.whatHappened} onChange={(whatHappened) => set({ whatHappened })} />
     <Field id={`${idPrefix}-cause`} multiline label="Varför" value={value.cause} onChange={(cause) => set({ cause })} help="Skriv om arbetet, inte om personen. Inga namn." />
     <div className="grid gap-2">
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={value.serious} onCheckedChange={(checked) => set({ serious: checked === true })} data-testid="deviation-serious" aria-describedby={`${idPrefix}-reportable-hint`} />{REPORTABLE_LABEL}</label>
+      <CheckboxRow checked={value.serious} onCheckedChange={(checked) => set({ serious: checked === true })} data-testid="deviation-serious" aria-describedby={`${idPrefix}-reportable-hint`} label={REPORTABLE_LABEL} />
       <p id={`${idPrefix}-reportable-hint`} className="-mt-1 pl-6 text-xs text-muted-foreground">{REPORTABLE_HINT} <a className="underline underline-offset-2" href={REPORTABLE_GUIDE_URL} target="_blank" rel="noreferrer">Vad som ska anmälas</a></p>
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={value.personalInjury} onCheckedChange={(checked) => set({ personalInjury: checked === true })} />Personskada</label>
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={value.electrical} onCheckedChange={(checked) => set({ electrical: checked === true })} />Gäller el</label>
+      <CheckboxRow checked={value.personalInjury} onCheckedChange={(checked) => set({ personalInjury: checked === true })} label="Personskada" />
+      <CheckboxRow checked={value.electrical} onCheckedChange={(checked) => set({ electrical: checked === true })} label="Gäller el" />
     </div>
     {value.serious ? <p className="notice text-sm">{SERIOUS_NOTICE}</p> : null}
   </>;
@@ -483,7 +483,7 @@ function DeviationDialog({ draft: initial, view, busy, photos, onClose, onSave }
       {incident ? <IncidentFields value={draft} set={set} idPrefix="si-dev" /> : null}
       {draft.type === "SELF_INSPECTION" && !improvement ? <>
         <Field id="si-dev-category" label="Klass" value={draft.category} onChange={(category) => set({ category: category as DeviationDraft["category"] })} options={Object.keys(DEVIATION_CATEGORIES)} optionLabels={DEVIATION_CATEGORIES} />
-        {full ? <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.systematic} onCheckedChange={(value) => set({ systematic: value === true })} />Kan vara ett systematiskt fel (elinstallatören för regelefterlevnad ska meddelas)</label> : null}
+        {full ? <CheckboxRow checked={draft.systematic} onCheckedChange={(value) => set({ systematic: value === true })} label="Kan vara ett systematiskt fel (elinstallatören för regelefterlevnad ska meddelas)" /> : null}
       </> : null}
       {full && <>
         <Field id="si-dev-action" multiline label="Åtgärd" value={draft.action} onChange={(action) => set({ action })} />

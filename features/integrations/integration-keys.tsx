@@ -9,7 +9,7 @@ import { SettingsGroup } from "@/features/workflow/section-tabs";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Badge } from "@/components/ui/badge";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useInstance } from "@/components/instance-provider";
@@ -604,7 +604,7 @@ function IssueDialog({ kind, busy, members, currentUserId, onClose, onIssue }: {
         <p className="text-xs text-muted-foreground">Nyckeln kan aldrig göra mer än personen själv. Behörigheterna nedan begränsar den ytterligare.</p>
       </div>
       <fieldset className="field-group rounded-lg border p-3"><legend className="px-1 text-xs font-medium">Behörigheter</legend><div className="grid gap-2">
-        {KEY_SCOPES[kind].map((scope) => <label key={scope.key} className="flex items-center gap-2 text-sm"><Checkbox checked={scopes.includes(scope.key)} onCheckedChange={(value) => setScopes((current) => value === true ? [...current, scope.key] : current.filter((item) => item !== scope.key))} />{scope.label}</label>)}
+        {KEY_SCOPES[kind].map((scope) => <CheckboxRow key={scope.key} checked={scopes.includes(scope.key)} onCheckedChange={(value) => setScopes((current) => value === true ? [...current, scope.key] : current.filter((item) => item !== scope.key))} label={scope.label} />)}
       </div></fieldset>
       <div className="grid gap-1.5"><label htmlFor="key-expiry" className="field-label text-xs font-medium">Giltighet</label>
         <select id="key-expiry" className="form-select" value={expires} onChange={(event) => setExpires(Number(event.target.value))}>

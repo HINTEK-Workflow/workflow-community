@@ -4,7 +4,7 @@ import { plural } from "@/lib/plural";
 import { useState } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import { formApprovalResult, formBand, formConditionMet, formOptionalSections, formSectionActive, type FormDocument, type FormEvaluation, type FormFieldBlock, type FormLeafBlock, type FormRequirement, type FormValues } from "@/lib/workflow/form-document";
 import { ContextHelp } from "./context-help";
@@ -27,10 +27,7 @@ export function MomentsPanel({ document, values, onChange, readOnly, bare = fals
   if (!sections.length && !switches.length) return null;
   const card = (key: string, index: number, label: string, help: string, checked: boolean, toggle: (checked: boolean) => void) =>
     <div key={key} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5", checked ? "border-primary/25 bg-secondary" : "bg-background")}>
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-        <Checkbox checked={checked} disabled={readOnly} onCheckedChange={(value) => toggle(value === true)} />
-        <span className="text-xs font-medium">{label}</span>
-      </label>
+      <CheckboxRow textSize="xs" className="min-w-0 flex-1" labelClassName="font-medium" checked={checked} disabled={readOnly} onCheckedChange={(value) => toggle(value === true)} label={label} />
       {help ? <ContextHelp label={label} text={help} align={index < 2 ? "left" : "right"} /> : null}
     </div>;
   const cards = [
@@ -61,10 +58,7 @@ export function CheckChecklist({ block, values, onChange, readOnly, label, quiet
     {block.allOk && !readOnly ? <div className="mb-2 flex justify-end"><AllOkButton block={block} values={values} onChange={onChange} readOnly={readOnly} /></div> : null}
     <div className="grid gap-4 sm:grid-cols-2">{block.items.map((item) => {
       const state = answers[item.id]?.state ?? null;
-      return <label key={item.id} className="flex items-center gap-3 py-1.5 text-sm">
-        <Checkbox checked={state === "OK"} disabled={readOnly} onCheckedChange={(checked) => onChange({ ...values, checklists: { ...values.checklists, [block.key]: { ...answers, [item.id]: { state: checked === true ? "OK" : "NOT_OK", comment: answers[item.id]?.comment ?? "" } } } })} />
-        <span className={cn(state === "NOT_OK" && indicatorText("danger"))}>{item.text}</span>
-      </label>;
+      return <CheckboxRow key={item.id} className="py-1.5" checked={state === "OK"} disabled={readOnly} onCheckedChange={(checked) => onChange({ ...values, checklists: { ...values.checklists, [block.key]: { ...answers, [item.id]: { state: checked === true ? "OK" : "NOT_OK", comment: answers[item.id]?.comment ?? "" } } } })} labelClassName={cn(state === "NOT_OK" && indicatorText("danger"))} label={item.text} />;
     })}</div>
   </fieldset>;
 }

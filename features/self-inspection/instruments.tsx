@@ -8,7 +8,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, useNativeScreen, useNativeTopBar } from "@/components/native";
 import { withScreen } from "@/lib/workflow/native-mode";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { DialogActions, Empty, Field } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 import type { DueState, InstrumentProtocolsView, InstrumentView, InstrumentsView, SelfInspectionAction, SelfInspectionView } from "@/lib/self-inspection/model";
 import { StateBadge } from "./registers";
 import { siDate } from "./shared";
-import { INSTRUMENT_ORDER_MESSAGE } from "@/lib/self-inspection/model";
+import { instrumentOrderProblem } from "@/lib/self-inspection/model";
 import type { SelfInspectionBackend } from "./self-inspection-page";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
@@ -137,14 +138,22 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
   // Back to the register: where the person came from, or the register itself on a direct link – never out of Workflow.
   const leaveScreen = () => { leaveWithoutAsking(); leavePage(withScreen(params.toString(), null)); };
   const cancelScreen = () => void (async () => { if (dirty && !(await confirm(DISCARD_QUESTION))) return; leaveScreen(); })();
+  // Testrapport #23: why Spara cannot save is said at once – under Nästa kalibrering when the days are in the wrong order, and
+  // as the button's reason (DialogActions disabledReason: a tap tells it). The server checks the same rule again.
+  const orderProblem = draft ? instrumentOrderProblem(draft) : "";
+  const saveReason = !draft ? "" : !draft.name.trim() ? "Skriv instrumentets typ först." : orderProblem;
+  const tellSaveReason = () => {
+    announce(saveReason, true);
+    document.getElementById(!draft?.name.trim() ? "si-instrument-name" : "si-instrument-next")?.focus();
+  };
   const saveDraft = async () => {
     if (!draft) return false;
-    if (draft.calibratedAt && draft.nextCalibrationAt && draft.nextCalibrationAt <= draft.calibratedAt) { announce(INSTRUMENT_ORDER_MESSAGE, true); return false; }
+    if (saveReason) { tellSaveReason(); return false; }
     return run({ action: "save_instrument", instrument: { ...(draft.id ? { id: draft.id } : {}), name: draft.name, serialNumber: draft.serialNumber, calibratedAt: dayOrNull(draft.calibratedAt),
       nextCalibrationAt: dayOrNull(draft.nextCalibrationAt), note: draft.note, active: draft.active } }, draft.id ? "Instrumentet är uppdaterat." : "Instrumentet är tillagt.");
   };
   useNativeTopBar(editingScreen && draft ? { title: draft.id ? "Ändra instrument" : "Nytt instrument", cancel: { onClick: cancelScreen },
-    save: { busy, disabled: !draft.name.trim(), onClick: () => { if (!draft.name.trim()) { announce("Skriv instrumentets typ först.", true); return; } void releaseBack().then(saveDraft).then((done) => { if (done) leaveScreen(); }); } } }
+    save: { busy, disabled: Boolean(saveReason), onClick: () => { if (saveReason) { tellSaveReason(); return; } void releaseBack().then(saveDraft).then((done) => { if (done) leaveScreen(); }); } } }
     : native && !editingScreen ? { title: "Instrument", save: canEdit ? { label: "Ny", onClick: () => openDraft(NEW_INSTRUMENT) } : null } : null);
   // Avbryt, Escape and Bakåt in the dialog or page ask "Kasta ändringarna?" themselves when something is changed (KTR-08); a second question here asked twice.
   const closeDraft = () => setDraft(null);
@@ -156,10 +165,10 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
         <Field id="si-instrument-name" label="Instrument (typ)" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
         <Field id="si-instrument-serial" label="Serienummer" value={draft.serialNumber} onChange={(serialNumber) => setDraft({ ...draft, serialNumber })} />
         <Field id="si-instrument-calibrated" type="date" label="Kalibrerad" value={draft.calibratedAt} onChange={(calibratedAt) => setDraft({ ...draft, calibratedAt })} />
-        <Field id="si-instrument-next" type="date" label="Nästa kalibrering" value={draft.nextCalibrationAt} onChange={(nextCalibrationAt) => setDraft({ ...draft, nextCalibrationAt })} />
+        <Field id="si-instrument-next" type="date" label="Nästa kalibrering" value={draft.nextCalibrationAt} onChange={(nextCalibrationAt) => setDraft({ ...draft, nextCalibrationAt })} error={orderProblem || undefined} />
       </div>
       <label className="grid gap-1.5"><span className="text-xs font-medium">Anteckning</span><textarea className="form-textarea" value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></label>
-      <label className="flex min-h-11 items-center gap-2 text-sm"><Checkbox checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} />Används (visas i protokollen)</label>
+      <CheckboxRow className="min-h-11" checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} label="Används (visas i protokollen)" />
       {draft.id && backend.protocols && view?.protocolsReadable ? <InstrumentProtocols id={draft.id} load={backend.protocols} native /> : null}
       {draft.id ? <Button type="button" variant="destructive" size="lg" className="w-full" disabled={busy}
         onClick={() => { const item = view?.instruments.find((entry) => entry.id === draft.id); if (item) void (async () => { if (!await confirm({ title: "Ta bort instrumentet?", message: `${item.name} tas bort ur registret. Protokoll som redan har instrumentet behåller sina uppgifter.`, confirmLabel: "Ta bort", tone: "danger" })) return; if (await run({ action: "remove_instrument", id: item.id }, "Instrumentet är borttaget.")) leaveScreen(); })(); }}
@@ -212,15 +221,19 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
           <Field id="si-instrument-name" label="Instrument (typ)" value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
           <Field id="si-instrument-serial" label="Serienummer" value={draft.serialNumber} onChange={(serialNumber) => setDraft({ ...draft, serialNumber })} />
           <Field id="si-instrument-calibrated" type="date" label="Kalibrerad" value={draft.calibratedAt} onChange={(calibratedAt) => setDraft({ ...draft, calibratedAt })} />
-          <Field id="si-instrument-next" type="date" label="Nästa kalibrering" value={draft.nextCalibrationAt} onChange={(nextCalibrationAt) => setDraft({ ...draft, nextCalibrationAt })} />
+          <Field id="si-instrument-next" type="date" label="Nästa kalibrering" value={draft.nextCalibrationAt} onChange={(nextCalibrationAt) => setDraft({ ...draft, nextCalibrationAt })} error={orderProblem || undefined} />
         </div>
         <label className="grid gap-1.5"><span className="text-xs font-medium">Anteckning</span><textarea className="form-textarea" value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></label>
-        <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} />Används (visas i protokollen)</label>
+        <CheckboxRow checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} label="Används (visas i protokollen)" />
         {/* The shared actions row, so a view offers Avbryt and Spara in the bottom bar like every other form (simulation 0.6.4). */}
-        <DialogActions cancel={{ onClick: () => void closeDraft() }} primary={{ label: "Spara", busy, busyLabel: "Sparar…", disabledReason: draft.name.trim() ? null : "Skriv instrumentets typ först.", onClick: async () => {
+        {/* A blocked Spara says why in sight: the wrong order under Nästa kalibrering, a missing type beside the button. */}
+        <DialogActions cancel={{ onClick: () => void closeDraft() }} primary={{ label: "Spara", busy, busyLabel: "Sparar…", disabledReason: saveReason || null,
+          describedBy: !saveReason ? undefined : saveReason === orderProblem ? "si-instrument-next-error" : "instrument-save-reason", onClick: async () => {
           const done = await saveDraft();
           if (done) setDraft(null);
-        } }} />
+        } }}>
+          <DisabledReason id="instrument-save-reason" reason={saveReason === orderProblem ? null : saveReason} className="mr-auto self-center" />
+        </DialogActions>
       </div>
     </DialogPage>}
   </section>;

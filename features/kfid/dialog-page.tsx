@@ -6,7 +6,7 @@ import { PageBackButton, STANDARD_PAGE_WIDTH, StandardPage, useBreadcrumbTrail, 
 import { previousEntryUrl, subscribeHistory, visitIndex } from "@/components/history-nav";
 import { useRegisterEditorActions } from "@/components/workspace-actions";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
-import { useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
+import { onBackGuardEntry, useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
 import { cn } from "@/lib/utils";
 import { TaskPageFold } from "@/features/workflow/use-detail-level";
 import { holdChrome } from "@/lib/workflow/shell-events";
@@ -107,8 +107,23 @@ function addressWith(value: string | null): string {
  * Takes the history steps the page added back (its own and the one the back guard keeps while something is changed), so
  * the address ends on the page it was opened from.
  */
-function unwind(value: string, base: string, alive: { current: boolean }, closing: { current: boolean }, round = 0) {
+function unwind(value: string, base: string, alive: { current: boolean }, closing: { current: boolean }, round = 0, guardWaited = false) {
   if (alive.current || closing.current || round > 3 || currentValue() !== value) return;
+  // The back guard's extra entry (something was changed) is stepped off by the guard itself as the page closes. Two steps
+  // back at once went one page too far now and then (betatestrapporten #23: Spara in Företagsuppgifter landed on Tid, the
+  // page before Företag), so this waits for the guard's step and goes on from there; without it in a moment, it goes on anyway.
+  if (onBackGuardEntry() && !guardWaited) {
+    let done = false;
+    const next = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("popstate", next);
+      window.setTimeout(() => unwind(value, base, alive, closing, round, true), 0);
+    };
+    window.addEventListener("popstate", next);
+    window.setTimeout(next, 800);
+    return;
+  }
   const previous = previousEntryUrl();
   const own = previous !== null && new URLSearchParams(previous.split("?")[1] ?? "").get(SEARCH_KEY) === value;
   if (previous === base || own) {

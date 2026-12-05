@@ -74,7 +74,7 @@ test("the Färdigställ card and the header's \"N % klart\" say the same percent
   }
   const ready = order("Centralen är bytt.", "QA", true);
   const card = workflowTaskCompletionCard(ready);
-  assert.deepEqual([card.ready, card.requirements.length, card.issues.length, card.percent], [true, 3, 0, 95], "3 av 3 krav uppfyllda, 95 % in both places until Färdigställ");
+  assert.deepEqual([card.ready, card.requirements.length, card.issues.length, card.percent], [true, 2, 0, 95], "2 av 2 krav uppfyllda, 95 % in both places until Färdigställ");
   assert.equal(workflowTaskCompletionCard({ ...ready, status: "COMPLETED" }).percent, 100, "100 % once finished, as in the header");
   // A risk assessment and a protocol read their percentage from the same place.
   const risk = workflowTaskInputSchema.parse({ version: 0, kind: "RISK_ASSESSMENT", title: "Risker", status: "IN_PROGRESS", data: { kind: "RISK_ASSESSMENT", details: { risks: [{ id: crypto.randomUUID(), hazard: "Fall", likelihood: 2, consequence: 4, protectiveMeasure: "Fallskydd", residualLikelihood: 1, residualConsequence: 4 }], generalMeasures: "", approval: { name: "QA", confirmed: true, approvedAt: null } } } });

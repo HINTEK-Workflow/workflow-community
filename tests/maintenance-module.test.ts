@@ -6,7 +6,7 @@ import {
   maintenanceAccess, moveProblem, parseQuantity, partInputSchema, partPath, PART_MAX_DEPTH, pickLocation, quantityText, rootOf, subtreeIds, suggestedOrderQuantity, withdrawal,
 } from "../lib/maintenance/model";
 import { partOptions } from "../features/maintenance/part-picker";
-import { filterPartTree } from "../lib/maintenance/tree-filter";
+import { filterPartTree, PART_FILTER_LABEL } from "../lib/maintenance/tree-filter";
 import { menuItemAllowed, menuKeyOfView, resolveMenu } from "../lib/workflow/menu-items";
 import { breadcrumbTrail } from "../lib/workflow/navigation";
 import { defaultWorkflowPermissionProfile, noWorkflowPermissionProfile, workflowPermissionMatrix, type WorkflowPermissionProfile } from "../lib/workflow/permissions";
@@ -218,6 +218,8 @@ test("the machine tree's search and Driftstatus: a match keeps the parts above i
   assert.equal(all.filtering, false);
   assert.equal(all.shown, parts, "nothing chosen: the tree as it is");
   assert.deepEqual(all.counts, { all: 6, REPORTED: 0, IN_SERVICE: 3, SERVICE_SOON: 1, OUT_OF_SERVICE: 1, DECOMMISSIONED: 1 });
+  // The count is machines and parts together, and the chip says so (betatestrapporten #23: "Alla (8)" beside "1 maskin").
+  assert.equal(PART_FILTER_LABEL.all, "Alla maskiner och delar");
 
   const soon = filterPartTree(parts, { filter: "SERVICE_SOON", q: "" });
   assert.equal(soon.filtering, true);

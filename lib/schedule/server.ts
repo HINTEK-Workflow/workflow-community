@@ -199,7 +199,9 @@ export async function scheduleForApproval(actor: Actor, postId: string, at: Date
 
 /**
  * Called when a post is changed (Spara, a background) or removed: an active item whose approved content no longer matches waits
- * for a new approval; a removed post's items are cancelled.
+ * for a new approval; a removed post's items are cancelled. The item keeps its OWN channels (2026-12-03): they are what was
+ * approved, so a publication that waits, is replaced or is cancelled never shows the post's channels of today. Only Godkänn (and a
+ * new Schemalägg) takes the post's channels anew.
  */
 export async function postChanged(organizationId: string, postId: string, removed = false) {
   const items = await prisma.scheduledPublish.findMany({ where: { organizationId, kind: "post", targetId: postId, status: { in: ["scheduled", "needs_approval"] } }, select: { id: true, contentHash: true, status: true } });
@@ -213,7 +215,7 @@ export async function postChanged(organizationId: string, postId: string, remove
   const hash = postContentHash(post as unknown as Parameters<typeof postContentHash>[0]);
   for (const item of items) {
     const next = item.contentHash === hash ? "scheduled" : "needs_approval";
-    if (next !== item.status) await prisma.scheduledPublish.updateMany({ where: { id: item.id, organizationId, status: item.status }, data: { status: next, title: post.heading.slice(0, 200), channels: channelsOfPost(post) } });
+    if (next !== item.status) await prisma.scheduledPublish.updateMany({ where: { id: item.id, organizationId, status: item.status }, data: { status: next, title: post.heading.slice(0, 200) } });
   }
 }
 

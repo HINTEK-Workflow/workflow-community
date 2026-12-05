@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { formatTimerDuration } from "@/lib/workflow/running-timer";
@@ -110,7 +110,7 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
       <p className="text-sm leading-6 text-muted-foreground">{lockText}</p>
       {openTasks ? <div className="notice space-y-2" role="status" data-testid="complete-open-tasks">
         <p className="text-sm">{openTasks}</p>
-        <label className="flex min-h-10 items-center gap-2.5 text-sm font-medium"><Checkbox checked={acceptOpen} onCheckedChange={(checked) => { setAcceptOpen(checked === true); setProblem(""); }} data-testid="complete-open-tasks-accept" />Färdigställ ändå</label>
+        <CheckboxRow className="min-h-10 font-medium" checked={acceptOpen} onCheckedChange={(checked) => { setAcceptOpen(checked === true); setProblem(""); }} data-testid="complete-open-tasks-accept" label="Färdigställ ändå" />
       </div> : null}
       <div className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 text-sm">
         <Clock3 className="size-4 shrink-0 text-primary" />

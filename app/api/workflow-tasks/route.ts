@@ -49,7 +49,7 @@ import { recordFeature } from "@/lib/analytics/record";
 import { markAssignmentSeen, recordAssignment } from "@/lib/workflow/task-assignment-notice";
 import { applyRiskStepOnSave, requireRiskStep } from "@/lib/workflow/risk-step-server";
 import { canSeePrices, redactTaskPrices } from "@/lib/workflow/material-prices";
-import { linkDeviationsOnOrderSave } from "@/lib/self-inspection/deviation-link-server";
+import { linkDeviationsOnOrderSave, logProtocolFindings } from "@/lib/self-inspection/deviation-link-server";
 import { applyMaterialPriceRules } from "@/lib/workflow/material-prices-server";
 import { assertNotDormant, planOrderChanged, roundOrderChanged } from "@/lib/maintenance/plan-server";
 import { requireWorkOrderMachine } from "@/lib/maintenance/work-order-machine-server";
@@ -747,6 +747,8 @@ export async function POST(request: Request) {
           closed = await closeRunningTimeEntries(tx, running, { id: task.id!, title: task.title }, now);
           // Avvikelse ↔ arbetsorder (2026-10-10): the entries this work order fixes become Åtgärdad, now, by this person.
           await linkDeviationsOnOrderSave(tx, { organizationId: ctx.organizationId, order: { id: task.id!, kind: task.kind, title: task.title, status, data: task.data }, created: false, by: { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email }, now });
+          // Brister i Avvikelser (ärende #20, 2026-12-04): a protocol färdigställt puts its brister in the log.
+          await logProtocolFindings(tx, { organizationId: ctx.organizationId, protocol: { id: task.id!, kind: task.kind, title: task.title, status, data: task.data, formArea: form.formArea }, by: { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email }, now });
           // Underhåll (2026-11-06): the order's open maintenance items are done with it, so the machine no longer says Pågår.
           // A plan's occurrence in a round (2026-11-27) is not: it is marked Klar by a person, else it follows to the round's next work order.
           if (task.kind === "WORK_ORDER") await tx.maintenanceItem.updateMany({ where: { organizationId: ctx.organizationId, workOrderId: task.id!, status: "OPEN", maintenancePlanId: null }, data: { status: "DONE", completedAt: now, updatedById: ctx.user.id, version: { increment: 1 } } });
@@ -789,6 +791,8 @@ export async function POST(request: Request) {
       await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: row.id, actorId: ctx.user.id, action: "CREATED" });
       // Avvikelse ↔ arbetsorder (2026-10-10): a work order made from a protocol row takes the row's log entries.
       await linkDeviationsOnOrderSave(tx, { organizationId: ctx.organizationId, order: { id: row.id, kind: task.kind, title: task.title, status, data: task.data }, created: true, by: { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email }, now });
+      // Brister i Avvikelser (ärende #20): a protocol saved färdigställt at once (API, MCP) logs its brister too.
+      await logProtocolFindings(tx, { organizationId: ctx.organizationId, protocol: { id: row.id, kind: task.kind, title: task.title, status, data: task.data, formArea: form.formArea }, by: { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email }, now });
       if (followUp) await applyRoundFollowUp(tx, { organizationId: ctx.organizationId, userId: ctx.user.id, workOrderId: row.id, prepared: followUp, facts: input.maintenance ?? null, now });
       else {
         if (task.data.kind === "WORK_ORDER" && input.maintenance && ctx.organization.storageMode === "HINTEK_CLOUD" && organizationModuleOn(ctx.organization, "upkeep"))

@@ -145,6 +145,21 @@ test("purchase price and markup never reach the invoice: a line holds the sellin
   assert.ok(!JSON.stringify(content).includes("catalogue"));
 });
 
+test("ärende #18: an Arbete line built from time is invoiced on the exact time; the hours show two decimals; the credit mirrors it", () => {
+  const base = exampleInvoiceSource("plain");
+  const labour = { ...base.basis.lines[0]!, kind: "LABOUR" as const, quantity: "0,02", unit: "h", unitPrice: "600", markupPercent: "", rotLabour: false, seconds: 60 };
+  const { content } = buildInvoice({ ...base, basis: { ...base.basis, vatPercent: 25, lines: [labour] } }, details());
+  assert.deepEqual([content.lines[0]!.quantity, content.lines[0]!.unitPrice, content.lines[0]!.amount], [0.02, 600, 10]);
+  assert.deepEqual([content.net, content.vat, content.gross, content.toPay], [10, 2.5, 12.5, 12.5]);
+  assert.equal(content.net, invoiceBasisTotals([labour], 25).net, "the invoice counts as the basis");
+  const credit = buildCredit(content, { id: "x", number: 2, label: "2", today: "2026-11-05", reason: "Fel.", texts: {} });
+  assert.deepEqual([credit.lines[0]!.quantity, credit.lines[0]!.amount, credit.toPay], [-0.02, -10, -12.5]);
+  // A line without its time (made before the change, or typed) is priced on its antal, as before.
+  const { seconds: _seconds, ...typed } = labour;
+  void _seconds;
+  assert.equal(buildInvoice({ ...base, basis: { ...base.basis, vatPercent: 25, lines: [typed] } }, details()).content.lines[0]!.amount, 12);
+});
+
 test("the unit for hours is h on every invoice; other units stay as written", () => {
   for (const unit of ["h", "tim", "Timme", " timmar "]) assert.equal(invoiceUnit(unit), "h");
   assert.equal(invoiceUnit("st"), "st");

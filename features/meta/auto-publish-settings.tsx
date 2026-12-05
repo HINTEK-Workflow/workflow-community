@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -70,12 +70,12 @@ function KeyAutoPublishForm({ view, onSaved }: { view: KeyAutoPublishView; onSav
   };
   return <div className="space-y-2 border-t pt-2 sm:col-span-full" data-testid={`key-autopublish-${view.id}`}>
     {confirmElement}
-    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={on} onCheckedChange={(value) => setOn(value === true)} data-testid="key-autopublish-on" />Får publicera inlägg utan godkännande</label>
+    <CheckboxRow className="min-h-11" checked={on} onCheckedChange={(value) => setOn(value === true)} data-testid="key-autopublish-on" label="Får publicera inlägg utan godkännande" />
     <p className="text-xs text-muted-foreground">{on ? "Innehållsuppdrag från nyckeln publiceras vid sin tid utan att någon godkänner dem, inom taken. Allt loggas och syns under Inlägg → Schemalagt med nyckelns namn."
       : "Av: innehållsuppdrag från nyckeln väntar under Inlägg → Schemalagt tills du godkänner dem."}</p>
     {on ? <fieldset className="space-y-1" data-testid="key-autopublish-channels"><legend className="text-xs font-medium">Kanaler och tak</legend>
       {AUTO_CHANNELS.map((channel) => <div key={channel} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <label className="flex min-h-11 w-28 cursor-pointer items-center gap-2"><Checkbox checked={channels.includes(channel)} onCheckedChange={(value) => toggle(channel, value === true)} data-testid={`key-autopublish-${channel}`} />{LABEL[channel]}</label>
+        <CheckboxRow className="min-h-11 w-28" checked={channels.includes(channel)} onCheckedChange={(value) => toggle(channel, value === true)} data-testid={`key-autopublish-${channel}`} label={LABEL[channel]} />
         <label className={cn("flex items-center gap-2", !channels.includes(channel) && "text-muted-foreground")}>Per dag <Input type="number" min={0} max={CAP_MAX.day} className="w-20" disabled={!channels.includes(channel)} value={caps[channel]?.day ?? 0} onChange={(event) => cap(channel, "day", event.target.value)} data-testid={`key-autopublish-${channel}-day`} /></label>
         <label className={cn("flex items-center gap-2", !channels.includes(channel) && "text-muted-foreground")}>Per vecka <Input type="number" min={0} max={CAP_MAX.week} className="w-20" disabled={!channels.includes(channel)} value={caps[channel]?.week ?? 0} onChange={(event) => cap(channel, "week", event.target.value)} data-testid={`key-autopublish-${channel}-week`} /></label>
       </div>)}

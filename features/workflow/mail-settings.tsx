@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { Mail, Save, Send, MailCheck, Siren } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
@@ -125,19 +125,15 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
     {confirmElement}
     <Panel icon={MailCheck} title="Mejl till användarna" description="Mejl om lösenord och verifiering skickas alltid. De här mejlen går till de personer de gäller.">
       <div className="space-y-3" data-testid="mail-delivery-users">
-        <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.invitations} onCheckedChange={(value) => set("invitations", value === true)} />
-          <span><span className="font-medium">Inbjudningar</span><span className="block text-muted-foreground">Den som bjuds in får ett mejl med en länk för att gå med.</span></span></label>
-        <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.roundReminders} onCheckedChange={(value) => set("roundReminders", value === true)} />
-          <span><span className="font-medium">Påminnelser om driftronder</span><span className="block text-muted-foreground">Den som är ansvarig för ronden får ett mejl på morgonen den dag ronden ska göras. Finns ingen ansvarig går mejlet till företagets administratörer.</span></span></label>
-        <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.notices} onCheckedChange={(value) => set("notices", value === true)} data-testid="notices-switch" />
-          <span><span className="font-medium">Påminnelser med e-post</span><span className="block text-muted-foreground">Påminnelserna i klockan skickas också med e-post till den som har valt det under Mina inställningar › Notiser. Samma påminnelse mejlas aldrig två gånger.</span></span></label>
+        <CheckboxRow checked={form.invitations} onCheckedChange={(value) => set("invitations", value === true)} labelClassName="font-medium" label="Inbjudningar" description="Den som bjuds in får ett mejl med en länk för att gå med." />
+        <CheckboxRow checked={form.roundReminders} onCheckedChange={(value) => set("roundReminders", value === true)} labelClassName="font-medium" label="Påminnelser om driftronder" description="Den som är ansvarig för ronden får ett mejl på morgonen den dag ronden ska göras. Finns ingen ansvarig går mejlet till företagets administratörer." />
+        <CheckboxRow checked={form.notices} onCheckedChange={(value) => set("notices", value === true)} data-testid="notices-switch" labelClassName="font-medium" label="Påminnelser med e-post" description="Påminnelserna i klockan skickas också med e-post till den som har valt det under Mina inställningar › Notiser. Samma påminnelse mejlas aldrig två gånger." />
         <div className="pt-1">{cardSave(USER_MAILS, "Spara mejlen", "mail-delivery-users-save")}</div>
       </div>
     </Panel>
     <Panel icon={Siren} title="Driftlarm" description="Larm om sådant som behöver åtgärdas i driften. De går bara till adressen nedan.">
       <div className="space-y-3" data-testid="mail-delivery-alerts">
-        <label className="flex items-start gap-3 text-sm"><Checkbox className="mt-0.5" checked={form.alerts} onCheckedChange={(value) => set("alerts", value === true)} />
-          <span><span className="font-medium">Driftlarm</span><span className="block text-muted-foreground">Ett mejl när något i driften behöver åtgärdas, till exempel säkerhetskopian, servrarna eller en nyckel som går ut.</span></span></label>
+        <CheckboxRow checked={form.alerts} onCheckedChange={(value) => set("alerts", value === true)} labelClassName="font-medium" label="Driftlarm" description="Ett mejl när något i driften behöver åtgärdas, till exempel säkerhetskopian, servrarna eller en nyckel som går ut." />
         {form.alerts ? <div className="space-y-1.5">
           <label className={`${field} max-w-md`}>Mottagare av driftlarm<Input type="email" value={form.alertEmail} onChange={(event) => set("alertEmail", event.target.value)} /></label>
           <DisabledReason id="mail-alarm-reason" reason={alarmBlocked} />

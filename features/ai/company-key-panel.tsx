@@ -6,7 +6,7 @@ import { SwitchRow } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { SecretField } from "@/features/kfid/secret-field";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Label } from "@/components/ui/label";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -113,10 +113,7 @@ export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: bo
           hint={`${companyKeyValueHint(draft.provider)} Sparas krypterad för företaget. Efteråt visas bara de sista tecknen.`} testId="company-ai-key-value" />
       </KeyFields>
       {azure ? <KeySection title="EU">
-        <label className="flex items-start gap-2 text-sm" htmlFor="company-ai-key-eu">
-          <Checkbox id="company-ai-key-eu" checked={draft.euAttested} onCheckedChange={(value) => setDraft({ ...draft, euAttested: value === true })} data-testid="company-ai-key-eu" />
-          <span>Jag intygar att företagets Azure-resurs och dess driftsättning ligger i EU.{view.requireEu ? " Krävs eftersom företaget kräver behandling inom EU." : ""}</span>
-        </label>
+        <CheckboxRow id="company-ai-key-eu" checked={draft.euAttested} onCheckedChange={(value) => setDraft({ ...draft, euAttested: value === true })} data-testid="company-ai-key-eu" label={<>Jag intygar att företagets Azure-resurs och dess driftsättning ligger i EU.{view.requireEu ? " Krävs eftersom företaget kräver behandling inom EU." : ""}</>} />
         {view.euAttested && view.euAttestedAt ? <p className="text-xs text-muted-foreground" data-testid="company-ai-key-eu-by">Intygat {when(view.euAttestedAt)}{view.euAttestedBy ? ` av ${view.euAttestedBy}` : ""}.</p> : null}
       </KeySection> : null}
     </KeyCard>

@@ -4,6 +4,7 @@ import { maintenanceFromDeviation, type MaintenanceFacts } from "@/lib/workflow/
 import { JOB_STATUS_LABELS } from "@/lib/workflow/job-state";
 import { DEVIATION_TYPES, deviationCloseRefusal, deviationType, isIncidentType } from "./incidents";
 import { DEVIATION_KINDS, DEVIATION_STATUSES, type DeviationCategory, type DeviationOrderView, type DeviationStatus, type ProgramDeviation, type SelfInspectionDocument, type SelfInspectionView } from "./model";
+import { protocolDeviationDrafts } from "./protocol-deviations";
 
 /**
  * Avvikelse ↔ arbetsorder ↔ egenkontrollens avvikelselogg (2026-10-10, kartläggningen 5.8): "länk åt båda håll, och
@@ -197,7 +198,7 @@ type DocumentEntry = SelfInspectionDocument["deviations"][number];
 const patched = (entry: DocumentEntry, patch: DeviationPatch | null, now: string): DocumentEntry => patch ? { ...entry, ...patch, updatedAt: now } : entry;
 
 /** A task kept in a file or in the demo, as far as the rules read it. */
-export type StoredOrder = { id: string; kind: string; title: string; status: string; completedAt?: string | null; createdAt?: string; updatedAt?: string; updatedBy?: string | null; data?: unknown };
+export type StoredOrder = { id: string; kind: string; title: string; status: string; completedAt?: string | null; createdAt?: string; updatedAt?: string; updatedBy?: string | null; data?: unknown; formArea?: string | null };
 export const sourceOfOrder = (order: Pick<StoredOrder, "data">): { taskId: string; rowId?: string } | null => {
   const source = (order.data as { details?: { source?: { taskId?: unknown; rowId?: unknown } } } | undefined)?.details?.source;
   return source && typeof source.taskId === "string" ? { taskId: source.taskId, ...(typeof source.rowId === "string" ? { rowId: source.rowId } : {}) } : null;
@@ -217,8 +218,11 @@ export function storedOrderFacts(order: StoredOrder | null, finisher?: (order: S
  * After a work order is saved (rules 1 and 3): a new order made from a row takes the row's entries, and an order that has
  * just been finished closes its entries. `previousStatus`: the order's status before the save (null for a new order).
  */
-export function documentAfterOrderSave(doc: SelfInspectionDocument, input: { order: StoredOrder; previousStatus: string | null; by: DeviationActor; now: string }): SelfInspectionDocument {
+export function documentAfterOrderSave(doc: SelfInspectionDocument, input: { order: StoredOrder; previousStatus: string | null; by: DeviationActor; now: string;
+  /** Brister i Avvikelser (ärende #20): the file's or the demo's tasks, so a protocol just färdigställt logs its brister linked to their orders. */
+  tasks?: readonly StoredOrder[]; newId?: () => string; finisher?: (order: StoredOrder) => DeviationActor | null }): SelfInspectionDocument {
   const { order, now } = input;
+  if (order.kind === "FORM" && input.tasks) return documentWithProtocolFindings(doc, { protocol: order, previousStatus: input.previousStatus, by: input.by, now, tasks: input.tasks, newId: input.newId, finisher: input.finisher });
   if (order.kind !== "WORK_ORDER" || !doc.deviations.length) return doc;
   const row = input.previousStatus === null ? sourceOfOrder(order) : null;
   const finished = order.status === "COMPLETED" && input.previousStatus !== "COMPLETED";
@@ -231,6 +235,31 @@ export function documentAfterOrderSave(doc: SelfInspectionDocument, input: { ord
     return next;
   });
   return changed ? { ...doc, deviations } : doc;
+}
+
+/**
+ * Brister i Avvikelser in the document (ärende #20; the rule: ./protocol-deviations.ts): a protocol that has just been
+ * färdigställt logs its brister that have no entry yet, by the person who färdigställde – linked to the row's work order, or
+ * Åtgärdad direkt.
+ */
+export function documentWithProtocolFindings(doc: SelfInspectionDocument, input: { protocol: StoredOrder; previousStatus: string | null; by: DeviationActor; now: string;
+  tasks: readonly StoredOrder[]; newId?: () => string; finisher?: (order: StoredOrder) => DeviationActor | null }): SelfInspectionDocument {
+  const { protocol, by, now } = input;
+  if (protocol.status !== "COMPLETED" || input.previousStatus === "COMPLETED") return doc;
+  const logged = new Set(doc.deviations.flatMap((entry) => entry.source?.taskId === protocol.id && entry.source.rowId ? [entry.source.rowId] : []));
+  const drafts = protocolDeviationDrafts(protocol, { hasProgram: Boolean(doc.program), logged });
+  if (!drafts.length) return doc;
+  const newId = input.newId ?? (() => crypto.randomUUID());
+  let number = doc.deviations.reduce((max, item) => Math.max(max, item.number), 0);
+  const added = drafts.map((draft): DocumentEntry => {
+    number += 1;
+    const closed = draft.fixedOnSite ? { status: "DONE" as const, closedAt: now, closedById: by.id, closedByName: by.name.slice(0, 160) } : { status: "OPEN" as const, closedAt: null };
+    const entry: DocumentEntry = { id: newId(), number, kind: "DEVIATION", type: draft.type, title: draft.title, description: draft.description, category: draft.category, systematic: false,
+      action: draft.action, responsibleId: null, responsibleName: "", dueDate: "", followUp: "", reportedById: by.id, reportedByName: by.name.slice(0, 160), createdAt: now, updatedAt: now,
+      severity: draft.severity, source: { taskId: protocol.id, title: protocol.title.slice(0, 200), rowId: draft.rowId }, ...closed };
+    return newEntryInDocument(entry, storedOrderFacts(orderForRow(input.tasks, { taskId: protocol.id, rowId: draft.rowId }), input.finisher), by, now);
+  });
+  return { ...doc, deviations: [...doc.deviations, ...added] };
 }
 
 /** Rule 2 in the document: the entry made a work order of gets it (and so does any other entry of the same row without one). */

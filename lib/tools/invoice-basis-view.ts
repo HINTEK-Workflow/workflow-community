@@ -1,5 +1,5 @@
-import { INVOICE_BASIS_STATUS_LABELS, type InvoiceBasisLine, type InvoiceBasisListItem, type InvoiceBasisSummary, type InvoiceBasisView } from "@/lib/invoice-basis/model";
-import { QUOTE_LINE_KIND_LABELS, quoteLineNumbers, type QuoteLineKind } from "@/lib/quotes/model";
+import { INVOICE_BASIS_STATUS_LABELS, invoiceLineNumbers, type InvoiceBasisLine, type InvoiceBasisListItem, type InvoiceBasisSummary, type InvoiceBasisView } from "@/lib/invoice-basis/model";
+import { QUOTE_LINE_KIND_LABELS, type QuoteLineKind } from "@/lib/quotes/model";
 
 /**
  * Fakturaunderlag through the API and MCP (plan 1J, 2026-10-11): what a key or a connected app gets of a basis.
@@ -28,7 +28,7 @@ export type InvoiceBasisToolView = {
 export const INVOICE_BASIS_TOOL_FORBIDDEN_KEYS = ["unitPrice", "markupPercent", "purchase", "margin", "priceDefaults", "hourlyRate", "sources", "rotBase", "revision"] as const;
 
 export function invoiceBasisToolLine(line: InvoiceBasisLine): InvoiceBasisToolLine {
-  const numbers = quoteLineNumbers(line);
+  const numbers = invoiceLineNumbers(line);
   return {
     id: line.id, kind: line.kind, kindLabel: QUOTE_LINE_KIND_LABELS[line.kind] ?? "", name: line.name, quantity: line.quantity, unit: line.unit,
     price: numbers.saleUnitPrice, amount: numbers.amount, fromWork: line.sources.length > 0,

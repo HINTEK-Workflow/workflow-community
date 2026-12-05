@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { CONDITION_OPS, formLeafBlocks, type FormCondition, type FormFieldBlock, type FormLimit } from "@/lib/workflow/form-document";
 import type { EditorDocument } from "@/lib/workflow/form-editor";
@@ -44,7 +44,7 @@ export function LimitChoice({ document, limitKey, trend, onChange }: { document:
     <label className={label}>Bedöm mot gränsvärde<select className="form-select" value={limitKey} onChange={(event) => onChange({ limitKey: event.target.value })}>
       <option value="">Inget</option>{document.limits.map((limit) => <option key={limit.key} value={limit.key}>{limit.label}{limit.unit ? ` (${limit.unit})` : ""}</option>)}</select></label>
     {!document.limits.length ? <p className="text-[11px] text-muted-foreground">Lägg till gränsvärden under Formulärets inställningar (klicka på arket utanför blocken).</p> : null}
-    <label className="flex items-center gap-2 text-sm"><Checkbox checked={trend} onCheckedChange={(value) => onChange({ trend: value === true })} />Följ som trend över tidigare protokoll</label>
+    <CheckboxRow checked={trend} onCheckedChange={(value) => onChange({ trend: value === true })} label="Följ som trend över tidigare protokoll" />
   </div>;
 }
 

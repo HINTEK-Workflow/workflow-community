@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Globe2, LoaderCircle, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 
 /** What the admin sees before an app may act as them (OAuth 2.1 for the MCP server, 2026-10-02). */
@@ -30,11 +30,7 @@ export function OAuthConsent({ params, app, redirectHost, company, person, scope
     </dl>
     <fieldset className="space-y-2">
       <legend className="font-medium">Appen får</legend>
-      {scopes.map((scope) => <label key={scope.key} className="flex items-center gap-2">
-        <Checkbox checked={chosen.includes(scope.key)} disabled={scope.key === "mcp:read" || Boolean(busy)}
-          onCheckedChange={(value) => setChosen((current) => value === true ? [...current, scope.key] : current.filter((item) => item !== scope.key))} />
-        {scope.label}
-      </label>)}
+      {scopes.map((scope) => <CheckboxRow key={scope.key} checked={chosen.includes(scope.key)} disabled={scope.key === "mcp:read" || Boolean(busy)} onCheckedChange={(value) => setChosen((current) => value === true ? [...current, scope.key] : current.filter((item) => item !== scope.key))} label={scope.label} />)}
     </fieldset>
     <p className="flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-primary" />Appen kan aldrig göra mer än du får göra i Workflow, och aldrig slutföra, signera eller radera för gott.</p>
     {/* Var data hamnar (2026-11-21, F6): the company's own AI, its own agreement and responsibility. */}

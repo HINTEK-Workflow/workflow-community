@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { ArrowUp, Clock, Download, Eye, FileSpreadsheet, FileText, History, ListChecks, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import { CheckField, DialogActions, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -315,8 +315,8 @@ function TemplateEditor({ template, busy, onClose, onSave }: { template: ExportT
         {value.format !== "paxml" ? <Field id="template-decimal" label="Decimaltecken" value={value.decimal} onChange={(decimal) => set({ decimal: decimal as ExportTemplate["decimal"] })} options={[",", "."]} optionLabels={{ ",": "Komma (7,50)", ".": "Punkt (7.50)" }} /> : null}
       </div>
       {value.format === "paxml" ? <p className="text-xs text-muted-foreground">Filen följer PAXml 2.0. Den innehåller arbetad tid per person, dag och tidstyp med tidstypens lönekod, och godkänd frånvaro per dag med frånvarons exportkod.</p> : null}
-      {value.format !== "paxml" ? <label className="flex items-center gap-2 text-sm"><Checkbox checked={value.header} onCheckedChange={(next) => set({ header: next === true })} />Rubrikrad först</label> : null}
-      {value.kind === "absence" ? <label className="flex items-center gap-2 text-sm"><Checkbox checked={value.statuses.includes("APPLIED")} onCheckedChange={(next) => set({ statuses: next === true ? ["APPROVED", "APPLIED"] : ["APPROVED"] })} />Ta med ansökt frånvaro</label> : null}
+      {value.format !== "paxml" ? <CheckboxRow checked={value.header} onCheckedChange={(next) => set({ header: next === true })} label="Rubrikrad först" /> : null}
+      {value.kind === "absence" ? <CheckboxRow checked={value.statuses.includes("APPLIED")} onCheckedChange={(next) => set({ statuses: next === true ? ["APPROVED", "APPLIED"] : ["APPROVED"] })} label="Ta med ansökt frånvaro" /> : null}
       {value.format !== "paxml" ? <div className="grid gap-2">
         <p className="text-xs font-semibold text-muted-foreground">Kolumner i ordning</p>
         {value.columns.map((column, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">

@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { Download, LoaderCircle } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/workflow/toast";
 import { Modal } from "@/features/kfid/ui";
@@ -95,10 +95,7 @@ export function ExportMenu({ label = "Exportera", title = "Exportera", descripti
           <legend className="text-xs font-semibold">{choicesLabel}</legend>
           {!choices ? <p role="status" className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><LoaderCircle className="size-3.5 animate-spin" />Hämtar…</p>
             : !choices.length ? <p className="mt-2 text-xs text-muted-foreground">Det finns inget att exportera ännu.</p>
-            : <div className={cn("mt-2 space-y-1.5", !native && "max-h-48 overflow-y-auto pr-1")}>{choices.map((choice) => <label key={choice.id} className="flex items-start gap-2 rounded-lg border p-2.5 text-xs">
-              <Checkbox checked={selected.includes(choice.id)} onCheckedChange={(checked) => toggle(choice.id, checked === true)} />
-              <span className="min-w-0"><span className="block truncate font-medium">{choice.title}</span>{choice.detail ? <span className="mt-0.5 block text-muted-foreground">{choice.detail}</span> : null}</span>
-            </label>)}</div>}
+            : <div className={cn("mt-2 space-y-1.5", !native && "max-h-48 overflow-y-auto pr-1")}>{choices.map((choice) => <CheckboxRow key={choice.id} textSize="xs" className="rounded-lg border p-2.5" checked={selected.includes(choice.id)} onCheckedChange={(checked) => toggle(choice.id, checked === true)} labelClassName="truncate font-medium" label={choice.title} description={choice.detail || undefined} />)}</div>}
         </fieldset> : null}
         {sections?.length ? <fieldset className="mt-4 min-w-0">
           <div className="flex items-center justify-between gap-2">
@@ -108,14 +105,9 @@ export function ExportMenu({ label = "Exportera", title = "Exportera", descripti
             </button>
           </div>
           {/* One line per part, in even rows of two (2026-10-01). */}
-          <div className={cn("mt-2 grid gap-x-3 gap-y-1", native ? "grid-cols-1" : "grid-cols-2")}>{sections.map((section) => <label key={section.key} className={cn("flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 hover:bg-muted", native ? "h-11 text-base" : "h-8 text-sm")}>
-            <Checkbox checked={sectionValues[section.key]} onCheckedChange={(checked) => setIncluded((current) => ({ ...current, [section.key]: checked === true }))} /><span className="truncate">{section.label}</span>
-          </label>)}</div>
+          <div className={cn("mt-2 grid gap-x-3 gap-y-1", native ? "grid-cols-1" : "grid-cols-2")}>{sections.map((section) => <CheckboxRow key={section.key} textSize={native ? "base" : "sm"} className={cn("min-w-0 rounded-md px-1.5 hover:bg-muted", native ? "h-11" : "h-8")} checked={sectionValues[section.key]} onCheckedChange={(checked) => setIncluded((current) => ({ ...current, [section.key]: checked === true }))} labelClassName="truncate" label={section.label} />)}</div>
         </fieldset> : null}
-        {archivable ? <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-xs" data-testid={`${testId}-archive`}>
-          <Checkbox checked={keep} onCheckedChange={(checked) => setKeep(checked === true)} aria-label="Spara i rapportarkivet" />
-          <span className="min-w-0"><span className="block font-medium">Spara i rapportarkivet</span><span className="mt-0.5 block text-muted-foreground">En kopia av PDF eller Excel sparas, så att du kan hämta den igen under Rapportarkiv.</span></span>
-        </label> : null}
+        {archivable ? <CheckboxRow rowTestId={`${testId}-archive`} textSize="xs" className="mt-4 rounded-lg border p-2.5" checked={keep} onCheckedChange={(checked) => setKeep(checked === true)} aria-label="Spara i rapportarkivet" labelClassName="font-medium" label="Spara i rapportarkivet" description="En kopia av PDF eller Excel sparas, så att du kan hämta den igen under Rapportarkiv." /> : null}
         <p className="mt-4 text-xs font-semibold">Format</p>
         <div className={cn("mt-2 grid gap-2", native ? "grid-cols-1" : "grid-cols-2")}>
           {formats.map((format) => {

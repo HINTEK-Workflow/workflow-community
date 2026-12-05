@@ -51,7 +51,8 @@ export function fortnoxInvoicePayload(quote: AccountingQuote, settings: Accounti
     const account = accountOf[line.kind];
     rows.push({
       Description: line.name.replace(/\s+/g, " ").trim().slice(0, FORTNOX_DESCRIPTION_MAX),
-      DeliveredQuantity: quantityText(ore.quantity),
+      // Fortnox counts the amount itself (antal × pris): an Arbete line built from time is sent with its exact hours (ärende #18).
+      DeliveredQuantity: quantityText(ore.exactQuantity),
       Price: ore.unit / 100,
       VAT: quote.vatPercent,
       ...(account ? { AccountNumber: Number(account) } : {}),

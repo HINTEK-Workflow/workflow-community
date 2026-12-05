@@ -14,11 +14,14 @@ import {
 export const localOrderForRow = (workspace: Pick<LocalWorkspaceDocument, "workflowTasks">, owner: DeviationActor) => (row: DeviationRow): DeviationOrderFacts | null =>
   storedOrderFacts(orderForRow(workspace.workflowTasks, row), () => owner);
 
-/** After a task is saved in the file: a new order from a row takes the row's entries; a finished order closes them. */
+/**
+ * After a task is saved in the file: a new order from a row takes the row's entries; a finished order closes them; a protocol
+ * just färdigställt puts its brister in Avvikelser (ärende #20).
+ */
 export function localWorkspaceAfterOrderSave(workspace: LocalWorkspaceDocument, input: { taskId: string; previousStatus: string | null; owner: DeviationActor }): LocalWorkspaceDocument {
   const order = workspace.workflowTasks.find((task) => task.id === input.taskId);
   if (!order) return workspace;
-  const selfInspection = documentAfterOrderSave(workspace.selfInspection, { order, previousStatus: input.previousStatus, by: input.owner, now: new Date().toISOString() });
+  const selfInspection = documentAfterOrderSave(workspace.selfInspection, { order, previousStatus: input.previousStatus, by: input.owner, now: new Date().toISOString(), tasks: workspace.workflowTasks, finisher: () => input.owner });
   return selfInspection === workspace.selfInspection ? workspace : { ...workspace, selfInspection };
 }
 

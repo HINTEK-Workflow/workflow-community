@@ -1131,6 +1131,12 @@ export function formApprovalResult(document: FormDocument, values: FormValues, e
     }
     if (block.type === "checklist" && block.mode === "check")
       totals.push({ blockId: block.id, title: block.label, ok: block.items.filter((item) => values.checklists[block.key]?.[item.id]?.state === "OK").length, total: block.items.length });
+    // A checklist judged OK / Ej OK / Ej aktuellt (the rounds, Skyddsrond; ärende #21: "0 kontrollpunkter · 0 godkända" for 25
+    // points): every point counts except Ej aktuellt, and OK is approved. A moment where everything is Ej aktuellt adds nothing.
+    if (block.type === "checklist" && block.mode === "assessment") {
+      const counted = block.items.filter((item) => values.checklists[block.key]?.[item.id]?.state !== "NA");
+      if (counted.length) totals.push({ blockId: block.id, title: block.label, ok: counted.filter((item) => values.checklists[block.key]?.[item.id]?.state === "OK").length, total: counted.length });
+    }
   }
   // Ja/nej-kontrollpunkter (kundresa 2026-11-07, M18: "Nej" gave "1 godkänd"): the points whose wrong answer is set count
   // together, answered ones only – a Nej (or the form's other wrong answer) is not approved, and it is also a deviation.
@@ -1306,11 +1312,6 @@ export function formRuleSummary(document: FormDocument, values: FormValues, eval
 }
 
 /**
- * Rows of a protocol meant to be followed up as work orders that have none yet. A row of a table with a severity column
- * counts only when the severity is one of the table's deviation options; a table without one counts every filled row
- * (simulation 2026-10-02: "Ingen anmärkning" and "Bevaka" were counted as deviations).
- */
-/**
  * Åtgärdad direkt (2026-11-27, the round as an inspection plus small fixes): a deviation row whose "fixed on the spot"
  * tick is set – the column of the kind Kryss whose key is `direkt` (the built-in rounds) or whose name is "Åtgärdad direkt"
  * (a company's own form). It counts as handled in the follow-up and needs no work order.
@@ -1323,18 +1324,52 @@ export function formRowFixedOnSite(block: Pick<FormTableBlock, "columns">, row: 
   return Boolean(column && row.cells[column.key] === true);
 }
 
+type FindingRow = { cells: Record<string, unknown>; example?: boolean; workOrderId?: string; source?: { checklist: string; item: string } };
+const severityColumns = (block: Pick<FormTableBlock, "columns">) => block.columns.filter((column) => column.input === "choice" && column.deviationOptions.length);
+const rowFilled = (row: FindingRow) => Object.values(row.cells).some((value) => value !== null && value !== "" && value !== false && !(Array.isArray(value) && !value.length));
+
+/**
+ * En brist (ärende #20, 2026-12-04: the counts must agree everywhere): a row of a table that is followed up as work
+ * orders (`workOrders`) that is a brist – the one rule that Driftronder's "Brister utan arbetsorder", the round's work order
+ * (Från ronden), the machine's Historik, Färdigställ's reminder and Avvikelser all read. A filled, non-example row is a brist
+ * when it has a work order, is ticked Åtgärdad direkt, was registered from a point judged Ej OK (Registrera brist – whatever
+ * severity it got), or – in a table with a severity column – has one of the column's deviation values; a table without one
+ * counts every filled row. So "Ingen anmärkning", "Bevaka", "Observera" or a lifting gear that is Godkänd is no brist
+ * (simulation 2026-10-02), while a point that is Ej OK always is.
+ */
+export function formRowIsFinding(block: Pick<FormTableBlock, "columns">, row: FindingRow) {
+  if (row.example) return false;
+  if (row.workOrderId) return true;
+  if (!rowFilled(row)) return false;
+  if (row.source?.checklist || formRowFixedOnSite(block, row)) return true;
+  const severity = severityColumns(block);
+  return !severity.length || severity.some((column) => typeof row.cells[column.key] === "string" && column.deviationOptions.includes(row.cells[column.key] as string));
+}
+
+/**
+ * How serious a brist is, on the deviation log's scale (Avvikelser, ärende #20): a value outside the deviation options is Låg,
+ * the last of two or more deviation options Hög, any other deviation value Normal (Skyddsrond: Låg, Medel, Hög; the rounds:
+ * Observera, Åtgärdas/Planeras, Akut). With several such columns the most serious counts; with none it is Normal. Never Akut by
+ * itself: that is the person's own choice in the log.
+ */
+export function formRowFindingLevel(block: Pick<FormTableBlock, "columns">, row: Pick<FindingRow, "cells">): "LOW" | "NORMAL" | "HIGH" {
+  const levels = ["LOW", "NORMAL", "HIGH"] as const;
+  let found = -1;
+  for (const column of severityColumns(block)) {
+    const value = row.cells[column.key];
+    if (typeof value !== "string" || !value) continue;
+    const last = column.deviationOptions.length >= 2 && value === column.deviationOptions[column.deviationOptions.length - 1];
+    found = Math.max(found, !column.deviationOptions.includes(value) ? 0 : last ? 2 : 1);
+  }
+  return found < 0 ? "NORMAL" : levels[found];
+}
+
+/** Brister without a work order that are not fixed on the spot (formRowIsFinding): what still waits for a work order. */
 export function formRowsWithoutOrder(document: FormDocument, values: FormValues) {
   let count = 0;
   for (const block of formLeafBlocks(document)) {
     if (block.type !== "table" || !block.workOrders) continue;
-    const severity = block.columns.filter((column) => column.input === "choice" && column.deviationOptions.length);
-    for (const row of values.tables[block.key] ?? []) {
-      if (row.example || row.workOrderId) continue;
-      // Åtgärdad direkt (2026-11-27) is handled: it needs no work order.
-      if (formRowFixedOnSite(block, row)) continue;
-      if (severity.length && !severity.some((column) => typeof row.cells[column.key] === "string" && column.deviationOptions.includes(row.cells[column.key] as string))) continue;
-      if (Object.values(row.cells).some((value) => value !== null && value !== "" && value !== false && !(Array.isArray(value) && !value.length))) count++;
-    }
+    for (const row of values.tables[block.key] ?? []) if (formRowIsFinding(block, row) && !row.workOrderId && !formRowFixedOnSite(block, row)) count++;
   }
   return count;
 }

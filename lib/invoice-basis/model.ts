@@ -3,7 +3,7 @@ import type { ListSortKey } from "@/lib/list-filter";
 import { formatPrice, formatSek, isExpenseRow, parseAmount, rowAmount, type MaterialRow } from "@/lib/workflow/expenses";
 import { formatDurationSeconds } from "@/lib/workflow/duration";
 import { parsePercent } from "@/lib/workflow/material-prices";
-import { parseKronor, parseShare, QUOTE_LINE_DEFAULT_UNIT, QUOTE_LINE_KINDS, QUOTE_VAT_PERCENT, quoteCatalogueSchema, quoteLineInputSchema, quoteRotOf, quoteTotals, type QuoteCustomerType, type QuoteLineKind, type QuoteRot, type QuoteTotals } from "@/lib/quotes/model";
+import { parseKronor, parseShare, QUOTE_LINE_DEFAULT_UNIT, QUOTE_LINE_KINDS, QUOTE_VAT_PERCENT, quoteCatalogueSchema, quoteLineInputSchema, quoteLineNumbers, quoteRotOf, quoteTotals, type QuoteCustomerType, type QuoteLineKind, type QuoteLineNumbers, type QuoteRot, type QuoteTotals } from "@/lib/quotes/model";
 import type { CatalogueSnapshot } from "@/lib/catalogue/snapshot";
 import type { TimeBillingLookup } from "@/lib/workflow/time-types";
 
@@ -51,6 +51,12 @@ export type InvoiceBasisLine = {
   catalogue?: CatalogueSnapshot;
   /** ROT (2026-11-01): the line is labour in the ROT basis, as on a quote line. */
   rotLabour?: boolean;
+  /**
+   * Exakt tid (ärende #18, 2026-12-04): the seconds an Arbete line built from the time entries stands for. The antal
+   * shows the hours with two decimals, and the price is counted on these seconds as long as the antal is still those hours
+   * (`invoiceLineExactHours`). Kept by the server like the sources; absent on lines the person added and on older bases.
+   */
+  seconds?: number;
   /** The source keys this line took; empty for a line the person added. */
   sources: string[];
 };
@@ -68,6 +74,7 @@ const storedLineSchema = z.object({
   manufacturerArticleNo: z.string().max(60).optional().catch(undefined),
   catalogue: quoteCatalogueSchema.optional().catch(undefined),
   rotLabour: z.boolean().optional().catch(undefined),
+  seconds: z.number().int().min(0).max(1e9).optional().catch(undefined),
   sources: z.array(z.string().max(250)).max(10_000).catch([]),
 });
 
@@ -140,7 +147,35 @@ export type BuiltInvoiceBasis = {
   candidates: number;
 };
 
-const hoursText = (seconds: number) => formatPrice(Math.round(seconds / 36) / 100);
+/** The hours an Arbete line shows for its time: two decimals (0,02 h for a minute). */
+const shownHours = (seconds: number) => Math.round(seconds / 36) / 100;
+const hoursText = (seconds: number) => formatPrice(shownHours(seconds));
+const HOUR_UNITS = new Set(["h", "tim", "timme", "timmar"]);
+const isHourUnit = (unit: string) => HOUR_UNITS.has(unit.trim().toLocaleLowerCase("sv"));
+
+/** What the sums and a line's amount read of a line; `unit` and `seconds` only matter for an Arbete line built from time. */
+type PricedLine = Pick<InvoiceBasisLine, "kind" | "quantity" | "unitPrice" | "markupPercent"> & { unit?: string; seconds?: number; rotLabour?: boolean };
+
+/**
+ * Arbetstid prissätts på exakt tid (ärende #18, 2026-12-04): an Arbete line built from the time entries shows its
+ * hours with two decimals, but the price is the exact time × the hourly rate, rounded to whole öre – the same amount as the
+ * work order's price report (customerPriceTotals). 1 min à 600 kr/h is 0,02 h and 10,00 kr, not 12,00 kr. The exact hours,
+ * or null when the line is priced on its antal: another kind, no time of its own, a unit that is not hours, or an antal the
+ * person has changed (then what they typed is what is invoiced).
+ */
+export function invoiceLineExactHours(line: Pick<PricedLine, "kind" | "quantity" | "unit" | "seconds">): number | null {
+  if (line.kind !== "LABOUR" || typeof line.seconds !== "number" || !Number.isFinite(line.seconds) || line.seconds <= 0) return null;
+  if (line.unit !== undefined && !isHourUnit(line.unit)) return null;
+  const shown = parseAmount(line.quantity);
+  return shown !== null && Math.abs(shown - shownHours(line.seconds)) < 1e-9 ? line.seconds / 3600 : null;
+}
+
+/** A line's numbers as the basis and the invoice count them: the quote's rule, on the exact time for an Arbete line built from time. `quantity` is the antal as shown. */
+export function invoiceLineNumbers(line: PricedLine): QuoteLineNumbers {
+  const exact = invoiceLineExactHours(line);
+  if (exact === null) return quoteLineNumbers(line);
+  return { ...quoteLineNumbers({ ...line, quantity: exact }), quantity: parseAmount(line.quantity) };
+}
 
 /** A short, stable hash (53 bits, hex) – not a secret, only a fingerprint of a list of keys. */
 function fingerprint(text: string): string {
@@ -227,11 +262,14 @@ export function linesFromWork(jobs: readonly InvoiceSourceJob[], options: { take
     candidates += billed.length;
     const free = billed.filter((entry) => !options.taken.has(timeSourceKey(entry.id)));
     const title = job.title.replace(/\s+/g, " ").trim();
-    const labourLine = (name: string, entries: typeof free, unitPrice: string, typeId?: string): InvoiceBasisLine => ({
-      id: labourLineId(job.id, typeId), kind: "LABOUR", name: (options.perJob && title ? `${name} – ${title}` : name).slice(0, 300),
-      quantity: hoursText(entries.reduce((sum, entry) => sum + entry.durationSec, 0)), unit: QUOTE_LINE_DEFAULT_UNIT.LABOUR, unitPrice, markupPercent: "",
-      sources: entries.map((entry) => timeSourceKey(entry.id)),
-    });
+    const labourLine = (name: string, entries: typeof free, unitPrice: string, typeId?: string): InvoiceBasisLine => {
+      const seconds = Math.round(entries.reduce((sum, entry) => sum + entry.durationSec, 0));
+      return {
+        id: labourLineId(job.id, typeId), kind: "LABOUR", name: (options.perJob && title ? `${name} – ${title}` : name).slice(0, 300),
+        quantity: hoursText(seconds), unit: QUOTE_LINE_DEFAULT_UNIT.LABOUR, unitPrice, markupPercent: "", seconds,
+        sources: entries.map((entry) => timeSourceKey(entry.id)),
+      };
+    };
     const ownLine = (entry: (typeof free)[number]) => { const type = options.timeBilling?.(entry.timeTypeId); return type?.billing === "own" ? type : null; };
     const standard = free.filter((entry) => !ownLine(entry));
     if (standard.length) labour.push(labourLine("Arbete", standard, rate === null || rate < 0 ? "" : formatPrice(rate)));
@@ -318,7 +356,7 @@ export function newBasisReason(state: { project: boolean; completedJobs: number;
  * Why a basis cannot be marked as invoiced ("" when it can): it has no lines, or lines without a price – an invoiced basis
  * is locked, so a line at 0 kr could never be invoiced afterwards.
  */
-export function invoiceReadyProblem(lines: readonly (Pick<InvoiceBasisLine, "kind" | "quantity" | "unitPrice" | "markupPercent"> & { rotLabour?: boolean })[], tax: Pick<InvoiceBasisTax, "reverseVat" | "buyerVatNumber" | "rotEnabled"> = NO_INVOICE_TAX): string {
+export function invoiceReadyProblem(lines: readonly PricedLine[], tax: Pick<InvoiceBasisTax, "reverseVat" | "buyerVatNumber" | "rotEnabled"> = NO_INVOICE_TAX): string {
   if (!lines.length) return "Underlaget har inga rader.";
   const unpriced = invoiceBasisTotals(lines).unpriced;
   if (unpriced) return `${unpriced} ${unpriced === 1 ? "rad saknar" : "rader saknar"} pris.`;
@@ -381,18 +419,22 @@ export type InvoiceBasisInput = z.output<typeof invoiceBasisInputSchema>;
 export function mergeLineSources(stored: readonly InvoiceBasisLine[], input: readonly z.output<typeof invoiceBasisLineInputSchema>[]): InvoiceBasisLine[] {
   const byId = new Map(stored.map((line) => [line.id, line.sources]));
   const rotById = new Map(stored.map((line) => [line.id, line.rotLabour]));
+  // The exact time of a line built from time (ärende #18) is kept by the server, never taken from the page.
+  const secondsById = new Map(stored.flatMap((line) => typeof line.seconds === "number" ? [[line.id, line.seconds] as const] : []));
   return input.map((line) => ({
     id: line.id, kind: line.kind, name: line.name, quantity: line.quantity, unit: line.unit, unitPrice: line.unitPrice, markupPercent: line.markupPercent,
     ...(line.articleNo ? { articleNo: line.articleNo, ...(line.articleSource ? { articleSource: line.articleSource } : {}) } : {}),
     ...(line.manufacturerArticleNo ? { manufacturerArticleNo: line.manufacturerArticleNo } : {}),
     ...(line.catalogue ? { catalogue: line.catalogue as CatalogueSnapshot } : {}),
     ...((line.rotLabour ?? rotById.get(line.id)) ? { rotLabour: true } : {}),
+    ...(line.kind === "LABOUR" && secondsById.has(line.id) ? { seconds: secondsById.get(line.id) } : {}),
     sources: byId.get(line.id) ?? [],
   }));
 }
 
-/** Net per kind, VAT, ROT and the sum to pay – the quote's own rule, whole öre. */
-export const invoiceBasisTotals = (lines: readonly (Pick<InvoiceBasisLine, "kind" | "quantity" | "unitPrice" | "markupPercent"> & { rotLabour?: boolean })[], vatPercent = QUOTE_VAT_PERCENT, rot: QuoteRot | null = null): QuoteTotals => quoteTotals(lines, vatPercent, rot);
+/** Net per kind, VAT, ROT and the sum to pay – the quote's own rule, whole öre; an Arbete line built from time on its exact time. */
+export const invoiceBasisTotals = (lines: readonly PricedLine[], vatPercent = QUOTE_VAT_PERCENT, rot: QuoteRot | null = null): QuoteTotals =>
+  quoteTotals(lines.map((line) => { const exact = invoiceLineExactHours(line); return exact === null ? line : { ...line, quantity: exact }; }), vatPercent, rot);
 
 // ---------- what the page reads ----------
 
@@ -493,21 +535,21 @@ export function patchInvoiceLine(line: InvoiceBasisLine, patch: Partial<InvoiceB
   return next;
 }
 
-const HOUR_UNITS = new Set(["h", "tim", "timme", "timmar"]);
 /**
  * "3 h 4 min" beside an Arbete line's decimal hours (3,06 h), as the job reports its time; "" for whole hours (nothing to
- * add), other lines or an antal that is not a number.
+ * add), other lines or an antal that is not a number. A line built from time shows its exact time (ärende #18).
  */
-export function invoiceLineHoursText(line: Pick<InvoiceBasisLine, "kind" | "quantity" | "unit">): string {
-  if (line.kind !== "LABOUR" || !HOUR_UNITS.has(line.unit.trim().toLocaleLowerCase("sv"))) return "";
-  const hours = parseAmount(line.quantity);
+export function invoiceLineHoursText(line: Pick<InvoiceBasisLine, "kind" | "quantity" | "unit"> & { seconds?: number }): string {
+  if (line.kind !== "LABOUR" || !isHourUnit(line.unit)) return "";
+  const exact = invoiceLineExactHours(line);
+  const hours = exact ?? parseAmount(line.quantity);
   if (hours === null || hours < 0) return "";
-  const text = formatDurationSeconds(hours * 3600);
+  const text = formatDurationSeconds(exact === null ? hours * 3600 : line.seconds ?? 0);
   return text.endsWith(" 0 min") ? "" : text;
 }
 
 /** "3,06 h (3 h 4 min) · à 650,00 kr" – the line under a row at level 1: antal, enhet and à-pris. */
-export function invoiceLineSubtitle(line: Pick<InvoiceBasisLine, "kind" | "quantity" | "unit" | "unitPrice">): string {
+export function invoiceLineSubtitle(line: Pick<InvoiceBasisLine, "kind" | "quantity" | "unit" | "unitPrice"> & { seconds?: number }): string {
   const hours = invoiceLineHoursText(line);
   const amount = [line.quantity, line.unit].filter((part) => part.trim()).join(" ");
   const price = parseAmount(line.unitPrice);
@@ -557,3 +599,19 @@ export function invoiceBasisNumberSearch(q: string): number | null {
 /** One row of the company's list: the panel's row, and where it was made. */
 export type InvoiceBasisRow = InvoiceBasisListItem & { customerName: string; taskId: string | null; projectId: string | null; createdAt: string };
 export type InvoiceBasisPage = { items: InvoiceBasisRow[]; total: number; page: number; pageSize: number; hasMore: boolean; canEdit: boolean; /** Per status filter (toppvisningen), null when not given. */ counts?: Record<InvoiceBasisFilter, number> | null };
+
+/**
+ * Arbetsplatsen on a ROT invoice (ärende #29, 2026-12-04): the place's name, street and postal line, each only once. A place
+ * made from a customer's address is often named after its street, so a name that only repeats the street (or the whole
+ * address) is left out – the line goes to Skatteverket.
+ */
+export function workPlaceLine(place: { name?: string | null; address?: string | null; postalCode?: string | null; city?: string | null }) {
+  const clean = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
+  const same = (left: string, right: string) => left.toLocaleLowerCase("sv-SE") === right.toLocaleLowerCase("sv-SE");
+  const street = clean(place.address);
+  const postal = [clean(place.postalCode), clean(place.city)].filter(Boolean).join(" ");
+  const name = clean(place.name);
+  const whole = [street, postal].filter(Boolean).join(", ");
+  const parts = [name && !same(name, street) && !same(name, whole) && !same(name, postal) ? name : "", street, postal].filter(Boolean);
+  return parts.filter((part, index) => parts.findIndex((other) => same(other, part)) === index).join(", ");
+}

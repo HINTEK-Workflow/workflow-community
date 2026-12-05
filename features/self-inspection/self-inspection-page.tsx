@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { BadgeCheck, BookOpenCheck, CalendarCheck, ClipboardList, GraduationCap, History, Network, Pencil, ClipboardPen, UserRoundPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isSelfInspectionPart, SELF_INSPECTION_TABS, selfInspectionHref, selfInspectionTabLabel, selfInspectionTabOf, type SelfInspectionTab } from "@/lib/self-inspection/tabs";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Empty, Field, Panel } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
 import { api } from "@/features/kfid/api";
@@ -318,7 +318,7 @@ function ReviewTab({ view, busy, run }: { view: SelfInspectionView; busy: boolea
       <div className="space-y-4">
         <Field id="si-review-date" type="date" label="Datum" value={form.reviewedAt} onChange={(reviewedAt) => setForm({ ...form, reviewedAt })} className="max-w-xs" />
         {([["registrationChecked", "Registreringen hos Elsäkerhetsverket är kontrollerad och aktuell"], ["deviationsReviewed", "Avvikelser och handlingsplan är genomgångna"], ["competenceFollowed", "Planen för kompetens följs"]] as const).map(([key, label]) =>
-          <label key={key} className="flex items-center gap-2 text-sm"><Checkbox checked={form[key]} onCheckedChange={(value) => setForm({ ...form, [key]: value === true })} />{label}</label>)}
+          <CheckboxRow key={key} checked={form[key]} onCheckedChange={(value) => setForm({ ...form, [key]: value === true })} label={label} />)}
         <Field id="si-review-outcome" label="Beslut" value={form.outcome} onChange={(outcome) => setForm({ ...form, outcome: outcome as typeof form.outcome })} options={Object.keys(REVIEW_OUTCOMES)} optionLabels={REVIEW_OUTCOMES} className="max-w-md" />
         <label className="grid gap-1.5"><span className="text-xs font-medium">Anteckningar</span><textarea className="form-textarea" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
         {form.outcome === "CHANGES_NEEDED" && <p className="notice">Ändra utkastet under Program och fastställ en ny version när ändringarna är gjorda.</p>}

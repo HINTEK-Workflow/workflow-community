@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { api } from "@/features/kfid/api";
@@ -89,9 +89,9 @@ function TimeTypeEditor({ value, busy, error, onClose, onSave }: { value: Draft;
       <Field id="time-type-code" label="Lönekod" hint="Typens kod i lönesystemet, till exempel en löneart eller tidkod. Du kan lämna den tom." value={draft.payrollCode} onChange={(payrollCode) => setDraft({ ...draft, payrollCode: payrollCode.slice(0, TIME_TYPE_CODE_MAX) })} />
       <Field id="time-type-billing" label="Fakturering" value={draft.policy.billing} options={[...TIME_TYPE_BILLINGS]} optionLabels={TIME_TYPE_BILLING_LABELS} onChange={(billing) => setDraft({ ...draft, policy: { ...draft.policy, billing: billing as TimeTypeBilling } })} />
       {draft.policy.billing === "own" ? <Field id="time-type-price" label="Pris, kr/h" hint="Tiden blir en egen rad i fakturaunderlaget. Utan pris står det på raden att pris saknas." value={draft.policy.price} onChange={(price) => setDraft({ ...draft, policy: { ...draft.policy, price: price.slice(0, 20) } })} /> : null}
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.policy.workingTime} onCheckedChange={(value) => setDraft({ ...draft, policy: { ...draft.policy, workingTime: value === true } })} data-testid="time-type-working" />Räknas som arbetstid</label>
+      <CheckboxRow checked={draft.policy.workingTime} onCheckedChange={(value) => setDraft({ ...draft, policy: { ...draft.policy, workingTime: value === true } })} data-testid="time-type-working" label="Räknas som arbetstid" />
       {value.isDefault ? <p className="text-xs text-muted-foreground">Standardtypen används för tid där ingen typ är vald. Den är alltid på.</p>
-        : <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} data-testid="time-type-active" />Kan väljas när man rapporterar tid</label>}
+        : <CheckboxRow checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} data-testid="time-type-active" label="Kan väljas när man rapporterar tid" />}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", type: "submit", busy, busyLabel: "Sparar…", testId: "time-type-save" }} />
     </form>

@@ -85,6 +85,13 @@ export async function ensureBetaId(db: Db, organizationId: string): Promise<stri
   throw new Error("Betaidet kunde inte skapas.");
 }
 
+/** Whether the company is a beta company right now (read from the company, never from what a form sent). */
+export async function isBetaCompany(organizationId: string | null | undefined): Promise<boolean> {
+  if (!organizationId) return false;
+  const company = await prisma.organization.findUnique({ where: { id: organizationId }, select: { betaSince: true } });
+  return Boolean(company?.betaSince);
+}
+
 /**
  * The betaid that marks an issue report: only while the reporter's company is a beta company, and always read from the
  * company itself, never from what the form sent.

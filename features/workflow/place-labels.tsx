@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Printer, QrCode, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Panel } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { ListEmpty, ListGroup, ListSkeleton, NativeActions, NativePage, NativePickerRow, useNativeTopBar } from "@/components/native";
@@ -147,7 +148,7 @@ export function PlaceLabels({ roundId }: { roundId: string }) {
       <ul className="grid gap-1">
         {round ? <li><label className="flex items-center gap-2 text-sm touch:min-h-11">{roundCheck}Rondens etikett<span className="text-xs text-muted-foreground">{round.where ? `Var: ${round.where}` : "Driftrond"}</span></label></li> : null}
         {rows.map(({ place, depth }) => <li key={place.id} style={{ paddingLeft: `${depth * 1.1}rem` }}>
-          <label className="flex items-center gap-2 text-sm touch:min-h-11"><Checkbox checked={Boolean(selected?.has(place.id))} onCheckedChange={(value) => toggle(place.id, value === true)} aria-label={`Etikett för ${placeName(place)}`} />{placeName(place)}<span className="text-xs text-muted-foreground">{PLACE_KIND_LABELS[placeKindOf(place)]}</span></label>
+          <CheckboxRow className="touch:min-h-11" checked={Boolean(selected?.has(place.id))} onCheckedChange={(value) => toggle(place.id, value === true)} aria-label={`Etikett för ${placeName(place)}`} label={<>{placeName(place)}<span className="ml-2 text-xs text-muted-foreground">{PLACE_KIND_LABELS[placeKindOf(place)]}</span></>} />
         </li>)}
       </ul>
       {round && places && !places.length ? <p className="mt-3 text-sm text-muted-foreground" data-testid="labels-no-place">{noPlace}</p> : null}

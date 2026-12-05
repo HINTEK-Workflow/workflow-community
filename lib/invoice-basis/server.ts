@@ -11,7 +11,7 @@ import type { AccountingQuote } from "@/lib/quotes/accounting";
 import {
   invoiceBasisRot, invoiceBasisStored, invoiceBasisTaxOf, invoiceTaxFromInput, invoiceTaxFromQuote, invoiceTaxProblem, NO_INVOICE_TAX, type InvoiceBasisLine, type InvoiceBasisTax,
   INVOICE_BASIS_FILTERS, INVOICE_BASIS_LIST_LIMIT, INVOICE_BASIS_MAX_PAGE, INVOICE_BASIS_PAGE_SIZE, invoiceBasisNumberSearch, type InvoiceBasisFilter, type InvoiceBasisPage, type InvoiceBasisSort, type InvoiceBasisRow, invoiceBasisInputSchema, type InvoiceBasisInput, blankInvoiceBasisView, invoiceBasisLabel, invoiceBasisLinesOf, invoiceBasisTotals, invoiceProposalKey, invoiceReadyProblem, invoiceSourceKeys, linesFromWork,
-  materialsFromData, mergeLineSources, newBasisReason, notCompletedText, quoteLabelsOf, quoteNoteText,
+  invoiceLineExactHours, workPlaceLine, materialsFromData, mergeLineSources, newBasisReason, notCompletedText, quoteLabelsOf, quoteNoteText,
   type InvoiceBasisListItem, type InvoiceBasisStatus, type InvoiceBasisSummary, type InvoiceBasisView, type InvoicePriceDefaults, type InvoiceSourceJob,
 } from "./model";
 import { customerTitle } from "@/lib/kfid/customer-name";
@@ -510,8 +510,8 @@ export async function readableBasisForInvoice(db: Db, caller: InvoiceBasisCaller
     lines: invoiceBasisLinesOf(row.lines), tax: invoiceBasisTaxOf(row.lines),
     buyer: { name: details.name, contactName: details.contactName, address: details.address, customerType: customerTypeOf(row.customer) },
     buyerEmail: row.customer?.email ?? "",
-    /** Arbetsplatsen: the basis’s place when it names one (Plats, 2026-11-14), else the buyer’s address. */
-    workPlace: row.facility ? [row.facility.name, row.facility.address, [row.facility.postalCode, row.facility.city].filter(Boolean).join(" ")].filter((part) => part.trim()).join(", ") : details.address,
+    /** Arbetsplatsen: the basis’s place when it names one (Plats, 2026-11-14), else the buyer’s address; each part once (#29). */
+    workPlace: row.facility ? workPlaceLine(row.facility) : details.address,
     // Without a job or project nothing says when the work ended: today is the proposal, and the person changes it.
     performedFrom: started[0] ?? "", performedOn: ended.at(-1) ?? (row.task || row.project ? "" : todayInSweden()),
   };
@@ -555,7 +555,10 @@ export async function accountingInvoiceBasis(caller: InvoiceBasisCaller, id: str
     document: "invoice_basis", id: row.id, label: invoiceBasisLabel(row.number), title: row.title, status: row.status === "INVOICED" ? "INVOICED" : "DRAFT",
     date: row.invoicedAt ? todayInSweden(row.invoicedAt) : today,
     customerName: customerName(row.customer), customerNumber: row.customer?.accountingCustomerNumber.trim() ?? "", projectName: row.project?.name ?? row.task?.project?.name ?? "", vatPercent: decimal(row.vatPercent) ?? QUOTE_VAT_PERCENT,
-    lines: invoiceBasisLinesOf(row.lines).map((line) => ({ articleNo: line.articleNo ?? "", kind: line.kind, name: line.name, quantity: line.quantity, unit: line.unit, unitPrice: line.unitPrice, markupPercent: line.markupPercent, rotLabour: Boolean(line.rotLabour) })),
+    lines: invoiceBasisLinesOf(row.lines).map((line) => {
+      const exact = invoiceLineExactHours(line);
+      return { articleNo: line.articleNo ?? "", kind: line.kind, name: line.name, quantity: line.quantity, unit: line.unit, unitPrice: line.unitPrice, markupPercent: line.markupPercent, rotLabour: Boolean(line.rotLabour), ...(exact === null ? {} : { exactQuantity: exact }) };
+    }),
   };
 }
 

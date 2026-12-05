@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { BookOpenCheck, CheckCircle2, ChevronsUpDown, ClipboardList, FileSpreadsheet, FileText, FolderKanban, ListOrdered, Plus, Receipt, Search, Send, Sigma, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions } from "@/components/native";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
@@ -32,10 +32,10 @@ import { ArticleNoField, enterAddsLine, LINE_TABLE_BOX, LINE_TABLE_GRID, LINE_TA
 import { useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
 import { formatPrice, formatSek, MATERIAL_UNIT_SUGGESTIONS, parseAmount } from "@/lib/workflow/expenses";
 import { parsePercent } from "@/lib/workflow/material-prices";
-import { parseKronor, parseShare, QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, QUOTE_VAT_PERCENT, quoteLineNumbers, quoteRotOf, REVERSE_VAT_LABEL, REVERSE_VAT_TEXT, type QuoteCustomerType, type QuoteLineKind } from "@/lib/quotes/model";
+import { parseKronor, parseShare, QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, QUOTE_VAT_PERCENT, quoteRotOf, REVERSE_VAT_LABEL, REVERSE_VAT_TEXT, type QuoteCustomerType, type QuoteLineKind } from "@/lib/quotes/model";
 import { DEFAULT_ROT_CAP, DEFAULT_ROT_PERCENT } from "@/lib/quotes/settings";
 import {
-  blankInvoiceLine, invoiceBasisTotals, invoiceBasisStatusText, invoiceLineHoursText, invoiceLineSubtitle, invoiceReadyProblem, patchInvoiceLine, INVOICE_BASIS_MAX_LINES,
+  blankInvoiceLine, invoiceBasisTotals, invoiceBasisStatusText, invoiceLineHoursText, invoiceLineNumbers, invoiceLineSubtitle, invoiceReadyProblem, patchInvoiceLine, INVOICE_BASIS_MAX_LINES,
   type InvoiceBasisLine, type InvoiceBasisListItem, type InvoiceBasisStatus, type InvoiceBasisSummary, type InvoiceBasisView, type InvoicePriceDefaults,
 } from "@/lib/invoice-basis/model";
 import { RemoveButton } from "@/components/ui/remove-button";
@@ -423,7 +423,7 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
             <ListRow type="neutral" icon={Plus} title={ADD_LINE_LABELS.OTHER} onClick={() => addLine("OTHER")} chevron={false} />
           </> : null}
           {draft.lines.length ? draft.lines.map((line) => {
-            const amount = quoteLineNumbers(line).amount;
+            const amount = invoiceLineNumbers(line).amount;
             return <ListRow key={line.id} title={line.name || "Utan benämning"} subtitle={`${QUOTE_LINE_KIND_LABELS[line.kind]} · ${invoiceLineSubtitle(line)}`} subtitleTone={amount === null ? "danger" : undefined}
               value={amount === null ? undefined : `${formatSek(amount)} kr`} onClick={editable ? () => onOpenLine(line.id, line) : undefined} testId="invoice-basis-native-line" twoLines />;
           }) : <ListEmpty>Underlaget har inga rader.</ListEmpty>}
@@ -581,7 +581,7 @@ function HoursHint({ line, className }: { line: InvoiceBasisLine; className?: st
 function LineRow({ line, rot, unitListId, onPatch, onRemove, onEnterLast }: {
   line: InvoiceBasisLine; rot: boolean; unitListId: string; onPatch: (patch: Partial<InvoiceBasisLine>) => void; onRemove: () => void; onEnterLast: () => void;
 }) {
-  const amount = quoteLineNumbers(line).amount;
+  const amount = invoiceLineNumbers(line).amount;
   const bad = { quantity: Boolean(line.quantity.trim()) && parseAmount(line.quantity) === null, price: Boolean(line.unitPrice.trim()) && parseAmount(line.unitPrice) === null, markup: Boolean(line.markupPercent.trim()) && parsePercent(line.markupPercent) === null };
   const labour = line.kind === "LABOUR";
   const material = line.kind === "MATERIAL";
@@ -607,9 +607,7 @@ function LineRow({ line, rot, unitListId, onPatch, onRemove, onEnterLast }: {
     <div role="cell" className="flex min-h-10 items-center justify-end">
       <RemoveButton label={`Ta bort raden ${line.name || ""}`.trim()} onClick={onRemove} data-testid="invoice-line-remove" />
     </div>
-    {rot ? <label className="col-span-full flex min-h-8 items-center gap-2 text-xs text-muted-foreground @[50rem]:pt-1">
-      <Checkbox checked={Boolean(line.rotLabour)} onCheckedChange={(checked) => onPatch({ rotLabour: checked === true })} data-testid="invoice-line-rot" />Arbetskostnad (ingår i ROT-underlaget)
-    </label> : null}
+    {rot ? <CheckboxRow textSize="xs" className="col-span-full min-h-8 text-muted-foreground @[50rem]:pt-1" checked={Boolean(line.rotLabour)} onCheckedChange={(checked) => onPatch({ rotLabour: checked === true })} data-testid="invoice-line-rot" label="Arbetskostnad (ingår i ROT-underlaget)" /> : null}
   </div>;
 }
 
@@ -618,7 +616,7 @@ function LineRow({ line, rot, unitListId, onPatch, onRemove, onEnterLast }: {
  * greyed-out fields where a long benämning is cut (QA 2026-10-10).
  */
 function ReadLineRow({ line, rot }: { line: InvoiceBasisLine; rot: boolean }) {
-  const amount = quoteLineNumbers(line).amount;
+  const amount = invoiceLineNumbers(line).amount;
   const labour = line.kind === "LABOUR";
   const price = parseAmount(line.unitPrice);
   const cell = (label: string, value: React.ReactNode, className?: string) => <div role="cell" className={cn("min-w-0 text-sm", className)}>
@@ -640,7 +638,7 @@ function ReadLineRow({ line, rot }: { line: InvoiceBasisLine; rot: boolean }) {
 /** Level 1: one line as its own screen – labels above the fields, the amount, Ta bort raden; Avbryt/Spara in the top bar. */
 function NativeLineScreen({ line, state, confirm, onCancel, onDone }: { line: InvoiceBasisLine; state: BasisState; confirm: Confirm; onCancel: () => void; onDone: () => void }) {
   const unitListId = useId();
-  const amount = quoteLineNumbers(line).amount;
+  const amount = invoiceLineNumbers(line).amount;
   const labour = line.kind === "LABOUR";
   // A proposal is not saved yet: the line's Klar and Ta bort only change the proposal, Skapa underlaget saves it.
   const proposal = Boolean(state.basis?.proposal);

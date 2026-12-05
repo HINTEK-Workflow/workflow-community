@@ -6,7 +6,7 @@ import { Dialog } from "radix-ui";
 import Link from "next/link";
 import { X, Inbox, ChevronDown, ChevronUp, Loader2, Minus, Plus, ShieldOff, Trash2, type LucideIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -453,16 +453,8 @@ export function CheckField({ id, label, description, checked, onChange, disabled
   testId?: string;
   className?: string;
 }) {
-  return (
-    <div className={cn("flex min-w-0 items-start gap-3 text-sm", className)}>
-      <Checkbox id={id} className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={(value) => onChange(value === true)}
-        aria-describedby={description ? `${id}-help` : undefined} data-testid={testId} />
-      <div className="grid min-w-0 gap-0.5">
-        <Label htmlFor={id} className="leading-5 font-medium">{label}</Label>
-        {description ? <p id={`${id}-help`} className="leading-5 text-muted-foreground">{description}</p> : null}
-      </div>
-    </div>
-  );
+  return <CheckboxRow id={id} className={className} label={label} description={description} checked={checked} disabled={disabled}
+    onCheckedChange={(value) => onChange(value === true)} data-testid={testId} />;
 }
 
 /** Phone width (Tailwind's sm breakpoint): below it a dialog that is shown as a view fills the visible area exactly. */

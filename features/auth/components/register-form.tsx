@@ -6,7 +6,7 @@ import { signIn } from "next-auth/react";
 import { Building2, CheckCircle2, LoaderCircle, Mail } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { normalizePartyNumber } from "@/lib/kfid/org-number";
@@ -125,15 +125,9 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
 
     {invite?.note ? <p className="rounded-lg border p-3 text-sm" data-testid={invite.beta ? "register-beta-note" : "register-invite-note"}>{invite.note}</p> : null}
     {inviteError ? <p role="alert" className="text-sm text-destructive" data-testid="register-beta-error">{inviteError}</p> : null}
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm" data-testid="register-accept">
-      <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={(value) => { setAccepted(value === true); if (value === true) setAcceptCleared(false); }} />
-      <span>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.label ?? document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</span>
-    </label>
+    <CheckboxRow rowTestId="register-accept" variant="card" checked={accepted} onCheckedChange={(value) => { setAccepted(value === true); if (value === true) setAcceptCleared(false); }} label={<>Jag har läst och godkänner {documents === null ? "villkoren" : documents.length ? documents.map((document, index) => <span key={document.id}>{index ? (index === documents.length - 1 ? " och " : ", ") : ""}<a href={document.href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">{document.label ?? document.title.toLowerCase()}</a></span>) : "villkoren"}{documents?.length ? <span className="text-muted-foreground" data-testid="register-terms-new-tab"> (öppnas i ny flik)</span> : null}.</>} />
     {acceptCleared && !accepted ? <p role="status" className="-mt-2 text-sm text-muted-foreground" data-testid="register-accept-cleared">Villkoren ändrades när du skrev e-postadressen. Läs dem och kryssa i rutan igen.</p> : null}
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
-      <Checkbox className="mt-0.5" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} />
-      <span><span className="block">Ja, skicka nyheter om Workflow till min e-post</span><span className="block text-xs text-muted-foreground">Ändringar och förbättringar. Går att ändra under Mina inställningar.</span></span>
-    </label>
+    <CheckboxRow variant="card" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} label="Ja, skicka nyheter om Workflow till min e-post" descriptionClassName="text-xs" description="Ändringar och förbättringar. Går att ändra under Mina inställningar." />
 
     {googleEnabled ? <>
       <Button type="button" variant="outline" className="w-full" disabled={!companyReady || Boolean(busy)} disabledReason={inviteMissing} onClick={() => void withGoogle()} data-testid="register-google">

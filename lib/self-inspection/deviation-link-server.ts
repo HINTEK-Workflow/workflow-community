@@ -13,9 +13,10 @@ import { swedishDayKey } from "@/lib/swedish-time";
 import { requireSavedTaskLevels } from "./levels-server";
 import { SelfInspectionError, type SelfInspectionView } from "./model";
 import {
-  closePatch, createOrderRefusal, deviationItemFacts, deviationOrderAssignee, linkPatch, mayReadDeviation, withDeviationOrders, workOrderFromDeviation,
+  closePatch, createOrderRefusal, deviationItemFacts, deviationOrderAssignee, linkPatch, mayReadDeviation, newEntryPatch, withDeviationOrders, workOrderFromDeviation,
   type DeviationActor, type DeviationOrderFacts, type DeviationPatch, type DeviationRow,
 } from "./deviation-link";
+import { protocolDeviationDrafts } from "./protocol-deviations";
 
 /**
  * Avvikelse ↔ arbetsorder in Cloud (2026-10-10): the rules of ./deviation-link.ts on the tables. Everything is read
@@ -94,6 +95,48 @@ export async function linkDeviationsOnOrderSave(tx: Prisma.TransactionClient, in
     }
   }
   return changed;
+}
+
+/**
+ * Brister från protokoll och ronder i Avvikelser (ärende #20, 2026-12-04; the rule: ./protocol-deviations.ts). In the
+ * protocol's own transaction (app/api/workflow-tasks), when it is färdigställt: each brist whose row has no entry yet becomes
+ * an entry reported by the person who färdigställde – a member's report, as "Till avvikelseloggen" on the row would make it
+ * (every active member may report a deviation) – linked to the row's work order (Pågår, or Åtgärdad when the order is finished),
+ * or Åtgärdad now when the row is ticked Åtgärdad direkt. The company is locked so two entries never get the same number; every
+ * query is bound to the company, and the entries are read in Avvikelser with the log's own rule (admin all, others their own).
+ * Returns how many entries were made.
+ */
+export async function logProtocolFindings(tx: Prisma.TransactionClient, input: {
+  organizationId: string; protocol: { id: string; kind: string; title: string; status: string; data: unknown; formArea?: string | null }; by: DeviationActor; now: Date;
+}): Promise<number> {
+  const { organizationId, protocol, by } = input;
+  if (protocol.kind !== "FORM" || protocol.status !== "COMPLETED") return 0;
+  // Nothing to log: no lock taken (most protocols have no brister).
+  if (!protocolDeviationDrafts(protocol, { hasProgram: false, logged: new Set() }).length) return 0;
+  await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+  const program = await tx.selfInspectionProgram.findUnique({ where: { organizationId_scopeKey: { organizationId, scopeKey: "company" } }, select: { id: true } });
+  const logged = await tx.selfInspectionDeviation.findMany({ where: { organizationId, sourceTaskId: protocol.id }, select: { sourceRowId: true }, take: 5000 });
+  const drafts = protocolDeviationDrafts(protocol, { hasProgram: Boolean(program), logged: new Set(logged.map((entry) => entry.sourceRowId).filter(Boolean)) });
+  if (!drafts.length) return 0;
+  const last = await tx.selfInspectionDeviation.findFirst({ where: { organizationId }, orderBy: { number: "desc" }, select: { number: true } });
+  let number = last?.number ?? 0;
+  const now = input.now.toISOString();
+  const name = by.name.slice(0, 160);
+  for (const draft of drafts) {
+    number += 1;
+    const order = await cloudOrderForRow(tx, organizationId, { taskId: protocol.id, rowId: draft.rowId });
+    const start = draft.fixedOnSite ? { status: "DONE" as const, closedAt: now, closedById: by.id, closedByName: name } : { status: "OPEN" as const, closedAt: null, closedById: null, closedByName: "" };
+    const linked: DeviationPatch = order ? newEntryPatch({ status: start.status, action: draft.action, closedAt: start.closedAt, type: draft.type }, order, by, now) : {};
+    const closedAt = linked.closedAt !== undefined ? linked.closedAt : start.closedAt;
+    await tx.selfInspectionDeviation.create({
+      data: { organizationId, programId: program?.id ?? null, number, kind: "DEVIATION", type: draft.type, title: draft.title, description: draft.description, category: draft.category, systematic: false,
+        status: linked.status ?? start.status, action: linked.action ?? draft.action, responsibleUserId: null, dueDate: "", followUp: "", reportedById: by.id,
+        closedAt: closedAt ? new Date(closedAt) : null, closedById: linked.closedById !== undefined ? linked.closedById : start.closedById, closedByName: linked.closedByName ?? start.closedByName,
+        workOrderId: linked.workOrderId ?? null, sourceTaskId: protocol.id, sourceTitle: protocol.title.slice(0, 200), sourceRowId: draft.rowId, severity: draft.severity },
+      select: { id: true },
+    });
+  }
+  return drafts.length;
 }
 
 /**

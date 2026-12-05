@@ -38,3 +38,11 @@ test("form inputs are read and written as Swedish time", () => {
   assert.equal(iso(fromSwedishDateInput("2026-01-01")!), "2025-12-31T23:00:00.000Z");
   assert.equal(formatSwedish("2026-09-24T22:30:00Z", { hour: "2-digit", minute: "2-digit" }), "00:30");
 });
+
+test("the last second of a Swedish day, in winter and summer time (ärende #27: a shared link's last day)", async () => {
+  const { endOfSwedishDateInput } = await import("../lib/swedish-time");
+  assert.equal(endOfSwedishDateInput("2027-03-04")?.toISOString(), "2027-03-04T22:59:59.000Z", "winter: UTC+1");
+  assert.equal(endOfSwedishDateInput("2027-07-04")?.toISOString(), "2027-07-04T21:59:59.000Z", "summer: UTC+2");
+  assert.equal(formatSwedish(endOfSwedishDateInput("2027-03-04")!, { day: "numeric", month: "short", year: "numeric" }), formatSwedish(new Date("2027-03-04T12:00:00Z"), { day: "numeric", month: "short", year: "numeric" }), "the list shows the chosen day");
+  assert.equal(endOfSwedishDateInput("4 mars"), null);
+});

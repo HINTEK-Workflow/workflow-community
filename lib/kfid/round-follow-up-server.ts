@@ -3,12 +3,12 @@ import { ApiError, requireWorkflowPermission, type Context } from "@/lib/kfid/se
 import { read, remove, store } from "@/lib/kfid/storage";
 import { createItemAs, type Db } from "@/lib/maintenance/server";
 import { itemInputSchema, PART_LIMIT, subtreeIds } from "@/lib/maintenance/model";
-import { formDocumentSchema, formValuesSchema } from "@/lib/workflow/form-document";
+import { formValuesSchema } from "@/lib/workflow/form-document";
 import type { MaintenanceFacts } from "@/lib/workflow/maintenance";
 import { organizationModuleOn } from "@/lib/workflow/modules";
 import { hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import {
-  followUpRow, ROUND_FOLLOW_UP_CHANNEL, roundFindings, roundFollowUpCounts, roundFollowUpNoticeKey, roundFollowUpRecipients, sortFollowUpRows,
+  followUpRow, protocolFindings, ROUND_FOLLOW_UP_CHANNEL, roundFollowUpCounts, roundFollowUpNoticeKey, roundFollowUpRecipients, sortFollowUpRows,
   type RoundFindingEntry, type RoundFollowUpInput, type RoundFollowUpKind, type RoundFollowUpRow,
 } from "@/lib/workflow/round-follow-up";
 import { roundOfProtocolValues } from "@/lib/workflow/round-work-orders";
@@ -194,13 +194,6 @@ export async function roundFollowUpsOf(ctx: Context, workOrderId: string): Promi
   return { rows: sortFollowUpRows(orders.slice(0, 100).flatMap((row) => { const shown = followUpRow(row); return shown ? [shown] : []; })), fixedOnSite, open, truncated: orders.length > 100 };
 }
 
-/** A stored protocol's brister (nothing for a protocol that cannot be read). */
-export function protocolFindings(data: unknown) {
-  const details = (data as { details?: { document?: unknown; values?: unknown } } | null)?.details;
-  const document = formDocumentSchema.safeParse(details?.document);
-  const values = formValuesSchema.safeParse(details?.values ?? {});
-  return document.success && values.success ? roundFindings(document.data, values.data) : [];
-}
 
 // ---------- the machine's Historik ----------
 

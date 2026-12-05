@@ -6,7 +6,7 @@ import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, T
 import { BarChart3, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, PlusCircle, RefreshCw, Target, TrendingUp, ListChecks, Users, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/list-filter-bar";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Panel, useOpenWhenReady } from "@/features/kfid/ui";
 import { StatisticsSkeleton } from "@/components/skeleton";
@@ -156,10 +156,7 @@ export function TaskStatistics({ projects = true, cards = false, mine = false }:
               title="Skapade och färdigställda över tid"
               description={mine ? "Dina uppgifter, efter när de skapades och färdigställdes." : data.goal.perMonth === null ? "Inget mål satt." : filters.type === "WORK_ORDER" ? `Målet är ${data.goal.perMonth} färdigställda arbetsordrar per månad.` : "Målet visas för arbetsordrar."}
               actions={
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={cumulative} onCheckedChange={(value) => setCumulative(value === true)} />
-                  Ackumulerat
-                </label>
+                <CheckboxRow checked={cumulative} onCheckedChange={(value) => setCumulative(value === true)} label="Ackumulerat" />
               }
             >
               <div className="h-72 min-w-0 overflow-hidden" aria-busy={loading}>

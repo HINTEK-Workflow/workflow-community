@@ -6,7 +6,7 @@ import { Ban, Bell, CalendarClock, CalendarPlus, FileText, CheckCircle2, CircleD
 import { notDoneLine } from "@/lib/workflow/round-outcome";
 import { RoundNotDoneDialog } from "./round-not-done-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
@@ -45,6 +45,9 @@ import { RemoveButton } from "@/components/ui/remove-button";
 
 type PublishedForm = { id: string; name: string };
 type Option = { id: string; name: string };
+/** Ny driftrond's Formulär: its id, and the words when none is chosen (ärende #22, as Ny kund's "Ange kundens namn först."). */
+const ROUND_TEMPLATE_FIELD = "round-template";
+const ROUND_TEMPLATE_MISSING = "Välj formulär först.";
 /**
  * `hidden`: rounds exist but the person may read none of them (the server decides). `canPlan`: Ny rond; each round's
  * `canEdit`: Ändra and Ta bort (planning rights 2026-10-10, lib/workflow/round-planning.ts); without it `canPlan` applies.
@@ -505,6 +508,7 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     ? { id: schedule.id, version: schedule.version, title: schedule.title, templateId: schedule.templateId, assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, active: schedule.active, rule: schedule.rule, reminders: schedule.reminders }
     : initial ? { ...initial } : { title: "", templateId: "", assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: today, endDate: "" }, reminders: { ...defaultScheduleReminders } });
   const [error, setError] = useState("");
+  const [templateError, setTemplateError] = useState("");
   const [busy, setBusy] = useState(false);
   // Var and Gäller (2026-12-02): where the round's work order is done and how long it holds – from the round's first day.
   const withHolder = Boolean(oneStep) && !schedule;
@@ -518,13 +522,20 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     api<{ forms: PublishedForm[] }>("/api/forms").then((result) => setForms(result.forms)).catch(() => setForms([]));
     if (!backend.members) api<{ members?: Option[] }>("/api/workflow-tasks?members=only").then((result) => setMembers(result.members ?? [])).catch(() => undefined);
   }, [backend.members]);
+  // A refusal before saving is told where the person is (a toast) and stays under the form; the field it is about is marked and
+  // gets focus – the same as Ny kund (ärende #22: Spara rond without a form seemed to do nothing).
+  const refuse = (text: string, fieldId?: string) => {
+    setError(fieldId === ROUND_TEMPLATE_FIELD ? "" : text);
+    announce(text, true);
+    if (fieldId) window.document.getElementById(fieldId)?.focus();
+  };
   const save = async () => {
     // The form first: without it the schema's own (English) message must never reach the person (R2-KTR-04).
-    if (!draft.templateId) { setError("Välj formulär."); return; }
+    if (!draft.templateId) { setTemplateError(ROUND_TEMPLATE_MISSING); refuse(ROUND_TEMPLATE_MISSING, ROUND_TEMPLATE_FIELD); return; }
     const parsed = formScheduleInputSchema.safeParse({ ...draft, title: draft.title.trim() || forms.find((form) => form.id === draft.templateId)?.name || "" });
-    if (!parsed.success) { setError("Kontrollera uppgifterna: namn, datum och tider."); return; }
+    if (!parsed.success) { refuse("Kontrollera uppgifterna: namn, datum och tider."); return; }
     const periodError = withHolder ? roundPeriodError(holderPeriod) : null;
-    if (periodError) { setError(validity.mode === "date" && !validity.to ? "Välj till vilket datum ronden gäller." : periodError); return; }
+    if (periodError) { refuse(validity.mode === "date" && !validity.to ? "Välj till vilket datum ronden gäller." : periodError, validity.mode === "date" && !validity.to ? "round-validity-to" : undefined); return; }
     setBusy(true); setError("");
     try {
       await backend.save(parsed.data, forms.find((form) => form.id === parsed.data.templateId)?.name ?? "", withHolder ? { ...holderPeriod, ...where } : undefined);
@@ -548,7 +559,10 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
   const fields = <>
     <div className={native ? "grid gap-4" : "space-y-5"} data-testid="round-dialog">
       {section("ronden", <>
-      <label className={cn(label, "sm:col-span-2")}>Formulär<select className="form-select" value={draft.templateId} onChange={(event) => setDraft({ ...draft, templateId: event.target.value, title: draft.title || forms.find((form) => form.id === event.target.value)?.name || "" })}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select></label>
+      <label className={cn(label, "sm:col-span-2")}>Formulär<select id={ROUND_TEMPLATE_FIELD} className="form-select" value={draft.templateId} aria-invalid={templateError ? true : undefined} aria-describedby={templateError ? `${ROUND_TEMPLATE_FIELD}-error` : undefined}
+        onChange={(event) => { if (event.target.value) setTemplateError(""); setDraft({ ...draft, templateId: event.target.value, title: draft.title || forms.find((form) => form.id === event.target.value)?.name || "" }); }}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select>
+        {/* The field's own problem under it in red, as the shared Field shows it (features/kfid/ui.tsx). */}
+        {templateError ? <span id={`${ROUND_TEMPLATE_FIELD}-error`} className="text-xs leading-5 font-normal text-destructive" data-testid={`${ROUND_TEMPLATE_FIELD}-error`}>{templateError}</span> : null}</label>
       <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="T.ex. Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       {/* No customer, place, temporary place or project on the round (2026-10-27 kväll): the work order that holds it brings them. */}
       {withHolder ? null : <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="round-place-note">{schedule?.holder ? `Kund och plats följer arbetsordern ${schedule.holder.title?.trim() || ""}: ${roundWhereLabel(schedule.holder) || "ingen plats vald"}.` : "Kund och plats följer arbetsordern som håller ronden."}</p>}
@@ -566,7 +580,7 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
           <div className="flex flex-wrap items-center gap-3">
             <Segmented label="Gäller" value={validity.mode} testId="round-validity" onChange={(mode) => setValidity((current) => ({ mode, to: current.to || (mode === "date" ? roundValidityPeriod(draft.rule.startDate, { mode: "open" }).to : "") }))}
               options={ROUND_VALIDITY.map((item) => ({ value: item.id, label: item.label }))} />
-            {validity.mode === "date" ? <Input type="date" className="w-44" aria-label="Gäller till och med" value={validity.to} min={draft.rule.startDate} data-testid="round-validity-date" onChange={(event) => setValidity({ mode: "date", to: event.target.value })} /> : null}
+            {validity.mode === "date" ? <Input id="round-validity-to" type="date" className="w-44" aria-label="Gäller till och med" value={validity.to} min={draft.rule.startDate} data-testid="round-validity-date" onChange={(event) => setValidity({ mode: "date", to: event.target.value })} /> : null}
           </div>
           <span className="text-xs font-normal text-muted-foreground" data-testid="round-validity-period">Arbetsordern gäller {holderPeriod.from}–{holderPeriod.to || "…"}{validity.mode === "open" && !draft.rule.endDate ? ", fem år i taget. Sedan skapas nästa period på samma plats." : "."}</span>
         </div>
@@ -574,9 +588,9 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
       {/* Reminders (2026-09-30): the bell in the top bar, and an e-mail, to the responsible person – or the admins.
           Aktiv stands first: a paused round sends none. */}
       {section("paminnelser", <div className="grid gap-2 sm:col-span-2">
-        <label className="inline-flex items-center gap-2 text-sm touch:min-h-11"><Checkbox checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} />Aktiv</label>
-        <label className="inline-flex items-center gap-2 text-sm"><Checkbox checked={reminders.bell} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, bell: value === true } })} />Notis i klockan när ronden ska göras och om den missas</label>
-        <label className="inline-flex items-center gap-2 text-sm"><Checkbox checked={reminders.email} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, email: value === true } })} />E-post samma morgon som ronden ska göras</label>
+        <CheckboxRow className="inline-flex touch:min-h-11" checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} label="Aktiv" />
+        <CheckboxRow className="inline-flex" checked={reminders.bell} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, bell: value === true } })} label="Notis i klockan när ronden ska göras och om den missas" />
+        <CheckboxRow className="inline-flex" checked={reminders.email} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, email: value === true } })} label="E-post samma morgon som ronden ska göras" />
         <p className="text-xs text-muted-foreground">Går till {draft.assignedToName || "företagets administratörer, eftersom ingen ansvarig är vald"}.</p>
       </div>)}
     </div>

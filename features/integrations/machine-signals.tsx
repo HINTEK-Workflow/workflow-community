@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { Empty, RowsSkeleton } from "@/features/kfid/ui";
@@ -102,8 +102,7 @@ function SignalEditor({ signal, onCancel, onSaved, notify }: { signal: Signal; o
         <Input id={`${id}-deadband`} inputMode="decimal" value={draft.deadband} onChange={(event) => setDraft({ ...draft, deadband: event.target.value })} /></div> : null}
       <MachinePartSelect id={`${id}-part`} label="Maskindel (valfritt)" emptyLabel="Källans del" value={draft.partId} onChange={(partId) => setDraft({ ...draft, partId })} testId="machine-signal-part" />
     </div>
-    {signal.kind === "number" ? <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={draft.runHours} onCheckedChange={(value) => setDraft({ ...draft, runHours: value === true })} data-testid="machine-signal-run-hours" />
-      <span>Ger delens drifttimmar<span className="block text-xs text-muted-foreground">Kräver en egen maskindel. Planer på drifttimmar följer värdet. Ett lägre värde eller ett för stort hopp används inte, och syns på delen.</span></span></label> : null}
+    {signal.kind === "number" ? <CheckboxRow checked={draft.runHours} onCheckedChange={(value) => setDraft({ ...draft, runHours: value === true })} data-testid="machine-signal-run-hours" label="Ger delens drifttimmar" descriptionClassName="text-xs" description="Kräver en egen maskindel. Planer på drifttimmar följer värdet. Ett lägre värde eller ett för stort hopp används inte, och syns på delen." /> : null}
     <p className="text-xs text-muted-foreground">Väljer du ingen egen maskindel gäller källans del. Workflow är inget larm- eller säkerhetssystem.</p>
     <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>Avbryt</Button>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ImageOff, Send } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { cn } from "@/lib/utils";
 import { defaultHeading, defaultSelection, draftFromSelection, pageImages, shareBlocks, type ShareBlock } from "@/lib/meta/page-share";
@@ -40,21 +40,17 @@ export function PublishShareDialog({ open, title, warning, baseMarkup, nextMarku
   return <Modal open={open} onOpenChange={(next) => { if (!next) { close(); onCancel(); } }} title="Publicera på webbplatsen?" size="form">
     <div className="min-w-0 space-y-4 overflow-x-clip text-sm" data-testid="site-publish-dialog">
       <p className="leading-6 text-muted-foreground">{title} skrivs till webbplatsen nu. Sidan som ligger där sparas först, så du kan återställa den.{warning}</p>
-      <label className="flex cursor-pointer items-start gap-2.5" data-testid="site-share"><Checkbox checked={share} onCheckedChange={(value) => setShare(value === true)} className="mt-0.5" />
-        <span>Dela även på Facebook och Instagram <span className="text-muted-foreground">(blir ett utkast under Inlägg)</span></span></label>
+      <CheckboxRow rowTestId="site-share" checked={share} onCheckedChange={(value) => setShare(value === true)} label={<>Dela även på Facebook och Instagram <span className="text-muted-foreground">(blir ett utkast under Inlägg)</span></>} />
 
       {share ? <div className="space-y-4" data-testid="share-options">
         <fieldset className="min-w-0 space-y-1">
           <legend className="mb-1 text-xs font-medium">Block i inlägget <span className="font-normal text-muted-foreground">– ändrade är ikryssade</span></legend>
           {texts.length ? <ul className="max-h-64 space-y-0.5 overflow-y-auto overflow-x-clip rounded-md border p-1" data-testid="share-blocks">
             {texts.map((block) => <li key={block.key}>
-              <label className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded px-2 py-1.5 hover:bg-[var(--surface-hover)]" data-testid={`share-block-${block.key}`}>
-                <Checkbox checked={chosen.includes(block.key)} onCheckedChange={(value) => toggle(block.key, value === true)} className="mt-0.5" />
-                <span className="min-w-0 flex-1">
-                  <span className="text-xs font-medium text-muted-foreground">{TYPE_LABEL[block.type]}{block.changed ? <span className="ml-1.5 rounded-full bg-[#fcefd6] px-1.5 text-[11px] text-[#5c3b00] dark:bg-amber-950 dark:text-amber-200">Ändrad</span> : null}</span>
+              <CheckboxRow rowTestId={`share-block-${block.key}`} className="min-h-10 rounded px-2 py-1.5 hover:bg-[var(--surface-hover)]" checked={chosen.includes(block.key)} onCheckedChange={(value) => toggle(block.key, value === true)} label={<>
+                      <span className="text-xs font-medium text-muted-foreground">{TYPE_LABEL[block.type]}{block.changed ? <span className="ml-1.5 rounded-full bg-[#fcefd6] px-1.5 text-[11px] text-[#5c3b00] dark:bg-amber-950 dark:text-amber-200">Ändrad</span> : null}</span>
                   <span className={cn("block truncate", block.type === "heading" && "font-semibold")} title={block.text}>{block.type === "list" ? (block.items ?? []).map((item) => `• ${item}`).join("  ") : block.text}</span>
-                </span>
-              </label>
+                    </>} />
             </li>)}
           </ul> : <p className="text-xs text-muted-foreground">Sidan har inga texter att dela.</p>}
         </fieldset>

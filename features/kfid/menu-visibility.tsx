@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Segmented } from "@/features/workflow/work-list";
 import type { MenuDevice, MenuDeviceChoices } from "@/lib/kfid/preferences";
 import { isShortcuttable, MENU_ITEM_GROUPS, menuChoiceOffered, type MenuAccess } from "@/lib/workflow/menu-items";
@@ -35,23 +35,16 @@ export function MenuVisibilityChoices({ access, device, onDevice, hiddenMenuItem
           const supportKey = isShortcuttable(item.key) ? item.key : null;
           const shortcut = Boolean(supportKey && shortcuts.includes(supportKey));
           return <div key={item.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <label className="flex min-h-11 items-center gap-3 text-sm">
-              <Checkbox checked={visible} onCheckedChange={(value) => onChange({
+            <CheckboxRow className="min-h-11" checked={visible} onCheckedChange={(value) => onChange({
                 hiddenMenuItems: value === true ? hidden.filter((key) => key !== item.key) : [...hidden, item.key],
                 menuShortcuts: value === true ? [...shortcuts] : shortcuts.filter((key) => key !== item.key),
-              })} />
-              {/* The button's name, and in smaller text what follows it or where it sits (2026-10-22). */}
-              <span className="leading-tight"><span className="block">{item.label}</span>
-                {item.key === "ai" && device === "desktop" ? <span className="block text-xs text-muted-foreground">Ikonen vid pilarna</span>
-                  : "detail" in item ? <span className="block text-xs text-muted-foreground">{item.detail}</span> : null}</span>
-            </label>
-            {supportKey ? <label className="flex min-h-11 items-center gap-2 text-xs text-muted-foreground" data-testid={`menu-shortcut-choice-${item.key}`}>
-              <Checkbox checked={shortcut} disabled={!visible} aria-label={`Visa ${item.label} som genväg i menyn`} onCheckedChange={(value) => onChange({
+              })} label={item.label}
+                  /* The button's name, and in smaller text what follows it or where it sits (2026-10-22). */
+                  descriptionClassName="text-xs" description={item.key === "ai" && device === "desktop" ? "Ikonen vid pilarna" : "detail" in item ? item.detail : undefined} />
+            {supportKey ? <CheckboxRow rowTestId={`menu-shortcut-choice-${item.key}`} textSize="xs" className="min-h-11 text-muted-foreground" checked={shortcut} disabled={!visible} aria-label={`Visa ${item.label} som genväg i menyn`} onCheckedChange={(value) => onChange({
                 hiddenMenuItems: [...hidden],
                 menuShortcuts: value === true ? [...shortcuts.filter((key) => key !== supportKey), supportKey] : shortcuts.filter((key) => key !== supportKey),
-              })} />
-              Genväg
-            </label> : null}
+              })} label="Genväg" /> : null}
           </div>;
         })}
       </div>)}

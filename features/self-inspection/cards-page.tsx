@@ -11,7 +11,7 @@ import { listSortOptions } from "@/lib/list-filter";
 import { selfInspectionHref } from "@/lib/self-inspection/tabs";
 import { BackToList, useOpenRecord } from "./record-nav";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -266,8 +266,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
         </Panel>
         <Panel title="Erfarenhetsområden">
           <div className="space-y-3" data-testid="competence-areas">
-            {areas.length ? <div className="grid gap-2 sm:grid-cols-2">{areas.map((area) => <label key={area.id} className="flex items-center gap-2 text-sm">
-              <Checkbox checked={draft.areaIds.includes(area.id)} disabled={!editable} onCheckedChange={() => setDraft({ ...draft, areaIds: toggle(draft.areaIds, area.id) })} />{area.name}</label>)}</div>
+            {areas.length ? <div className="grid gap-2 sm:grid-cols-2">{areas.map((area) => <CheckboxRow key={area.id} checked={draft.areaIds.includes(area.id)} disabled={!editable} onCheckedChange={() => setDraft({ ...draft, areaIds: toggle(draft.areaIds, area.id) })} label={area.name} />)}</div>
               : <p className="text-sm text-muted-foreground">Företaget har inga erfarenhetsområden ännu.</p>}
             {!areas.length && view.canEdit ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["areas"] }, "Startlistan är tillagd. Ändra den under Erfarenhetsområden.")}><ListChecks />Lägg till startlistan</Button> : null}
             <Field id="si-card-practical" label="Praktisk erfarenhet" value={draft.practicalExperience} disabled={!editable} onChange={(practicalExperience) => setDraft({ ...draft, practicalExperience })} multiline rows={4} />
@@ -299,10 +298,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
           </fieldset>
           <fieldset className="space-y-2" disabled={!editable}>
             <legend className="text-xs font-medium">Kompetensgrupper</legend>
-            {groups.length ? <div className="grid gap-2">{groups.map((group) => <label key={group.id} className="flex items-start gap-2 text-sm">
-              <Checkbox checked={draft.groupIds.includes(group.id)} onCheckedChange={() => setDraft({ ...draft, groupIds: toggle(draft.groupIds, group.id) })} aria-label={group.name} />
-              <span className="min-w-0"><span className="block">{group.name}</span>{group.description ? <span className="block text-xs text-muted-foreground">{group.description}</span> : null}</span>
-            </label>)}</div> : <p className="text-sm text-muted-foreground">Inga kompetensgrupper ännu.</p>}
+            {groups.length ? <div className="grid gap-2">{groups.map((group) => <CheckboxRow key={group.id} checked={draft.groupIds.includes(group.id)} onCheckedChange={() => setDraft({ ...draft, groupIds: toggle(draft.groupIds, group.id) })} aria-label={group.name} label={group.name} descriptionClassName="text-xs" description={group.description || undefined} />)}</div> : <p className="text-sm text-muted-foreground">Inga kompetensgrupper ännu.</p>}
             {!groups.length && view.canEdit ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["groups"] }, "Startlistan är tillagd.")}><Tags />Lägg till startlistan</Button> : null}
           </fieldset>
         </div>

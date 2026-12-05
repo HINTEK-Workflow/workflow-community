@@ -56,7 +56,12 @@ export const RATE_RULES = {
   // person, and fifty a day for the whole installation, so the issue list is never flooded.
   reportIp: { name: "report-ip", limit: 5, windowSeconds: 60 * 60 },
   reportUser: { name: "report-user", limit: 10, windowSeconds: 24 * 60 * 60 },
-  reportDay: { name: "report-day", limit: 50, windowSeconds: 24 * 60 * 60 },
+  // Testagenterna och betatestarna (2026-12-04, "höj gränsen"): a signed-in person in a beta company may send thirty an
+  // hour and sixty a day (reports and additions together), counted per person instead of per address. The whole installation
+  // allows 150 a day, so the agents never use up the ordinary reporters' share.
+  reportBetaHour: { name: "report-beta-hour", limit: 30, windowSeconds: 60 * 60 },
+  reportBetaUser: { name: "report-beta-user", limit: 60, windowSeconds: 24 * 60 * 60 },
+  reportDay: { name: "report-day", limit: 150, windowSeconds: 24 * 60 * 60 },
   // Bilder i rapporten (2026-12-02): pictures per signed-in person and hour.
   reportImage: { name: "report-image", limit: 20, windowSeconds: 60 * 60 },
   companyLookup: { name: "lookup-ip", limit: 30, windowSeconds: 60 * 60 },

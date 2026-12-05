@@ -17,7 +17,7 @@ import {
 } from "@/lib/agents/agent-list";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { Empty, Field, FoldRow, Panel, ShowMore, SwitchRow } from "@/features/kfid/ui";
@@ -543,9 +543,7 @@ function MissionEditor({ id, templateKey, openRun, overview, onChanged }: { id: 
   const whenFields = <ScheduleFields schedule={draft.schedule} onChange={(schedule) => set({ schedule })} />;
   const whoFields = <div className="space-y-3">
     <div className="flex flex-wrap gap-x-4 gap-y-1" data-testid="agents-feedback">
-      {FEEDBACK_CHANNELS.map((channel) => <label key={channel} className="flex min-h-9 items-center gap-2 text-sm" title={FEEDBACK_HELP[channel]}>
-        <Checkbox checked={draft.feedback.includes(channel)} onCheckedChange={(on) => set({ feedback: on === true ? [...draft.feedback, channel] : draft.feedback.filter((item) => item !== channel) })} data-testid={`agents-feedback-${channel}`} />
-        {FEEDBACK_LABEL[channel]}</label>)}
+      {FEEDBACK_CHANNELS.map((channel) => <CheckboxRow key={channel} className="min-h-9" rowProps={{ title: FEEDBACK_HELP[channel] }} checked={draft.feedback.includes(channel)} onCheckedChange={(on) => set({ feedback: on === true ? [...draft.feedback, channel] : draft.feedback.filter((item) => item !== channel) })} data-testid={`agents-feedback-${channel}`} label={FEEDBACK_LABEL[channel]} />)}
     </div>
     <Recipients draft={draft} members={overview.options.members ?? []} choice={check?.recipients} onChange={(recipients) => set({ recipients })} />
   </div>;
@@ -559,32 +557,27 @@ function MissionEditor({ id, templateKey, openRun, overview, onChanged }: { id: 
       </label>)}
     </div> : null}
     {target.kind === "post" ? <fieldset className="space-y-1" data-testid="agents-channels"><legend className="text-xs font-medium">Var inlägget publiceras</legend>
-      {POST_CHANNELS.map((channel) => { const connection = overview.options.connections[channel]; return <label key={channel} className={cn("flex min-h-9 items-center gap-2 text-sm", !connection?.connected && "text-muted-foreground")}>
-        <Checkbox checked={target.channels.includes(channel)} onCheckedChange={(on) => set({ target: { ...target, channels: on === true ? [...target.channels, channel] : target.channels.filter((item) => item !== channel) } })} data-testid={`agents-channel-${channel}`} />
-        {POST_CHANNEL_LABEL[channel]}{connection?.name ? ` (${connection.name})` : ""}{!connection?.connected ? " – inte kopplat" : target.publish === "auto" && !connection.publishing ? " – publicering avstängd" : ""}</label>; })}
+      {POST_CHANNELS.map((channel) => { const connection = overview.options.connections[channel]; return <CheckboxRow key={channel} className={cn("min-h-9", !connection?.connected && "text-muted-foreground")} checked={target.channels.includes(channel)} onCheckedChange={(on) => set({ target: { ...target, channels: on === true ? [...target.channels, channel] : target.channels.filter((item) => item !== channel) } })} data-testid={`agents-channel-${channel}`} label={<>{POST_CHANNEL_LABEL[channel]}{connection?.name ? ` (${connection.name})` : ""}{!connection?.connected ? " – inte kopplat" : target.publish === "auto" && !connection.publishing ? " – publicering avstängd" : ""}</>} />; })}
     </fieldset> : null}
     {target.kind === "actions" ? <fieldset className="space-y-1" data-testid="agents-action-tools"><legend className="text-xs font-medium">Vad agenten får ändra (med dina behörigheter)</legend>
-      <div className="flex flex-wrap gap-x-4">{ACTION_TOOLS.map((tool) => <label key={tool.name} className="flex min-h-9 items-center gap-2 text-sm">
-        <Checkbox checked={(target.tools ?? []).includes(tool.name)} onCheckedChange={(on) => set({ target: { ...target, tools: on === true ? [...(target.tools ?? []), tool.name] : (target.tools ?? []).filter((item) => item !== tool.name) } })} data-testid={`agents-tool-${tool.name}`} />{tool.title}</label>)}</div>
+      <div className="flex flex-wrap gap-x-4">{ACTION_TOOLS.map((tool) => <CheckboxRow key={tool.name} className="min-h-9" checked={(target.tools ?? []).includes(tool.name)} onCheckedChange={(on) => set({ target: { ...target, tools: on === true ? [...(target.tools ?? []), tool.name] : (target.tools ?? []).filter((item) => item !== tool.name) } })} data-testid={`agents-tool-${tool.name}`} label={tool.title} />)}</div>
       <p className="text-xs text-muted-foreground">Agenten frågar först. Varje ändring väntar under Körhistorik tills du väljer Godkänn.</p>
     </fieldset> : null}
     <Field id="agents-report" label="Rapportmall (PDF)" value={target.report ?? ""} options={["", ...REPORT_TEMPLATES.map((item) => item.key)]} optionLabels={{ "": "Mallens egen", ...Object.fromEntries(REPORT_TEMPLATES.map((item) => [item.key, item.name])) }}
       onChange={(report) => set({ target: { ...target, report: report || null } })} />
-    <label className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={Boolean(target.attachPdf)} onCheckedChange={(on) => set({ target: { ...target, attachPdf: on === true } })} data-testid="agents-attach-pdf" />Bifoga rapporten som PDF i e-posten</label>
+    <CheckboxRow className="min-h-9" checked={Boolean(target.attachPdf)} onCheckedChange={(on) => set({ target: { ...target, attachPdf: on === true } })} data-testid="agents-attach-pdf" label="Bifoga rapporten som PDF i e-posten" />
     {check?.cautions.length ? <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground" data-testid="agents-cautions">{check.cautions.map((item) => <li key={item}>{item}</li>)}</ul> : null}
   </div>;
   const basisFields = <div className="space-y-3">
     <fieldset className="space-y-1" data-testid="agents-sources"><legend className="text-xs font-medium">Vad agenten läser</legend>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">{SOURCE_KEYS.map((key) => <label key={key} className="flex min-h-9 items-center gap-2 text-sm">
-        <Checkbox checked={sources.includes(key)} onCheckedChange={(on) => { const next = on === true ? [...new Set([...sources, key])] : sources.filter((item) => item !== key); changeWhat({ scope: { ...draft.scope, sources: next.length ? next : ["work_orders"] } }, true); }} data-testid={`agents-source-${key}`} />{SOURCE_LABEL[key]}</label>)}</div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">{SOURCE_KEYS.map((key) => <CheckboxRow key={key} className="min-h-9" checked={sources.includes(key)} onCheckedChange={(on) => { const next = on === true ? [...new Set([...sources, key])] : sources.filter((item) => item !== key); changeWhat({ scope: { ...draft.scope, sources: next.length ? next : ["work_orders"] } }, true); }} data-testid={`agents-source-${key}`} label={SOURCE_LABEL[key]} />)}</div>
     </fieldset>
     <Field id="agents-period" label="Period" value={draft.scope.period ?? "week"} options={Object.keys(PERIOD_LABEL)} optionLabels={PERIOD_LABEL}
       onChange={(period) => changeWhat({ scope: { ...draft.scope, period: period as NonNullable<MissionDraft["scope"]["period"]>, sources: [...sources] } }, true)} />
     {template?.needs.round ? <Field id="agents-round" label="Driftrond" value={draft.scope.roundScheduleId ?? ""} options={["", ...overview.options.rounds.map((item) => item.id)]} optionLabels={{ "": "Välj rond", ...Object.fromEntries(overview.options.rounds.map((item) => [item.id, item.name])) }}
       onChange={(roundScheduleId) => set({ scope: { ...draft.scope, roundScheduleId: roundScheduleId || null } })} /> : null}
     {overview.options.projects.length ? <fieldset className="space-y-1.5"><legend className="text-xs font-medium">Bara de här projekten (inget valt: allt du får se)</legend>
-      <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">{overview.options.projects.map((project) => <label key={project.id} className="flex min-h-9 items-center gap-2 text-sm">
-        <Checkbox checked={draft.scope.projectIds.includes(project.id)} onCheckedChange={(on) => set({ scope: { ...draft.scope, projectIds: on === true ? [...draft.scope.projectIds, project.id] : draft.scope.projectIds.filter((item) => item !== project.id) } })} />{project.name}</label>)}</div>
+      <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">{overview.options.projects.map((project) => <CheckboxRow key={project.id} className="min-h-9" checked={draft.scope.projectIds.includes(project.id)} onCheckedChange={(on) => set({ scope: { ...draft.scope, projectIds: on === true ? [...draft.scope.projectIds, project.id] : draft.scope.projectIds.filter((item) => item !== project.id) } })} label={project.name} />)}</div>
     </fieldset> : null}
     {!isCustom ? <p className="text-xs text-muted-foreground">Ändrar du vad agenten läser följer den dina egna ord i stället för mallen, och använder Workflow AI.</p> : null}
   </div>;
@@ -696,10 +689,8 @@ function Recipients({ draft, members, choice, onChange }: { draft: MissionDraft;
   return <fieldset className="space-y-1.5" data-testid="agents-recipients">
     <legend className="flex items-center gap-1.5 text-xs font-medium"><Users className="size-3.5" aria-hidden="true" />Fler mottagare (e-post)</legend>
     <p className="text-xs text-muted-foreground">Bara kollegor i företaget, och bara de som själva får läsa det agenten läser.</p>
-    <div className="flex flex-wrap gap-x-4 gap-y-1">{RECIPIENT_ROLES.map((role) => <label key={role} className="flex min-h-9 items-center gap-2 text-sm">
-      <Checkbox checked={chosen.roles.includes(role)} onCheckedChange={(on) => setRoles(role, on === true)} data-testid={`agents-recipient-role-${role}`} />{RECIPIENT_ROLE_LABEL[role]}</label>)}</div>
-    {members.length ? <div className="flex max-h-48 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">{members.map((member) => <label key={member.id} className={cn("flex min-h-9 items-center gap-2 text-sm", excluded.has(member.id) && "text-muted-foreground")} title={excluded.get(member.id)}>
-      <Checkbox checked={chosen.userIds.includes(member.id)} onCheckedChange={(on) => setUser(member.id, on === true)} data-testid={`agents-recipient-${member.id}`} />{member.name}</label>)}</div>
+    <div className="flex flex-wrap gap-x-4 gap-y-1">{RECIPIENT_ROLES.map((role) => <CheckboxRow key={role} className="min-h-9" checked={chosen.roles.includes(role)} onCheckedChange={(on) => setRoles(role, on === true)} data-testid={`agents-recipient-role-${role}`} label={RECIPIENT_ROLE_LABEL[role]} />)}</div>
+    {members.length ? <div className="flex max-h-48 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">{members.map((member) => <CheckboxRow key={member.id} className={cn("min-h-9", excluded.has(member.id) && "text-muted-foreground")} rowProps={{ title: excluded.get(member.id) }} checked={chosen.userIds.includes(member.id)} onCheckedChange={(on) => setUser(member.id, on === true)} data-testid={`agents-recipient-${member.id}`} label={member.name} />)}</div>
       : <p className="text-xs text-muted-foreground">Det finns inga andra aktiva medlemmar i företaget.</p>}
     {choice?.excluded.length ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-300" data-testid="agents-recipients-excluded">{choice.excluded.map((item) => <li key={item.id}>{item.reason}</li>)}</ul> : null}
   </fieldset>;
@@ -738,8 +729,7 @@ function ScheduleFields({ schedule, onChange, error }: { schedule: MissionSchedu
       {extra.length < 5 ? <Button type="button" size="sm" variant="ghost" onClick={() => setExtra([...extra, "15:00"])} data-testid="agents-time-add"><Plus />Klockslag</Button> : null}
     </div>
     {schedule.kind === "weekly" || schedule.kind === "biweekly" ? <fieldset className="flex flex-wrap gap-x-4 gap-y-1"><legend className="sr-only">Dagar</legend>
-      {WEEKDAY_LABEL.map((label, index) => <label key={label} className="flex min-h-9 items-center gap-2 text-sm"><Checkbox checked={schedule.weekdays.includes(index + 1)}
-        onCheckedChange={(on) => onChange({ ...schedule, weekdays: on === true ? [...schedule.weekdays, index + 1].sort() : schedule.weekdays.filter((day) => day !== index + 1) })} data-testid={`agents-day-${index + 1}`} />{label}</label>)}
+      {WEEKDAY_LABEL.map((label, index) => <CheckboxRow key={label} className="min-h-9" checked={schedule.weekdays.includes(index + 1)} onCheckedChange={(on) => onChange({ ...schedule, weekdays: on === true ? [...schedule.weekdays, index + 1].sort() : schedule.weekdays.filter((day) => day !== index + 1) })} data-testid={`agents-day-${index + 1}`} label={label} />)}
     </fieldset> : null}
     {error ? <p className="text-xs text-destructive" data-testid="agents-problem-schedule">{error}</p> : null}
   </div>;

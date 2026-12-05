@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Building2, Save, UserCog, FileText, CheckCircle2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Panel, Field, Empty, DialogActions } from "./ui";
 import { DialogPage } from "./dialog-page";
 import { CompanyDetailsFields, CompanyGapsNote } from "./company-details-form";
@@ -375,6 +375,7 @@ export function Administration({
         </p>
       </Panel>
     );
+  const activeCompany = data.organizations.find((c) => c.id === data.activeOrganizationId);
   const filteredOrganizations = data.organizations.filter((c) =>
     [c.name, c.profile.organizationNumber, c.profile.email].some((v) =>
       v?.toLowerCase().includes(search.toLowerCase()),
@@ -517,7 +518,9 @@ export function Administration({
           size="page"
           panelTitle="Företagsuppgifter"
           open={companyOpen}
-          onOpenChange={setCompanyOpen}
+          // A direct link (?view=company&page=foretag, betatestrapporten #23) opens Företagsuppgifter for the company you work in.
+          restorable={Boolean(activeCompany)}
+          onOpenChange={(open) => { if (open && !companyOpen) { if (activeCompany) edit(activeCompany); } else setCompanyOpen(open); }}
           title={company ? "Företagsuppgifter" : "Nytt företag"}
         >
           <form
@@ -593,13 +596,7 @@ export function Administration({
               />
             </div>
             {data.superadmin && (
-              <label className="flex items-center gap-3 text-sm">
-                <Checkbox
-                  checked={isActive}
-                  onCheckedChange={(v) => setActive(v === true)}
-                />
-                Aktivt företag
-              </label>
+              <CheckboxRow checked={isActive} onCheckedChange={(v) => setActive(v === true)} label="Aktivt företag" />
             )}
             <DialogActions cancel={{ onClick: () => setCompanyOpen(false) }} primary={{ label: "Spara företag", type: "submit", icon: <Save />, busy, disabled: placeError }} />
           </form>

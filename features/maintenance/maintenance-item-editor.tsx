@@ -6,7 +6,7 @@ import { Check, ClipboardList, ListChecks, PackageMinus, Plus, Undo2, Wrench } f
 import { PageBackButton, PageHeader, PageSkeleton, usePageHeading } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DialogActions, Field, Modal, Panel, RowsSkeleton } from "@/features/kfid/ui";
 import { MaintenanceFields } from "@/features/workflow/maintenance-fields";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -89,12 +89,8 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
     <div className="grid gap-3" data-testid="maintenance-item-work">
       {item.instruction ? <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]" data-testid="maintenance-item-instruction">{item.instruction}</p> : null}
       {checklist.length ? <ul className="grid gap-1" data-testid="maintenance-item-checklist">{checklist.map((row, index) => <li key={index}>
-        <label className="flex min-h-11 items-start gap-3 rounded-md px-1 py-2 hover:bg-muted">
-          <Checkbox className="mt-0.5 size-5" checked={ticked[index] ?? false} disabled={!item.canEdit || item.status !== "OPEN"} data-testid="maintenance-item-check"
-            onCheckedChange={(value) => setTicked((current) => current.map((done, at) => at === index ? value === true : done))} />
-          <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{row.text}
-            {row.done && row.doneAt && ticked[index] ? <span className="block text-xs text-muted-foreground">{[row.doneByName, when(row.doneAt)].filter(Boolean).join(" · ")}</span> : null}</span>
-        </label>
+        <CheckboxRow large className="min-h-11 rounded-md px-1 py-2 hover:bg-muted" checked={ticked[index] ?? false} disabled={!item.canEdit || item.status !== "OPEN"} data-testid="maintenance-item-check" onCheckedChange={(value) => setTicked((current) => current.map((done, at) => at === index ? value === true : done))} labelClassName="[overflow-wrap:anywhere]" label={row.text}
+                descriptionClassName="text-xs" description={row.done && row.doneAt && ticked[index] ? [row.doneByName, when(row.doneAt)].filter(Boolean).join(" · ") : undefined} />
       </li>)}</ul> : null}
       {item.canEdit && item.status === "OPEN" ? <div className="flex flex-wrap items-center gap-2">
         <Button type="button" busy={busy} busyLabel="Sparar…" disabledReason={problem || null} onClick={() => void done()} data-testid="maintenance-item-done"><Check />Klart</Button>

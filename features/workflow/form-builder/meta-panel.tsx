@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/features/kfid/ui";
@@ -63,8 +63,8 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
           {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select>
           <span className="text-[11px] font-normal">Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond.</span></label>
         <fieldset className="grid content-start gap-1.5"><legend className="mb-1.5 text-xs font-medium text-muted-foreground">Får användas</legend>
-          <label className="flex items-center gap-2 text-sm"><Checkbox id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} />Utan projekt</label>
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} />I projekt</label>
+          <CheckboxRow id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} label="Utan projekt" />
+          <CheckboxRow checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} label="I projekt" />
         </fieldset>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
@@ -102,9 +102,9 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
         <label className={label}>Rubrik för ett nytt protokoll<Input value={settings.task.newTitle} maxLength={120} placeholder={`Nytt protokoll: ${meta.name || "formulärets namn"}`} onChange={(event) => onSettings({ task: { ...settings.task, newTitle: event.target.value } }, "task:newTitle")} /></label>
         <label className={label}>Text under rubriken tills protokollet är sparat<Input value={settings.task.tagline} maxLength={200} placeholder="Uppgiften läggs i arbetsordern." onChange={(event) => onSettings({ task: { ...settings.task, tagline: event.target.value } }, "task:tagline")} /></label>
         <div className="grid content-start gap-2 md:col-span-2 xl:col-span-4 xl:grid-cols-3">
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.report.taskFacts} onCheckedChange={(value) => onSettings({ report: { ...settings.report, taskFacts: value === true } }, "report:taskFacts")} />Uppgiftens fakta (projekt, kund, ansvarig, status) först i PDF:en</label>
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.moments.requireOne} onCheckedChange={(value) => onSettings({ moments: { ...settings.moments, requireOne: value === true } }, "moments:requireOne")} />Minst ett moment måste väljas</label>
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.task.requiredMarks} onCheckedChange={(value) => onSettings({ task: { ...settings.task, requiredMarks: value === true } }, "task:requiredMarks")} />Visa * vid obligatoriska fält</label>
+          <CheckboxRow checked={settings.report.taskFacts} onCheckedChange={(value) => onSettings({ report: { ...settings.report, taskFacts: value === true } }, "report:taskFacts")} label="Uppgiftens fakta (projekt, kund, ansvarig, status) först i PDF:en" />
+          <CheckboxRow checked={settings.moments.requireOne} onCheckedChange={(value) => onSettings({ moments: { ...settings.moments, requireOne: value === true } }, "moments:requireOne")} label="Minst ett moment måste väljas" />
+          <CheckboxRow checked={settings.task.requiredMarks} onCheckedChange={(value) => onSettings({ task: { ...settings.task, requiredMarks: value === true } }, "task:requiredMarks")} label="Visa * vid obligatoriska fält" />
         </div>
       </fieldset>
       </details>

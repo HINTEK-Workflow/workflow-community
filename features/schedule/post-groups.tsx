@@ -4,107 +4,88 @@ import { useState, type CSSProperties } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarClock, CalendarX, Clock, GripVertical, Layers, Megaphone, Plus, Repeat, Settings2 } from "lucide-react";
-import { AreaIcon } from "@/components/area-icon";
-import { ListCard, ListCardGrid } from "@/components/list-filter-bar";
+import { CalendarClock, CalendarX, GripVertical, Plus, Repeat, Settings2 } from "lucide-react";
 import { SplitPaneNavRow, type SplitPaneNavItem, type SplitPaneSelection } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Field, Modal } from "@/features/kfid/ui";
 import { ChannelChoices, type Channels } from "@/features/meta/channel-choice";
 import { HashtagField } from "@/features/meta/hashtag-field";
-import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import type { LinkedInView } from "@/lib/linkedin/server";
 import type { MetaView } from "@/lib/meta/server";
-import { cleanGroupSettings, GROUP_NAME_MAX, GROUP_STATE_LABEL, groupSettingsProblem, type GroupSettings } from "@/lib/schedule/groups";
+import { cleanGroupSettings, GROUP_NAME_MAX, groupSettingsProblem, type GroupSettings } from "@/lib/schedule/groups";
 import type { GroupView } from "@/lib/schedule/groups-server";
-import { channelText, type ScheduledView } from "@/lib/schedule/labels";
+import type { ScheduledView } from "@/lib/schedule/labels";
 import { rhythmText } from "@/lib/schedule/rhythm";
-import { groupNextText, groupSchedule, whenText } from "@/lib/schedule/summary";
+import { groupNextText, groupSchedule, nearWhen } from "@/lib/schedule/summary";
 import { announce, notice } from "@/lib/workflow/toast";
-import type { WorkListView } from "@/lib/workflow/work-list";
 import { cn } from "@/lib/utils";
 import { ChannelMarks } from "./scheduled-list";
 import { RhythmFields } from "./schedule-dialog";
 
 /**
- * Grupper av inlägg (2026-12-01) on Inlägg: the groups at the top of Schemalagt as cards or rows (Rader | Kort, remembered per
- * person, the shared ViewToggle), each with its name, how many posts, the channels, the rhythm, the next post and its state, and its
- * own Inställningar (rhythm, channels, hashtags, link, AI marking), Schemalägg, Avbryt gruppen and Dela upp. In the post list a group
- * folds out to its posts, which are put in order by dragging (mouse or finger; the keyboard too) – the group's times follow the order.
+ * Grupper av inlägg (2026-12-01) on Inlägg: a group is a row in the post tree that folds out to its posts, which are put in
+ * order by dragging (mouse or finger; the keyboard too) – the group's times follow the order.
  *
- * Ärende #14 (2026-12-03): what a group says about its schedule ("Nästa: i dag kl. 21:00", "Inga av gruppens inlägg är
- * schemalagda") is worked out from the same list as Schemalagt below it (`items`, lib/schedule/summary.ts), so the two never say
- * different things; the rhythm is named as one ("Rytm: …"), and an action's answer is a toast.
+ * 2026-12-03 ("otroligt klumpig och mycket att scrolla"): the groups no longer stand in a panel of their own above the tree.
+ * The group's row says its rhythm and its next time ("Nästa: i kväll 21:00" or "Inget schemalagt", lib/schedule/summary.ts – the
+ * same list as the posts' rows); folded out, a short bar first holds its Inställningar (rhythm, channels, hashtags, link, AI
+ * marking), Schemalägg (Flytta) and Avbryt gruppen. What an action answers is a toast.
  */
 export type GroupActions = {
   /** Schemalägg (or move) the group's posts that are not published: the group dialog with this group. */
   onSchedule: (group: GroupView) => void;
-  /** Nytt inlägg i gruppen. */
-  onNewPost: (group: GroupView) => void;
   onChanged: () => Promise<void>;
 };
 
-export function GroupsOverview({ groups, items, view, connection, linkedin, metaBlock, linkedInBlock, campaignHost, actions }: {
-  groups: GroupView[];
-  /** Schemalagt's list (the company's scheduled items), or null while it is read. */
+/** "Nästa: i kväll 21:00", "Väntar på godkännande" or "Inget schemalagt", from the list when it is read. */
+export function groupNext(group: GroupView, items: readonly ScheduledView[] | null, now = new Date()) {
+  if (items) return groupNextText(groupSchedule(group, items), now);
+  return group.next ? `Nästa: ${nearWhen(group.next, now)}` : groupNextText({ next: null, planned: group.planned, waiting: 0 }, now);
+}
+
+/** The group's bar at the top of its folded-out posts: the rhythm, the next time, the channels and the group's own buttons. */
+export function GroupBar({ group, items, connection, linkedin, metaBlock, linkedInBlock, campaignHost, actions }: {
+  group: GroupView;
+  /** The company's scheduled items, or null while they are read. */
   items: readonly ScheduledView[] | null;
-  view: WorkListView; connection: MetaView | null; linkedin: LinkedInView | null; metaBlock: string | null; linkedInBlock: string | null;
+  connection: MetaView | null; linkedin: LinkedInView | null; metaBlock: string | null; linkedInBlock: string | null;
   /** The installation's own host when links may be tagged per channel (?via=), else null. */
   campaignHost: string | null;
   actions: GroupActions;
 }) {
   const [confirm, confirmElement] = useConfirm();
-  const [editing, setEditing] = useState<GroupView | null>(null);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!groups.length) return null;
-  const now = new Date();
-  const scheduleOf = (group: GroupView) => (items ? groupSchedule(group, items) : null);
-  const planned = (group: GroupView) => scheduleOf(group)?.planned ?? group.planned;
-  const run = async (body: Record<string, unknown>, done: (answer: Record<string, number>) => string) => {
+  const planned = items ? groupSchedule(group, items).planned : group.planned;
+  const cancelGroup = async () => {
+    if (!(await confirm({ title: "Avbryta gruppen?", message: `${planned === 1 ? "Det schemalagda inlägget" : `De ${planned} schemalagda inläggen`} i ${group.name} publiceras inte. Inläggen finns kvar som utkast i gruppen.`, confirmLabel: "Avbryt gruppen", cancelLabel: "Behåll", tone: "danger" }))) return;
     setBusy(true);
-    try { const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify(body) }); notice(done(answer)); await actions.onChanged(); }
-    catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
+    try {
+      const answer = await api<Record<string, number>>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "group-cancel", groupId: group.id }) });
+      notice(`${answer.cancelled ?? 0} ${answer.cancelled === 1 ? "publicering avbröts" : "publiceringar avbröts"}.`);
+      await actions.onChanged();
+    } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
-  const cancelGroup = async (group: GroupView) => {
-    const count = planned(group);
-    if (!(await confirm({ title: "Avbryta gruppen?", message: `${count === 1 ? "Det schemalagda inlägget" : `De ${count} schemalagda inläggen`} i ${group.name} publiceras inte. Inläggen finns kvar som utkast i gruppen.`, confirmLabel: "Avbryt gruppen", cancelLabel: "Behåll", tone: "danger" }))) return;
-    await run({ action: "group-cancel", groupId: group.id }, (answer) => `${answer.cancelled ?? 0} ${answer.cancelled === 1 ? "publicering avbröts" : "publiceringar avbröts"}.`);
-  };
-  const buttons = (group: GroupView) => <div className="relative z-10 flex flex-wrap gap-1.5">
-    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(group)} data-testid={`group-settings-${group.id}`}><Settings2 />Inställningar</Button>
-    <Button type="button" variant="outline" size="sm" disabled={busy || !group.count} onClick={() => actions.onSchedule(group)} data-testid={`group-schedule-${group.id}`}><CalendarClock />{planned(group) ? "Flytta" : "Schemalägg"}</Button>
-    {planned(group) ? <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => void cancelGroup(group)} data-testid={`group-cancel-${group.id}`}><CalendarX />Avbryt gruppen</Button> : null}
-  </div>;
-  const state = (group: GroupView) => { const label = GROUP_STATE_LABEL[group.state]; return <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(label.tone))} data-testid={`group-state-${group.id}`}>{label.label}</span>; };
-  const count = (group: GroupView) => `${group.count} inlägg`;
-  const next = (group: GroupView) => {
-    const schedule = scheduleOf(group);
-    if (schedule) return groupNextText(schedule, now);
-    return group.next ? `Nästa: ${whenText(group.next, now)}` : groupNextText({ next: null, planned: group.planned, waiting: 0 }, now);
-  };
-  return <section aria-label="Grupper" className="space-y-1.5" data-testid="post-groups">
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-muted/30 py-2 pl-6 pr-3" data-testid={`group-bar-${group.id}`}>
     {confirmElement}
-    <h3 className="text-xs font-semibold text-muted-foreground">Grupper</h3>
-    {view === "cards" ? <ListCardGrid testId="post-groups-cards">{groups.map((group) => <ListCard key={group.id} testId={`group-card-${group.id}`}
-      icon={<AreaIcon area="tools" icon={Layers} />} title={group.name} subtitle={count(group)} badges={<>{state(group)}<ChannelMarks channels={group.channels} /></>}
-      facts={[{ icon: Repeat, label: "Rytm", value: rhythmText(group) }, { icon: Clock, label: "Schemat", value: <span data-testid={`group-next-${group.id}`}>{next(group)}</span> }, { icon: Megaphone, label: "Kanaler", value: channelText(group.channels) || "Inga kanaler" }]}
-      footer={buttons(group)} />)}</ListCardGrid>
-      : <ul className="divide-y rounded-lg border" data-testid="post-groups-rows">{groups.map((group) => <li key={group.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3" data-testid={`group-row-${group.id}`}>
-        <AreaIcon area="tools" icon={Layers} className="shrink-0" />
-        <div className="min-w-0 flex-1 basis-56">
-          <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="truncate text-sm font-semibold">{group.name}</span>{state(group)}<ChannelMarks channels={group.channels} /></div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{count(group)} · Rytm: {rhythmText(group)} · <span data-testid={`group-next-${group.id}`}>{next(group)}</span></p>
-        </div>
-        {buttons(group)}
-      </li>)}</ul>}
-    <GroupSettingsDialog group={editing} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={linkedInBlock} campaignHost={campaignHost} onClose={() => setEditing(null)}
-      onSaved={async (text) => { setEditing(null); notice(text); await actions.onChanged(); }} />
-  </section>;
+    <p className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+      <Repeat className="size-3.5 shrink-0" aria-hidden="true" /><span>Rytm: {rhythmText(group)}</span><span aria-hidden="true">·</span>
+      <span data-testid={`group-next-${group.id}`}>{groupNext(group, items)}</span><ChannelMarks channels={group.channels} className="ml-1" />
+    </p>
+    <div className="flex flex-wrap gap-1.5">
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(true)} data-testid={`group-settings-${group.id}`}><Settings2 />Inställningar</Button>
+      <Button type="button" variant="outline" size="sm" disabled={busy || !group.count} onClick={() => actions.onSchedule(group)} data-testid={`group-schedule-${group.id}`}><CalendarClock />{planned ? "Flytta" : "Schemalägg"}</Button>
+      {planned ? <Button type="button" variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => void cancelGroup()} data-testid={`group-cancel-${group.id}`}><CalendarX />Avbryt gruppen</Button> : null}
+    </div>
+    <GroupSettingsDialog group={editing ? group : null} connection={connection} linkedin={linkedin} metaBlock={metaBlock} linkedInBlock={linkedInBlock} campaignHost={campaignHost} onClose={() => setEditing(false)}
+      onSaved={async (text) => { setEditing(false); notice(text); await actions.onChanged(); }} />
+  </div>;
 }
+
 
 
 /**
@@ -153,8 +134,8 @@ function GroupSettingsForm({ group, connection, linkedin, metaBlock, linkedInBlo
     <HashtagField id="group-hashtags" value={draft.hashtags} onChange={(value) => set("hashtags", value)} />
     <div className="field-stack"><label htmlFor="group-link" className="text-xs font-medium">Länk</label>
       <Input id="group-link" type="url" inputMode="url" value={draft.link ?? ""} maxLength={500} placeholder="https://" onChange={(event) => set("link", event.target.value)} data-testid="group-link" /></div>
-    {campaignHost ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.campaignLinks} onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="group-campaign-links" />Märk länkarna per kanal (?via=)</label> : null}
-    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><Checkbox checked={draft.aiGenerated} onCheckedChange={(value) => set("aiGenerated", value === true)} data-testid="group-ai-generated" />Innehåller AI-genererat ljud eller bild</label>
+    {campaignHost ? <CheckboxRow className="min-h-11" checked={draft.campaignLinks} onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="group-campaign-links" label="Märk länkarna per kanal (?via=)" /> : null}
+    <CheckboxRow className="min-h-11" checked={draft.aiGenerated} onCheckedChange={(value) => set("aiGenerated", value === true)} data-testid="group-ai-generated" label="Innehåller AI-genererat ljud eller bild" />
     {error ? <p role="alert" className="text-sm text-destructive" data-testid="group-settings-error">{error}</p> : null}
     <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", type: "submit", busy, busyLabel: "Sparar…", disabledReason: tried ? problem : null, testId: "group-settings-save" }} />
   </form>;

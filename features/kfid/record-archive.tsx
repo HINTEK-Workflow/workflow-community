@@ -10,6 +10,8 @@ import { Plus, Search, Trash2, RotateCcw, ChevronLeft, ChevronRight, Pencil, Ref
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
+import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { useWorkspaceData } from "./use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
@@ -71,11 +73,7 @@ export function SelectAllRow({ selected, pageIds, onChange, className = "xl:hidd
   selected: readonly string[]; pageIds: readonly string[]; onChange: (next: string[]) => void; className?: string;
 }) {
   const state = selectionState(selected, pageIds);
-  return <label className={`flex min-h-11 items-center gap-3 px-1 text-sm ${className}`}>
-    <Checkbox aria-label="Markera alla på sidan" checked={state === "all" ? true : state === "some" ? "indeterminate" : false}
-      onCheckedChange={(value) => onChange(toggleAllOnPage(selected, pageIds, value === true || state === "none"))} />
-    Markera alla på sidan
-  </label>;
+  return <CheckboxRow className={cn("min-h-11 px-1", className)} aria-label="Markera alla på sidan" checked={state === "all" ? true : state === "some" ? "indeterminate" : false} onCheckedChange={(value) => onChange(toggleAllOnPage(selected, pageIds, value === true || state === "none"))} label="Markera alla på sidan" />;
 }
 export const escapeClears = (clear: () => void) => (event: { key: string }) => { if (event.key === "Escape") clear(); };
 /** What to ask before a bulk action; restoring one or many is harmless only for a single post. */

@@ -162,10 +162,21 @@ test("the posts page has no Ny serie, I tur och ordning, Ändra rytm or Uppdrag 
   assert.match(page, /scroll: false/);
   assert.match(page, /DISCARD_QUESTION/, "Nytt inlägg asks before unsaved changes are lost");
   assert.match(page, /useUnsavedGuard\(dirty && !locked, confirm\)/, "another post asks too");
-  assert.match(page, /notice\(scheduled \? "Sparat\. Ändringen behöver godkännas under Schemalagt\." : "Sparat"\)/);
+  assert.match(page, /notice\(active \? "Sparat\. Ändringen behöver godkännas – tryck Godkänn\." : "Sparat"\)/);
   const list = readFileSync("features/schedule/scheduled-list.tsx", "utf8");
   assert.equal(list.includes("Ändra rytm"), false, "no rhythm button in Schemalagt's header");
-  assert.match(list, /Avbryt markerade/);
+  // 2026-12-03: no Schemalagt panel on Inlägg – one line at the top, Avbryt markerade in the tree's head row, the open post's
+  // publication acted on in its own row, and Lista | Kalender in the header.
+  assert.equal(page.includes("<ScheduledPanel"), false, "no Schemalagt panel on Inlägg");
+  assert.match(page, /<ScheduleLine /);
+  assert.match(page, /data-testid="posts-cancel-marked"[^\n]*Avbryt markerade/);
+  assert.match(page, /<ScheduleItemButtons item=\{item\} actions=\{actions\} id=\{\(name\) => `post-schedule-\$\{name\}`\}/);
+  assert.match(page, /visa=kalender/);
+  assert.match(readFileSync("features/schedule/schedule-actions.tsx", "utf8"), /action: "cancel-many"/);
+  // A publication keeps its own channels when the post changes (the bug of 2026-12-03): only Godkänn takes the post's anew.
+  const server = readFileSync("lib/schedule/server.ts", "utf8");
+  const changed = server.slice(server.indexOf("export async function postChanged"), server.indexOf("export async function approveScheduled"));
+  assert.equal(/channels:/.test(changed), false, "postChanged never writes the post's channels onto a publication");
   const keys = readFileSync("features/integrations/integration-keys.tsx", "utf8");
   assert.match(keys, /<KeyAutoPublish keyId=\{key\.id\} \/>/);
   const sortable = readFileSync("features/schedule/post-groups.tsx", "utf8");

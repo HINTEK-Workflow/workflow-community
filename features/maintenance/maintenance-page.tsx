@@ -86,6 +86,12 @@ const partIcon = (part: Pick<TreeItem, "name" | "partType">, level: PlaceTreeLev
 const machineIcon = (part: Pick<TreeItem, "name" | "partType">): LucideIcon => /linje/i.test(part.partType) ? Rows3 : typeIcon(`${part.partType} ${part.name}`) ?? Factory;
 /** A part card: the same symbol as its row in the tree (a part is always at least two steps in). */
 const partCardIcon = (part: Pick<TreeItem, "name" | "partType" | "parentId">): LucideIcon => part.parentId ? partIcon(part, "sub") : machineIcon(part);
+/**
+ * Where to begin, in the words the page shows (betatestrapporten #23: "Börja med Ny plats" while the bar showed Ny plats as a pin
+ * only, its label hidden below 64 rem): on a computer Ny maskin top right and the pin in Hantera anläggning; on a phone both are rows at the bottom.
+ */
+const startHint = (native: boolean) => native ? "Börja med Ny plats eller Ny maskin längst ned."
+  : "Börja med Ny maskin uppe till höger. En plats, till exempel Fabriken, lägger du till med kartnålen Ny plats under Hantera anläggning.";
 
 // The place tree: the same row as the customers' places, and "Alla platser" and "Utan plats" as rows of their own around it.
 const asPlaceItem = (place: PlaceListItem) => ({ ...place, customerId: "", address: "", postalCode: "", city: "", description: "", isActive: true });
@@ -280,7 +286,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     <MaintenanceHeader view="machines" action={<Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
       disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>} />
     <ListFilterBar testId="maintenance-tree-filter"
-      chips={{ label: "Driftstatus", chips: PART_FILTERS.map((value) => ({ value, label: PART_FILTER_LABEL[value], count: tree ? listed.counts[value] : null })), value: filter, onChange: setFilter, testId: "maintenance-status-filter" }}
+      chips={{ label: "Driftstatus för maskiner och delar", chips: PART_FILTERS.map((value) => ({ value, label: PART_FILTER_LABEL[value], count: tree ? listed.counts[value] : null })), value: filter, onChange: setFilter, testId: "maintenance-status-filter" }}
       search={{ label: "Sök bland maskiner och delar", placeholder: "Sök namn, typ eller märkning", value: q, onChange: setQ, testId: "maintenance-search" }} />
   </>;
   const rootClass = native ? "space-y-2" : "space-y-5";
@@ -323,7 +329,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     {placeRows.length ? <PlaceTreeView<WholeRow> {...treeProps} places={placeRows} open={treeOpen} onToggle={toggle} label="Platser, maskiner och delar" testId="maintenance-places" /> : null}
     {noneRows.length ? <PlaceTreeView<WholeRow> {...treeProps} places={noneRows} open={treeOpen} onToggle={toggle} label="Utan plats" testId="maintenance-place-none" /> : null}
     {listed.filtering && !listed.shown.length ? <Empty compact title="Inget matchar" description="Ändra sökningen eller filtret." />
-      : !items.length && !places.length ? <Empty compact title="Inga maskiner än" description="Börja med Ny plats och Ny maskin." /> : null}
+      : !items.length && !places.length ? <Empty compact title="Inga maskiner än" description={startHint(native)} /> : null}
   </>;
   const dialog = !editing ? null
     : editing.mode === "place" || editing.mode === "edit-place" ? <PlaceDialog place={editing.mode === "edit-place" ? realPlace : null} parent={editing.mode === "place" ? realPlace : null} places={places} onClose={() => setEditing(null)}
@@ -551,7 +557,7 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map }: { cho
   }, [choice]);
   useLoadEffect(load);
   const badges = sum ? rollupBadges(sum) : [];
-  const content = empty ? <Empty compact title="Inget här än" description="Börja med Ny plats, till exempel Fabriken, och Ny maskin." /> : <div className="@container space-y-4" data-testid="maintenance-place">
+  const content = empty ? <Empty compact title="Inget här än" description={startHint(native)} /> : <div className="@container space-y-4" data-testid="maintenance-place">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {badges.map((badge) => <Badge key={badge.label} variant="outline" className={indicatorBadge(badge.tone)} data-testid="maintenance-place-status">{badge.label}</Badge>)}
       {!badges.length && sum?.machines ? <Badge variant="outline" className={indicatorBadge("success")} data-testid="maintenance-place-status">Inget fel</Badge> : null}

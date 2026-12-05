@@ -8,7 +8,8 @@ import { PART_STATUS_LABELS, PART_STATUSES, type PartStatus } from "@/lib/mainte
  */
 export const PART_FILTERS = ["all", "REPORTED", ...PART_STATUSES] as const;
 export type PartFilter = (typeof PART_FILTERS)[number];
-export const PART_FILTER_LABEL: Record<PartFilter, string> = { all: "Alla", REPORTED: "Felanmäld", ...PART_STATUS_LABELS };
+// The chips count machines and their parts alike, so the first one says so (betatestrapporten #23: "Alla (8)" beside "1 maskin").
+export const PART_FILTER_LABEL: Record<PartFilter, string> = { all: "Alla maskiner och delar", REPORTED: "Felanmäld", ...PART_STATUS_LABELS };
 
 type TreePart = { id: string; parentId: string | null; name: string; partType: string; marking: string; status: PartStatus; reported?: number };
 

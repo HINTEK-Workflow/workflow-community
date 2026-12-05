@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { ListSortKey } from "@/lib/list-filter";
 import { formatPrice, formatSek } from "@/lib/workflow/expenses";
 import { roundOre } from "@/lib/workflow/material-prices";
-import { parseShare, quoteLineNumbers, quoteRotOf, rotDeduction, type QuoteCustomerType, type QuoteLineKind } from "@/lib/quotes/model";
-import type { InvoiceBasisLine, InvoiceBasisTax } from "@/lib/invoice-basis/model";
+import { parseShare, quoteRotOf, rotDeduction, type QuoteCustomerType, type QuoteLineKind } from "@/lib/quotes/model";
+import { invoiceLineNumbers, type InvoiceBasisLine, type InvoiceBasisTax } from "@/lib/invoice-basis/model";
 import { parseSwedishIdNumber } from "@/lib/staff-register/model";
 import { swedishParts } from "@/lib/swedish-time";
 import { blockVersion, fillPlaceholders, type PdfBlockDef, type PdfTemplateOverride, type PdfTexts, type ResolvedPdfDocument } from "@/lib/pdf-templates/model";
@@ -200,11 +200,12 @@ export function buildInvoice(source: InvoiceSource, details: InvoiceDetails, all
   need("buyer.name", Boolean(buyer.name.trim()), "Kundens namn saknas. Välj en kund.");
   need("buyer.address", Boolean(buyer.address.trim()), "Kundens adress saknas (Kundregistret).");
 
-  // Lines: the selling price per unit; a line without a price or with an unreadable VAT rate stops the invoice.
+  // Lines: the selling price per unit; a line without a price or with an unreadable VAT rate stops the invoice. An Arbete
+  // line built from time shows its hours with two decimals and is priced on the exact time (ärende #18), as on the basis.
   let unpriced = 0;
   let badVat = 0;
   const lines = basis.lines.map((line): InvoiceLine => {
-    const numbers = quoteLineNumbers(line);
+    const numbers = invoiceLineNumbers(line);
     if (numbers.amount === null || numbers.quantity === null || numbers.saleUnitPrice === null) unpriced += 1;
     const vatPercent = lineVatOf(source, details, line);
     if (vatPercent === null) badVat += 1;

@@ -25,7 +25,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { CollapsibleSection, DialogActions, Modal, Panel, PanelAreaProvider, ShowMore } from "@/features/kfid/ui";
 import { ChangeHistoryPanel } from "@/features/traceability/change-history";
@@ -659,6 +659,15 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   }
   // A new job asks for the people who may read its type, which follows the form once it has arrived.
   useEffect(() => { queueMicrotask(() => void load()); }, [taskId, taskId ? "" : newJobSubject]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The page stays mounted when a link leads to another job (the protocol's Tillbaka till arbetsordern): the message of the
+  // job left behind is not this job's (betatestrapporten #23: a round's Planerad work order said "Uppgiften är färdigställd."
+  // after its protocol was marked klar). A new job that gets its id on the first save keeps "… är sparad.".
+  const shownTaskId = useRef(taskId ?? "");
+  useEffect(() => {
+    const before = shownTaskId.current;
+    shownTaskId.current = taskId ?? "";
+    if (before && before !== (taskId ?? "")) { setMessage(""); setError(""); }
+  }, [taskId]);
   const [draftRestored, setDraftRestored] = useState(false);
   useEffect(() => { pruneDrafts(); }, []);
   // "Ny" from an open editor navigates to the same type without a taskId; start from a blank task of that type.
@@ -1294,7 +1303,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     { icon: UserRound, label: task.assignedToName || (task.assignedToUserId ? members.find((member) => member.id === task.assignedToUserId)?.name : "") || "Ingen ansvarig", iconClassName: "text-muted-foreground" },
     // The reported time (the timer itself is in the work order's Utförande, 2026-10-30).
     ...(task.id && !preview ? [{ icon: Clock3, label: `${formatTimerDuration(task.totalDurationSec)} rapporterad${inOrder ? " på arbetsordern" : ""}`, iconClassName: "text-muted-foreground" }] : []),
-    ...(task.dueDate ? [{ icon: CalendarClock, label: `${overdue ? "Förfallen" : "Klart senast"} ${task.dueDate}`, keep: true, tone: overdue ? "danger" as const : undefined, iconClassName: overdue ? "text-current" : "text-muted-foreground" }] : []),
+    // The same date format as the lists and the page's history ("3 dec. 2026", betatestrapporten #23: both formats on one page).
+    ...(task.dueDate ? [{ icon: CalendarClock, label: `${overdue ? "Förfallen" : "Klart senast"} ${listDate(task.dueDate)}`, keep: true, tone: overdue ? "danger" as const : undefined, iconClassName: overdue ? "text-current" : "text-muted-foreground" }] : []),
   ];
   // The job's status as the lists, Översikt and Sök say it (simulation 2026-10-10: a protocol said "Utkast" here and
   // "Pågår" there): the stored status by the same rule for every kind.
@@ -2205,7 +2215,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
             {local?.openAttachment || !url ? <button type="button" className="block max-w-full truncate text-sm font-medium hover:underline" aria-label={`Öppna ${attachment.filename}`} onClick={() => void local?.openAttachment?.(attachment.id)}>{attachment.filename}</button>
               : <a href={url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium hover:underline" aria-label={`Öppna ${attachment.filename}`}>{attachment.filename}</a>}
             <p className="mt-1 text-xs text-muted-foreground">{Math.ceil(attachment.size / 1024)} kB · {formatSwedish(attachment.createdAt, { dateStyle: "medium" })}</p>
-            {attachment.mimeType.startsWith("image/") ? <label className="mt-2 flex min-h-10 items-center gap-2.5 text-sm"><Checkbox checked={attachment.receipt === true} disabled={busy || Boolean(preview)} onCheckedChange={(checked) => void markReceipt(attachment.id, checked === true)} aria-label={`Kvitto: ${attachment.filename}`} data-testid="attachment-receipt" />Kvitto</label> : null}
+            {attachment.mimeType.startsWith("image/") ? <CheckboxRow className="mt-2 min-h-10" checked={attachment.receipt === true} disabled={busy || Boolean(preview)} onCheckedChange={(checked) => void markReceipt(attachment.id, checked === true)} aria-label={`Kvitto: ${attachment.filename}`} data-testid="attachment-receipt" label="Kvitto" /> : null}
           </div>
           <RemoveButton label={`Ta bort ${attachment.filename}`} disabled={busy || task.status === "COMPLETED"} onClick={() => void removeAttachment(attachment.id)} />
         </div>
@@ -2647,7 +2657,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
           : <label className="space-y-2 text-xs font-medium text-muted-foreground">Status<select id="task-status" aria-label="Status" aria-describedby="task-status-hint" className="form-select" value={task.status} disabled={task.status === "COMPLETED"} onChange={(e) => setTask({ ...task, status: e.target.value as WorkflowTaskStatus })}>{statusOptions(task.status)}</select>{moduleIsOn("time") ? statusHint : null}</label>;
   const descriptionField = <label className="block space-y-2 text-xs font-medium text-muted-foreground">Beskrivning<textarea aria-label="Beskrivning" className="form-textarea" value={task.description} maxLength={5000} onChange={(e) => setTask({ ...task, description: e.target.value })} /></label>;
   // What is filled in under the fold, as one line while it is folded.
-  const moreSummary = [selectedProject?.name, task.assignedToName || members.find((member) => member.id === task.assignedToUserId)?.name, task.dueDate ? `Klart senast ${task.dueDate}` : ""].filter(Boolean).join(" · ");
+  const moreSummary = [selectedProject?.name, task.assignedToName || members.find((member) => member.id === task.assignedToUserId)?.name, task.dueDate ? `Klart senast ${listDate(task.dueDate)}` : ""].filter(Boolean).join(" · ");
   // Grunduppgifter är gemensamma (2026-10-30; replaces svar 4b's own Ansvarig, Klart senast and Plats): one component
   // (features/workflow/shared-basics.tsx) on the page's own job – the work order, or a draft without one – and, in a task of
   // a work order, on the work order itself with the line "Hör till arbetsorder X – ändras på båda ställena".
@@ -3316,8 +3326,9 @@ function TaskHistory({ taskId, revisions, total, local, bare = false }: { taskId
 function formHeaderFacts(document: FormDocument, values: FormValues, publisher: string | undefined, version: number): EditorFact[] {
   const facts: EditorFact[] = [];
   const blocks = formLeafBlocks(document);
-  // Ja/nej-kontrollpunkter count as well (kundresa 2026-11-07, M18): a Nej is not "godkänd".
-  if (formJudgedYesNo(document, values).length || blocks.some((block) => (block.type === "table" && block.columns.some((column) => column.input === "assessment")) || (block.type === "checklist" && block.mode === "check"))) {
+  // Ja/nej-kontrollpunkter count as well (kundresa 2026-11-07, M18): a Nej is not "godkänd". So do the points judged OK / Ej OK
+  // (ärende #21: a Skyddsrond's 25 points read "0 kontrollpunkter"); formApprovalResult counts them for the PDF and Excel too.
+  if (formJudgedYesNo(document, values).length || blocks.some((block) => (block.type === "table" && block.columns.some((column) => column.input === "assessment")) || block.type === "checklist")) {
     const totals = formApprovalTotals(document, values);
     facts.push({ icon: Zap, label: countOf(totals.reduce((sum, item) => sum + item.total, 0), "kontrollpunkt", "kontrollpunkter") }, { icon: ShieldCheck, label: countOf(totals.reduce((sum, item) => sum + item.ok, 0), "godkänd", "godkända"), iconClassName: "text-emerald-600" });
   } else for (const block of blocks) if (block.type === "table" && block.itemLabelPlural) {
@@ -3546,7 +3557,7 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
           <div className="col-span-2 flex items-center justify-end md:col-span-1"><RemoveButton label="Ta bort utgift" onClick={() => removeRow(expense.id)} /></div>
         </div>;
   }
-  const signingPanel = <Panel icon={PenLine} keepOpen title="Signering och avslut" description="Signeringen ingår i arbetsorderns slutdokumentation."><div className="grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Namn på den som signerar<Input id="task-signature-name" value={shownSignerName} onChange={(e) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: e.target.value } } })} /></label><label className="flex h-10 items-center gap-2.5 self-end text-sm"><Checkbox id="task-signature-confirmed" disabled={Boolean(signBlock) && !details.signature.confirmed} aria-describedby={signBlock ? "task-signature-reason" : undefined} checked={details.signature.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: details.signature.name || (checked === true ? shownSignerName : ""), confirmed: checked === true } } })} />Jag intygar att dokumentationen är granskad</label></div><DisabledReason id="task-signature-reason" reason={details.signature.confirmed ? "" : signBlock} className="mt-1" /><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Avslutande kommentar<textarea aria-label="Avslutande kommentar" className="form-textarea" value={details.closeNotes} onChange={(e) => onChange({ ...data, details: { ...details, closeNotes: e.target.value } })} /></label><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Kundens kvittens, namn<Input id="task-customer-receipt" maxLength={160} value={details.customerReceipt?.name ?? ""} onChange={(e) => onChange({ ...data, details: { ...details, customerReceipt: { name: e.target.value, at: null } } })} data-testid="task-customer-receipt" /><span className="block font-normal">{details.customerReceipt?.at ? `Kvitterat ${formatSwedish(details.customerReceipt.at, { dateStyle: "short", timeStyle: "short" })}` : "Kunden skriver sitt namn. Tiden sätts när du sparar."}</span></label></Panel>;
+  const signingPanel = <Panel icon={PenLine} keepOpen title="Signering och avslut" description="Signeringen ingår i arbetsorderns slutdokumentation."><div className="grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Namn på den som signerar<Input id="task-signature-name" value={shownSignerName} onChange={(e) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: e.target.value } } })} /></label><CheckboxRow className="h-10 self-end" id="task-signature-confirmed" disabled={Boolean(signBlock) && !details.signature.confirmed} aria-describedby={signBlock ? "task-signature-reason" : undefined} checked={details.signature.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: details.signature.name || (checked === true ? shownSignerName : ""), confirmed: checked === true } } })} label="Jag intygar att dokumentationen är granskad" /></div><DisabledReason id="task-signature-reason" reason={details.signature.confirmed ? "" : signBlock} className="mt-1" /><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Avslutande kommentar<textarea aria-label="Avslutande kommentar" className="form-textarea" value={details.closeNotes} onChange={(e) => onChange({ ...data, details: { ...details, closeNotes: e.target.value } })} /></label><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Kundens kvittens, namn<Input id="task-customer-receipt" maxLength={160} value={details.customerReceipt?.name ?? ""} onChange={(e) => onChange({ ...data, details: { ...details, customerReceipt: { name: e.target.value, at: null } } })} data-testid="task-customer-receipt" /><span className="block font-normal">{details.customerReceipt?.at ? `Kvitterat ${formatSwedish(details.customerReceipt.at, { dateStyle: "short", timeStyle: "short" })}` : "Kunden skriver sitt namn. Tiden sätts när du sparar."}</span></label></Panel>;
   if (part === "execution") return <Panel icon={Wrench} title="Utförande" description="Dokumentera utfört arbete och avvikelser.">{workButtons}{executionFields}</Panel>;
   if (nativeRows) {
     const open = rows.find((item) => item.id === params.get("item"));
@@ -3650,7 +3661,7 @@ function RiskFields({ data, onChange, title = "", taskId, assist = false, part }
   const addRisk = () => onChange({ ...data, details: { ...details, risks: [...details.risks, { id: crypto.randomUUID(), hazard: "", likelihood: 1, consequence: 1, protectiveMeasure: "", residualLikelihood: 1, residualConsequence: 1 }] } });
   const approvalPanel = <Panel icon={ListChecks} keepOpen title="Gemensamma åtgärder och godkännande" description="Sammanfatta hur arbetet ska skyddas. Den ansvarige granskar innan arbetet startar.">
       <label className="block space-y-2 text-xs font-medium text-muted-foreground">Gemensamma skyddsåtgärder<textarea aria-label="Gemensamma skyddsåtgärder" className="form-textarea" placeholder="Exempel: arbetsberedning, avspärrning, personlig skyddsutrustning och kontroll före start" value={details.generalMeasures} onChange={(e) => onChange({ ...data, details: { ...details, generalMeasures: e.target.value } })} /></label>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Godkänd av<Input id="task-approval-name" placeholder="För- och efternamn" value={details.approval.name} onChange={(e) => onChange({ ...data, details: { ...details, approval: { ...details.approval, name: e.target.value } } })} /></label><label className="flex h-10 items-center gap-2.5 self-end text-sm"><Checkbox id="task-approval-confirmed" checked={details.approval.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, approval: { ...details.approval, confirmed: checked === true } } })} />Jag har granskat riskerna, åtgärderna och den kvarvarande risknivån</label></div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Godkänd av<Input id="task-approval-name" placeholder="För- och efternamn" value={details.approval.name} onChange={(e) => onChange({ ...data, details: { ...details, approval: { ...details.approval, name: e.target.value } } })} /></label><CheckboxRow className="h-10 self-end" id="task-approval-confirmed" checked={details.approval.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, approval: { ...details.approval, confirmed: checked === true } } })} label="Jag har granskat riskerna, åtgärderna och den kvarvarande risknivån" /></div>
     </Panel>;
   if (part === "approval") return approvalPanel;
   return <>

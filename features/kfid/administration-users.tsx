@@ -10,7 +10,7 @@ import { PageBackButton, PageHeader, usePageTrail } from "@/components/page-shel
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { indicatorBadge, type IndicatorTone } from "@/features/workflow/indicator-tone";
 import { AdvancedFold, SettingsPart, useRollToPart } from "@/features/workflow/section-tabs";
 import { OPERATOR_ADMIN_HREF } from "@/lib/operator/admin-notice";
@@ -365,10 +365,7 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
             {WORK_VIEWS.map((view) => <option key={view} value={view}>{WORK_VIEW_LABEL[view]}</option>)}
           </select>
           <p className="text-xs leading-5 text-muted-foreground">{member.workView ? WORK_VIEW_DESCRIPTION[member.workView] : "Appvyn på mobil och surfplatta, Allt på dator."} Arbetsvyn styr bara vad som visas först. Behörigheterna nedan avgör vad personen får göra. Byter du vy återställs personens egna visningsval.</p>
-          {editingMember ? <label className="flex items-center gap-3 text-sm">
-            <Checkbox checked={member.workViewReset} onCheckedChange={(v) => setMember((m) => ({ ...m, workViewReset: v === true }))} />
-            Återställ personens egna visningsval
-          </label> : null}
+          {editingMember ? <CheckboxRow checked={member.workViewReset} onCheckedChange={(v) => setMember((m) => ({ ...m, workViewReset: v === true }))} label="Återställ personens egna visningsval" /> : null}
         </div>
         </AdvancedFold>
         {member.role === "MEMBER" ? <div className="rounded-xl border bg-muted/25 p-4">
@@ -393,20 +390,14 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
               const grant = `${subject}:${action}` as WorkflowPermissionGrant;
               const checked = member.workflowPermissions.grants.includes(grant);
               const label = actionLabel(subject, action);
-              return <label key={action} className="flex items-center gap-2 text-xs"><Checkbox aria-label={`${subjectLabel(subject)}: ${label}`} checked={checked} onCheckedChange={(value) => setMember((current) => ({ ...current, workflowPermissions: applyWorkflowPermissionToggle(current.workflowPermissions, subject, action, value === true) }))} />{label}</label>;
+              return <CheckboxRow key={action} textSize="xs" aria-label={`${subjectLabel(subject)}: ${label}`} checked={checked} onCheckedChange={(value) => setMember((current) => ({ ...current, workflowPermissions: applyWorkflowPermissionToggle(current.workflowPermissions, subject, action, value === true) }))} label={label} />;
             })}</div></fieldset>;
           })}</div>
           </AdvancedFold></div>
         </div> : <div className="notice">Företagsadmin har alla behörigheter. Behörigheterna per modul gäller rollen Medarbetare.</div>}
-        <label className="flex items-center gap-3 text-sm">
-          <Checkbox
-            checked={member.canDeleteControls}
-            onCheckedChange={(v) =>
+        <CheckboxRow checked={member.canDeleteControls} onCheckedChange={(v) =>
               setMember((m) => ({ ...m, canDeleteControls: v === true }))
-            }
-          />
-          Tillåt medlemmen att radera kontroller
-        </label>
+            } label="Tillåt medlemmen att radera kontroller" />
         {/* Inbjudningar (2026-11-20): Bjud in when e-mail is on; otherwise one sentence says where they are switched on. */}
         {!editingMember && !data.invitationDeliveryEnabled ? <p className="text-xs leading-5 text-muted-foreground" data-testid="invitation-delivery-off">Inbjudningar skickas inte med e-post än. Inbjudan sparas här, och mejlen slås på under Installation › Drift och säkerhet › Mejl till användarna.</p> : null}
         <DialogActions cancel={{ onClick: () => setInviteOpen(false) }} primary={{ label: editingMember ? "Spara" : data.invitationDeliveryEnabled ? "Bjud in" : "Spara inbjudan", type: "submit", icon: editingMember ? <Save /> : <MailPlus />, busy, testId: "member-save" }} />

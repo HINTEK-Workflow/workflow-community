@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Eye, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { NEWSLETTER_SUBJECT_MAX, NEWSLETTER_TEXT_MAX, ownFields, resolvePostMail, type NewsletterMail } from "@/lib/mail/post-newsletter-mail";
@@ -49,9 +49,7 @@ export function PostNewsletterFields({ info, post, checked, mail, disabled, onTo
   };
 
   return <div className="space-y-3 border-t pt-3" data-testid="post-newsletter">
-    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onToggle(value === true)} data-testid="post-to-newsletter" />Även som nyhetsbrev
-    </label>
+    <CheckboxRow className="min-h-11" checked={checked} disabled={disabled} onCheckedChange={(value) => onToggle(value === true)} data-testid="post-to-newsletter" label="Även som nyhetsbrev" />
     {checked ? <>
       <p className="text-xs text-muted-foreground" data-testid="post-newsletter-note">Skickas med inlägget, i nyhetsbrevets mall, till {info.recipients} mottagare när du publicerar eller vid den schemalagda tiden. Hashtaggar kommer inte med.</p>
       <div className="field-stack">
@@ -66,9 +64,7 @@ export function PostNewsletterFields({ info, post, checked, mail, disabled, onTo
         <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="post-newsletter-link" className="text-xs font-medium">Länk (Läs mer)</label>{state(resolved.follows.link, () => change({ link: null }), "post-newsletter-link")}</div>
         <Input id="post-newsletter-link" type="url" inputMode="url" placeholder="https://" value={resolved.link ?? ""} disabled={disabled} onChange={(event) => change({ link: event.target.value })} data-testid="post-newsletter-link" />
       </div>
-      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-        <Checkbox checked={resolved.image} disabled={disabled} onCheckedChange={(value) => change({ image: value === true ? null : false })} data-testid="post-newsletter-image" />Inläggets bild i mejlet
-      </label>
+      <CheckboxRow className="min-h-11" checked={resolved.image} disabled={disabled} onCheckedChange={(value) => change({ image: value === true ? null : false })} data-testid="post-newsletter-image" label="Inläggets bild i mejlet" />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void (preview ? setPreview(null) : show())} data-testid="post-newsletter-preview"><Eye />{preview ? "Dölj mejlet" : loading ? "Hämtar…" : "Visa mejlet"}</Button>
         {error ? <span className="text-xs text-destructive" role="status">{error}</span> : null}

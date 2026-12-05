@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formLeafBlocks, formRowFixedOnSite, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
+import { formDocumentSchema, formLeafBlocks, formRowFindingLevel, formRowFixedOnSite, formRowIsFinding, formValuesSchema, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 
 /**
@@ -49,6 +49,8 @@ export type RoundFinding = {
   tableKey: string; rowId: string; point: string; description: string;
   /** Föreslagen åtgärd or the row's other long text: the comment that follows into the work order. */
   comment: string; severity: string; fixedOnSite: boolean; workOrderId: string | null; partId: string | null; images: string[];
+  /** The severity on the deviation log's scale (formRowFindingLevel): Låg, Normal or Hög. */
+  level: "LOW" | "NORMAL" | "HIGH";
 };
 
 /** A brist as the machine's Historik reads it: which protocol, its day and the machine (lib/kfid/round-follow-up-server.ts partFindings). */
@@ -66,7 +68,10 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 /** The tables a protocol follows up as work orders (a table of remarks, `workOrders`), e.g. the built-in round's Brister. */
 const findingTables = (document: FormDocument) => formLeafBlocks(document).filter((block): block is FormTableBlock => block.type === "table" && Boolean(block.workOrders));
 
-/** The protocol's brister: every filled, non-example row of its tables of remarks, with what the follow-up and Historik need. */
+/**
+ * The protocol's brister: the rows of its tables of remarks that are brister (formRowIsFinding – the one rule Driftronder,
+ * Från ronden, Historik, Färdigställ and Avvikelser read, ärende #20), with what the follow-up, Historik and the log need.
+ */
 export function roundFindings(document: FormDocument, values: FormValues): RoundFinding[] {
   const out: RoundFinding[] = [];
   for (const block of findingTables(document)) {
@@ -78,18 +83,25 @@ export function roundFindings(document: FormDocument, values: FormValues): Round
     const severityColumn = block.columns.find((column) => column.input === "choice" && column.deviationOptions.length);
     const imageColumns = by("images");
     for (const row of values.tables[block.key] ?? []) {
-      if (row.example) continue;
-      const filled = Object.values(row.cells).some((value) => value !== null && value !== "" && value !== false && !(Array.isArray(value) && !value.length));
-      if (!filled && !row.workOrderId) continue;
+      if (!formRowIsFinding(block, row)) continue;
       out.push({
         tableKey: block.key, rowId: row.id, point: text(pointColumn ? row.cells[pointColumn.key] : ""), description: text(descriptionColumn ? row.cells[descriptionColumn.key] : ""),
         comment: text(commentColumn ? row.cells[commentColumn.key] : ""), severity: text(severityColumn ? row.cells[severityColumn.key] : ""),
         fixedOnSite: formRowFixedOnSite(block, row), workOrderId: row.workOrderId ?? null, partId: row.partId ?? null,
         images: imageColumns.flatMap((column) => Array.isArray(row.cells[column.key]) ? (row.cells[column.key] as string[]) : []).slice(0, 20),
+        level: formRowFindingLevel(block, row),
       });
     }
   }
   return out;
+}
+
+/** A stored protocol's brister (nothing for a protocol that cannot be read): Cloud, Local and the demo read them alike. */
+export function protocolFindings(data: unknown) {
+  const details = (data as { details?: { document?: unknown; values?: unknown } } | null)?.details;
+  const document = formDocumentSchema.safeParse(details?.document);
+  const values = formValuesSchema.safeParse(details?.values ?? {});
+  return document.success && values.success ? roundFindings(document.data, values.data) : [];
 }
 
 /**

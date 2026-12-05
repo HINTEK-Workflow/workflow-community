@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Gauge, Pencil, Save, TrendingUp, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
@@ -120,7 +120,7 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
       </table>
     </div>
     {editing ? <div className="mt-3 flex flex-wrap items-center gap-2">
-      {object && document.limitObjectKey ? <label className="mr-auto inline-flex items-center gap-2 text-sm"><Checkbox checked={perObject} onCheckedChange={(value) => setPerObject(value === true)} />Bara för {object}</label> : <span className="mr-auto text-xs text-muted-foreground">Tomma rutor betyder att företagets värde gäller.</span>}
+      {object && document.limitObjectKey ? <CheckboxRow className="mr-auto inline-flex" checked={perObject} onCheckedChange={(value) => setPerObject(value === true)} label={<>Bara för {object}</>} /> : <span className="mr-auto text-xs text-muted-foreground">Tomma rutor betyder att företagets värde gäller.</span>}
       <Button type="button" variant="ghost" onClick={() => void cancel()}><X />Avbryt</Button>
       <Button type="button" onClick={() => void save()}><Save />Spara gränsvärden</Button>
     </div> : null}

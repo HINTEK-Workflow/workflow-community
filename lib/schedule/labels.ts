@@ -8,7 +8,7 @@ export const ACTIVE_STATUSES: readonly ScheduleStatus[] = ["scheduled", "needs_a
 
 export const SCHEDULE_STATUS_LABEL: Record<ScheduleStatus, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
   scheduled: { label: "Schemalagt", tone: "info" },
-  needs_approval: { label: "Behöver godkännas", tone: "warning" },
+  needs_approval: { label: "Väntar på godkännande", tone: "warning" },
   running: { label: "Publiceras", tone: "info" },
   published: { label: "Publicerat", tone: "success" },
   failed: { label: "Misslyckades", tone: "danger" },

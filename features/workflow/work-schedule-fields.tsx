@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { clockOfMinutes, DEFAULT_WORKDAY, workdayInput, type Workday } from "@/lib/workflow/work-schedule";
@@ -15,10 +15,7 @@ import { clockOfMinutes, DEFAULT_WORKDAY, workdayInput, type Workday } from "@/l
 
 /** Ingen fast arbetstid: the person's own choice, saved with their weekly hours. */
 export function NoFixedHoursField({ checked, onChange, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
-  return <label className="mt-3 flex items-start gap-2.5 text-sm" data-testid="schedule-no-fixed-hours">
-    <Checkbox className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={(value) => onChange(value === true)} />
-    <span>Ingen fast arbetstid<span className="block text-xs text-muted-foreground">Timanställd: inget veckomål och ingen kapacitet i planeringen.</span></span>
-  </label>;
+  return <CheckboxRow rowTestId="schedule-no-fixed-hours" className="mt-3" checked={checked} disabled={disabled} onCheckedChange={(value) => onChange(value === true)} label="Ingen fast arbetstid" descriptionClassName="text-xs" description="Timanställd: inget veckomål och ingen kapacitet i planeringen." />;
 }
 
 /** Företagets arbetsdag (admins): start and end, saved with the form's one Spara. */

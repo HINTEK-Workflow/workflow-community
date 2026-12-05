@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { Download, FileUp, ShieldAlert, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { saveBlob } from "@/lib/download";
@@ -102,16 +102,13 @@ export function KeyFileImportDialog({ open, onOpenChange, scope, notify, intro, 
         {otherCompany ? <div className="grid gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100" data-testid={`${testId}-other-company`}>
           <p className="flex items-start gap-2"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>Filen hör till {step.preview.company?.name || "ett annat företag"}{step.preview.company?.organizationNumber ? ` (${step.preview.company.organizationNumber})` : ""}, inte till det här företaget.</span></p>
-          <label className="flex items-center gap-2"><Checkbox checked={step.other} onCheckedChange={(value) => setStep({ ...step, other: value === true })} data-testid={`${testId}-confirm-other`} />
-            Ja, läs in nycklarna i det här företaget</label>
+          <CheckboxRow checked={step.other} onCheckedChange={(value) => setStep({ ...step, other: value === true })} data-testid={`${testId}-confirm-other`} label="Ja, läs in nycklarna i det här företaget" />
         </div> : null}
         {groups.map((group) => <fieldset key={group} className="grid gap-1.5">
           <legend className="field-label mb-1 text-xs font-medium">{group}</legend>
-          {step.preview.entries.filter((entry) => entry.group === group).map((entry) => <label key={entry.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid={`${testId}-entry`} data-state={entry.state}>
-            <Checkbox checked={step.chosen.has(entry.id)} onCheckedChange={(value) => toggle(entry.id, value === true)} aria-label={entry.label} />
-            <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-            <StatusPill tone={STATE_TONE[entry.state]}>{STATE_LABEL[entry.state]}</StatusPill>
-          </label>)}
+          {step.preview.entries.filter((entry) => entry.group === group).map((entry) => <CheckboxRow key={entry.id} className="flex-wrap" rowTestId={`${testId}-entry`} rowProps={{ "data-state": entry.state }}
+            checked={step.chosen.has(entry.id)} onCheckedChange={(value) => toggle(entry.id, value === true)} aria-label={entry.label}
+            labelClassName="truncate" label={entry.label} after={<StatusPill tone={STATE_TONE[entry.state]}>{STATE_LABEL[entry.state]}</StatusPill>} />)}
         </fieldset>)}
         {step.preview.skipped.length ? <div className="grid gap-1 text-xs text-muted-foreground" data-testid={`${testId}-skipped`}>
           <p className="font-medium text-foreground">Läses inte in</p>

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { CalendarCheck, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DialogActions, Field, Modal } from "@/features/kfid/ui";
 import { JOB_EVERY_MINUTES } from "@/lib/schedule/labels";
@@ -93,10 +93,7 @@ function ScheduleForm({ text, initial, confirmLabel, check, busy, error, plan, o
       <p className="text-xs text-muted-foreground">Svensk tid. Publiceras inom {JOB_EVERY_MINUTES} minuter efter vald tid.</p>
       {clash ? <p className="text-xs text-muted-foreground" data-testid={`${testId}-clash`}>Ett annat inlägg publiceras redan inom en timme från den tiden.</p> : null}
     </div>
-    {check ? <label className="flex cursor-pointer items-start gap-2.5 text-sm" data-testid={`${testId}-check`}>
-      <Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} className="mt-0.5" />
-      <span>{check}</span>
-    </label> : null}
+    {check ? <CheckboxRow rowTestId={`${testId}-check`} checked={checked} onCheckedChange={(value) => setChecked(value === true)} label={check} /> : null}
     {error ? <p role="alert" className="text-sm text-destructive" data-testid={`${testId}-error`}>{error}</p> : null}
     <DialogActions cancel={{ onClick: onCancel }} primary={{ label: confirmLabel, type: "submit", icon: <CalendarClock />, busy, busyLabel: "Schemalägger…", disabledReason: reason, testId: `${testId}-confirm` }} />
   </form>;
@@ -222,10 +219,7 @@ function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, 
         </ol>}
       <p className="text-xs text-muted-foreground">Svensk tid. Publiceras inom {JOB_EVERY_MINUTES} minuter efter vald tid. Inget inlägg läggs inom en timme från ett annat.</p>
     </div>
-    <label className="flex cursor-pointer items-start gap-2.5 text-sm" data-testid={`${testId}-check`}>
-      <Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} className="mt-0.5" />
-      <span>Jag har läst texterna och tittat på bilderna.</span>
-    </label>
+    <CheckboxRow rowTestId={`${testId}-check`} checked={checked} onCheckedChange={(value) => setChecked(value === true)} label="Jag har läst texterna och tittat på bilderna." />
     {error ? <p role="alert" className="text-sm text-destructive" data-testid={`${testId}-error`}>{error}</p> : null}
     <DialogActions cancel={{ onClick: onCancel }} primary={{ label: `Schemalägg (${ordered.length})`, type: "submit", icon: <CalendarClock />, busy, busyLabel: "Schemalägger…", disabledReason: tried ? reason : (!checked ? "Kryssa i rutan först." : ("error" in spread ? spread.error : null)), testId: `${testId}-confirm` }} />
   </form>;

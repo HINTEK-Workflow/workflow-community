@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { Link2, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -29,11 +29,8 @@ export function PlatformSecurity({ notify }: { notify: (message: string, error?:
   // Always on since the security review 2026-11-24 (G-10): shown as a fixed rule, not a choice.
   return <Panel title="Tvåstegsverifiering för superadmin" description="Krävs alltid för superadmin." icon={ShieldCheck}>
     {!data ? <p className="text-sm text-muted-foreground" role="status">Hämtar…</p> : <div className="space-y-5" data-testid="platform-security">
-      <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
-        <Checkbox className="mt-0.5" checked disabled aria-label="Tvåstegsverifiering krävs för superadmin" />
-        <span><span className="block font-medium">Tvåstegsverifiering krävs för superadmin</span>
-          <span className="block text-xs text-muted-foreground">Alltid på: en superadmin måste ha en kod från en autentiseringsapp eller en passkey, också vid inloggning med Google eller Microsoft. Tappad telefon utan reservkoder: npm run admin:recover -- --two-factor på servern.</span></span>
-      </label>
+      <CheckboxRow variant="card" checked disabled aria-label="Tvåstegsverifiering krävs för superadmin" labelClassName="font-medium" label="Tvåstegsverifiering krävs för superadmin"
+            descriptionClassName="text-xs" description="Alltid på: en superadmin måste ha en kod från en autentiseringsapp eller en passkey, också vid inloggning med Google eller Microsoft. Tappad telefon utan reservkoder: npm run admin:recover -- --two-factor på servern." />
     </div>}
   </Panel>;
 }

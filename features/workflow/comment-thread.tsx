@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { BellOff, BellPlus, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -123,7 +123,7 @@ export function CommentThread({ parentType, parentId, disabled = false }: { pare
         </ul> : null}
         {text.length > COMMENT_BODY_MAX ? <p role="alert" className="text-xs text-destructive">Högst {COMMENT_BODY_MAX} tecken.</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {thread.canChooseCustomer ? <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={customer} disabled={busy} onCheckedChange={(value) => setCustomer(value === true)} data-testid="comment-for-customer" />{CUSTOMER_LABEL}</label> : <span />}
+          {thread.canChooseCustomer ? <CheckboxRow checked={customer} disabled={busy} onCheckedChange={(value) => setCustomer(value === true)} data-testid="comment-for-customer" label={CUSTOMER_LABEL} /> : <span />}
           <Button type="button" disabled={busy || !text.trim() || text.length > COMMENT_BODY_MAX} onClick={() => void send()} data-testid="comment-send">Skicka</Button>
         </div>
       </div> : null}

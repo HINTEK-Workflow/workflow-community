@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { ImagePlus, Images, X } from "lucide-react";
 import { SearchResultPreview, SeoTextFields } from "@/components/seo-fields";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import { SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, type PageSeo } from "@/lib/website/seo";
 import { MediaLibraryDialog, type SiteMedia } from "./media-picker";
@@ -53,8 +53,7 @@ export function WebsiteSeoPanel({ seo, pageTitle, pageLink, media, onChange, onM
     <SeoTextFields idPrefix="site-seo" title={seo.title} description={seo.description} titleMax={SEO_TITLE_MAX} descriptionMax={SEO_DESCRIPTION_MAX}
       titlePlaceholder={pageTitle} descriptionPlaceholder="Tomt ger sidans utdrag" onTitle={(value) => set({ title: value })} onDescription={(value) => set({ description: value })}
       titleHint="Tomt ger webbplatsens standardtitel." descriptionHint="Tomt ger sidans utdrag." />
-    <label className="flex items-start gap-2.5" data-testid="site-seo-noindex"><Checkbox checked={seo.noindex} onCheckedChange={(value) => set({ noindex: value === true })} className="mt-0.5" />
-      <span>Dölj sidan för sökmotorer <span className="text-muted-foreground">(noindex)</span></span></label>
+    <CheckboxRow rowTestId="site-seo-noindex" checked={seo.noindex} onCheckedChange={(value) => set({ noindex: value === true })} label={<>Dölj sidan för sökmotorer <span className="text-muted-foreground">(noindex)</span></>} />
 
     <fieldset className="field-group space-y-3 rounded-lg border p-3" data-testid="site-seo-image"><legend className="px-1 text-xs font-medium">Delningsbild</legend>
       {picture

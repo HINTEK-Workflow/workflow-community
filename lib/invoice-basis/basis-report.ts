@@ -2,10 +2,9 @@ import { formatSwedish } from "@/lib/swedish-time";
 import { formatSek } from "@/lib/workflow/expenses";
 import { continuationOf, createReportKit, REPORT_TONES, senderPayTo, type KitFact, type KitIdentity } from "@/lib/workflow/report-kit";
 import type { ReportFontBytes } from "@/lib/workflow/report-fonts";
-import { quoteLineNumbers } from "@/lib/quotes/model";
 import { quoteSummary, specificationColumns, sumNotes } from "@/lib/quotes/quote-report";
 import { pdfTexts } from "@/lib/pdf-templates/catalog";
-import type { InvoiceBasisView } from "./model";
+import { invoiceLineNumbers, type InvoiceBasisView } from "./model";
 
 /**
  * Fakturaunderlaget som dokument (2026-11-01; the design Förslag B 2026-11-03, template 03-fakturaunderlag): drawn
@@ -56,7 +55,7 @@ export async function createInvoiceBasisPdf(input: { identity: KitIdentity; font
   if (basis.lines.length) {
     const numbered = basis.lines.some((line) => (line.articleNo ?? "").trim());
     kit.table({ title: t.text("section.spec"), columns: specificationColumns(numbered, t), rows: basis.lines.map((line, index) => {
-      const numbers = quoteLineNumbers(line);
+      const numbers = invoiceLineNumbers(line);
       const name = customerRot && line.rotLabour ? `${line.name} ${t.text("line.rot")}` : line.name;
       return [String(index + 1), ...(numbered ? [(line.articleNo ?? "").trim() || "—"] : []), name, line.quantity, line.unit, numbers.saleUnitPrice === null ? "" : formatSek(numbers.saleUnitPrice), numbers.amount === null ? "" : formatSek(numbers.amount)];
     }) });

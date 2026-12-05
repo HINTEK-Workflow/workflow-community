@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bar, CartesianGrid, ComposedChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis, Brush } from "recharts";
 import { AlarmClock, CalendarCheck2, ChevronLeft, ChevronRight, FolderKanban, FolderPlus, Activity, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Panel } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { StatisticsSkeleton } from "@/components/skeleton";
@@ -86,7 +86,7 @@ export function ProjectStatistics({ from, to, bucket }: { from: string; to: stri
               <Panel
                 title="Startade och avslutade över tid"
                 description="Starten räknas från projektets startdatum. Saknas det räknas den från när projektet skapades."
-                actions={<label className="flex items-center gap-2 text-sm"><Checkbox checked={cumulative} onCheckedChange={(value) => setCumulative(value === true)} />Ackumulerat</label>}
+                actions={<CheckboxRow checked={cumulative} onCheckedChange={(value) => setCumulative(value === true)} label="Ackumulerat" />}
               >
                 <div className="h-72 min-w-0 overflow-hidden" aria-busy={loading}>
                   <ResponsiveContainer width="100%" height="100%">

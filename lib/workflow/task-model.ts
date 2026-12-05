@@ -244,10 +244,11 @@ export function workflowTaskCompletion(input: CompletionTask) {
   if (input.data.kind === "WORK_ORDER") {
     const { executionNotes, signature } = input.data.details;
     // One share each (kundresan 2026-11-07, M7: "2 av 4 krav" beside 70 %): the count, the list and the percentage say the same.
-    const share = 95 / 3;
+    const share = 95 / 2;
     add("task-execution", "Beskriv det utförda arbetet.", filled(executionNotes), share);
-    // The signer's name is only shown prefilled by the editor and written once the person types or confirms, so it counts when set.
-    add("task-signature-name", "Ange namn på den som signerar.", filled(signature.name), share);
+    // The signer's name is no share of the work (weight 0, like the rubrik): the editor shows the person's own name prefilled,
+    // so a new, empty work order said "32 % klart" (betatestrapporten #23, 2026-12-03). It is counted only while it is missing.
+    add("task-signature-name", "Ange namn på den som signerar.", filled(signature.name), 0);
     add("task-signature-confirmed", "Bekräfta signeringen av arbetsordern.", signature.confirmed, share);
   } else {
     const { risks, approval } = input.data.details;

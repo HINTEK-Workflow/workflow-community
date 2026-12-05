@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppWindow, Cookie, Eye, Globe, type LucideIcon, MousePointerClick, MonitorSmartphone, PlayCircle, Route, ShieldCheck, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -329,23 +329,11 @@ export function BehaviorAnalytics({ notify }: { notify: (text: string, error?: b
 
     <Panel title="Insamling" description="Vad som räknas, hur länge det sparas och hur du tar ut eller nollställer det." icon={ShieldCheck}>
       {!data ? <p role="status" className="text-sm text-muted-foreground">Hämtar inställningarna…</p> : <div className="space-y-4">
-        <label className="flex items-start gap-3 text-sm" htmlFor="analytics-usage">
-          <Checkbox id="analytics-usage" data-testid="analytics-usage" checked={data.settings.usage} disabled={busy}
-            onCheckedChange={(checked) => void save({ usage: checked === true }, checked === true ? "Räkningen i appen är påslagen." : "Räkningen i appen är avstängd.")} />
-          <span><span className="font-medium">Räkna appen, demon och webbplatsen</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Anonyma summor per dag, utan kaka. Inget om person eller webbläsare sparas, så samtycke behövs inte.</span></span>
-        </label>
-        {data.funnelAvailable ? <label className="flex items-start gap-3 text-sm" htmlFor="analytics-funnel">
-          <Checkbox id="analytics-funnel" data-testid="analytics-funnel" checked={data.settings.funnel} disabled={busy}
-            onCheckedChange={(checked) => void save({ funnel: checked === true }, checked === true ? "Mätningen av startsidan är påslagen." : "Mätningen av startsidan är avstängd.")} />
-          <span><span className="font-medium">Mät startsidan: vägen till betalning och svaren om kakor</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Vägen mäts bara efter Tillåt statistik, och kakan wf-stat minns bara vilka steg besöket har nått.</span></span>
-        </label> : null}
+        <CheckboxRow id="analytics-usage" data-testid="analytics-usage" checked={data.settings.usage} disabled={busy} onCheckedChange={(checked) => void save({ usage: checked === true }, checked === true ? "Räkningen i appen är påslagen." : "Räkningen i appen är avstängd.")} labelClassName="font-medium" label="Räkna appen, demon och webbplatsen" descriptionClassName="mt-0.5 text-xs leading-5" description="Anonyma summor per dag, utan kaka. Inget om person eller webbläsare sparas, så samtycke behövs inte." />
+        {data.funnelAvailable ? <CheckboxRow id="analytics-funnel" data-testid="analytics-funnel" checked={data.settings.funnel} disabled={busy} onCheckedChange={(checked) => void save({ funnel: checked === true }, checked === true ? "Mätningen av startsidan är påslagen." : "Mätningen av startsidan är avstängd.")} labelClassName="font-medium" label="Mät startsidan: vägen till betalning och svaren om kakor" descriptionClassName="mt-0.5 text-xs leading-5" description="Vägen mäts bara efter Tillåt statistik, och kakan wf-stat minns bara vilka steg besöket har nått." /> : null}
         {/* Egna besök (2026-11-15/16): the own company is never counted; this browser on the owner's own press. */}
-        <label className="flex items-start gap-3 text-sm" htmlFor="analytics-browser">
-          <Checkbox id="analytics-browser" data-testid="analytics-browser" checked={data.own.browserExcluded} disabled={busy}
-            onCheckedChange={(checked) => void save({ browser: checked === true ? "exclude" : "include" }, checked === true ? "Den här webbläsaren räknas inte längre." : "Den här webbläsaren räknas igen.")} />
-          <span><span className="font-medium">Räkna inte den här webbläsaren</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">
-            {data.own.sharedDomain ? `Gäller appen och ${data.own.sharedDomain}.` : "Gäller appens adress."} Sätter kakan wf-no-stats i webbläsaren. Superadmin och alla i {data.own.company} räknas aldrig i appen.</span></span>
-        </label>
+        <CheckboxRow id="analytics-browser" data-testid="analytics-browser" checked={data.own.browserExcluded} disabled={busy} onCheckedChange={(checked) => void save({ browser: checked === true ? "exclude" : "include" }, checked === true ? "Den här webbläsaren räknas inte längre." : "Den här webbläsaren räknas igen.")} labelClassName="font-medium" label="Räkna inte den här webbläsaren" descriptionClassName="mt-0.5 text-xs leading-5"
+                description={<>{data.own.sharedDomain ? `Gäller appen och ${data.own.sharedDomain}.` : "Gäller appens adress."} Sätter kakan wf-no-stats i webbläsaren. Superadmin och alla i {data.own.company} räknas aldrig i appen.</>} />
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs text-muted-foreground">Räknarna sparas
             <select className="form-select" aria-label="Lagringstid för räknarna" data-testid="analytics-retention" value={data.settings.retentionMonths} disabled={busy}

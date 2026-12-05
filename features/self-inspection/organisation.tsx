@@ -4,7 +4,7 @@ import { useState } from "react";
 import { RowChevron } from "@/components/row-chevron";
 import { Pencil, Plus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -155,11 +155,9 @@ function RoleDialog({ role, edit, onClose }: { role: RoleDraft; edit: EditContex
       </div>
       <label className="grid gap-1.5"><span className="text-xs font-medium">Beskrivning</span><textarea className="form-textarea" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
       <label className="grid gap-1.5"><span className="text-xs font-medium">Ansvar och uppgifter</span><textarea className="form-textarea min-h-32" value={draft.duties} onChange={(event) => setDraft({ ...draft, duties: event.target.value })} /></label>
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.isEre} onCheckedChange={(value) => setDraft({ ...draft, isEre: value === true })} />Elinstallatör för regelefterlevnad</label>
+      <CheckboxRow checked={draft.isEre} onCheckedChange={(value) => setDraft({ ...draft, isEre: value === true })} label="Elinstallatör för regelefterlevnad" />
       <fieldset className="field-group rounded-lg border p-3"><legend className="px-1 text-xs font-medium">Rollen i programmet</legend>
-        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">{ROLE_CAPABILITIES.map((item) => <label key={item.key} className="flex items-center gap-2 text-sm">
-          <Checkbox checked={draft.capabilities.includes(item.key)} onCheckedChange={(value) => setDraft({ ...draft, capabilities: value === true ? [...draft.capabilities, item.key] : draft.capabilities.filter((key) => key !== item.key) })} />{item.label}
-        </label>)}</div>
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">{ROLE_CAPABILITIES.map((item) => <CheckboxRow key={item.key} checked={draft.capabilities.includes(item.key)} onCheckedChange={(value) => setDraft({ ...draft, capabilities: value === true ? [...draft.capabilities, item.key] : draft.capabilities.filter((key) => key !== item.key) })} label={item.label} />)}</div>
       </fieldset>
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", disabled: edit.busy || !draft.name.trim(), onClick: async () => {
         if (await edit.run((revision) => ({ action: "save_role", revision, role: draft }), draft.id ? "Rollen är ändrad." : "Rollen är tillagd.")) onClose();
@@ -187,7 +185,7 @@ function AssignDialog({ role, edit, onClose }: { role: ProgramRole; edit: EditCo
         <Field id="si-assign-number" label="Auktorisationsnummer (valfritt)" value={number} onChange={setNumber} />
       </div>
       <p className="text-xs text-muted-foreground">Auktorisationsnumret syns bara för administratörer och personen själv.</p>
-      {role.isEre && <label className="flex items-center gap-2 text-sm"><Checkbox checked={registered} onCheckedChange={(value) => setRegistered(value === true)} />Står i företagets registrering hos Elsäkerhetsverket</label>}
+      {role.isEre && <CheckboxRow checked={registered} onCheckedChange={(value) => setRegistered(value === true)} label="Står i företagets registrering hos Elsäkerhetsverket" />}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>Avbryt</Button>
         <Button disabled={edit.busy || !chosen} onClick={async () => {
@@ -338,10 +336,7 @@ function CompetenceDialog({ edit, personId: initialPerson, name: initialName, co
       </>}
       <fieldset className="field-group rounded-lg border p-3">
         <legend className="px-1 text-xs font-medium">Verksamhetstyper personen får arbeta i</legend>
-        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">{offered.map((type) => <label key={type.key} className="flex items-center gap-2 text-sm">
-          <Checkbox checked={workTypes.includes(type.key)} onCheckedChange={(value) => setWorkTypes((current) => value === true ? [...current, type.key] : current.filter((key) => key !== type.key))} />
-          {type.label}{activityTypes.length ? "" : <span className="text-xs text-muted-foreground"> · {ACTIVITY_GROUPS.find((group) => group.key === type.group)?.label}</span>}
-        </label>)}</div>
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">{offered.map((type) => <CheckboxRow key={type.key} checked={workTypes.includes(type.key)} onCheckedChange={(value) => setWorkTypes((current) => value === true ? [...current, type.key] : current.filter((key) => key !== type.key))} label={<>{type.label}{activityTypes.length ? "" : <span className="text-xs text-muted-foreground"> · {ACTIVITY_GROUPS.find((group) => group.key === type.group)?.label}</span>}</>} />)}</div>
       </fieldset>
       <label className="grid gap-1.5"><span className="text-xs font-medium">Arbeten personen får utföra (egna ord)</span>
         <textarea className="form-textarea" value={scope} onChange={(event) => setScope(event.target.value)} placeholder="Till exempel service och mindre ändringar i bostäder" /></label>
@@ -353,7 +348,7 @@ function CompetenceDialog({ edit, personId: initialPerson, name: initialName, co
       <label className="grid gap-1.5"><span className="text-xs font-medium">Begränsningar</span>
         <textarea className="form-textarea" value={limitations} onChange={(event) => setLimitations(event.target.value)} placeholder="Till exempel inga arbeten nära spänning" /></label>
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm"><Checkbox checked={supervised} onCheckedChange={(value) => setSupervised(value === true)} />Arbetar under handledning</label>
+        <CheckboxRow checked={supervised} onCheckedChange={(value) => setSupervised(value === true)} label="Arbetar under handledning" />
         <p className="pl-6 text-xs text-muted-foreground">Personen får arbeta i uppgifter över sin nivå när en handledare med rätt nivå är ansvarig.</p>
       </div>
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", disabled: edit.busy || !ready, onClick: async () => {

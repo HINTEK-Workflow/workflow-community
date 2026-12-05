@@ -27,6 +27,23 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.1",
+    date: "2026-12-04",
+    summary: "Brister från ronder hamnar under Avvikelser, och fakturan räknar arbetstiden exakt.",
+    items: [
+      "När du färdigställer en driftrond eller ett protokoll hamnar bristerna också under Avvikelser. Driftronder och arbetsordern visar nu samma antal brister, och rondprotokollet visar hur många kontrollpunkter som är godkända.",
+      "Arbetstiden på fakturaunderlag och faktura prissätts på den exakta tiden. En minut à 600 kr blir 10 kr, samma belopp som i arbetsorderns prisrapport.",
+      "En ny arbetsorder står på 0 %, och procenten växer med utfört arbete och signering. Går det inte att spara, till exempel i Instrument, Kreditera eller Ny driftrond, står det varför.",
+      "Under Inlägg står tid och status direkt i listan till vänster. Med Kalender ser du vad som publiceras och när.",
+      "På en ROT-faktura står adressen bara en gång under Arbetsplats. En delad tavellänk gäller till och med den dag du väljer, inte en dag till.",
+    ],
+    highlights: [
+      "Brister från ronder under Avvikelser",
+      "Exakt arbetstid på fakturan",
+      "Inlägg i lista eller kalender",
+    ],
+  },
+  {
     version: "0.99.0",
     date: "2026-12-04",
     summary: "Följ dina ärenden i Workflow, och lägg till maskiner snabbare med fler mallar.",

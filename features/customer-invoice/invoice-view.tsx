@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, CheckCircle2, FilePlus2, FileText, History, ListOrdered, RotateCcw, Send, Sigma, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DisabledReason } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
@@ -88,6 +89,12 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
     setDialog(next);
   };
   const lastSent = invoice.events.find((event) => event.action === "sent");
+  // The dialogs' titles name the document in words ("Skicka faktura 1", testrapport #23), and a blocked main button says
+  // why in a visible line beside it (DisabledReason, as Ny planering and Nytt projekt), not only when it is tapped.
+  const documentName = `${invoice.kind === "CREDIT" ? "kreditfaktura" : "faktura"} ${invoice.label}`;
+  const paidReason = paidOn ? null : "Välj betaldag.";
+  const creditReason = reason.trim() ? null : "Skriv varför fakturan krediteras.";
+  const sendReason = email.trim() ? null : "Skriv en e-postadress.";
   const facts: [string, string][] = [
     ["Köpare", [content.buyer.name, content.buyer.address].filter(Boolean).join(", ")],
     ["Avser", content.title],
@@ -147,9 +154,11 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
     </Panel>
     <Modal open={dialog === "paid"} onOpenChange={(value) => { if (!value) setDialog(null); }} title="Markera som betald" size="compact">
       <Field id="invoice-paid-on" type="date" label="Betaldag" value={paidOn} onChange={setPaidOn} />
-      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Markera", busy, busyLabel: "Sparar…", testId: "invoice-paid-submit", disabledReason: paidOn ? null : "Välj betaldag.", onClick: () => void post({ action: "paid", id, paidOn }, () => announce(`${invoice.label} är markerad som betald.`)) }} />
+      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Markera", busy, busyLabel: "Sparar…", testId: "invoice-paid-submit", disabledReason: paidReason, describedBy: paidReason ? "invoice-paid-reason" : undefined, onClick: () => void post({ action: "paid", id, paidOn }, () => announce(`${invoice.label} är markerad som betald.`)) }}>
+        <DisabledReason id="invoice-paid-reason" reason={paidReason} className="mr-auto self-center" />
+      </DialogActions>
     </Modal>
-    <Modal open={dialog === "credit"} onOpenChange={(value) => { if (!value) setDialog(null); }} title={`Kreditera ${invoice.label}`} size="compact">
+    <Modal open={dialog === "credit"} onOpenChange={(value) => { if (!value) setDialog(null); }} title={`Kreditera ${documentName}`} size="compact">
       <div className="space-y-3">
         <p className="text-sm">Hela fakturan krediteras med en ny kreditfaktura med eget nummer.</p>
         {invoice.paidOn ? <p className="notice text-sm">Fakturan är betald. Pengarna betalas tillbaka utanför Workflow.</p> : null}
@@ -157,15 +166,19 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
         <Field id="invoice-credit-reason" label="Varför krediteras fakturan" value={reason} onChange={setReason} multiline />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
-      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Skapa kreditfaktura", busy, busyLabel: "Skapar…", testId: "invoice-credit-submit", disabledReason: reason.trim() ? null : "Skriv varför.", onClick: () => void post<{ id: string; label: string }>({ action: "credit", id, reason }, (made) => announce(`Kreditfaktura ${made.label} är utfärdad.`)) }} />
+      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Skapa kreditfaktura", busy, busyLabel: "Skapar…", testId: "invoice-credit-submit", disabledReason: creditReason, describedBy: creditReason ? "invoice-credit-why" : undefined, onClick: () => void post<{ id: string; label: string }>({ action: "credit", id, reason }, (made) => announce(`Kreditfaktura ${made.label} är utfärdad.`)) }}>
+        <DisabledReason id="invoice-credit-why" reason={creditReason} className="mr-auto self-center" />
+      </DialogActions>
     </Modal>
-    <Modal open={dialog === "send"} onOpenChange={(value) => { if (!value) setDialog(null); }} title={`Skicka ${invoice.label}`} size="compact">
+    <Modal open={dialog === "send"} onOpenChange={(value) => { if (!value) setDialog(null); }} title={`Skicka ${documentName}`} size="compact">
       <div className="space-y-3">
         <Field id="invoice-send-email" type="email" label="E-post" value={email} onChange={setEmail} />
         <Field id="invoice-send-message" label="Meddelande (valfritt)" value={message} onChange={setMessage} multiline />
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
-      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Skicka", busy, busyLabel: "Skickar…", testId: "invoice-send-submit", disabledReason: email.trim() ? null : "Skriv en e-postadress.", onClick: () => void post<{ email: string; notice?: string }>({ action: "send", id, email: email.trim(), message: message.trim() }, (sent) => announce(sent.notice || `Skickad till ${sent.email}.`)) }} />
+      <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Skicka", busy, busyLabel: "Skickar…", testId: "invoice-send-submit", disabledReason: sendReason, describedBy: sendReason ? "invoice-send-reason" : undefined, onClick: () => void post<{ email: string; notice?: string }>({ action: "send", id, email: email.trim(), message: message.trim() }, (sent) => announce(sent.notice || `Skickad till ${sent.email}.`)) }}>
+        <DisabledReason id="invoice-send-reason" reason={sendReason} className="mr-auto self-center" />
+      </DialogActions>
     </Modal>
   </>, { detail: native ? undefined : <PaymentPill state={invoice.state} />, actions: headerActions, more: moreActions });
 }

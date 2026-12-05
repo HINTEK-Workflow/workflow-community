@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { CalendarClock, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { formatSwedishDate, swedishDayKey } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -69,11 +69,8 @@ export function CompanyClosurePanel() {
     icon={CalendarClock}>
     {confirmElement}
     <div data-testid="company-closure">
-      <label className="mb-4 flex items-start gap-3 rounded-xl border p-4">
-        <Checkbox checked={data?.autoErase === true} disabled={!data || busy} onCheckedChange={(checked) => void toggle(checked === true)} data-testid="company-closure-auto-erase" />
-        <span><span className="block text-sm font-medium">Automatisk radering påslagen</span>
-          <span className="mt-1 block text-xs leading-5 text-muted-foreground">Av: jobbet räknar ned och skickar besked men raderar inget. På: förfallna företag raderas natten efter raderingsdatumet, högst tre per natt.</span></span>
-      </label>
+      <CheckboxRow className="mb-4 rounded-xl border p-4" checked={data?.autoErase === true} disabled={!data || busy} onCheckedChange={(checked) => void toggle(checked === true)} data-testid="company-closure-auto-erase" labelClassName="font-medium" label="Automatisk radering påslagen"
+            descriptionClassName="mt-0.5 text-xs leading-5" description="Av: jobbet räknar ned och skickar besked men raderar inget. På: förfallna företag raderas natten efter raderingsdatumet, högst tre per natt." />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !data ? <p role="status" className="text-sm text-muted-foreground">Hämtar…</p>
         : !data.items.length ? <p className="text-sm text-muted-foreground">Inga företag har ett avslutat Cloud-avtal.</p>
         : <ul className="divide-y rounded-xl border text-sm">{data.items.map((item) =>

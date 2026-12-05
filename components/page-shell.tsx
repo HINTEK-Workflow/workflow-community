@@ -407,13 +407,15 @@ export function SplitPane({ list, children, chosen, testId }: { list: ReactNode;
  */
 export type SplitPaneSelection = { selected: readonly string[]; onChange: (next: string[]) => void; actions?: ReactNode };
 /** One row of a SplitPaneNav: the whole row the link. */
-export type SplitPaneNavItem = { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null; selectId?: string };
+export type SplitPaneNavItem = { href: string; title: string; description?: string; icon: LucideIcon; testId?: string; current: boolean; status?: HubCardStatus | null; selectId?: string;
+  /** Small marks after the status line (Inlägg, 2026-12-03: the publication's channels). */
+  marks?: ReactNode };
 /**
  * A group in a SplitPaneNav (Inlägg, Grupper, 2026-12-01): a row that folds out to its own rows (`children`, drawn by the
  * page – for example a list the person reorders by dragging, each row a `SplitPaneNavRow`). Its box marks every row of the group
  * (`selectIds`); the row itself is a button that folds it, with the group's status as a row has it.
  */
-export type SplitPaneNavGroup = { group: true; key: string; title: string; icon: LucideIcon; testId?: string; status?: HubCardStatus | null; open: boolean; onToggle: () => void; selectIds: readonly string[]; children: ReactNode };
+export type SplitPaneNavGroup = { group: true; key: string; title: string; icon: LucideIcon; testId?: string; status?: HubCardStatus | null; open: boolean; onToggle: () => void; selectIds: readonly string[]; children: ReactNode; marks?: ReactNode };
 const isNavGroup = (item: SplitPaneNavItem | SplitPaneNavGroup): item is SplitPaneNavGroup => "group" in item;
 
 /** The pill width every row of one list shares, so the dates beside the pills stand in one line. */
@@ -422,10 +424,11 @@ export function splitPanePillWidth(items: readonly { status?: HubCardStatus | nu
   return chars ? { minWidth: `calc(${chars}ch + 1rem)` } : undefined;
 }
 
-function NavStatus({ status, pillWidth }: { status: HubCardStatus | null; pillWidth?: CSSProperties }) {
+function NavStatus({ status, pillWidth, marks }: { status: HubCardStatus | null; pillWidth?: CSSProperties; marks?: ReactNode }) {
   return <span className="mt-1 flex min-w-0 items-center gap-2 text-xs" data-testid="split-pane-status">
     <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status?.tone ?? "neutral"))} style={pillWidth}>{status?.label ?? "Hämtar…"}</span>
     {status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={status.detail}>{status.detail}</span> : null}
+    {marks}
   </span>;
 }
 
@@ -451,7 +454,7 @@ export function SplitPaneNavRow({ item, area, selection, pillWidth, keepScroll =
       <span className="min-w-0 flex-1">
         <span className={cn("block truncate text-sm", item.current ? "font-semibold" : "font-medium")}>{item.title}</span>
         {item.description ? <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="split-pane-description">{item.description}</span> : null}
-        {item.status !== undefined ? <NavStatus status={item.status} pillWidth={pillWidth} /> : null}
+        {item.status !== undefined ? <NavStatus status={item.status} pillWidth={pillWidth} marks={item.marks} /> : null}
       </span>
       <RowChevron />
     </Link>
@@ -490,7 +493,7 @@ function NavGroupRow({ group, area, selection, pillWidth }: { group: SplitPaneNa
         <AreaIcon area={area} icon={group.icon} className="shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{group.title}</span>
-          {group.status !== undefined ? <NavStatus status={group.status} pillWidth={pillWidth} /> : null}
+          {group.status !== undefined ? <NavStatus status={group.status} pillWidth={pillWidth} marks={group.marks} /> : null}
         </span>
         <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform", group.open && "rotate-90")} />
       </button>

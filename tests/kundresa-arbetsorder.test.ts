@@ -76,7 +76,10 @@ test("M7: a work order's count, list and percentage come from the same requireme
     const counted = completion.requirements.filter((item) => item.weight > 0);
     return [counted.filter((item) => item.met).length, counted.length, completion.progress];
   });
-  assert.deepEqual(shares, [[0, 3, 0], [1, 3, 32], [2, 3, 63], [3, 3, 95]]);
+  // The signer's name is no share (betatestrapporten #23: a new work order with the name prefilled said 32 % klart).
+  assert.deepEqual(shares, [[0, 2, 0], [1, 2, 48], [1, 2, 48], [2, 2, 95]]);
+  const prefilled = workflowTaskCompletion(order({ signature: { name: "QA", confirmed: false, signedAt: null } }));
+  assert.equal(prefilled.progress, 0, "a new work order with only the signer's name prefilled is 0 % klart");
   // The name shown prefilled counts as filled in and is written into the order by Färdigställ.
   const editor = read("features/workflow/workflow-task-editor.tsx");
   // Avsluta driftronden (2026-12-03): a running round's work order is signed in that question instead, so it counts as signed there.
@@ -97,4 +100,19 @@ test("M5, M3, M4: a new work order waits for Spara; a draft's work order is link
   assert.match(route, /if \(!changed\.count\) throw new TimerVersionConflict\(\);/);
   assert.match(route, /if \(attempt >= 3\) throw new ApiError\(409, "Uppgiften har ändrats\. Läs in den senaste versionen\."\);/);
   assert.match(editor, /Tiden startade inte/);
+});
+
+test("betatestrapporten #23: the page's message belongs to the job it was said on; Spara on a page with a back guard goes back one page only", () => {
+  const editor = read("features/workflow/workflow-task-editor.tsx");
+  // A link to another job keeps the page mounted: the message of the job left behind ("Uppgiften är färdigställd.") is cleared,
+  // but a new job that gets its id on the first save keeps "… är sparad.".
+  assert.match(editor, /if \(before && before !== \(taskId \?\? ""\)\) \{ setMessage\(""\); setError\(""\); \}/);
+  // The header's date says it as the lists do.
+  assert.match(editor, /\$\{overdue \? "Förfallen" : "Klart senast"\} \$\{listDate\(task\.dueDate\)\}/);
+  const page = read("features/kfid/dialog-page.tsx");
+  // The back guard steps off its own entry; the page waits for that step instead of taking a second one at the same time.
+  assert.match(page, /if \(onBackGuardEntry\(\) && !guardWaited\) \{/);
+  // A direct link opens Företagsuppgifter for the company you work in.
+  const company = read("features/kfid/administration.tsx");
+  assert.match(company, /restorable=\{Boolean\(activeCompany\)\}/);
 });

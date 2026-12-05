@@ -1,14 +1,15 @@
-import { addSwedishDays, formatSwedish, startOfSwedishDay, swedishDayKey } from "@/lib/swedish-time";
+import { addSwedishDays, formatSwedish, startOfSwedishDay, swedishDayKey, swedishParts } from "@/lib/swedish-time";
 import { ACTIVE_STATUSES, channelText, type ScheduledView } from "./labels";
 
 /**
- * Schemalagt i korthet (ärende #14, 2026-12-03), pure – shared by the page and the tests. What the top of Schemalagt says:
- * the next publication, how many wait for approval, how many failed, and when the schedule was last checked; and what a group (a
- * queue) says about its own posts. Everything is worked out from the SAME list the page shows below it, so the summary, the groups
- * and the list can never say different things.
+ * Schemalagt i korthet (ärende #14, 2026-12-03), pure – shared by the page and the tests. What the top of Inlägg says:
+ * the next publication, how many wait for approval, how many failed, and when the schedule was last checked; what a group (a
+ * queue) says about its own posts; and (2026-12-03, "otroligt klumpig") what each post in the tree and each day in the
+ * calendar says – its state, its planned time and its channels. Everything is worked out from the SAME list, so the top line, the
+ * groups, the tree, the calendar and the editor can never say different things.
  */
 
-/** Said under the summary: an update of Workflow never changes what was approved (lib/schedule/model.ts, postContentHash). */
+/** Said with the top line: an update of Workflow never changes what was approved (lib/schedule/model.ts, postContentHash). */
 export const UPDATE_SAFE_TEXT = "Schemalagda inlägg publiceras som de godkändes, även om Workflow uppdateras.";
 /** A check older than this is late (the job runs every five minutes). */
 export const CHECK_LATE_MS = 20 * 60_000;
@@ -24,12 +25,13 @@ export const dueAt = (item: Pick<ScheduledView, "status" | "attempts" | "runAt" 
 
 const byDue = (left: ScheduledView, right: ScheduledView) => dueAt(left).getTime() - dueAt(right).getTime();
 const dayAfter = (now: Date, days: number) => swedishDayKey(addSwedishDays(startOfSwedishDay(now), days));
+const clockOf = (at: Date) => formatSwedish(at, { hour: "2-digit", minute: "2-digit" });
 
 /** "i dag kl. 21:00", "i morgon kl. 08:00", "i går kl. 21:00" or "fredag 4 december kl. 21:00" (the year when it is not this year's). */
 export function whenText(at: Date | string, now = new Date()): string {
   const when = new Date(at);
   const day = swedishDayKey(when);
-  const clock = `kl. ${formatSwedish(when, { hour: "2-digit", minute: "2-digit" })}`;
+  const clock = `kl. ${clockOf(when)}`;
   if (day === dayAfter(now, 0)) return `i dag ${clock}`;
   if (day === dayAfter(now, 1)) return `i morgon ${clock}`;
   if (day === dayAfter(now, -1)) return `i går ${clock}`;
@@ -37,10 +39,31 @@ export function whenText(at: Date | string, now = new Date()): string {
   return `${formatSwedish(when, { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) })} ${clock}`;
 }
 
+/** The short weekday of the tree and the calendar ("to 3/12 21:00"). */
+const WEEKDAY_TWO = ["må", "ti", "on", "to", "fr", "lö", "sö"] as const;
+
+/** "to 3/12 21:00" (the year after the date when it is not this year's): a time in a row of the tree or the calendar. */
+export function shortWhen(at: Date | string, now = new Date()): string {
+  const when = new Date(at);
+  const parts = swedishParts(when);
+  const year = parts.year === swedishParts(now).year ? "" : ` ${parts.year}`;
+  return `${WEEKDAY_TWO[parts.weekday]} ${parts.day}/${parts.month}${year} ${clockOf(when)}`;
+}
+
+/** "i kväll 21:00", "i dag 14:00", "i morgon 08:00", "i går 21:00", else as `shortWhen` – the top line's and a group's next time. */
+export function nearWhen(at: Date | string, now = new Date()): string {
+  const when = new Date(at);
+  const day = swedishDayKey(when);
+  if (day === dayAfter(now, 0)) return `${swedishParts(when).hour >= 18 ? "i kväll" : "i dag"} ${clockOf(when)}`;
+  if (day === dayAfter(now, 1)) return `i morgon ${clockOf(when)}`;
+  if (day === dayAfter(now, -1)) return `i går ${clockOf(when)}`;
+  return shortWhen(when, now);
+}
+
 export type ScheduleSummary = {
   /** The next item that will be published by itself (approved, not running), or null. */
   next: ScheduledView | null;
-  /** Approved items that wait for their time (the panel's count). */
+  /** Approved items that wait for their time. */
   planned: number;
   /** Changed after they were scheduled: they are not published until someone approves them. */
   waiting: number;
@@ -59,13 +82,20 @@ export function scheduleSummary(items: readonly ScheduledView[]): ScheduleSummar
   };
 }
 
-/** "Nästa publicering: i dag kl. 21:00 – Daglig tillsyn (Facebook, Instagram)." or what stands instead. */
-export function nextText(summary: ScheduleSummary, now = new Date()): string {
+/** The top line's parts: the next publication's time, title and channels, or what stands instead (`text`). */
+export type NextParts = { when: string; title: string; channels: string; item: ScheduledView } | { text: string };
+
+export function nextParts(summary: ScheduleSummary, now = new Date()): NextParts {
   const next = summary.next;
-  if (!next) return summary.running ? "Publiceras just nu. Inget mer väntar på sin tid." : summary.waiting ? "Inget publiceras förrän ändringarna är godkända." : "Inget väntar på att publiceras.";
-  const title = next.title.trim() || (next.kind === "video" ? "Utan titel" : "Utan rubrik");
-  const channels = channelText(next.channels);
-  return `Nästa publicering: ${whenText(dueAt(next), now)} – ${title}${channels ? ` (${channels})` : ""}.`;
+  if (!next) return { text: summary.running ? "Publiceras just nu. Inget mer väntar på sin tid." : summary.waiting ? "Inget publiceras förrän ändringarna är godkända." : "Inget väntar på att publiceras." };
+  return { when: nearWhen(dueAt(next), now), title: next.title.trim() || (next.kind === "video" ? "Utan titel" : "Utan rubrik"), channels: channelText(next.channels), item: next };
+}
+
+/** "Nästa: i kväll 21:00 · Daglig tillsyn · Facebook, Instagram" or what stands instead (2026-12-03: one line at the top). */
+export function nextLine(summary: ScheduleSummary, now = new Date()): string {
+  const parts = nextParts(summary, now);
+  if ("text" in parts) return parts.text;
+  return [`Nästa: ${parts.when}`, parts.title, parts.channels].filter(Boolean).join(" · ");
 }
 
 /** "2 väntar på godkännande", "1 misslyckades". */
@@ -95,10 +125,108 @@ export function groupSchedule(group: { id: string; postIds: readonly string[] },
   return { next: mine.find((item) => item.status === "scheduled") ?? null, planned: mine.length, waiting: mine.filter((item) => item.status === "needs_approval").length };
 }
 
-/** The group's line: "Nästa: i dag kl. 21:00", "Väntar på godkännande" or "Inga av gruppens inlägg är schemalagda". */
+/** The group's line: "Nästa: i kväll 21:00", "Väntar på godkännande" or "Inget schemalagt" (2026-12-03). */
 export function groupNextText(schedule: GroupSchedule, now = new Date()): string {
-  if (schedule.next) return `Nästa: ${whenText(dueAt(schedule.next), now)}`;
+  if (schedule.next) return `Nästa: ${nearWhen(dueAt(schedule.next), now)}`;
   if (schedule.waiting) return "Väntar på godkännande";
   if (schedule.planned) return "Publiceras just nu";
-  return "Inga av gruppens inlägg är schemalagda";
+  return "Inget schemalagt";
+}
+
+// ---------- the tree, the editor and the calendar (2026-12-03) ----------
+
+/**
+ * A post's state as the tree shows it. "Avbrutet" is never shown: a cancelled or replaced publication leaves the post as it is
+ * (a draft, or what it was before). A post with a time is never "Utkast" (it confused).
+ */
+export type PostState = "scheduled" | "needs_approval" | "running" | "published" | "partial" | "failed" | "draft";
+export const POST_STATE_LABEL: Record<PostState, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
+  scheduled: { label: "Schemalagt", tone: "info" },
+  needs_approval: { label: "Väntar på godkännande", tone: "warning" },
+  running: { label: "Publiceras", tone: "info" },
+  published: { label: "Publicerat ✓", tone: "success" },
+  partial: { label: "Delvis publicerat", tone: "warning" },
+  failed: { label: "Misslyckades", tone: "danger" },
+  draft: { label: "Utkast", tone: "neutral" },
+};
+
+/** What the tree needs of a post. */
+export type PostLike = { id: string; status: string; publishedAt: string | null; toFacebook: boolean; toInstagram: boolean; toLinkedIn: boolean };
+
+/** The post's own channels in the schedule's words (for a draft: where it would go). */
+export const postChannels = (post: Pick<PostLike, "toFacebook" | "toInstagram" | "toLinkedIn">) =>
+  [post.toFacebook ? "facebook" : null, post.toInstagram ? "instagram" : null, post.toLinkedIn ? "linkedin" : null].filter((value): value is string => Boolean(value));
+
+const latest = (left: ScheduledView, right: ScheduledView) => right.scheduledAt.localeCompare(left.scheduledAt) || right.runAt.localeCompare(left.runAt);
+
+/**
+ * The post's publication that matters: its active one (planned, waiting for approval or running), else its latest one when that
+ * failed (Försök igen). A cancelled, replaced or published publication is not one to act on.
+ */
+export function postItem(postId: string, items: readonly ScheduledView[]): ScheduledView | null {
+  const own = items.filter((item) => item.kind === "post" && item.targetId === postId);
+  const active = own.filter(isActive).sort(byDue)[0];
+  if (active) return active;
+  // Only when the failure is the latest word: a newer plan that was cancelled, or a publication that went out, makes it old news.
+  const last = [...own].sort(latest)[0];
+  return last?.status === "failed" ? last : null;
+}
+
+/**
+ * The post's row: its state, the time it has (planned, or published) and the channels – a publication's OWN channels (what was
+ * approved), the post's only when it has none.
+ */
+export function postState(post: PostLike, items: readonly ScheduledView[]): { state: PostState; at: string | null; channels: string[]; item: ScheduledView | null } {
+  const item = postItem(post.id, items);
+  if (item && isActive(item)) return { state: item.status as PostState, at: dueAt(item).toISOString(), channels: item.channels, item };
+  if (post.status === "publishing") return { state: "running", at: null, channels: postChannels(post), item };
+  if (post.status === "published" || post.status === "partial") {
+    const done = items.filter((one) => one.kind === "post" && one.targetId === post.id && one.status === "published").sort(latest)[0];
+    return { state: post.status, at: post.publishedAt ?? done?.publishedAt ?? null, channels: done?.channels ?? postChannels(post), item };
+  }
+  if (item?.status === "failed") return { state: "failed", at: item.runAt, channels: item.channels, item };
+  if (post.status === "failed") return { state: "failed", at: null, channels: postChannels(post), item: null };
+  return { state: "draft", at: null, channels: postChannels(post), item: null };
+}
+
+/** One publication on its day in the calendar: a post (by its state) or a page or a film (by its publication). */
+export type CalendarEntry = {
+  key: string; kind: ScheduledView["kind"]; targetId: string; title: string; at: string; state: PostState; channels: string[];
+  /** The publication behind it, or null (a post published by hand). */
+  itemId: string | null;
+  /** Dragging it to another day is Ändra tid: only a planned publication or one waiting for approval. */
+  movable: boolean;
+};
+
+const itemState = (item: ScheduledView): PostState => (item.status === "cancelled" ? "draft" : item.status as PostState);
+
+/** Every publication with a time: the posts by their state, the pages and the films by their own publications (cancelled ones never). */
+export function calendarEntries(posts: readonly (PostLike & { heading: string })[], items: readonly ScheduledView[]): CalendarEntry[] {
+  const entries: CalendarEntry[] = [];
+  for (const post of posts) {
+    const row = postState(post, items);
+    if (!row.at) continue;
+    entries.push({ key: `post:${post.id}`, kind: "post", targetId: post.id, title: post.heading.trim() || "Utan rubrik", at: row.at, state: row.state, channels: row.channels,
+      itemId: row.item?.id ?? null, movable: Boolean(row.item) && (row.state === "scheduled" || row.state === "needs_approval") });
+  }
+  for (const item of items) {
+    if (item.kind === "post" || item.status === "cancelled") continue;
+    entries.push({ key: `item:${item.id}`, kind: item.kind, targetId: item.targetId, title: item.title.trim() || (item.kind === "video" ? "Utan titel" : "Sidan"), at: item.publishedAt ?? dueAt(item).toISOString(),
+      state: itemState(item), channels: item.channels, itemId: item.id, movable: item.status === "scheduled" || item.status === "needs_approval" });
+  }
+  return entries.sort((left, right) => left.at.localeCompare(right.at));
+}
+
+/** A page's or a film's publication as a row of the tree (cancelled ones are not shown). */
+export const otherItems = (items: readonly ScheduledView[]) => items.filter((item) => item.kind !== "post" && item.status !== "cancelled").sort(byDue);
+export const otherItemState = itemState;
+
+/**
+ * Dragging to another day keeps the clock (2026-12-03): the time to send with Ändra tid ("2026-12-04T21:00"), or null
+ * when the day is the same.
+ */
+export function movedTo(at: Date | string, day: string): string | null {
+  const when = new Date(at);
+  if (swedishDayKey(when) === day) return null;
+  return `${day}T${clockOf(when)}`;
 }

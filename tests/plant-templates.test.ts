@@ -142,6 +142,11 @@ test("Ny maskin: the shared search, chips and choice cards, Ensamt objekt, the p
   const from = server.slice(server.indexOf("export async function createPartFromTemplate"), server.indexOf("export async function updatePart"));
   assert.match(from, /nextPosition\(/, "the map pin as Ny maskin");
   assert.match(from, /runHours: hours/, "the run hours as Ny maskin");
+  assert.match(from, /const hours = input\.runHours \?\? null;/, "ärende #19: the run hours written in Ny maskin are what is saved");
+  // ärende #19: the form sends the Drifttimmar written on a new machine (nothing to compare with, so any value is a change), also from a template.
+  assert.match(page, /const hoursEdited = draft\.runHours\.trim\(\) !== \(current\?\.runHours === null \|\| current\?\.runHours === undefined \? "" : String\(current\.runHours\)\);/);
+  assert.match(page, /\.\.\.\(hoursEdited \? \{ runHours \} : \{\}\)/);
+  assert.match(page, /action: "create_from_template", template: template\.key, part: body/);
   assert.match(from, /recordChange\(tx, \{[^}]*action: "CREATED"/, "the change history as Ny maskin");
   assert.match(from, /for \(const \[position, name\] of template\.parts\.entries\(\)\)/, "a single object simply has no parts");
 });

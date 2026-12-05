@@ -148,7 +148,7 @@ export function respreadByRhythm(planned: readonly string[], rhythm: Rhythm, opt
 /** How a group stands, as its card and row show it. */
 export type GroupState = "waiting" | "scheduled" | "published" | "draft" | "failed";
 export const GROUP_STATE_LABEL: Record<GroupState, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
-  waiting: { label: "Behöver godkännas", tone: "warning" },
+  waiting: { label: "Väntar på godkännande", tone: "warning" },
   scheduled: { label: "Schemalagd", tone: "info" },
   published: { label: "Publicerad", tone: "success" },
   failed: { label: "Misslyckades", tone: "danger" },

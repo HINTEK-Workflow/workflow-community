@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { ChevronRight } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { STAFF_REGISTER_ACTIVATION_DENIED, STAFF_REGISTER_HELP, STAFF_REGISTER_IN_WORKFLOW_HELP, STAFF_REGISTER_SCOPE_HINT, STAFF_REGISTER_SITE_ID_MAX, STAFF_REGISTER_TEXT_MAX, type StaffRegister } from "@/lib/workflow/staff-register";
 
@@ -42,11 +42,8 @@ export function StaffRegisterFields({ value, onChange, cloud = false, canActivat
         Personalliggare{value.required ? inWorkflow ? " · förs i Workflow" : " · krävs" : ""}
       </summary>
       <div className="space-y-4 border-t px-4 py-4">
-        <label className="flex items-start gap-3 text-sm" htmlFor="project-staff-register-required">
-          <Checkbox id="project-staff-register-required" data-testid="project-staff-register-required" disabled={locked && inWorkflow} checked={value.required}
-            onCheckedChange={(checked) => onChange({ ...value, required: checked === true })} />
-          <span><span className="font-medium">Personalliggare krävs</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{STAFF_REGISTER_HELP}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground" data-testid="project-staff-register-scope">{STAFF_REGISTER_SCOPE_HINT}</span></span>
-        </label>
+        <CheckboxRow id="project-staff-register-required" data-testid="project-staff-register-required" disabled={locked && inWorkflow} checked={value.required} onCheckedChange={(checked) => onChange({ ...value, required: checked === true })} labelClassName="font-medium" label="Personalliggare krävs" descriptionClassName="mt-0.5 text-xs leading-5"
+                description={<><span className="block">{STAFF_REGISTER_HELP}</span><span className="mt-1 block" data-testid="project-staff-register-scope">{STAFF_REGISTER_SCOPE_HINT}</span></>} />
         {value.required && offerWorkflow ? <fieldset className="space-y-1">
           <legend className="mb-1 text-xs font-medium text-muted-foreground">Var förs personalliggaren?</legend>
           {where(false, "I systemet på plats")}

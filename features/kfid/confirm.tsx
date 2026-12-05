@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { AlertDialog } from "radix-ui";
 import { AlertTriangle, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 
 /** A warning triangle is for a "danger" question only; an ordinary question gets a question mark (Fas 2, 2026-10-11). */
@@ -54,10 +54,7 @@ export function useConfirm() {
             <AlertDialog.Description className="mt-1.5 text-sm leading-6 text-muted-foreground">{options?.message}</AlertDialog.Description>
           </div>
         </div>
-        {options?.checkbox ? <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm" data-testid={options.checkbox.testId ?? "confirm-checkbox"}>
-          <Checkbox checked={checked} onCheckedChange={(value) => setChecked(value === true)} className="mt-0.5" />
-          <span>{options.checkbox.label}</span>
-        </label> : null}
+        {options?.checkbox ? <CheckboxRow rowTestId={options.checkbox.testId ?? "confirm-checkbox"} className="mt-4" checked={checked} onCheckedChange={(value) => setChecked(value === true)} label={options.checkbox.label} /> : null}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <AlertDialog.Cancel asChild><Button type="button" variant="outline">{options?.cancelLabel ?? "Avbryt"}</Button></AlertDialog.Cancel>
           {options?.alternative ? <Button type="button" variant="outline" onClick={() => close("alternative")} data-testid="confirm-alternative">{options.alternative.label}</Button> : null}

@@ -15,7 +15,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { placeAfterCustomerChange } from "@/lib/workflow/customer-place";
 import { AlertTriangle, FileText, Archive, BarChart3, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, ChevronsUpDown, Clock3, CornerDownRight, GanttChart, History, Link2, Pencil, Play, Plus, Repeat, RotateCcw, Search, SlidersHorizontal, Trash2, UserRound, Info, TrendingUp, ScrollText, CalendarCheck, Package, ListChecks, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -1731,10 +1731,10 @@ function PlannedActivityForm({ project, projects = [], projectRight = true, canB
     {native ? <div role="group" aria-labelledby="planning-people-label" data-testid="planning-people">
       <p id="planning-people-label" className="text-xs font-medium text-muted-foreground">Bokad personal</p>
       {/* The people as rows of a list with large tick boxes (44 px rows), not boxes in a box. */}
-      <div className="mt-1.5 divide-y rounded-lg border">{members.map((member) => <label key={member.id} className="flex min-h-11 items-center gap-3 px-3 py-2 text-[0.9375rem]"><Checkbox className="size-5" checked={assignedToUserIds.includes(member.id)} onCheckedChange={() => toggleAssignee(member.id)} />{member.name}</label>)}</div>
+      <div className="mt-1.5 divide-y rounded-lg border">{members.map((member) => <CheckboxRow key={member.id} large className="min-h-11 px-3 py-2" checked={assignedToUserIds.includes(member.id)} onCheckedChange={() => toggleAssignee(member.id)} label={member.name} />)}</div>
       <p className="mt-1.5 text-xs text-muted-foreground">Är ingen markerad är ingen bokad än.</p>
       {hasPreservedCloudAssignee ? <p className="mt-1.5 text-xs text-muted-foreground">Kopplingen från Cloud saknar en lokal medlem och kan inte ändras här.</p> : null}
-    </div> : <fieldset className="field-group rounded-xl border p-4"><legend className="px-1 text-xs font-medium text-muted-foreground">Bokad personal</legend><p className="mb-3 text-xs text-muted-foreground">Är ingen markerad är ingen bokad än.</p><div className="grid gap-2 sm:grid-cols-2">{members.map((member) => <label key={member.id} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><Checkbox checked={assignedToUserIds.includes(member.id)} onCheckedChange={() => toggleAssignee(member.id)} />{member.name}</label>)}</div>{hasPreservedCloudAssignee ? <p className="mt-3 text-xs text-muted-foreground">Kopplingen från Cloud saknar en lokal medlem och kan inte ändras här.</p> : null}</fieldset>}
+    </div> : <fieldset className="field-group rounded-xl border p-4"><legend className="px-1 text-xs font-medium text-muted-foreground">Bokad personal</legend><p className="mb-3 text-xs text-muted-foreground">Är ingen markerad är ingen bokad än.</p><div className="grid gap-2 sm:grid-cols-2">{members.map((member) => <CheckboxRow key={member.id} className="rounded-lg border px-3 py-2" checked={assignedToUserIds.includes(member.id)} onCheckedChange={() => toggleAssignee(member.id)} label={member.name} />)}</div>{hasPreservedCloudAssignee ? <p className="mt-3 text-xs text-muted-foreground">Kopplingen från Cloud saknar en lokal medlem och kan inte ändras här.</p> : null}</fieldset>}
     {/* The warnings stand after the people, where the last thing changed is, with nothing important below them. */}
     {assignedToUserIds.length ? <div className="space-y-2">{members.filter((member) => assignedToUserIds.includes(member.id)).map((member) => {
       const conflicts = previewConflictsByUserId.get(member.id) ?? [];
@@ -1885,7 +1885,7 @@ function LinkGuide({ task, project, customers, members, plannedCount, busy, erro
   const keepsPeriod = Boolean(task.roundScheduleId);
   const chosenDue = dueOutside && useDueDate && !keepsPeriod ? project.dueDate : "";
   const startAfterLink = !completed && task.plannedStartDate ? datesOnProjectLink({ plannedStartDate: task.plannedStartDate, dueDate: task.dueDate ?? "", roundScheduleId: task.roundScheduleId }, { open: true, chosenDue, today: "", frame: { startDate: project.startDate ?? "", dueDate: project.dueDate ?? "" } }).plannedStartDate : undefined;
-  const row = (label: string, from: string, to: string, checked: boolean, onChange: (value: boolean) => void, choice: string) => <div className="rounded-lg border bg-card p-3"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-sm">Uppgiften: <strong>{from}</strong> · Projektet: <strong>{to}</strong></p>{completed ? null : <label className="mt-2 flex items-center gap-2 text-sm"><Checkbox checked={checked} onCheckedChange={(value) => onChange(value === true)} />{choice}</label>}</div>;
+  const row = (label: string, from: string, to: string, checked: boolean, onChange: (value: boolean) => void, choice: string) => <div className="rounded-lg border bg-card p-3"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-sm">Uppgiften: <strong>{from}</strong> · Projektet: <strong>{to}</strong></p>{completed ? null : <CheckboxRow className="mt-2" checked={checked} onCheckedChange={(value) => onChange(value === true)} label={choice} />}</div>;
   return <div data-testid="link-guide" className="space-y-3">
     <p className="text-sm"><strong>{task.title}</strong> · {taskTypeLabel(task)}{task.fromProject ? ` · flyttas från projektet ${task.fromProject}` : ""}</p>
     {completed ? <p className={cn("rounded-lg border p-3 text-xs", indicatorBadge("info"))}>Uppgiften är färdigställd. Bara projektkopplingen ändras.</p> : null}

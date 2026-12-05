@@ -1012,7 +1012,7 @@ export function Workspace({
     content = localMode ? <ViewRequirement text="Min webbsida finns bara med serverlagring." cloudLink={shownAdmin} /> : <WebsiteEditor />;
   else if (view === "company_posts")
     // Inlägg (2026-11-10): every company's admin makes posts for its own Facebook page and Instagram account; Cloud. The server checks the role.
-    content = localMode ? <ViewRequirement text="Inlägg finns bara med serverlagring." cloudLink={shownAdmin} /> : <PostsPage post={searchParams.get("post")} personId={user?.id ?? ""} />;
+    content = localMode ? <ViewRequirement text="Inlägg finns bara med serverlagring." cloudLink={shownAdmin} /> : <PostsPage post={searchParams.get("post")} />;
   else if (view === "agents")
     // Agenter (2026-11-21): every member's own missions and the built-in agents; the server checks every call.
     content = localMode ? <ViewRequirement text="Agenter behöver Workflows server och finns inte när företagets uppgifter sparas i en egen fil." cloudLink={shownAdmin} /> : <AgentsPage mission={searchParams.get("mission")} run={searchParams.get("run")} template={searchParams.get("template")} />;

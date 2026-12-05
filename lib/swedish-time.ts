@@ -84,6 +84,11 @@ export function swedishRepeatedHour(value: DateInput): "summer" | "winter" | nul
   if (sameClock(instant - 3_600_000)) return "winter";
   return null;
 }
+/** The last second (23:59:59) of a YYYY-MM-DD Swedish day, whatever the server's own zone is (ärende #27, 2026-12-04). */
+export function endOfSwedishDateInput(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? swedishDate(Number(match[1]), Number(match[2]), Number(match[3]), 23, 59, 59) : null;
+}
 /** Parses a YYYY-MM-DD value as the start of that Swedish day. */
 export function fromSwedishDateInput(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);

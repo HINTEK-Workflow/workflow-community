@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useFittedDayWidth } from "@/features/workflow/use-fitted-day-width";
 import { AlertTriangle, CalendarClock, CalendarPlus, CornerDownRight, Diamond, OctagonAlert, GanttChart } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
 import { CollapsibleSection, DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
@@ -505,27 +505,17 @@ function ScheduleDialog({ draft, data, saving, error, onChange, onCancel, onSave
         <Field id={`${id}-hours`} label="Uppskattad tid (h)" value={draft.hours} onChange={(value) => onChange({ ...draft, hours: value })} hint={drawn ? `${workdaysIn(drawn.start, drawn.end)} arbetsdagar` : undefined} />
       </div>
       {offerMove ? <div className="space-y-1" data-testid="schedule-move-bookings">
-        <label className="flex items-start gap-2 text-sm">
-          <Checkbox className="mt-0.5" checked={moving} disabled={Boolean(notMovable.length)} aria-describedby={moveReason ? `${id}-move-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveBookings: checked === true })} data-testid="schedule-move-bookings-check" />
-          <span>Flytta även bokningarna ({ownBookings.length}) {days(shift)}</span>
-        </label>
+        <CheckboxRow checked={moving} disabled={Boolean(notMovable.length)} aria-describedby={moveReason ? `${id}-move-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveBookings: checked === true })} data-testid="schedule-move-bookings-check" label={<>Flytta även bokningarna ({ownBookings.length}) {days(shift)}</>} />
         <DisabledReason id={`${id}-move-reason`} reason={moveReason} className="pl-6" />
       </div> : null}
       {followers.length ? <div className="space-y-1" data-testid="schedule-move-followers">
-        <label className="flex items-start gap-2 text-sm">
-          <Checkbox className="mt-0.5" checked={movingFollowers} disabled={Boolean(lockedFollowers.length)} aria-describedby={followerReason ? `${id}-follower-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveFollowers: checked === true })} data-testid="schedule-move-followers-check" />
-          <span>Flytta efterföljande jobb ({followers.length}) {days(followerShift)}</span>
-        </label>
+        <CheckboxRow checked={movingFollowers} disabled={Boolean(lockedFollowers.length)} aria-describedby={followerReason ? `${id}-follower-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveFollowers: checked === true })} data-testid="schedule-move-followers-check" label={<>Flytta efterföljande jobb ({followers.length}) {days(followerShift)}</>} />
         <DisabledReason id={`${id}-follower-reason`} reason={followerReason} className="pl-6" />
       </div> : null}
       {candidates.length ? <CollapsibleSection title="Börjar efter" testId="schedule-predecessors" open={pickOpen} onOpenChange={setPickOpen}
         summary={draft.predecessorIds.length ? draft.predecessorIds.map(titleOf).join(", ") : "Inget annat jobb"}>
         <fieldset className="max-h-40 space-y-2 overflow-y-auto" aria-label="Jobb som ska vara klara först">
-          {candidates.map((item) => <label key={item.id} className="flex items-start gap-2 text-sm">
-            <Checkbox className="mt-0.5" checked={draft.predecessorIds.includes(item.id)} data-testid="schedule-predecessor-option"
-              onCheckedChange={(checked) => onChange({ ...draft, predecessorIds: checked === true ? [...draft.predecessorIds, item.id] : draft.predecessorIds.filter((value) => value !== item.id) })} />
-            <span className="min-w-0"><span className="block truncate">{item.title || "Utan rubrik"}</span><span className="block text-xs text-muted-foreground">{periodText(item)}</span></span>
-          </label>)}
+          {candidates.map((item) => <CheckboxRow key={item.id} checked={draft.predecessorIds.includes(item.id)} data-testid="schedule-predecessor-option" onCheckedChange={(checked) => onChange({ ...draft, predecessorIds: checked === true ? [...draft.predecessorIds, item.id] : draft.predecessorIds.filter((value) => value !== item.id) })} labelClassName="truncate" label={item.title || "Utan rubrik"} descriptionClassName="text-xs" description={periodText(item)} />)}
         </fieldset>
         <p className="text-xs text-muted-foreground">Jobbet ska börja när de valda jobben är klara. Tidplanen varnar om det är planerat att börja tidigare.</p>
       </CollapsibleSection> : null}

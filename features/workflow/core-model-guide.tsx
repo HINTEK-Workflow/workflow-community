@@ -7,14 +7,15 @@ import { Panel } from "@/features/kfid/ui";
  * order, rounds as one work order per occurrence, deviation → follow-up. The
  * picture is plain HTML with the theme's tokens, so it reads in light and dark and stacks at phone width.
  */
-const STEPS = ["Beställning", "Riskbedömning", "Utförande", "Signering", "Färdigställd"] as const;
+// The same six steps as the work order's own line and Så fungerar arbetsflödet (betatestrapporten #23: Hjälp showed five, the page six).
+const STEPS = ["Beställning", "Planering (valfri)", "Riskbedömning", "Utförande", "Signering", "Färdigställ"] as const;
 
 export function CoreModelGuide() {
   return <section id="sa-hanger-det-ihop" data-testid="help-core-model" className="scroll-mt-24">
     <Panel icon={Network} title="Så hänger det ihop" description="Projekt, arbetsordrar, steg, tid och riskbedömning – på en minut.">
       <div className="space-y-5 text-sm leading-6">
         <figure aria-labelledby="core-model-caption" className="rounded-xl border bg-muted/30 p-3 sm:p-4">
-          <figcaption id="core-model-caption" className="sr-only">Ett projekt är valfritt och samlar arbetsordrar. Arbetsordern styr arbetet och går genom stegen Beställning, Riskbedömning, Utförande, Signering och Färdigställd. I arbetsordern ligger en eller flera uppgifter. Tiden rapporteras på arbetsordern eller på projektet, och en avvikelse blir en uppföljande arbetsorder.</figcaption>
+          <figcaption id="core-model-caption" className="sr-only">Ett projekt är valfritt och samlar arbetsordrar. Arbetsordern styr arbetet och går genom stegen Beställning, Planering (valfri), Riskbedömning, Utförande, Signering och Färdigställ. I arbetsordern ligger en eller flera uppgifter. Tiden rapporteras på arbetsordern eller på projektet, och en avvikelse blir en uppföljande arbetsorder.</figcaption>
           <div aria-hidden="true" className="flex flex-col items-stretch gap-2">
             <ModelBox icon={<FolderKanban />} title="Projekt" note="valfritt – kund, plats, tidsram, budget" dashed />
             <ArrowDown className="mx-auto size-4 text-muted-foreground" />
@@ -41,7 +42,7 @@ export function CoreModelGuide() {
         <dl className="grid gap-4 md:grid-cols-2">
           <Fact icon={<FolderKanban />} term="Projekt är valfritt">Ett projekt samlar arbetsordrar och projekttid med kund, plats, tidsram och budget. En liten arbetsorder behöver inget projekt.</Fact>
           <Fact icon={<ClipboardList />} term="Arbetsordern styr">Allt arbete görs i en <strong>arbetsorder</strong>. En uppgift (ett protokoll, en kontroll eller en riskbedömning) kan skapas först och sparas som utkast, men kopplas med <strong>Koppla till arbetsorder</strong> innan arbetet börjar. Ett utkast märks <strong>Saknar arbetsorder</strong>.</Fact>
-          <Fact icon={<ClipboardCheck />} term="Stegen">Arbetsordern går genom Beställning, Riskbedömning, Utförande, Signering och Färdigställd. Tryck <strong>Varför kan jag inte gå vidare?</strong> för att se vad som saknas.</Fact>
+          <Fact icon={<ClipboardCheck />} term="Stegen">Arbetsordern går genom sex steg: Beställning, Planering (valfri), Riskbedömning, Utförande, Signering och Färdigställ. Tryck <strong>Varför kan jag inte gå vidare?</strong> för att se vad som saknas.</Fact>
           <Fact icon={<Link2 />} term="Uppgifterna">Arbetsordern visar sina uppgifter under <strong>Uppgifter</strong>, med <strong>Lägg till uppgift</strong>. En uppgift har egen rubrik, ansvarig, klart senast och plats. Kund och projekt följer arbetsordern.</Fact>
           <Fact icon={<Clock3 />} term="Tiden">Tid rapporteras på en <strong>arbetsorder</strong> eller på ett <strong>projekt</strong> (projekttid, till exempel projektledning och möten), med timer eller i Tid. Startar du tid i en uppgift räknas den på arbetsordern. Du har en timer i taget.</Fact>
           <Fact icon={<ShieldCheck />} term="Riskbedömningen">Riskbedömningen görs på arbetsordern och gäller alla uppgifter i den. Som standard är den förenklad: du svarar på några frågor och bekräftar. <strong>Utökad</strong> krävs när ett svar stoppar arbetet eller kräver en åtgärd, eller om du väljer det. Tiden kan startas först när steget är klart.</Fact>

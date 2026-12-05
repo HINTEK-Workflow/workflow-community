@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Maximize2, Minimize2, Minus, Network, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { Panel } from "@/features/kfid/ui";
@@ -107,11 +107,8 @@ function LegendHeading({ children }: { children: ReactNode }) {
   return <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:mt-0">{children}</h3>;
 }
 function CheckRow({ checked, onChange, children, count, testId }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode; count?: number | string; testId?: string }) {
-  return <label className="flex cursor-pointer items-center gap-2 py-1 text-sm">
-    <Checkbox checked={checked} onCheckedChange={(value) => onChange(value === true)} data-testid={testId} />
-    <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
-    {count !== undefined ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{count}</span> : null}
-  </label>;
+  return <CheckboxRow className="py-1" checked={checked} onCheckedChange={(value) => onChange(value === true)} data-testid={testId} label={<span className="flex min-w-0 items-center gap-2">{children}</span>}
+        after={count !== undefined ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{count}</span> : null} />;
 }
 
 export function SiteMapView({ data }: { data: SitemapData }) {

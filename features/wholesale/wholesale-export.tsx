@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { Check, ChevronDown, FileSpreadsheet, LoaderCircle, ShoppingCart, TriangleAlert } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CopyButton } from "@/components/ui/copy-button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { Input } from "@/components/ui/input";
@@ -151,10 +151,7 @@ function WholesaleDialog({ source, label, onSaveRow, onClose, testId }: { source
               <span role="cell" className="text-right tabular-nums font-medium" data-testid={`${testId}-line-quantity`}>{line.quantity}</span>
               <span role="cell" className="min-w-0 break-words">{line.unit}</span>
             </div>
-            {line.rounded ? <label className="mt-1.5 flex items-start gap-2 text-xs leading-5 text-amber-800 dark:text-amber-200">
-              <Checkbox className="mt-1" checked={line.confirmed} onCheckedChange={() => toggleConfirmed(line.confirmKey)} data-testid={`${testId}-confirm`} />
-              <span>Behovet är {String(line.consumption).replace(".", ",")} {line.consumptionUnit}, men inköpet avrundas till {line.quantity} {line.unit}. Jag bekräftar det beställda antalet.</span>
-            </label> : null}
+            {line.rounded ? <CheckboxRow textSize="xs" className="mt-1.5 text-amber-800 dark:text-amber-200" checked={line.confirmed} onCheckedChange={() => toggleConfirmed(line.confirmKey)} data-testid={`${testId}-confirm`} label={<>Behovet är {String(line.consumption).replace(".", ",")} {line.consumptionUnit}, men inköpet avrundas till {line.quantity} {line.unit}. Jag bekräftar det beställda antalet.</>} /> : null}
           </div>)}
         </div> : <p className="mt-2 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Ingen rad är klar än. Åtgärda eller uteslut raderna ovan.</p>}
         {profile.xlsxHeader ? <p className="mt-2 text-xs leading-5 text-muted-foreground">Filen har rubrikraden från {profile.label}s mall.</p> : <p className="mt-2 text-xs leading-5 text-muted-foreground">Filen och texten har inga rubriker, bara dataraderna.</p>}

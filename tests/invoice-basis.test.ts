@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  blankInvoiceLine, invoiceBasisInputSchema, invoiceBasisLabel, invoiceBasisLinesOf, invoiceBasisTotals, invoiceLineHoursText, invoiceLineSubtitle, invoiceProposalKey, invoiceReadyProblem,
+  blankInvoiceLine, invoiceBasisInputSchema, invoiceBasisLabel, invoiceBasisLinesOf, invoiceBasisTotals, invoiceLineExactHours, invoiceLineHoursText, invoiceLineNumbers, invoiceLineSubtitle, invoiceProposalKey, invoiceReadyProblem,
   invoiceSourceKeys, linesFromWork, markedText, materialsFromData, mergeLineSources, newBasisReason, notCompletedText, patchInvoiceLine, quoteLabelsOf, quoteNoteText, rowSourceKey,
   timeSourceKey, type InvoiceSourceJob,
 } from "../lib/invoice-basis/model";
+import { customerPriceTotals } from "../lib/workflow/material-prices";
+import { lineOre } from "../lib/quotes/accounting";
 import { quoteOre, quotesCsv, quotesSie, quoteVoucher, type AccountingQuote, type AccountingSettings } from "../lib/quotes/accounting";
 import { fortnoxInvoicePayload } from "../lib/quotes/fortnox";
 
@@ -52,6 +54,52 @@ test("what is already on a basis is never taken again; the hours are rounded to 
   assert.deepEqual(built.sources, ["time:t2", "row:task-1:m2", "row:task-1:e2"]);
   const nothing = linesFromWork([job()], { taken: new Set(invoiceSourceKeys([job()])), hourlyRate: "650", perJob: false });
   assert.deepEqual([nothing.lines.length, nothing.sources.length, nothing.candidates], [0, 0, 6]);
+});
+
+test("ärende #18: the work is priced on the exact time, whole öre; the hours show two decimals", () => {
+  // 1 min à 600 kr/h is 0,02 h and 10,00 kr – not 0,02 × 600 = 12,00 kr.
+  const minute = linesFromWork([job({ entries: [{ id: "t1", durationSec: 60 }], materials: [] })], { taken: new Set(), hourlyRate: "600", perJob: false });
+  const [labour] = minute.lines;
+  assert.deepEqual([labour.quantity, labour.unit, labour.unitPrice, labour.seconds], ["0,02", "h", "600", 60]);
+  assert.equal(invoiceLineExactHours(labour), 60 / 3600);
+  assert.deepEqual([invoiceLineNumbers(labour).quantity, invoiceLineNumbers(labour).amount], [0.02, 10]);
+  const totals = invoiceBasisTotals(minute.lines);
+  assert.deepEqual([totals.byKind.LABOUR, totals.net, totals.vat, totals.gross, totals.toPay], [10, 10, 2.5, 12.5, 12.5]);
+  assert.equal(invoiceLineSubtitle(labour), "0,02 h (0 h 1 min) · à 600,00 kr", "the minutes beside the hours are the exact time");
+
+  // The person's own antal is what is invoiced; another unit or kind is no time.
+  assert.equal(invoiceLineNumbers({ ...labour, quantity: "0,5" }).amount, 300);
+  assert.equal(invoiceLineNumbers({ ...labour, unit: "st" }).amount, 12);
+  assert.equal(invoiceLineExactHours({ ...labour, kind: "OTHER" }), null);
+  // A line stored before the change has no time of its own: its amount stays what it was (a basis is never counted again).
+  const { seconds: _seconds, ...older } = labour;
+  void _seconds;
+  assert.equal(invoiceBasisTotals([older]).net, 12);
+
+  // The time is kept by the server through saving and storing; the page cannot set it.
+  const input = invoiceBasisInputSchema.parse({ title: "x", lines: [{ ...labour, seconds: 999_999 }] });
+  const merged = mergeLineSources(minute.lines, input.lines);
+  assert.equal(merged[0].seconds, 60);
+  assert.equal(invoiceBasisLinesOf(JSON.parse(JSON.stringify(merged)))[0].seconds, 60);
+  assert.equal(mergeLineSources(minute.lines, [{ ...input.lines[0], kind: "OTHER" }])[0].seconds, undefined, "made Övrigt: no time");
+
+  // The export (CSV/SIE) books the same amount and shows the same antal.
+  const exported = lineOre({ kind: "LABOUR", name: "Arbete", quantity: "0,02", unit: "h", unitPrice: "600", markupPercent: "", exactQuantity: 60 / 3600 });
+  assert.deepEqual([exported.quantity, exported.amount, exported.unit], [0.02, 1000, 60000]);
+});
+
+test("ärende #18: the basis's sum is the work order's price report (customerPriceTotals)", () => {
+  const materials: InvoiceSourceJob["materials"] = [
+    { id: "m1", name: "Jordfelsbrytare", quantity: "2", unit: "st", unitPrice: "450", markupPercent: "15" },
+    { id: "e1", kind: "expense", name: "Bilkostnad", quantity: "20", unit: "km", unitPrice: "3,5", amount: "70,00" },
+  ];
+  for (const seconds of [[60], [61, 59], [3600, 1000], [3 * 3600 + 4 * 60 + 7], [17, 18, 19]]) {
+    const entries = seconds.map((durationSec, index) => ({ id: `t${index}`, durationSec }));
+    const built = linesFromWork([job({ entries, materials })], { taken: new Set(), hourlyRate: "600", perJob: false });
+    const report = customerPriceTotals(materials, seconds.reduce((sum, value) => sum + value, 0), 600);
+    assert.equal(invoiceBasisTotals(built.lines).net, report.total, `${seconds.join("+")} s`);
+    assert.equal(invoiceBasisTotals(built.lines).byKind.LABOUR, report.labour.amount, `${seconds.join("+")} s: the work`);
+  }
 });
 
 test("a project's basis: one Arbete line per job named after it, then material and expenses", () => {
@@ -228,4 +276,14 @@ test("export: only an invoiced basis is booked, named Fakturaunderlag, with the 
   assert.equal(payload?.Invoice.InvoiceRows.length, 3);
   assert.deepEqual(fortnoxInvoicePayload(basis({ lines: [] }), settings, "K-1").issues, ["Underlaget har inga rader."]);
   assert.match(fortnoxInvoicePayload(basis({ lines: [{ kind: "OTHER", name: "Parkering", quantity: "1", unit: "st", unitPrice: "", markupPercent: "" }] }), settings, "K-1").issues.join(" "), /saknar pris/);
+});
+
+test("Arbetsplatsen on a ROT invoice names each part once (ärende #29)", async () => {
+  const { workPlaceLine } = await import("../lib/invoice-basis/model");
+  assert.equal(workPlaceLine({ name: "Exempelvägen 2", address: "Exempelvägen 2", postalCode: "123 45", city: "Exempelstad" }), "Exempelvägen 2, 123 45 Exempelstad", "a place named after its street");
+  assert.equal(workPlaceLine({ name: "exempelvägen  2", address: "Exempelvägen 2", postalCode: "123 45", city: "" }), "Exempelvägen 2, 123 45", "case and spaces");
+  assert.equal(workPlaceLine({ name: "Exempelvägen 2, 123 45 Exempelstad", address: "Exempelvägen 2", postalCode: "123 45", city: "Exempelstad" }), "Exempelvägen 2, 123 45 Exempelstad", "a name that is the whole address");
+  assert.equal(workPlaceLine({ name: "Sommarstugan", address: "Exempelvägen 2", postalCode: "123 45", city: "Exempelstad" }), "Sommarstugan, Exempelvägen 2, 123 45 Exempelstad", "a real name stays");
+  assert.equal(workPlaceLine({ name: "Sommarstugan", address: "", postalCode: null, city: null }), "Sommarstugan");
+  assert.equal(workPlaceLine({}), "");
 });

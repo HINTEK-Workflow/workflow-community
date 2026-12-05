@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Eye, Heading, List, ListOrdered, ListPlus, ListTree, Pencil, Pilcrow, Plus, Save, ShieldCheck, Table2, Trash2, Wrench, X, BookOpen } from "lucide-react";
 import { EDITOR_BUTTON, EditorActions, EditorBar, EditorMoreMenu, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup } from "@/components/editor-ribbon";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CheckField, DialogActions, Empty, Field, Modal, Panel } from "@/features/kfid/ui";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -819,9 +819,7 @@ function FactsEditor({ state, setState }: { state: DraftState; setState: React.D
       <div className="mt-2 grid gap-4 md:grid-cols-2">
         {ACTIVITY_GROUPS.map((group) => <div key={group.key}>
           <p className="text-xs text-muted-foreground">{group.label}</p>
-          <div className="mt-1.5 space-y-1.5">{ACTIVITY_TYPES.filter((type) => type.group === group.key).map((type) => <label key={type.key} className="flex items-center gap-2 text-sm">
-            <Checkbox checked={state.activityTypes.includes(type.key)} onCheckedChange={(value) => setState((current) => ({ ...current, activityTypes: value === true ? [...current.activityTypes, type.key] : current.activityTypes.filter((key) => key !== type.key) }))} />{activityLabel(type.key)}
-          </label>)}</div>
+          <div className="mt-1.5 space-y-1.5">{ACTIVITY_TYPES.filter((type) => type.group === group.key).map((type) => <CheckboxRow key={type.key} checked={state.activityTypes.includes(type.key)} onCheckedChange={(value) => setState((current) => ({ ...current, activityTypes: value === true ? [...current.activityTypes, type.key] : current.activityTypes.filter((key) => key !== type.key) }))} label={activityLabel(type.key)} />)}</div>
         </div>)}
       </div>
     </fieldset>

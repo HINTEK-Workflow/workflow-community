@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, Check, ChevronDown, FileText, LoaderCircle, Minus, MonitorSmartphone, Rocket, ShieldCheck, Sparkles, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { LegalDocumentContent } from "@/components/legal-document";
 import { cn } from "@/lib/utils";
@@ -201,10 +201,7 @@ function LegalStep({ step, outcome, notify, onDone, last }: { step: SetupStep; o
           {open === item.id ? <div id={`setup-doc-${item.id}`} className="max-h-80 overflow-y-auto border-t bg-muted/30 p-4"><LegalDocumentContent content={item.content} /></div> : null}
         </li>)}
       </ul>
-      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 text-sm" data-testid="setup-legal-agree">
-        <Checkbox className="mt-0.5" checked={agreed} onCheckedChange={(value) => setAgreed(value === true)} />
-        <span>{legalAgreeText(pending.map((item) => item.type))}</span>
-      </label>
+      <CheckboxRow rowTestId="setup-legal-agree" className="mt-4 rounded-lg border p-3.5" checked={agreed} onCheckedChange={(value) => setAgreed(value === true)} label={legalAgreeText(pending.map((item) => item.type))} />
       <Note>Godkännandet sparas mot exakt den version du ser. Avtalen finns kvar under Inställningar.</Note>
       {blocked.length ? <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{blocked.map((item) => item.acceptHelp || `${item.title} godkänns av företagets administratör.`).join(" ")}</p> : null}
       <StepActions busy={busy} label={last ? "Godkänn" : "Godkänn och fortsätt"} disabled={!agreed || pending.length === blocked.length} onSave={() => void accept()} />
@@ -241,20 +238,14 @@ function ProfileStep({ step, outcome, admin, areas, current, notify, onSave, onA
       {admin ? <fieldset className="space-y-2" data-testid="setup-work-areas">
         <legend className="mb-2 text-xs font-medium">Vad arbetar företaget med?</legend>
         <div className="grid gap-2 sm:grid-cols-2">
-          {WORK_AREAS.map((area) => <label key={area} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-3.5 py-2 text-sm">
-            <Checkbox checked={chosenAreas.includes(area)} onCheckedChange={(value) => setChosenAreas((list) => value === true ? [...list, area] : list.filter((item) => item !== area))} />
-            <span className="min-w-0">{WORK_AREA_LABEL[area]}</span>
-          </label>)}
+          {WORK_AREAS.map((area) => <CheckboxRow key={area} className="min-h-11 rounded-lg border px-3.5 py-2" checked={chosenAreas.includes(area)} onCheckedChange={(value) => setChosenAreas((list) => value === true ? [...list, area] : list.filter((item) => item !== area))} label={WORK_AREA_LABEL[area]} />)}
         </div>
       </fieldset> : null}
       {proposed ? <div className="space-y-2 rounded-lg border p-3.5 text-sm" data-testid="setup-module-package">
         <p className="text-xs font-medium">Förslag på moduler</p>
         <p data-testid="setup-module-package-on">{proposedOn.map(moduleTitle).join(", ")}</p>
         {proposedOff.length ? <p className="text-xs text-muted-foreground" data-testid="setup-module-package-off">Av: {proposedOff.map(moduleTitle).join(", ")}</p> : null}
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <Checkbox checked={usePackage} onCheckedChange={(value) => setUsePackage(value === true)} data-testid="setup-module-package-confirm" />
-          <span className="min-w-0">Använd förslaget</span>
-        </label>
+        <CheckboxRow className="min-h-11" checked={usePackage} onCheckedChange={(value) => setUsePackage(value === true)} data-testid="setup-module-package-confirm" label="Använd förslaget" />
         <Note>Väljer du inte förslaget är allt på utom Webb och inlägg. Du kan ändra under Inställningar → Arbetssätt, och inget raderas.</Note>
       </div> : null}
       <div className="max-w-sm space-y-2">

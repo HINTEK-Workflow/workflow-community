@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, LogIn, LogOut, PencilLine, ShieldCheck, UserPlus, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { DialogActions, Modal, Panel } from "@/features/kfid/ui";
@@ -182,7 +182,7 @@ export function StaffRegisterPanel({ projectId, locked = false, keepOpen = false
             <label className="block space-y-2 text-xs font-medium text-muted-foreground">{foreign ? "Utländskt id-nummer" : "Personnummer eller samordningsnummer"}
               <Input value={idNumber} onChange={(event) => setIdNumber(event.target.value)} inputMode={foreign ? "text" : "numeric"} autoComplete="off" placeholder={foreign ? "" : "ÅÅÅÅMMDD-NNNN"} maxLength={40} data-testid="staff-register-own-id-input" />
             </label>
-            <label className="flex items-center gap-3 text-sm"><Checkbox checked={foreign} onCheckedChange={(value) => setForeign(value === true)} />Jag har inget svenskt personnummer eller samordningsnummer</label>
+            <CheckboxRow checked={foreign} onCheckedChange={(value) => setForeign(value === true)} label="Jag har inget svenskt personnummer eller samordningsnummer" />
             <Button type="submit" size="xl" className="w-full sm:w-auto" disabled={busy || !idNumber.trim()}><LogIn />Spara och checka in</Button>
           </form>
         ) : (
@@ -279,7 +279,7 @@ function OtherPersonDialog({ status, busy, onClose, onCheckIn }: { status: Statu
       {pick === "new" ? <div className="field-group grid gap-4 rounded-xl border p-4 sm:grid-cols-2">
         {field("name", "Namn", { maxLength: 120 })}
         {field("idNumber", input.foreign ? "Utländskt id-nummer" : "Personnummer eller samordningsnummer", { maxLength: 40, inputMode: input.foreign ? "text" : "numeric", placeholder: input.foreign ? "" : "ÅÅÅÅMMDD-NNNN" })}
-        <label className="flex items-center gap-3 text-sm sm:col-span-2"><Checkbox checked={input.foreign} onCheckedChange={(value) => setInput({ ...input, foreign: value === true })} />Har inget svenskt personnummer eller samordningsnummer</label>
+        <CheckboxRow className="sm:col-span-2" checked={input.foreign} onCheckedChange={(value) => setInput({ ...input, foreign: value === true })} label="Har inget svenskt personnummer eller samordningsnummer" />
         {field("employerName", "Arbetsgivare", { maxLength: 160 })}
         {field("employerOrgNo", "Arbetsgivarens organisationsnummer", { maxLength: 20, inputMode: "numeric", placeholder: "NNNNNN-NNNN" })}
         <p className="text-xs text-muted-foreground sm:col-span-2">Till exempel en underentreprenörs personal eller inhyrd personal. En medarbetare i företaget skriver sitt eget personnummer på projektets sida.</p>

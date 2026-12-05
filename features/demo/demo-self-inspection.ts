@@ -281,10 +281,16 @@ function demoRights(db: DemoDatabase, personId: string) {
   return { admin, team: admin || hasWorkflowPermission(found.permissions, "team", "read") };
 }
 
-/** After the demo saves a task: a new work order from a row takes its log entries; a finished one closes them. */
+/**
+ * After the demo saves a task: a new work order from a row takes its log entries; a finished one closes them; a protocol just
+ * färdigställt puts its brister in Avvikelser (ärende #20) – after the invented log is in place, if nobody has opened it yet.
+ */
 export function demoWorkOrderSaved(db: DemoDatabase, input: { taskId: string; previousStatus: string | null; by: { id: string; name: string } }) {
   const order = db.tasks.find((task) => task.id === input.taskId);
-  if (doc && order) doc = documentAfterOrderSave(doc, { order, previousStatus: input.previousStatus, by: input.by, now: new Date().toISOString() });
+  if (!order) return;
+  const apply = () => { if (doc) doc = documentAfterOrderSave(doc, { order, previousStatus: input.previousStatus, by: input.by, now: new Date().toISOString(), tasks: db.tasks, finisher: finisher(db) }); };
+  if (doc || order.kind !== "FORM" || order.status !== "COMPLETED") apply();
+  else void ensureDemoSelfInspection(db).then(apply);
 }
 /** A deleted work order lets go of its log entries. */
 export function demoWorkOrderDeleted(id: string) {
