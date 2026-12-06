@@ -79,7 +79,7 @@ test("round paper: ranges, sheets and the footer line", () => {
 test("round paper: its own page under Driftronder, read within the round's visibility, printed alone", () => {
   assert.equal(roundPaperHref("r 1"), "/?view=round_paper&roundId=r%201");
   assert.equal(VIEW_LABEL.round_paper, "Rondprotokoll på papper");
-  assert.deepEqual(breadcrumbTrail({ view: "round_paper", params: { roundId: "r1" } }).map((crumb) => crumb.label), ["Översikt", "Driftronder", "Rondprotokoll på papper"]);
+  assert.deepEqual(breadcrumbTrail({ view: "round_paper", params: { roundId: "r1" } }).map((crumb) => crumb.label), ["Översikt", "Intervall", "Rondprotokoll på papper"]);
   const server = text("lib/kfid/rounds-server.ts");
   assert.match(server, /export async function loadRoundPaper[\s\S]*?loadRoundLabelPlaces\(ctx, roundId\)/, "the round as its QR sheet reads it: within the round's visibility");
   assert.match(server, /formSchedule\.findFirst\(\{ where: \{ id: roundId, organizationId: ctx\.organizationId/, "only the company's own round");

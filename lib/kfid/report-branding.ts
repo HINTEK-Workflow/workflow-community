@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 
 const color = z
   .string()
@@ -8,11 +9,12 @@ const color = z
 /**
  * Workflow's colours as the defaults of the document design (2026-11-03): navy for headings, the title and the total;
  * the clear Workflow blue for the payment box's key figures; the soft tint behind the table head. A company's own report
- * colours take precedence, as before.
+ * colours take precedence, as before. The database's defaults for a new company are the same (prisma/schema.prisma, since
+ * 2026-12-05; tests/hintek-colors.test.ts compares them).
  */
 export const DEFAULT_REPORT_BRANDING = {
-  primary: "#113351",
-  accent: "#0B65C2",
+  primary: HINTEK_COLORS.navy,
+  accent: HINTEK_COLORS.action,
   soft: "#E9EFF5",
 } as const;
 

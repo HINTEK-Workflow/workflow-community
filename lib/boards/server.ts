@@ -180,6 +180,24 @@ export async function publishBoard(caller: BoardsCaller, id: string, revision: n
   return { number: version.number, publishedAt: version.publishedAt.toISOString() };
 }
 
+/**
+ * Avpublicera (2026-12-04): the board is no longer published, so fixed screens and shared links stop showing it at once and
+ * Presentera waits. The draft and every published version stay; Publicera makes it shown again, and the links and screens that
+ * point at it show it again then. Logged for the company with the screens and links that showed it.
+ */
+export async function unpublishBoard(caller: BoardsCaller, id: string) {
+  requireBoardsPublish(caller);
+  const row = await boardRow(caller, id);
+  if (!row.publishedVersionId) throw new ApiError(409, "Tavlan är inte publicerad.");
+  const receivers = await boardReceivers(caller, id);
+  const updated = await prisma.board.updateMany({ where: { id, organizationId: caller.organizationId, deletedAt: null, publishedVersionId: row.publishedVersionId }, data: { publishedVersionId: null } });
+  if (!updated.count) throw new ApiError(409, "Tavlan har ändrats sedan du öppnade den. Ladda om sidan och försök igen.");
+  forgetBoardFeeds({ boardId: id });
+  const reached = [receivers.screens.length ? `${receivers.screens.length} ${receivers.screens.length === 1 ? "skärm" : "skärmar"}` : "", receivers.links.length ? `${receivers.links.length} ${receivers.links.length === 1 ? "delad länk" : "delade länkar"}` : ""].filter(Boolean);
+  await audit(caller, "board_unpublished", `Tavlan ${row.name} avpublicerades.${reached.length ? ` Den visas inte längre på ${reached.join(" och ")}.` : ""}`);
+  return { ok: true };
+}
+
 /** The figures of a board inside the app, counted as the signed-in person (a card of Ekonomi needs Ekonomi here too). */
 export async function boardFeedInApp(caller: BoardsCaller, id: string, which: "published" | "draft") {
   requireBoardsRead(caller);

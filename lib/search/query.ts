@@ -42,7 +42,10 @@ export const SEARCH_MAX_LENGTH = 200;
 const TYPE_WORDS: Record<string, { types: SearchType[]; taskKinds?: string[] }> = {
   projekt: { types: ["project"] },
   offert: { types: ["quote"] }, offerter: { types: ["quote"] },
-  fakturaunderlag: { types: ["invoice_basis"] }, underlag: { types: ["invoice_basis"] }, faktura: { types: ["invoice_basis"] },
+  fakturaunderlag: { types: ["invoice_basis"] }, underlag: { types: ["invoice_basis"] },
+  // #35: typ:faktura finds the issued invoices and the bases; typ:inköp and typ:ärende their own kinds.
+  faktura: { types: ["invoice", "invoice_basis"] }, fakturor: { types: ["invoice"] }, kreditfaktura: { types: ["invoice"] },
+  inkop: { types: ["purchase"] }, bestallning: { types: ["purchase"] }, arende: { types: ["issue"] }, arenden: { types: ["issue"] },
   uppgift: { types: ["task"] }, uppgifter: { types: ["task"] },
   ao: { types: ["task"], taskKinds: ["WORK_ORDER"] }, arbetsorder: { types: ["task"], taskKinds: ["WORK_ORDER"] }, arbetsordrar: { types: ["task"], taskKinds: ["WORK_ORDER"] },
   risk: { types: ["task"], taskKinds: ["RISK_ASSESSMENT"] }, riskbedomning: { types: ["task"], taskKinds: ["RISK_ASSESSMENT"] }, rb: { types: ["task"], taskKinds: ["RISK_ASSESSMENT"] },

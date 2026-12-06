@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ListSortKey } from "@/lib/list-filter";
 import type { CatalogueSnapshot } from "@/lib/catalogue/snapshot";
 import { cleanRowWholesale, readRowWholesale, rowWholesaleSchema, WHOLESALERS, type RowWholesale } from "@/lib/wholesale/model";
-import { formatPrice, parseAmount } from "@/lib/workflow/expenses";
+import { formatPrice, formatSek, parseAmount } from "@/lib/workflow/expenses";
 import { purchaseRefSchema, readPurchaseRef, type PurchaseRef } from "@/lib/purchases/ref";
 import { productInfoSchema, readProductInfo, type ProductInfo } from "@/lib/catalogue/product-info";
 import { parsePercent, roundOre } from "@/lib/workflow/material-prices";
@@ -332,6 +332,26 @@ export function quoteVersionDiff(before: readonly (TotalsLine & { name: string; 
 export function quoteChangeWithVat(change: Pick<QuoteVersionDiff, "netBefore" | "netAfter">, vatPercent: number) {
   const gross = (net: number) => roundOre(net + roundOre(net * vatPercent / 100));
   return roundOre(gross(change.netAfter) - gross(change.netBefore));
+}
+
+/**
+ * ÄTA-beloppet in words (#37, 2026-12-05: "it does not say whether the amount comes on top of version 1 or replaces it"): an ÄTA
+ * is a new version of the whole quote, so its sum replaces the accepted one; what is added is the change. The rows say which
+ * amount is which, with and without VAT (no VAT under reverse charge; before the ROT deduction when there is one).
+ */
+export function ataAmountSummary(change: Pick<QuoteVersionDiff, "netBefore" | "netAfter" | "netDelta">, input: { ofVersion: number; vatPercent: number; reverseVat: boolean; rot: boolean }) {
+  const kr = (value: number) => `${formatSek(value)} kr`;
+  const signed = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatSek(Math.abs(value))} kr`;
+  const withVat = quoteChangeWithVat(change, input.reverseVat ? 0 : input.vatPercent);
+  return {
+    text: `ÄTA:n ersätter version ${input.ofVersion}. Summan på ÄTA:n är hela offertens nya belopp, inte ett tillägg till den accepterade summan. Det som tillkommer är ändringen.`,
+    rows: [
+      { label: `Accepterad version ${input.ofVersion}, exkl. moms`, value: kr(change.netBefore) },
+      { label: "Ny summa för hela offerten, exkl. moms", value: kr(change.netAfter) },
+      { label: "Ändring exkl. moms", value: signed(change.netDelta), key: true },
+      ...(input.reverseVat ? [] : [{ label: input.rot ? "Ändring inkl. moms, före ROT-avdrag" : "Ändring inkl. moms", value: signed(withVat) }]),
+    ],
+  };
 }
 
 /** The status a person reads: a sent quote whose valid-until date has passed is Utgången. */

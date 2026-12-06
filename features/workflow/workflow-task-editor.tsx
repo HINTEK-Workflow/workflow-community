@@ -101,6 +101,7 @@ import { CommentThread } from "./comment-thread";
 import { roundEndDay, roundHolderTitle, roundOfProtocolValues, roundPeriodRunning, roundRunningReason } from "@/lib/workflow/round-work-orders";
 import { EndRoundDialog } from "./end-round-dialog";
 import { roundSafetyOf, roundSafetyRefusal, roundSafetyRequired, roundSafetyState, type RoundSafety } from "@/lib/workflow/round-safety";
+import { completionGates, isCompletionGate, withCompletionGates } from "@/lib/workflow/completion-gates";
 import { ROUND_SAFETY_TARGET, RoundSafetyPanel } from "./round-safety-panel";
 import { WorkOrderChoice, withChosenWorkOrder } from "./work-order-choice";
 import { LinkedTasksPanel } from "./linked-tasks-panel";
@@ -139,6 +140,10 @@ import { TaskCancelDialog, TaskCancelledNotice } from "./task-cancel-dialog";
 import { ObstacleDialog, ObstacleNotice } from "./obstacle-dialog";
 import { AutomaticOrderNotice } from "./machine-alarm";
 import { AssignButton, AssignWorkOrderDialog } from "./assign-dialog";
+import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
+import { useWorkGroups } from "./use-work-groups";
+import { GroupJobNotice } from "./group-job-notice";
+import { WorkOrderArticlesPanel, useArticlesQuestion } from "./work-order-articles";
 import { assignRefusal, bookPeopleHref, isAlarmWorkOrder, isFaultWorkOrder } from "@/lib/workflow/assign-work-order";
 import { jobObstacle, reportObstacle, resolveObstacle, type ObstacleInput, type StoredObstacle } from "@/lib/workflow/obstacles";
 import { defaultStartDate, stageSuggestions } from "@/lib/workflow/job-planning";
@@ -164,6 +169,7 @@ export type WorkflowTaskRecord = { id: string; version: number; kind: WorkflowTa
   /** Driftrond i arbetsordern (2026-10-27): the round a work order holds for its period (0.24.0: and the day it was made for). */ roundScheduleId?: string | null; roundOccurrence?: string | null;
   /** Återkommande underhåll (2026-10-30): the plan an occurrence's work order belongs to, its day, and when a person activated it early. */ maintenancePlanId?: string | null; maintenanceDue?: string | null; maintenanceActivatedAt?: string | null;
   /** Var (2026-12-02): the machine in Underhåll a work order is done at, instead of a customer's place. */ machinePartId?: string | null;
+  /** Grupper (2026-12-04): the group the job is for (Cloud); without assignedToUserId nobody has taken it yet. Left out on a save = kept. */ assignedGroupId?: string | null;
   /** The time on the work order reported from this task (a round occurrence's own time, 2026-10-27). */ ownDurationSec?: number; revisions?: TaskRevision[]; revisionCount?: number; attachments?: { id: string; filename: string; mimeType: string; size: number; receipt?: boolean; createdAt: string }[]; cancelReason?: string; cancelledAt?: string | null };
 /** `canRead`: whether the person may read the job's type (Cloud and the demo); the Ansvarig list offers only them. */
 type Member = { id: string; name: string; canRead?: boolean };
@@ -187,11 +193,11 @@ const localOrderMachine = (item: WorkflowTaskRecord): { machine?: string } => {
 // Order-independent, so the server's reply of an unchanged task never reads as an unsaved change (2026-10-09).
 const taskKey = (record: WorkflowTaskRecord) => stableJson(PERSON_FIELDS.map((key) => personField(record, key)));
 /** A field as the draft and the key read it: a work order without a machine (Var, 2026-12-02) reads the same before and after a save. */
-const personField = (record: WorkflowTaskRecord, key: (typeof PERSON_FIELDS)[number]) => key === "machinePartId" ? record.machinePartId ?? null : record[key];
+const personField = (record: WorkflowTaskRecord, key: (typeof PERSON_FIELDS)[number]) => key === "machinePartId" ? record.machinePartId ?? null : key === "assignedGroupId" ? record.assignedGroupId ?? null : record[key];
 /** The controls whose leaving saves at once: text fields, and the ticks and answer buttons of a checklist (användartest
  *  2026-10-31, fel 5: a tick is a button, so leaving it saved nothing until the pause). */
 const LEAVE_SAVES = "input, textarea, select, [role=checkbox], [role=radio], [role=switch], [aria-pressed]";
-const PERSON_FIELDS = ["title", "description", "status", "projectId", "customerId", "facilityId", "workOrderId", "roundScheduleId", "assignedToUserId", "assignedToName", "dueDate", "plannedStartDate", "estimatedMinutes", "stage", "data", "machinePartId"] as const;
+const PERSON_FIELDS = ["title", "description", "status", "projectId", "customerId", "facilityId", "workOrderId", "roundScheduleId", "assignedToUserId", "assignedToName", "assignedGroupId", "dueDate", "plannedStartDate", "estimatedMinutes", "stage", "data", "machinePartId"] as const;
 type PersonFields = Pick<WorkflowTaskRecord, (typeof PERSON_FIELDS)[number]>;
 /** The ids of the material and expense rows in a saved key (taskKey), for what a save leaves out. */
 function savedRowIds(key: string | null): Set<string> {
@@ -470,6 +476,10 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     return () => { active = false; };
   }, [previousKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [members, setMembers] = useState<Member[]>([]);
+  // Grupper (2026-12-04): the company's groups for Ansvarig and the person's own for Jag tar den and Dela ut (Cloud only).
+  const workGroups = useWorkGroups(!local && !preview);
+  // Förrådsartiklar (ärende #25): "Hur många användes?" after the time is stopped and before Färdigställ.
+  const articlesQuestion = useArticlesQuestion();
   // Underhåll (2026-10-30): the maintenance items the work order holds, as its items panel read them (Cloud), for
   // the priority in the header and the fault in Uppdraget. The facts themselves are edited on the item.
   const [itemsRead, setItemsRead] = useState<{ workOrderId: string; items: MaintenanceItemRow[] } | null>(null);
@@ -800,13 +810,20 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // protocol for someone else).
   const withResponsible = (current: WorkflowTaskRecord, id: string) => {
     const member = members.find((item) => item.id === id);
-    const next = { ...current, assignedToUserId: member?.id ?? null, assignedToName: member?.name ?? "" };
+    // Grupper (2026-12-04): a person chosen leaves the group to the server – kept while the person is in it, else let go.
+    const next = { ...current, assignedToUserId: member?.id ?? null, assignedToName: member?.name ?? "", assignedGroupId: member ? undefined : null };
     const performed = current.data.kind === "FORM" ? formLeafBlocks(current.data.details.document).find((block) => block.type === "field" && block.prefill === "user") : undefined;
     const performedText = performed && "key" in performed && current.data.kind === "FORM" ? String(current.data.details.values.fields[performed.key] ?? "").trim() : "";
     const followsPage = !performedText || performedText === current.assignedToName.trim() || performedText === (userName ?? "").trim();
     return followsPage ? prefilled(next, ["assignee", "user"], true, { user: next.assignedToName || userName || "" }) : prefilled(next, ["assignee"]);
   };
-  const chooseResponsible = (id: string) => setTask((current) => withResponsible(current, id));
+  // Grupper (2026-12-04): Ansvarig can be a group (its value has the prefix "group:"); nobody has taken it until someone does.
+  const chooseResponsible = (id: string) => setTask((current) => {
+    const chosen = parseAssigneeValue(id);
+    if (!chosen.groupId) return withResponsible(current, id);
+    const group = workGroups.groups.find((item) => item.id === chosen.groupId);
+    return prefilled({ ...current, assignedToUserId: null, assignedGroupId: chosen.groupId, assignedToName: group?.name ?? "" }, ["assignee"]);
+  });
   /**
    * Tilldela (2026-11-07): the chosen person becomes Ansvarig through the ordinary save, so the server checks rights, level and
    * Origin, keeps the version and tells the person. More people open the booking form with them ticked; the time is chosen there.
@@ -1675,6 +1692,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       // Said only when an entry was saved: Släng (stopped: []) and the card's own Spara ändå stop have their own words.
       if (command === "PAUSE" && stopped?.length) announce("Tiden stoppad och sparad");
       else if (command === "PAUSE" && choice.short && !choice.keepShort) announce(stopMessage(choice));
+      // Förrådsartiklar (ärende #25): the time is reported, so the plan's suggested articles are asked about (once answered, never again).
+      if (command === "PAUSE" && !local && ownerId && moduleIsOn("upkeep")) void articlesQuestion.ask(ownerId, "time").then((answered) => { if (answered) void load(); });
       // Personalliggare, steg 0 (2026-10-08): a short, non-blocking reminder to check in on site. Steg 1 (2026-10-09):
       // when the register is kept in Workflow and the person is not checked in, the toast checks them in with one tap.
       const project = command === "START" ? projects.find((item) => item.id === task.projectId) : undefined;
@@ -2148,7 +2167,9 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Ansvarig lists the people who may read the job's type; the server refuses anyone else (lib/workflow/assignee-access.ts).
   const assignable = members.filter((member) => member.canRead !== false || member.id === task.assignedToUserId);
   const someoneLeftOut = members.some((member) => member.canRead === false);
-  const assigneeField = members.length ? <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<select id="task-assignee" className="form-select" value={task.assignedToUserId ?? ""} aria-describedby={someoneLeftOut ? "task-assignee-hint" : undefined} onChange={(e) => chooseResponsible(e.target.value)}><option value="">Inte tilldelad</option>{assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}</option>)}</select>{assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null}{someoneLeftOut ? <span id="task-assignee-hint" className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
+  // Grupper (2026-12-04): the groups after the people; a group removed since stays shown under its stored name until changed.
+  const groupChoices = workGroups.groups.length || task.assignedGroupId ? [...workGroups.groups, ...(task.assignedGroupId && !workGroups.groups.some((group) => group.id === task.assignedGroupId) ? [{ id: task.assignedGroupId, name: task.assignedToUserId ? "Gruppen" : task.assignedToName || "Gruppen" }] : [])] : [];
+  const assigneeField = members.length ? <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<select id="task-assignee" className="form-select" value={assigneeValue(task)} aria-describedby={someoneLeftOut ? "task-assignee-hint" : undefined} onChange={(e) => chooseResponsible(e.target.value)}><option value="">Inte tilldelad</option>{assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}</option>)}{groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null}{someoneLeftOut ? <span id="task-assignee-hint" className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
     : <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<Input id="task-assignee" value={task.assignedToName} onChange={(e) => { const name = e.target.value; setTask((current) => prefilled({ ...current, assignedToName: name, assignedToUserId: null }, ["assignee"])); }} /></label>;
   const dueDateField = <label className="space-y-2 text-xs font-medium text-muted-foreground">Klart senast<Input id="task-due-date" type="date" value={task.dueDate} min={selectedProject?.startDate || undefined} max={selectedProject?.startDate ? selectedProject.dueDate || undefined : undefined} aria-invalid={dueDateError ? true : undefined} aria-describedby={dueDateError ? "task-due-date-error" : undefined} onChange={(e) => setTask({ ...task, dueDate: e.target.value })} />{dueDateError ? <span id="task-due-date-error" className="block font-normal text-destructive">{dueDateError}</span> : null}</label>;
   const planningFields = <>
@@ -2248,6 +2269,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     // Avsluta driftronden (2026-12-03): the period is still running, so Ja in the question ends it today and signs.
     if (roundPeriodOpen) { setEndRoundOpen(true); return; }
     if (!task.id && !(await save())) return;
+    // Förrådsartiklar (ärende #25): at the latest at Färdigställ, also when no new time was reported.
+    if (task.kind === "WORK_ORDER" && task.id && !local && moduleIsOn("upkeep") && !(await articlesQuestion.ask(task.id, "complete"))) return;
     setOpenTasksText(await openTasksOfOrder());
     setCompleteOpen(true);
   };
@@ -2355,9 +2378,15 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // The card's figures come from workflowTaskCompletionCard: the task's requirements and the header's own percentage
   // (production 2026-11-21: "95 % klart" in the header beside "100 %" in the card). Both count the signer's name the page
   // shows prefilled, as the requirements list above does (M7).
-  const cardCompletion: CompletionCardSummary = workflowTaskCompletionCard(withShownSigner(task, userName));
+  // The round's check and the risk step are rows of their own (#24, 2026-12-04): "6 av 7", not "6 av 6" and a refusal on the click.
+  const cardCompletion: CompletionCardSummary = withCompletionGates(workflowTaskCompletionCard(withShownSigner(task, userName)), completionGates({ completed: task.status === "COMPLETED",
+    safety: safetyApplies ? safetyState : null, risk: riskApplies ? riskStep.state : null }));
+  const focusCardIssue = (blockId: string) => {
+    if (isCompletionGate(blockId)) { if (!nativeGo(blockId)) focusTarget(blockId); return; }
+    focusRequirement(isForm ? `form-${blockId}` : blockId);
+  };
   const completePanel = controlFoot && !summaryFoot ? <Panel icon={CheckCircle2} title="Färdigställ" description={`Se vad som återstår innan du färdigställer.`}>
-    {task.status === "COMPLETED" ? <p className="text-sm text-muted-foreground">{docWord} är {isForm ? "färdigställt" : "färdigställd"} och låst.{reopenable ? ` Öppna ${isForm ? "det" : "den"} igen med Återöppna om ${isForm ? "det" : "den"} behöver ändras.` : " Fortsätt i en kopia med Spara som."}</p> : <CompletionCard completion={cardCompletion}onFocusIssue={(blockId) => focusRequirement(isForm ? `form-${blockId}` : blockId)} />}
+    {task.status === "COMPLETED" ? <p className="text-sm text-muted-foreground">{docWord} är {isForm ? "färdigställt" : "färdigställd"} och låst.{reopenable ? ` Öppna ${isForm ? "det" : "den"} igen med Återöppna om ${isForm ? "det" : "den"} behöver ändras.` : " Fortsätt i en kopia med Spara som."}</p> : <CompletionCard completion={cardCompletion} onFocusIssue={focusCardIssue} />}
     {completeRow}
   </Panel> : null;
   // The saved protocol's report as a PDF to one recipient; an unsaved or changed protocol is saved first.
@@ -2800,7 +2829,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {repeatOpen && task.data.kind === "FORM" ? <ScheduleDialog schedule={null} heading="Upprepa kontrollen" initial={repeatScheduleDraft({ ...task, data: task.data }, swedishDayKey(new Date()))}
       backend={(() => { const rounds = local?.rounds ?? cloudRoundsBackend; const name = task.data.details.templateName ?? ""; return { ...rounds, save: (input, templateName) => rounds.save(input, templateName || name) }; })()}
       onClose={() => setRepeatOpen(false)}
-      onSaved={() => { setRepeatOpen(false); announce("Kontrollen är planerad som rond. Tillfällena syns under Driftronder."); }} /> : null}
+      onSaved={() => { setRepeatOpen(false); announce("Kontrollen är planerad som rond. Tillfällena syns under Intervall › Driftronder."); }} /> : null}
     {/* The job's booking line is read again when the dialog closes: Färdigställ may have removed the coming bookings. */}
     <CompleteTaskDialog open={completeOpen} onOpenChange={(open) => { setCompleteOpen(open); if (!open) setBookingsRead((value) => value + 1); }} title={inOrder ? "Uppgiften klar" : nativeJob ? "Färdigställ" : `Färdigställ ${docWord.toLowerCase()}`} confirmLabel={inOrder ? "Klar" : "Färdigställ"}
       lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}`}
@@ -2820,7 +2849,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     ? <AutomaticOrderNotice taskId={task.id} fault={isFaultWorkOrder(task)} canClaim={!task.assignedToUserId && !projectFrozen} onClaimed={() => void load()}
       canCreateDeviation={!projectFrozen && Boolean(work.context) && !work.context?.orderDeviations?.length} onDeviation={() => void work.reload()}
       assign={members.length ? <AssignButton disabledReason={assignReason} onClick={() => { setAssignError(""); setAssignOpen(true); }} /> : null} /> : null;
+  // Grupper (2026-12-04): a group's job nobody has taken – Jag tar den for its members, Dela ut for its Gruppansvarig or an admin.
+  const jobGroup = task.assignedGroupId && !task.assignedToUserId ? workGroups.groups.find((group) => group.id === task.assignedGroupId) : undefined;
+  const groupNotice = !local && !preview && task.id && jobGroup && !cancelled && task.status !== "COMPLETED" && (task.kind === "WORK_ORDER" || !task.workOrderId)
+    ? <GroupJobNotice taskId={task.id} group={jobGroup} canTake={workGroups.mine.includes(jobGroup.id) && !projectFrozen}
+      canHandOut={(workGroups.admin || workGroups.leads.includes(jobGroup.id)) && !projectFrozen && jobGroup.members.length > 0} busy={busy} onDone={() => load()} /> : null;
   const lockNotices = <>
+    {groupNotice}
     {linkBlock ? draftNotice : null}
     {cancelled && task.id ? <TaskCancelledNotice docWord={docWord} reason={task.cancelReason ?? ""} at={task.cancelledAt} canRestore={!preview && !projectFrozen && (!local || Boolean(local.cancel))} busy={busy} onRestore={() => void restoreJob()} /> : null}
     {projectFrozen ? <div className="notice" data-testid="task-project-frozen">Projektet {selectedProject?.archivedAt ? "är arkiverat" : "är avslutat"}, så uppgiften är skrivskyddad. Återställ eller återöppna projektet för att arbeta vidare.</div> : null}
@@ -2839,6 +2874,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     </div> : null}
   </>;
   const footModals = <>
+    {articlesQuestion.element}
     {controlFoot ? <DialogPage pageKey="versionshistorik" size="page" width="wide" panelTitle="Versioner" open={historyOpen} onOpenChange={setHistoryOpen} title="Versionshistorik">{task.id ? <TaskHistory key={task.id} bare taskId={task.id} revisions={task.revisions ?? []} total={task.revisionCount ?? task.revisions?.length ?? 0} local={Boolean(local)} /> : null}</DialogPage> : null}
     {task.id && !preview ? <ObstacleDialog open={obstacleOpen} onOpenChange={setObstacleOpen} docWord={docWord} busy={busy} onConfirm={changeObstacle} /> : null}
     {alarmOrderOpen && !assignReason && members.length ? <AssignWorkOrderDialog key={task.assignedToUserId ?? ""} open={assignOpen || assignFromBell} onOpenChange={(open) => {
@@ -2934,7 +2970,11 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Underhåll (2026-10-30): the maintenance items the work order holds like its tasks – type, priority, fault and
   // downtime are the items' (the old Underhåll panel on the order is gone). Cloud only: Local has no maintenance module, so
   // a Local work order shows neither the panel nor the phone's Underhåll row; the component draws nothing when the server says no.
-  const maintenanceItemsPanel = task.data.kind === "WORK_ORDER" && task.id && !preview && !local && moduleIsOn("upkeep") ? <WorkOrderMaintenanceItems workOrderId={task.id} onItems={readItems} lockedReason={completedReason || frozenReason} /> : null;
+  const maintenanceItemsPanel = task.data.kind === "WORK_ORDER" && task.id && !preview && !local && moduleIsOn("upkeep") ? <>
+    <WorkOrderMaintenanceItems workOrderId={task.id} onItems={readItems} lockedReason={completedReason || frozenReason} />
+    {/* Förrådsartiklar (ärende #25): the plan's suggested articles and how many were used. */}
+    <WorkOrderArticlesPanel workOrderId={task.id} refreshKey={task.version} onAnswered={() => void load()} />
+  </> : null;
   const assignmentPanel = !preview && task.id && moduleIsOn("self_inspection") ? <AssignmentPanel work={work} target={{ kind: "task", id: task.id }} canEdit={!frozen} responsible={{ id: task.assignedToUserId, name: task.assignedToName }} /> : null;
   // The job's cards in its kind's colour (UX-punkt 6); the risk form is a risk assessment (orange), not a protocol.
   const taskArea = panelAreaOfTask({ kind: task.data.kind, formArea: task.formArea ?? form?.area, data: task.data });

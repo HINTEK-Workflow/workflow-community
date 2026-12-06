@@ -216,6 +216,9 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   MachinePart: archive("maskiner", "The machine tree."),
   MaintenancePlace: archive("underhallsplatser", "The maintenance place tree."),
   MachinePartImage: archive("maskinbilder", "Pictures of machines, with the files.", { files: true }),
+  // Bildkarta (2026-12-05): the maps in the maintenance tree and their uploaded backgrounds.
+  MaintenanceImageMap: archive("bildkartor", "Picture maps of places, machines and parts: the background chosen and the buttons, areas, lines and symbols on it."),
+  MaintenanceMapImage: archive("bildkartor-bilder", "Background pictures uploaded for the picture maps, with the files.", { files: true }),
   // Dokument på maskinen (0.98.0): files filed directly on a machine (an infected one has none).
   MachineDocument: archive("maskindokument", "Documents filed on machines: name, machine, virus-scan status and who uploaded them, with the files.", { files: true }),
   MachinePartArticle: archive("maskindelar", "Articles tied to machines."),
@@ -223,6 +226,12 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   StoreBalance: archive("lager-saldon", "Store balances."), StoreTransaction: archive("lager-rorelser", "Store movements."),
   MaintenanceItem: archive("underhall", "Maintenance jobs and faults (cause, stop and restore times)."),
   MaintenancePlan: archive("underhallsplaner", "Maintenance plans (intervals in time or run hours)."),
+  // Förrådsartiklar (ärende #25, 2026-12-04): what a plan suggests, and what each work order suggested and was answered.
+  MaintenancePlanArticle: archive("underhallsplaner-artiklar", "Store articles a maintenance plan suggests, with the quantity."),
+  WorkOrderArticle: archive("arbetsorder-artiklar", "Store articles suggested on a work order, and how many were used."),
+  // Grupper (2026-12-04): the company's groups, their Gruppansvarig and who is in them.
+  WorkGroup: archive("grupper", "The company's groups (Snickare, Elektriker …) and their Gruppansvarig."),
+  WorkGroupMember: archive("grupper-medlemmar", "Who is in each group."),
   OperatorSettings: archive("operator-installningar", "Operator page settings."),
   OperatorAccount: archive("operator-konton", "Operator accounts by name (the password hash is not exported)."),
   OperatorAccountMachine: archive("operator-konton-maskiner", "Which machines each operator account sees."),

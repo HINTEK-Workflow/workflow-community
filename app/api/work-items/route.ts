@@ -15,6 +15,7 @@ import { listPlaceLabel, tempPlaceOf } from "@/lib/workflow/temp-place";
 import { loadMachinePlaces } from "@/lib/maintenance/machine-places-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { dormantDay, notDormantSql } from "@/lib/maintenance/plan-server";
+import { myGroupJobSql } from "@/lib/workflow/work-groups-server";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,8 @@ export async function GET(request: Request) {
       where pa."organizationId" = ${ctx.organizationId} and pa."workflowTaskId" is not null and pa."deletedAt" is null and pa.status <> 'CANCELED'
         and (pa."assignedToUserId" = ${ctx.user.id} or exists (select 1 from "PlannedActivityAssignment" a join "OrganizationMember" m on m.id = a."memberId" and m."organizationId" = a."organizationId"
           where a."plannedActivityId" = pa.id and a."organizationId" = pa."organizationId" and m."userId" = ${ctx.user.id}))`;
-    const mineTask = Prisma.sql`(t."assignedToUserId" = ${ctx.user.id} or (t."assignedToUserId" is null and t."createdBy" = ${ctx.user.id}) or t.id in (${bookedTasks}))`;
+    // Grupper (2026-12-04): a group's open job is each member's; one created for a group is not its creator's by that.
+    const mineTask = Prisma.sql`(t."assignedToUserId" = ${ctx.user.id} or (t."assignedToUserId" is null and t."assignedGroupId" is null and t."createdBy" = ${ctx.user.id}) or ${myGroupJobSql("t", ctx.organizationId, ctx.user.id)} or t.id in (${bookedTasks}))`;
     const parts: Prisma.Sql[] = [];
     if (readable) parts.push(Prisma.sql`
       select t.id, t.kind, t.title, t.status, t."updatedAt", t."projectId", p.name as "projectName", t.progress,

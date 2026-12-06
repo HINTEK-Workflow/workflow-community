@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formDocumentSchema, formLeafBlocks, formRowFindingLevel, formRowFixedOnSite, formRowIsFinding, formValuesSchema, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
+import { formDocumentSchema, formLeafBlocks, formRowFindingLevel, formRowFixedOnSite, formRowIsFinding, formStandalone, formValuesSchema, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 
 /**
@@ -74,6 +74,8 @@ const findingTables = (document: FormDocument) => formLeafBlocks(document).filte
  */
 export function roundFindings(document: FormDocument, values: FormValues): RoundFinding[] {
   const out: RoundFinding[] = [];
+  // A protocol of its own counts every row of its list of brister (#33); a round keeps its rule (formRowIsFinding).
+  const context = { standalone: formStandalone(values) };
   for (const block of findingTables(document)) {
     const by = (input: string) => block.columns.filter((column) => column.input === input);
     const first = (input: string, preferred: string) => block.columns.find((column) => column.input === input && column.key === preferred) ?? by(input)[0];
@@ -83,7 +85,7 @@ export function roundFindings(document: FormDocument, values: FormValues): Round
     const severityColumn = block.columns.find((column) => column.input === "choice" && column.deviationOptions.length);
     const imageColumns = by("images");
     for (const row of values.tables[block.key] ?? []) {
-      if (!formRowIsFinding(block, row)) continue;
+      if (!formRowIsFinding(block, row, context)) continue;
       out.push({
         tableKey: block.key, rowId: row.id, point: text(pointColumn ? row.cells[pointColumn.key] : ""), description: text(descriptionColumn ? row.cells[descriptionColumn.key] : ""),
         comment: text(commentColumn ? row.cells[commentColumn.key] : ""), severity: text(severityColumn ? row.cells[severityColumn.key] : ""),
@@ -143,8 +145,9 @@ export const sortFollowUpRows = (rows: readonly RoundFollowUpRow[]) => [...rows]
 // ---------- the notices ----------
 
 /**
- * A new work order from the round tells the company's arbetsledare (the work profiles Arbetsledare and Underhållsledare) and
- * administrators – never the person who made it, only active members. A NoticeDelivery row with the channel ROUND_FOLLOW_UP and
+ * A new work order from the round tells the company's administrators and the Gruppansvarig of the round's group (
+ * 2026-12-04: "the round-fault notice goes to admin + gruppansvarig instead of yrkesprofil Arbetsledare"; a yrkesprofil only
+ * decides what is shown first, never who is told) – never the person who made it, only active members. A NoticeDelivery row with the channel ROUND_FOLLOW_UP and
  * the key `ROUND_FOLLOW_UP:<work order id>` (as "Hinder rapporterat"). An Akut one stands under Kräver åtgärd, so it also goes
  * by e-mail and push from the start (lib/workflow/notification-list.ts); a planned one is in the app (and by e-mail for those
  * who chose Driftronder). It is shown while the work order is open, at most ROUND_FOLLOW_UP_NOTICE_DAYS.
@@ -155,7 +158,6 @@ export const ROUND_FOLLOW_UP_PREFIX = "ROUND_FOLLOW_UP:";
 export const ROUND_FOLLOW_UP_URGENT_PREFIX = "ROUND_FOLLOW_UP:URGENT:";
 export const ROUND_FOLLOW_UP_NOTICE_LIMIT = 50;
 export const ROUND_FOLLOW_UP_NOTICE_DAYS = 14;
-export const LEAD_WORK_PROFILES: readonly string[] = ["work_lead", "maintenance_lead"];
 
 export const roundFollowUpNoticeKey = (workOrderId: string) => `${ROUND_FOLLOW_UP_PREFIX}${workOrderId}`;
 export function parseRoundFollowUpNoticeKey(key: string) {
@@ -164,8 +166,9 @@ export function parseRoundFollowUpNoticeKey(key: string) {
   return id && !id.includes("|") && !id.includes(":") ? { workOrderId: id } : null;
 }
 
-export function roundFollowUpRecipients(input: { actorId: string; members: readonly { userId: string; admin: boolean; profile: string | null }[] }): string[] {
-  const wanted = input.members.filter((member) => member.admin || (member.profile !== null && LEAD_WORK_PROFILES.includes(member.profile)));
+/** The admins and the round's Gruppansvarig (an active member, or none), never the person who made the order. */
+export function roundFollowUpRecipients(input: { actorId: string; members: readonly { userId: string; admin: boolean }[]; leadUserId?: string | null }): string[] {
+  const wanted = input.members.filter((member) => member.admin || (input.leadUserId && member.userId === input.leadUserId));
   return [...new Set(wanted.map((member) => member.userId).filter((id) => id !== input.actorId))];
 }
 

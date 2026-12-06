@@ -27,6 +27,32 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.2",
+    date: "2026-12-05",
+    summary: "Bildkarta i Underhåll, Intervall med underhållsplaner, grupper som delar på jobben och en ny ikon för Workflow.",
+    items: [
+      "Under Underhåll har Alla platser, varje plats och varje maskin och del fliken Bildkarta. Välj en planritning eller ett foto och sätt ut knappar, rutor, linjer och symboler. Ett klick tar dig till det du klickar på, och raden överst tar dig tillbaka en nivå i taget.",
+      "Trädet Platser och maskiner kan fällas ihop åt sidan, så att kortet bredvid får hela bredden. Flikarna på maskinens sida visar hela namnen, och de som inte får plats ligger under Mer.",
+      "Menyvalet Driftronder heter nu Intervall och har flikarna Driftronder och Underhållsplaner. Där ser du alla planer och när nästa jobb ska göras.",
+      "En underhållsplan kan föreslå förrådsartiklar, till exempel tre luftfilter. När du stoppar tiden eller färdigställer arbetsordern frågar Workflow hur många som användes, och bara det antalet dras från förrådet.",
+      "Under Användare kan administratören skapa grupper, till exempel Snickare och Elektriker, och välja en gruppansvarig. Där du väljer ansvarig kan du nu välja en grupp. Alla i gruppen ser jobbet under Mina, och med Jag tar den blir det ditt.",
+      "Arbetsordrar från en underhållsplan och nya perioder i en driftrond ger notisen Tilldelad dig. En brist som du lägger till i ett protokoll eller en driftrond hamnar under Avvikelser, även med Observera.",
+      "Under Skickad till kunden på offerten kan du stänga länken, och kunden ser att den inte längre gäller. En tavla kan avpubliceras under Mer, och skärmar och delade länkar slutar då visa den.",
+      "Bilder kan dras från datorn och släppas där du lägger till bilder, till exempel under Underhåll, i Avvikelser och i Felanmälan.",
+      "När riskbedömningen saknas står den som en egen rad i kravlistan under Färdigställ. Översikt › Ekonomi räknar av kreditfakturor, och Klara jobb på tavlan räknar bara arbetsordrar.",
+      "En betald faktura visar Betald med datumet i kundens länk och i PDF:en, och inget att betala. Markera som betald säger direkt om betaldagen ligger fram i tiden.",
+      "Sök hittar nu också fakturor, fakturaunderlag, inköp och dina ärenden. Under Kunder syns det tydligt när du är i papperskorgen, och Tillbaka till kunderna tar dig ut.",
+      "En kund som har fakturor kan arkiveras i stället för att tas bort. Kunden försvinner ur kundlistan men finns kvar med allt under Arkiverade.",
+      "Avsluta projekt visar vad som händer och tar ett valfritt skäl som sparas i projektets händelser. På en ÄTA står det att summan ersätter den accepterade versionen och vad ändringen är.",
+      "Workflow har fått en ny ikon i webbläsarens flik och på hemskärmen. Knappar och e-post har samma blå överallt, och PDF:er och inläggsbilder får samma blå när företaget inte har valt egna färger.",
+    ],
+    highlights: [
+      "Bildkarta i Underhåll",
+      "Intervall och grupper",
+      "Ny ikon för Workflow",
+    ],
+  },
+  {
     version: "0.99.1",
     date: "2026-12-04",
     summary: "Brister från ronder hamnar under Avvikelser, och fakturan räknar arbetstiden exakt.",

@@ -1,4 +1,5 @@
 import { publicInstance } from "@/lib/instance";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 type MailTemplateInput = {
   heading: string;
   intro: string;
@@ -28,13 +29,15 @@ export function renderBaseTemplate(input: MailTemplateInput) {
   const actionLabel = escapeHtml(input.actionLabel);
   const expiresText = escapeHtml(input.expiresText);
 
+  // Workflows färgregel (2026-12-05): the page, the text, the button and the light box from the shared colours.
+  const { page, text: ink, action, light } = HINTEK_COLORS;
   const html = `
-    <div style="margin:0;background:#f3f7ff;padding:32px 16px;font-family:'Segoe UI',Arial,sans-serif;color:#172033;">
+    <div style="margin:0;background:${page};padding:32px 16px;font-family:'Segoe UI',Arial,sans-serif;color:${ink};">
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dbe4f0;border-radius:24px;overflow:hidden;box-shadow:0 18px 50px rgba(23,32,51,0.08);">
         <tr>
           <td style="padding:28px 28px 10px;">
             <p style="margin:0 0 10px;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;color:#7b8798;">${escapeHtml(publicInstance().name)}</p>
-            <h1 style="margin:0;font-size:28px;line-height:1.15;color:#172033;">${heading}</h1>
+            <h1 style="margin:0;font-size:28px;line-height:1.15;color:${ink};">${heading}</h1>
           </td>
         </tr>
         <tr>
@@ -42,11 +45,11 @@ export function renderBaseTemplate(input: MailTemplateInput) {
             <p style="margin:0 0 12px;">${intro}</p>
             <p style="margin:0 0 24px;">${outro}</p>
             <p style="margin:0 0 24px;">
-              <a href="${safeUrl}" style="display:inline-block;padding:14px 20px;border-radius:999px;background:#135bec;color:#ffffff;text-decoration:none;font-weight:700;">
+              <a href="${safeUrl}" style="display:inline-block;padding:14px 20px;border-radius:999px;background:${action};color:#ffffff;text-decoration:none;font-weight:700;">
                 ${actionLabel}
               </a>
             </p>
-            <div style="padding:14px 16px;border-radius:16px;background:#eef4ff;border:1px solid #dbeafe;font-size:13px;color:#576377;">
+            <div style="padding:14px 16px;border-radius:16px;background:${light};border:1px solid #dbeafe;font-size:13px;color:#576377;">
               <p style="margin:0 0 8px;">Om knappen inte fungerar kan du kopiera länkadressen nedan:</p>
               <p style="margin:0;word-break:break-all;">${safeUrl}</p>
             </div>
@@ -145,7 +148,7 @@ export function buildRoundReminderEmail(input: { organizationName: string; round
   return renderBaseTemplate({
     heading: `Rond i dag: ${input.roundTitle}`,
     intro: `${input.organizationName}: ronden ”${input.roundTitle}”${input.place ? ` på ${input.place}` : ""} ska göras i dag, ${input.day}.`,
-    outro: `Starta ronden under Driftronder i ${publicInstance().name}. Påminnelsen skickas en gång per tillfälle.`,
+    outro: `Starta ronden under Intervall › Driftronder i ${publicInstance().name}. Påminnelsen skickas en gång per tillfälle.`,
     actionLabel: "Öppna Driftronder",
     actionUrl: input.roundsUrl,
     expiresText: "Du får påminnelsen eftersom du är ansvarig för ronden, eller administratör när ingen ansvarig är vald.",

@@ -85,6 +85,18 @@ test("Fakturerat per månad: the last six Swedish months, kronor only with the p
   assert.deepEqual(invoicedPerMonth(bases, keys, false).map((month) => month.net), [null, null]);
 });
 
+test("#26: a credit note is taken off in the month it was issued", () => {
+  const keys = monthKeys("2026-12-04", 2);
+  // The beta report: invoice 1 (130,80 kr) credited in full, invoice 3 (1 625 kr) issued – December says 1 625 kr, not 1 756 kr.
+  const bases = [{ day: "2026-12-04", net: 130.8 }, { day: "2026-12-04", net: 1625 }];
+  const credits = [{ day: "2026-12-04", net: -130.8 }];
+  assert.deepEqual(invoicedPerMonth(bases, keys, true, credits).map((month) => [month.key, month.count, month.net]), [["2026-11", 0, 0], ["2026-12", 1, 1625]]);
+  assert.deepEqual(invoicedPerMonth(bases, keys, false, credits).map((month) => [month.count, month.net]), [[0, null], [1, null]], "the count without the price right too");
+  // A credit in a later month is taken off there, never below zero; without credits nothing changes.
+  assert.deepEqual(invoicedPerMonth([{ day: "2026-11-20", net: 500 }], keys, true, [{ day: "2026-12-01", net: -500 }]).map((month) => month.net), [500, 0]);
+  assert.deepEqual(invoicedPerMonth(bases, keys, true).map((month) => month.net), [0, 1756]);
+});
+
 test("Offerter: the win rate per quote number, an ÄTA not counted again, open quotes not counted", () => {
   const today = "2026-10-28";
   const rate = quoteWinRate([

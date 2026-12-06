@@ -12,7 +12,8 @@ import { filePath } from "@/lib/kfid/storage";
  * the installation's file storage under a fixed name, beside its other files and in the same backup; every size is made
  * from it when asked for. No database column: the file is the setting, and who changed it is in the history.
  */
-export const ICON_SIZES = ["32", "192", "512", "maskable"] as const;
+/** "apple" (2026-12-05): the 180 px home screen icon iOS asks for, full-bleed like the maskable one. */
+export const ICON_SIZES = ["32", "192", "512", "maskable", "apple"] as const;
 export type IconSize = (typeof ICON_SIZES)[number];
 export type IconUrls = Record<IconSize, string>;
 
@@ -75,7 +76,8 @@ export async function normalizeIcon(input: Uint8Array): Promise<Buffer> {
 /** One size of the stored icon. The maskable one keeps the picture inside the safe zone (80 %) on white. */
 export async function iconOfSize(stored: Buffer, size: IconSize): Promise<Buffer> {
   if (size === "maskable") return sharp(stored).resize(410, 410).extend({ top: 51, bottom: 51, left: 51, right: 51, background: "#ffffff" }).png().toBuffer();
-  const pixels = Number(size);
+  // The stored icon is already a full square on white, which is what iOS rounds itself.
+  const pixels = size === "apple" ? 180 : Number(size);
   return pixels === 512 ? stored : sharp(stored).resize(pixels, pixels).png().toBuffer();
 }
 

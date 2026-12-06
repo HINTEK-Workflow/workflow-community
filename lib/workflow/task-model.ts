@@ -185,6 +185,9 @@ export const workflowTaskInputSchema = z.object({
   // left out by the parse (unknown keys are stripped), so they are ignored without an error.
   assignedToUserId: z.string().min(1).max(100).nullable().default(null),
   assignedToName: text(160),
+  // Grupper (2026-12-04, lib/workflow/work-groups.ts): the group the job is for. Left out = the stored group stays while the
+  // person chosen is in it (an older caller, or the picker showing who took it); null = no group. Cloud only (Local has no groups).
+  assignedGroupId: z.string().min(1).max(100).nullable().optional(),
   dueDate: z.union([z.literal(""), z.iso.date()]).default(""),
   // Tidplan (projektförslaget steg 2, 2026-10-09): Start and Uppskattad tid (minutes). Left out = unchanged on a save
   // (a new job gets "" / none), so older callers and .hwf files parse and save as before (lib/workflow/schedule.ts).

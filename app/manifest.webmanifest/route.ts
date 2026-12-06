@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { publicInstance } from "@/lib/instance";
 import { SITE_DESCRIPTION } from "@/lib/site-metadata";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 import { instanceIconUrls } from "@/lib/instance-icon";
 import { SCAN_VIEW_HREF } from "@/lib/workflow/qr-scan";
 
@@ -25,7 +26,7 @@ async function manifest(): Promise<MetadataRoute.Manifest> {
     orientation: "any",
     background_color: "#f4f7fb",
     // The menu and top bar of Workflow Blue, so the installed app has one colour from the status bar down.
-    theme_color: "#113351",
+    theme_color: HINTEK_COLORS.navy,
     categories: ["business", "productivity"],
     lang: "sv",
     icons: [

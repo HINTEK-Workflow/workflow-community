@@ -73,6 +73,20 @@ test("the register is a list page and a customer opens on its own page, on every
   assert.match(layout, /<PageHeader[\s\S]*?<ListFilterBar/, "the standard header, then the shared toppvisning");
 });
 
+// #32 (2026-12-05): the list stayed in the papperskorg through the menu and a reload, empty and unnamed. The papperskorg is now
+// a place in the address, never in the saved filter, and its heading names it with the way back beside it.
+test("the papperskorg follows the address, never the saved filter, and says where you are", () => {
+  const archive = text("features/kfid/record-archive.tsx");
+  assert.match(archive, /const trash = params\.get\("trash"\) === "1"/, "read from the address");
+  assert.doesNotMatch(archive, /type Filters = \{[^}]*trash/, "not part of the filter that is saved for the tab");
+  assert.match(archive, /trash: _oldTrash/, "an older saved filter's papperskorg is dropped");
+  assert.match(archive, /title="Papperskorg – Kunder"/);
+  assert.match(archive, /data-testid="customer-trash-back"><ArrowLeft \/>Tillbaka till kunderna/);
+  assert.match(archive, /Papperskorgen är tom/);
+  const local = text("features/kfid/local-records.tsx");
+  assert.match(local, /trash \? "Papperskorg – Kunder" : "Kunder"/, "the local register names it too");
+});
+
 test("breadcrumbs end with the customer's name; the old edit address has no step of its own on the card", () => {
   const labels = (trail: ReturnType<typeof breadcrumbTrail>) => trail.map((crumb) => crumb.label);
   // Kunder is a menu button of its own since point 5 (B2), so the trail is Översikt › Kunder › name.
@@ -85,8 +99,9 @@ test("breadcrumbs end with the customer's name; the old edit address has no step
 // address from the register leads to the round or explains where the labels are now.
 test("QR labels belong to the round, not to the customer register", () => {
   const labels = (trail: ReturnType<typeof breadcrumbTrail>) => trail.map((crumb) => crumb.label);
-  assert.deepEqual(labels(breadcrumbTrail({ view: "place_labels", params: { roundId: "r1" } })), ["Översikt", "Driftronder", "QR-etiketter"]);
-  assert.deepEqual(labels(breadcrumbTrail({ view: "place_labels", params: { customerId: "c1" }, labels: { customer: "Fastighets AB" } })), ["Översikt", "Driftronder", "QR-etiketter"]);
+  // Intervall (ärende #25, 2026-12-04): the rounds' pages stand under the menu button Intervall.
+  assert.deepEqual(labels(breadcrumbTrail({ view: "place_labels", params: { roundId: "r1" } })), ["Översikt", "Intervall", "QR-etiketter"]);
+  assert.deepEqual(labels(breadcrumbTrail({ view: "place_labels", params: { customerId: "c1" }, labels: { customer: "Fastighets AB" } })), ["Översikt", "Intervall", "QR-etiketter"]);
   const rounds = text("features/workflow/form-rounds.tsx");
   assert.match(rounds, /round-labels/, "the round card has its QR labels");
   const sheet = text("features/workflow/place-labels.tsx");

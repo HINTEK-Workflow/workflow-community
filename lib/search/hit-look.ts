@@ -14,18 +14,19 @@ import type { SearchHit, SearchType } from "./types";
  */
 export type HitLook = { icon: LucideIcon; area: PanelArea; kind: string };
 
+// Fakturor, Inköp and Ärenden (#35) have their menu page's own symbol.
 const RECORD_ICON: Record<Exclude<SearchType, "command" | "task">, LucideIcon> = {
-  report: FileText, project: FolderKanban, quote: FileText, invoice_basis: ReceiptText, customer: Users, place: MapPinHouse,
-  round: Repeat, deviation: TriangleAlert, machine: Cog, form: FileText, person: UserRound,
+  report: FileText, project: FolderKanban, quote: FileText, invoice_basis: ReceiptText, invoice: VIEW_ICON.customer_invoices, purchase: VIEW_ICON.purchases, customer: Users, place: MapPinHouse,
+  round: Repeat, deviation: TriangleAlert, machine: Cog, form: FileText, person: UserRound, issue: VIEW_ICON.issues,
 };
 const RECORD_AREA: Record<Exclude<SearchType, "command" | "task">, PanelArea> = {
-  report: "tools", project: "project", quote: "quote", invoice_basis: "quote", customer: "customer", place: "customer",
-  round: "round", deviation: "risk", machine: "maintenance", form: "control", person: "admin",
+  report: "tools", project: "project", quote: "quote", invoice_basis: "quote", invoice: "quote", purchase: "purchase", customer: "customer", place: "customer",
+  round: "round", deviation: "risk", machine: "maintenance", form: "control", person: "admin", issue: "tools",
 };
 /** One record's kind in the singular, for a list that mixes kinds (Senast öppnade). A job's line already starts with its kind. */
 const KIND_WORD: Record<SearchType, string> = {
-  command: "Sida", task: "", report: "Rapport", project: "Projekt", quote: "Offert", invoice_basis: "Fakturaunderlag", customer: "Kund",
-  place: "Plats", round: "Driftrond", deviation: "Avvikelse", machine: "Maskin", form: "Formulär", person: "Person",
+  command: "Sida", task: "", report: "Rapport", project: "Projekt", quote: "Offert", invoice_basis: "Fakturaunderlag", invoice: "Faktura", purchase: "Inköp", customer: "Kund",
+  place: "Plats", round: "Driftrond", deviation: "Avvikelse", machine: "Maskin", form: "Formulär", person: "Person", issue: "Ärende",
 };
 
 function params(href: string) {

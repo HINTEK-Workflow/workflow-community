@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { BellRing, Boxes, Factory, Film, Globe, Link2, Presentation, Megaphone, Monitor, Table2, Warehouse } from "lucide-react";
+import { BellRing, Boxes, Factory, Film, Globe, Link2, Presentation, Megaphone, Monitor, Repeat, Table2, Warehouse } from "lucide-react";
+import { INTERVAL_TAB_LABEL } from "@/lib/workflow/interval-tabs";
 import { BOARDS_TAB_LABEL, type BoardsTab } from "@/lib/boards/tabs";
 import { Cpu, Building2, UserCog, Calculator, CalendarClock, ChevronDown, ClipboardCheck, ClipboardList, Clock, FileSpreadsheet, FileText, Gauge, GanttChart, Cloud, CreditCard, HelpCircle, KeyRound, PanelsTopLeft, ShieldCheck, Plug, Scale, Settings2, SlidersHorizontal, Sparkles, Tags, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,15 @@ export function timeTabs(tabs: readonly TimeTab[]): Tab[] {
 /** Underhåll (2026-11-02): Anläggning · Förråd, the same tab row as Planering's; the views share view=maintenance (`hrefOf`). */
 export function maintenanceTabs(): Tab[] {
   return [page("machines", "Anläggning", Factory), page("store", "Förråd", Warehouse)];
+}
+
+/**
+ * Intervall (ärende #25, 2026-12-04): the menu button Driftronder is called Intervall and holds Driftronder and
+ * Underhållsplaner (lib/workflow/interval-tabs.ts). Underhållsplaner by Underhåll's own rule (Cloud, the module, the right to read
+ * it); with Driftronder alone there is no row.
+ */
+export function intervalTabs(options: { plans: boolean }): Tab[] {
+  return [page("rounds", INTERVAL_TAB_LABEL.rounds, Repeat), ...(options.plans ? [page("plans", INTERVAL_TAB_LABEL.plans, CalendarCheck)] : [])];
 }
 
 /** Tavlor (2026-11-18): Tavlor · Tabeller · Skärmar · Länkar, the views share view=boards (`hrefOf`: lib/boards/tabs.ts). */

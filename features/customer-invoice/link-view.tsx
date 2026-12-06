@@ -30,17 +30,25 @@ export function CustomerInvoiceLinkView({ token, initial }: { token: string; ini
       await saveResponse(response, "faktura.pdf");
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
+  // Only an invoice that is still to be paid asks for money (#34): a paid or credited one shows its amount and why nothing is due.
+  const status = invoice?.status ?? "due";
+  const due = status === "due";
+  const amountLabel = status === "credit" ? "Krediterat belopp" : due ? "Att betala" : "Fakturans belopp";
   const facts: [string, string][] = invoice ? [
     ["Avser", invoice.title], ["Fakturadatum", invoice.issuedOn],
-    ...(invoice.dueOn ? [["Förfallodatum", invoice.dueOn] as [string, string]] : []),
-    [invoice.credit ? "Krediterat belopp" : "Att betala", `${signedSek(invoice.toPay)} kr`],
+    ...(invoice.dueOn && due ? [["Förfallodatum", invoice.dueOn] as [string, string]] : []),
+    ...(status === "paid" && invoice.paidOn ? [["Betald", invoice.paidOn] as [string, string]] : []),
+    [amountLabel, `${signedSek(invoice.toPay)} kr`],
     ...invoice.payment.map((way): [string, string] => [way.label, way.value]),
-    ...(invoice.reference && !invoice.credit ? [[invoice.ocr ? "OCR-nummer" : "Ange vid betalning", invoice.reference] as [string, string]] : []),
+    ...(invoice.reference && due ? [[invoice.ocr ? "OCR-nummer" : "Ange vid betalning", invoice.reference] as [string, string]] : []),
   ] : [];
+  const statusText = status === "paid" ? `Fakturan är betald${invoice?.paidOn ? ` ${invoice.paidOn}` : ""}. Det finns inget att betala.`
+    : status === "credited" ? "Fakturan är krediterad. Det finns inget att betala."
+      : status === "credit" ? "Det här är en kreditfaktura. Den ska inte betalas." : "";
   return <main className="mx-auto w-full max-w-4xl space-y-5 px-4 py-8 pb-28 sm:px-8 sm:py-10 sm:pb-28" data-testid="customer-invoice" data-state={initial.state}>
     <PageHeader className="mb-0" icon={FileText} title={invoice ? `${invoice.credit ? "Kreditfaktura" : "Faktura"} ${invoice.label}` : "Faktura"} description={initial.company || undefined} />
     {initial.state !== "open" ? <p role="status" className="notice text-sm" data-testid="customer-invoice-state">{STATE_TEXT[initial.state]}</p> : null}
-    {invoice?.creditedNote ? <p className="notice text-sm">Fakturan är krediterad.</p> : null}
+    {invoice && statusText ? <p role="status" className="notice text-sm" data-testid="customer-invoice-status" data-status={status}>{statusText}</p> : null}
     {invoice ? <>
       {/* In a card like the customer's quote page (features/quotes/customer-quote.tsx), the PDF under it. */}
       <Panel icon={FileText} title="Uppgifter">

@@ -363,12 +363,30 @@ export function invoiceLinkState(link: { validUntil: string; revokedAt: Date | s
   return link.validUntil < today ? "expired" : "open";
 }
 /** What a customer's page may read, built field by field: never the identity number, the property, internal ids or the seller's other data. */
-export type PublicInvoiceView = { label: string; credit: boolean; creditedNote: boolean; title: string; issuedOn: string; dueOn: string | null; toPay: number; reference: string; ocr: boolean; payment: { label: string; value: string }[] };
-export function publicInvoiceView(content: InvoiceContent, credited: boolean): PublicInvoiceView {
+export type PublicInvoiceView = {
+  label: string; credit: boolean; creditedNote: boolean; title: string; issuedOn: string; dueOn: string | null; toPay: number; reference: string; ocr: boolean; payment: { label: string; value: string }[];
+  /**
+   * What the customer is asked for (#34, 2026-12-05): `due` is the only state with an amount to pay, a reference and ways to
+   * pay. A paid invoice shows its payment day, a credited one that it was credited, and a credit invoice asks for nothing. An
+   * invoice is paid in full or not at all (one payment day, no partial amounts), so there is no partly paid state to show.
+   */
+  status: PublicInvoiceStatus; paidOn: string | null;
+};
+export type PublicInvoiceStatus = "due" | "paid" | "credited" | "credit";
+export function publicInvoiceStatus(kind: InvoiceKind, credited: boolean, paidOn: string | null): PublicInvoiceStatus {
+  if (kind === "CREDIT") return "credit";
+  if (credited) return "credited";
+  return paidOn ? "paid" : "due";
+}
+export function publicInvoiceView(content: InvoiceContent, credited: boolean, paidOn: string | null = null): PublicInvoiceView {
   const { seller } = content;
+  const status = publicInvoiceStatus(content.kind, credited, paidOn);
+  const due = status === "due";
   return {
-    label: content.label, credit: content.kind === "CREDIT", creditedNote: credited, title: content.title, issuedOn: content.issuedOn, dueOn: content.dueOn, toPay: content.toPay, reference: content.reference, ocr: content.ocr,
-    payment: content.kind === "CREDIT" ? [] : [...(seller.bankgiro ? [{ label: "Bankgiro", value: seller.bankgiro }] : []), ...(seller.plusgiro ? [{ label: "Plusgiro", value: seller.plusgiro }] : []), ...(seller.iban ? [{ label: "IBAN", value: seller.iban }] : [])],
+    label: content.label, credit: content.kind === "CREDIT", creditedNote: credited, title: content.title, issuedOn: content.issuedOn, dueOn: content.dueOn, toPay: content.toPay,
+    // Nothing to pay, nothing to pay with: no reference and no account unless the invoice is still to be paid.
+    reference: due ? content.reference : "", ocr: content.ocr, status, paidOn: status === "paid" ? paidOn : null,
+    payment: !due ? [] : [...(seller.bankgiro ? [{ label: "Bankgiro", value: seller.bankgiro }] : []), ...(seller.plusgiro ? [{ label: "Plusgiro", value: seller.plusgiro }] : []), ...(seller.iban ? [{ label: "IBAN", value: seller.iban }] : [])],
   };
 }
 export type PublicInvoicePage = { state: InvoiceLinkState | "limited"; invoice: PublicInvoiceView | null; company: string };
@@ -384,6 +402,14 @@ export function invoicePaymentState(invoice: { kind: InvoiceKind; paidOn: string
   if (invoice.credited) return "CREDITED";
   if (invoice.paidOn) return "PAID";
   return invoice.dueOn && invoice.dueOn < today ? "OVERDUE" : "UNPAID";
+}
+
+/** Why a payment day cannot be saved ("" when it can), the same words in the dialog and from the server (#36). */
+export const PAID_DAY_LATER = "Betaldagen kan inte ligga fram i tiden.";
+export function paidDayProblem(paidOn: string, today: string): string {
+  if (!paidOn) return "Välj betaldag.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) return "Skriv betaldagen som ÅÅÅÅ-MM-DD.";
+  return paidOn > today ? PAID_DAY_LATER : "";
 }
 
 // ---------- what the pages read ----------

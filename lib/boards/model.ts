@@ -185,7 +185,9 @@ export function normalizeLayout(layout: BoardLayout): BoardLayout {
     seen.add(id);
     // A card of the newer kinds starts with its own source (lib/boards/cards) and never keeps a source of another type.
     const data = !cardTakesData(card.type) ? null : card.data?.kind === "source" ? (card.data.source.type === card.type ? card.data : defaultSourceRef(card.type)) : card.data ?? defaultSourceRef(card.type);
-    return { ...card, id, data, ...clampRect(card, layout.rows, GRID_COLUMNS, cardDefinition(card.type).size) };
+    // Klara jobb counts work orders only since 2026-12-04: a tile from the 0.99.1 templates no longer says "alla typer".
+    const title = data?.kind === "metric" && data.metric === "tasks_completed_week" ? card.title.replace(/, alla typer$/, "") : card.title;
+    return { ...card, id, title, data, ...clampRect(card, layout.rows, GRID_COLUMNS, cardDefinition(card.type).size) };
   });
   const distance = distanceOf(layout.distance);
   return { version: 1, orientation: layout.orientation, rows: layout.rows, ...(distance !== "near" ? { distance } : {}), cards };

@@ -315,7 +315,7 @@ export function PlacePage({ placeId, scanned }: { placeId: string; scanned: bool
         {children.length > childPage * CHILD_PAGE ? <ListRow title={<span className="text-primary">Visa fler</span>} chevron={false} onClick={() => setChildPage((current) => current + 1)} /> : null}
         {editable && place.isActive ? <ListRow type="new" icon={Plus} title="Lägg till under" onClick={addChild} testId="place-add-child" /> : null}
       </ListGroup> : null}
-      {nativeTab === "plan" ? <ListGroup testId="place-rounds" footer="Ronderna planeras under Driftronder.">
+      {nativeTab === "plan" ? <ListGroup testId="place-rounds" footer="Ronderna planeras under Intervall › Driftronder.">
         {data.rounds.length ? data.rounds.map((round) => <ListRow key={round.id} type="round" icon={Repeat} title={round.title} twoLines href={round.active && round.current?.taskId ? roundHref(round, round.current, place.id) : undefined}
           subtitle={[roundFormNotice(round) ?? round.templateName, listPlaceLabel(round.facilityName, round.tempPlace), round.ruleText, round.active ? "" : "Pausad"].filter(Boolean).join(" · ")}
           value={round.active && round.current?.taskId ? "Fortsätt" : round.next ? `Nästa ${round.next}` : undefined} />)
@@ -404,7 +404,7 @@ export function PlacePage({ placeId, scanned }: { placeId: string; scanned: bool
         empty={<Empty title="Inget under platsen" description="Byggnader, utrymmen och objekt som läggs under platsen visas här." />} />
     </Panel> : null}
 
-    {tab === "plan" ? <Panel title="Underhållsplan" description="Driftronder vid platsen. De planeras under Driftronder." icon={Repeat}
+    {tab === "plan" ? <Panel title="Underhållsplan" description="Driftronder vid platsen. De planeras under Intervall › Driftronder." icon={Repeat}
       actions={<Button asChild size="sm" variant="outline"><Link href="/?view=rounds" data-testid="place-open-rounds"><Repeat />Öppna Driftronder</Link></Button>}>
       {data.rounds.length ? <ul className="divide-y" data-testid="place-rounds">{data.rounds.map((round) => <li key={round.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
         <div className="min-w-0"><p className="font-medium">{round.title}</p><p className="text-xs text-muted-foreground">{[roundFormNotice(round) ?? round.templateName, listPlaceLabel(round.facilityName, round.tempPlace), round.ruleText, round.active ? "" : "Pausad"].filter(Boolean).join(" · ")}</p></div>

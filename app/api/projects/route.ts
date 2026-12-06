@@ -18,7 +18,7 @@ import { hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type 
 import { readableTaskWhere } from "@/lib/workflow/task-access";
 import { workflowTaskDataSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { timeBudgetMinutesSchema } from "@/lib/workflow/planned-activity";
-import { canArchiveProject, canManageProjectLifecycle, summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { canArchiveProject, canManageProjectLifecycle, PROJECT_CLOSE_REASON_MAX, projectClosedSummary, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { projectDecisionInputSchema, projectFrameError, taskDueDateError } from "@/lib/workflow/project-frame";
 import { addSwedishDays, swedishDayKey } from "@/lib/swedish-time";
 import { assertFacilityLink, facilitySummarySelect, loadPlaceSummaries, placeSourceText } from "@/lib/kfid/facility-server";
@@ -421,7 +421,8 @@ export async function POST(request: Request) {
       z.object({ action: z.literal("archive"), id, confirmOpen: z.boolean().optional() }),
       z.object({ action: z.literal("restore"), id }),
       z.object({ action: z.literal("decision"), projectId: id, decision: projectDecisionInputSchema }),
-      z.object({ action: z.literal("close"), id }),
+      // Avsluta projekt (ärende #37): an optional short reason, kept in the project's Händelser.
+      z.object({ action: z.literal("close"), id, reason: z.string().trim().max(PROJECT_CLOSE_REASON_MAX).optional() }),
       z.object({ action: z.literal("reopen_project"), id }),
       // Ställföreträdare (2026-10-09): hand over the right to change others' bookings, or take it back (null).
       z.object({ action: z.literal("planning_delegate"), id, userId: id.nullable() }),
@@ -483,7 +484,7 @@ export async function POST(request: Request) {
       }
       if (Boolean(project.closedAt) !== close) await prisma.$transaction([
         prisma.project.update({ where: { id: project.id }, data: { closedAt: close ? new Date() : null, closedBy: close ? ctx.user.id : null, updatedBy: ctx.user.id } }),
-        prisma.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: close ? "CLOSED" : "REOPENED", summary: close ? "Projektet avslutades" : "Projektet återöppnades", actorName: ctx.user.name || ctx.user.email, createdBy: ctx.user.id } }),
+        prisma.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: close ? "CLOSED" : "REOPENED", summary: close ? projectClosedSummary(input.action === "close" ? input.reason : null) : "Projektet återöppnades", actorName: ctx.user.name || ctx.user.email, createdBy: ctx.user.id } }),
       ]);
       return NextResponse.json({ ok: true });
     }

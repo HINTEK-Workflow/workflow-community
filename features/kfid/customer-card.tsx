@@ -6,7 +6,7 @@ import { PageActionsSlotProvider, PageHeader, usePageTrail } from "@/components/
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MapPin, Pencil, Plus, Trash2, Contact, ClipboardList, FileText, FolderKanban } from "lucide-react";
+import { Archive, ArchiveRestore, MapPin, Pencil, Plus, Trash2, Contact, ClipboardList, FileText, FolderKanban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "./api";
@@ -33,6 +33,8 @@ import { isOwnCompany, OWN_COMPANY_PLACES_TITLE } from "@/lib/workflow/own-compa
 import { customerContact, customerTitle } from "@/lib/kfid/customer-name";
 import { JobCustomerCard } from "./job-customer-card";
 import { DocumentsSection } from "@/features/documents/documents-panel";
+import { changeArchive, invoiceCountsOf, type ArchiveAction } from "./customer-removal";
+import { customerRemovalWarning } from "@/lib/kfid/bulk-selection";
 import type { JobCustomerCardData } from "@/lib/kfid/job-access";
 
 
@@ -132,14 +134,33 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
   const [confirmDelete, confirmDeleteElement] = useConfirm();
   const router = useRouter();
   // Ta bort kund on Cloud's own page: to the papperskorg (it can be restored there), then back to the register.
+  // Ärende #37: a customer with invoices is warned about with the number, and Arkivera is offered instead.
   const onDeleteCustomer = onDeleteProp ?? (canDelete && !local ? () => void (async () => {
-    if (!(await confirmDelete({ title: "Flytta kunden till papperskorgen?", message: "Du kan återställa kunden från papperskorgen senare.", confirmLabel: "Flytta till papperskorgen", tone: "danger" }))) return;
+    const warning = customerRemovalWarning("delete", await invoiceCountsOf([customerId]), [customerId]);
+    const answer = warning
+      ? await confirmDelete({ title: warning.title, message: warning.message, confirmLabel: "Flytta till papperskorgen", tone: "danger", alternative: { label: "Arkivera i stället" } })
+      : await confirmDelete({ title: "Flytta kunden till papperskorgen?", message: "Du kan återställa kunden från papperskorgen senare.", confirmLabel: "Flytta till papperskorgen", tone: "danger" });
+    if (!answer) return;
     try {
-      await api("/api/records", { method: "POST", body: JSON.stringify({ kind: "customers", action: "delete", ids: [customerId] }) });
-      announce("Kunden ligger i papperskorgen.");
+      if (answer === "alternative") {
+        await changeArchive("archive", [customerId]);
+        announce("Kunden är arkiverad. Du hittar den under Arkiverade.");
+      } else {
+        await api("/api/records", { method: "POST", body: JSON.stringify({ kind: "customers", action: "delete", ids: [customerId] }) });
+        announce("Kunden ligger i papperskorgen.");
+      }
       router.replace("/?view=customers");
     } catch (cause) { announce((cause as Error).message, true); }
   })() : undefined);
+  // Arkivera kund and Ta tillbaka (ärende #37): the customer keeps everything; it only leaves or returns to the list.
+  const onArchiveCustomer = canDelete && !local && !onDeleteProp ? (action: ArchiveAction) => void (async () => {
+    if (action === "archive" && !(await confirmDelete({ title: "Arkivera kunden?", message: "Kunden försvinner ur kundlistan och när du väljer kund, men fakturor, offerter, projekt och platser finns kvar. Du kan ta tillbaka kunden under Arkiverade.", confirmLabel: "Arkivera kund" }))) return;
+    try {
+      await changeArchive(action, [customerId]);
+      announce(action === "archive" ? "Kunden är arkiverad. Du hittar den under Arkiverade." : "Kunden är tillbaka i kundlistan.");
+      if (action === "archive") router.replace("/?view=customers"); else await load(kind);
+    } catch (cause) { announce((cause as Error).message, true); }
+  })() : undefined;
   const [seenEdit, setSeenEdit] = useState(wantsEdit);
   if (wantsEdit !== seenEdit) { setSeenEdit(wantsEdit); if (wantsEdit) setEditingCustomer(true); }
   const closeEditing = () => {
@@ -284,6 +305,11 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
       </div>
     </PageHeader></NativeScreen>
     {customer.deletedAt && <div className="notice">Kunden ligger i papperskorgen. Återställ den i kundregistret för att lägga till arbete.</div>}
+    {/* Arkiverad (ärende #37): said at the top, with the way back for whoever may do it. */}
+    {customer.archivedAt && !customer.deletedAt ? <div className="notice flex flex-wrap items-center justify-between gap-3" data-testid="customer-archived-notice">
+      <span>Kunden är arkiverad. Den visas inte i kundlistan eller när du väljer kund, men allt finns kvar.</span>
+      {onArchiveCustomer ? <Button type="button" variant="outline" size="sm" onClick={() => onArchiveCustomer("unarchive")} data-testid="customer-unarchive"><ArchiveRestore />Ta tillbaka</Button> : null}
+    </div> : null}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {/* Särskilda krav (2026-10-07): in view above the tabs, since the work is done after them; changed by whoever may edit customers. */}
     {native && screen === "krav" ? <NativePage testId="native-customer-krav"><ListGroup footer="Kraven visas också i kundens projekt och uppgifter.">
@@ -400,7 +426,11 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
     })()}</section>}
 
     {/* The plan's N18 (2026-11-01): at the foot of the page, not beside Redigera; the phone has it on its menu. */}
-    {!native && !own && onDeleteCustomer && !customer.deletedAt && !editingCustomer ? <div className="flex justify-end border-t pt-4"><Button variant="ghost" className="text-destructive" onClick={onDeleteCustomer} data-testid="customer-delete"><Trash2 />Ta bort kund</Button></div> : null}
+    {/* Arkivera kund (ärende #37) beside it: the way to put away a customer that has invoices, quotes or projects. */}
+    {!native && !own && onDeleteCustomer && !customer.deletedAt && !editingCustomer ? <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+      {onArchiveCustomer && !customer.archivedAt ? <Button variant="ghost" onClick={() => onArchiveCustomer("archive")} data-testid="customer-archive"><Archive />Arkivera kund</Button> : null}
+      <Button variant="ghost" className="text-destructive" onClick={onDeleteCustomer} data-testid="customer-delete"><Trash2 />Ta bort kund</Button>
+    </div> : null}
   </div>;
 }
 

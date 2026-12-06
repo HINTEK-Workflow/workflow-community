@@ -49,7 +49,7 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "planning", label: "Planering – Kalender", href: "/?view=planning", keywords: "kalender planering schema bemanning bokningar aktiviteter", shown: (a) => a.can("projects", "read") || readsTasks(a) },
   { id: "capacity", label: "Planering – Kapacitet", href: "/?view=capacity", keywords: "kapacitet beläggning överbokad veckotimmar bokade timmar krock tidskrock frånvaro", shown: (a) => !a.local && (a.can("projects", "read") || readsTasks(a)) },
   { id: "new_round", label: "Ny driftrond", href: "/?view=rounds&new=1", keywords: "skapa rond ronder planera schema återkommande tillsyn", shown: (a) => readsRounds(a) && plansRounds(a) },
-  { id: "rounds", label: "Driftronder", href: "/?view=rounds", keywords: "rond ronder schema återkommande", shown: readsRounds },
+  { id: "rounds", label: "Intervall", href: "/?view=rounds", keywords: "driftronder rond ronder schema återkommande underhållsplaner underhållsplan", shown: readsRounds },
   { id: "time", label: "Tid", href: "/?view=time", keywords: "tidrapport tid timmar rapportera tidrapportering min tid", shown: readsTasks },
   // Tid's tabs (2026-11-01, beslut 13), by the same rights as the tab row (lib/workflow/time-tabs.ts).
   { id: "time_team", label: "Tid – Teamet", href: "/?view=time&tab=team", keywords: "godkänn tid godkänna månad påminn påminnelse inskickad teamets tid", shown: (a) => !a.local && (a.admin || a.can("team", "read")) },

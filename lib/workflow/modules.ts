@@ -196,7 +196,7 @@ export const moduleOfPage = (view: string, section?: string | null): ModuleKey |
 
 /** The search's kinds of record that belong to one module. Places stay: the company's own places are always there. */
 export const MODULE_OF_SEARCH_TYPE: Readonly<Record<string, ModuleKey>> = {
-  project: "projects", quote: "quotes", invoice_basis: "invoicing", customer: "customers", round: "rounds", machine: "upkeep",
+  project: "projects", quote: "quotes", invoice_basis: "invoicing", invoice: "invoicing", purchase: "purchasing", customer: "customers", round: "rounds", machine: "upkeep",
 };
 /** The search's pages (lib/search/commands.ts) that belong to one module. */
 export const MODULE_OF_COMMAND: Readonly<Record<string, ModuleKey>> = {
@@ -225,7 +225,8 @@ export const MODULE_ROUTES: Record<ModuleKey, { write: readonly string[]; read: 
   planning: { write: ["planned-activities", "project-schedule"], read: ["planning-capacity"] },
   rounds: { write: ["form-schedules"], read: [] },
   // Dokument på maskinen (0.98.0): a machine's own files; the list and the download (GET) stay open with the module off, as the customers'.
-  upkeep: { write: ["maintenance", "maintenance/images", "maintenance/documents", "maintenance/documents/[id]", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]"] },
+  // Bildkarta (2026-12-05): a map's uploaded background is written like a part's picture and read like one.
+  upkeep: { write: ["maintenance", "maintenance/images", "maintenance/map-images", "maintenance/documents", "maintenance/documents/[id]", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]", "maintenance/map-images/[id]"] },
   time: { write: ["workflow-time", "time-periods", "payroll", "absence"], read: [] },
   quotes: { write: ["quotes", "quotes/export", "customer-quote", "ai/quote"], read: ["quotes/[id]/pdf", "customer-quote/pdf"] },
   invoicing: { write: ["invoice-bases", "invoice-bases/export"], read: [] },
@@ -251,6 +252,8 @@ export const ALWAYS_ON_ROUTES: readonly string[] = ["self-inspection/deviation-e
  */
 export const ALWAYS_ON_SELF_INSPECTION_ACTIONS: readonly string[] = [
   "save_deviation", "withdraw_deviation", "save_investigation", "mark_deviation_done", "reopen_deviation", "mark_reported_to_authority", "set_deviation_hold", "save_deviation_types",
+  // Grupper (2026-12-04): Jag tar den on an entry of the log.
+  "take_deviation",
   "save_instrument", "remove_instrument",
 ];
 export const selfInspectionActionNeedsModule = (action: string) => !ALWAYS_ON_SELF_INSPECTION_ACTIONS.includes(action);

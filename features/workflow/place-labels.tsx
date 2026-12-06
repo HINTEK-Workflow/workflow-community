@@ -190,7 +190,7 @@ export function PlaceLabelsMoved({ customerId, placeIds }: { customerId: string;
           <Link className="font-medium hover:text-primary" href={roundLabelsHref(item.id)}>{item.title}</Link>
           <p className="text-xs text-muted-foreground">{[item.facilityName, item.customerName].filter(Boolean).join(" · ")}</p>
         </li>)}</ul>
-        : <p className="text-sm text-muted-foreground" data-testid="labels-moved">Ingen driftrond vid kundens platser. Planera en rond under Driftronder och skriv ut etiketterna därifrån.</p>}
+        : <p className="text-sm text-muted-foreground" data-testid="labels-moved">Ingen driftrond vid kundens platser. Planera en rond under Intervall › Driftronder och skriv ut etiketterna därifrån.</p>}
     </Panel>
   </>;
 }

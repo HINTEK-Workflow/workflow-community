@@ -39,8 +39,9 @@ export function roundMatches(round: RoundListEntry, filter: RoundFilter) {
   }
 }
 
-/** Mina: the rounds I am responsible for. */
-export const isMyRound = (round: Pick<RoundListEntry, "assignedToUserId">, personId: string) => Boolean(personId) && round.assignedToUserId === personId;
+/** Mina: the rounds I am responsible for, and those of my groups (Grupper, 2026-12-04). */
+export const isMyRound = (round: Pick<RoundListEntry, "assignedToUserId"> & { assignedGroupId?: string | null }, personId: string, groupIds: readonly string[] = []) =>
+  Boolean(personId) && (round.assignedToUserId === personId || (!round.assignedToUserId && Boolean(round.assignedGroupId) && groupIds.includes(round.assignedGroupId!)));
 
 /** The day a round is next to be done: the occasion to do now, else the next one; none for a paused or ended round. */
 export const roundDueDay = (round: RoundListEntry) => round.active ? round.overview.current?.date ?? round.overview.next ?? null : null;
@@ -49,8 +50,8 @@ export const roundDueDay = (round: RoundListEntry) => round.active ? round.overv
  * The list as shown: scope, search, chips' counts (with the same scope and search) and the order – Närmaste datum (undated
  * last), Namn A–Ö or Senast ändrad; the name breaks ties.
  */
-export function listRounds<T extends RoundListEntry>(rounds: readonly T[], input: { scope: WorkListScope | null; personId: string; filter: RoundFilter; q: string; sort: RoundSort; where?: (round: T) => string }) {
-  const base = rounds.filter((round) => (input.scope !== "mine" || isMyRound(round, input.personId))
+export function listRounds<T extends RoundListEntry>(rounds: readonly T[], input: { scope: WorkListScope | null; personId: string; filter: RoundFilter; q: string; sort: RoundSort; where?: (round: T) => string; groupIds?: readonly string[] }) {
+  const base = rounds.filter((round) => (input.scope !== "mine" || isMyRound(round, input.personId, input.groupIds))
     && listSearchMatches(input.q, [round.title, round.templateName, round.ruleText, round.assignedToName, input.where?.(round)]));
   const counts = countByFilter(base, ROUND_FILTERS, roundMatches);
   const byName = { value: (round: T) => round.title };

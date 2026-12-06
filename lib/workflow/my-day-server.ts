@@ -14,6 +14,7 @@ import { workOrderPrioritySql } from "@/lib/maintenance/work-order-sql";
 import { timeEntryInOrganization } from "./timer-server";
 import { CLOSED_TASK_STATUSES } from "./task-cancel";
 import { deviationSummary, myRounds, nextSummary, overdueSummary, type MyDayAnswer, type MyDayDeviation, type MyDayRound, type MyDayTask, type MyDayTile } from "./my-day";
+import { myGroupJobSql } from "./work-groups-server";
 
 /** At most this many of the person's open jobs are read for Hem (bounded reads, 2026-09-26). */
 const TASK_LIMIT = 1000;
@@ -71,7 +72,8 @@ export function mineTaskSql(ctx: { organizationId: string; user: { id: string } 
     where pa."organizationId" = ${ctx.organizationId} and pa."workflowTaskId" is not null and pa."deletedAt" is null and pa.status <> 'CANCELED'
       and (pa."assignedToUserId" = ${ctx.user.id} or exists (select 1 from "PlannedActivityAssignment" a join "OrganizationMember" m on m.id = a."memberId" and m."organizationId" = a."organizationId"
         where a."plannedActivityId" = pa.id and a."organizationId" = pa."organizationId" and m."userId" = ${ctx.user.id}))`;
-  return Prisma.sql`(t."assignedToUserId" = ${ctx.user.id} or (t."assignedToUserId" is null and t."createdBy" = ${ctx.user.id}) or t.id in (${bookedTasks}))`;
+  // Grupper (2026-12-04): a job created by me for a group is the group's, and a group's open job is each member's.
+  return Prisma.sql`(t."assignedToUserId" = ${ctx.user.id} or (t."assignedToUserId" is null and t."assignedGroupId" is null and t."createdBy" = ${ctx.user.id}) or ${myGroupJobSql("t", ctx.organizationId, ctx.user.id)} or t.id in (${bookedTasks}))`;
 }
 
 /** The person's open readable jobs: their own (isMine), and the ones they time or were alarmed about (`extra`). */

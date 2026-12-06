@@ -88,7 +88,7 @@ export async function partsOf(db: Db, organizationId: string) {
 /** The customers a tree can belong to (Eget företag is "no customer"); only for someone who may change the tree. */
 export async function ownerChoices(caller: MaintenanceCaller) {
   if (!maintenanceAccess(caller).edit) return [];
-  const rows = await prisma.customer.findMany({ where: { organizationId: caller.organizationId, deletedAt: null, ownCompany: false }, orderBy: [{ company: "asc" }, { name: "asc" }], take: 500, select: { id: true, name: true, company: true } });
+  const rows = await prisma.customer.findMany({ where: { organizationId: caller.organizationId, deletedAt: null, archivedAt: null, ownCompany: false }, orderBy: [{ company: "asc" }, { name: "asc" }], take: 500, select: { id: true, name: true, company: true } });
   return rows.map((row) => ({ id: row.id, name: row.company || row.name }));
 }
 
@@ -395,9 +395,10 @@ export type JobPartCard = Awaited<ReturnType<typeof jobPartCard>>;
 export async function openWorkOrdersOf(db: Db, organizationId: string, partIds: string[]) {
   const rows = await db.workflowTask.findMany({
     where: { organizationId, kind: "WORK_ORDER", status: { notIn: ["COMPLETED", "CANCELLED"] }, OR: [{ machinePartId: { in: partIds } }, { maintenanceItems: { some: { partId: { in: partIds } } } }] },
-    orderBy: { updatedAt: "desc" }, take: 20, select: { id: true, title: true, status: true },
+    orderBy: { updatedAt: "desc" }, take: 20, select: { id: true, title: true, status: true, maintenanceDue: true, plannedStartDate: true, dueDate: true },
   });
-  return rows;
+  // Uttaget visar datumet (ärende #25): a plan's occurrences share a name, so each says its day (the plan's, else Start, else Klart senast).
+  return rows.map(({ maintenanceDue, plannedStartDate, dueDate, ...row }) => ({ ...row, day: maintenanceDue || plannedStartDate || dueDate || "" }));
 }
 
 // ---------- images (bytes in lib/kfid/storage.ts, the route app/api/maintenance/images) ----------
@@ -459,7 +460,7 @@ export type ItemView = ItemListRow & ItemFields & {
   withdrawals: { id: string; itemName: string; unit: string; quantity: number; locationName: string; at: string; byName: string; kind: string; returned: boolean }[];
   spares: SpareView[];
   /** Open work orders on the part where the item can be held (the holder integrates the final choice). */
-  workOrders: { id: string; title: string; status: string }[];
+  workOrders: { id: string; title: string; status: string; /** The order's day (ärende #25), shown when names repeat. */ day?: string }[];
 };
 
 async function readItem(db: Db, caller: MaintenanceCaller, id: string) {

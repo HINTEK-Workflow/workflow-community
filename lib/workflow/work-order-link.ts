@@ -22,13 +22,15 @@
  */
 
 export type WorkOrderLinkTask = { id?: string | null; kind: string; projectId: string | null; customerId: string | null; facilityId?: string | null; workOrderId?: string | null;
-  assignedToUserId?: string | null; assignedToName?: string; plannedStartDate?: string | null; dueDate?: string };
+  assignedToUserId?: string | null; assignedToName?: string; plannedStartDate?: string | null; dueDate?: string;
+  /** Grupper (2026-12-04): the group the job is for, followed like the responsible person (Cloud). */
+  assignedGroupId?: string | null };
 /**
  * The work order a task is linked to. The responsible person and the dates are optional: a caller that read them (the
  * server, Local, the demo, the page) passes them and the task takes them; one that did not leaves the task's as they are.
  */
 export type WorkOrderLinkTarget = { id: string; kind: string; title?: string; status: string; projectId: string | null; customerId: string | null; facilityId?: string | null;
-  assignedToUserId?: string | null; assignedToName?: string; plannedStartDate?: string | null; dueDate?: string; roundScheduleId?: string | null };
+  assignedToUserId?: string | null; assignedToName?: string; plannedStartDate?: string | null; dueDate?: string; roundScheduleId?: string | null; assignedGroupId?: string | null };
 
 /** The fields of Grunduppgifter a linked task always shares with its work order (2026-10-30). */
 export const SHARED_BASIC_KEYS = ["projectId", "customerId", "facilityId", "assignedToUserId", "assignedToName", "plannedStartDate", "dueDate"] as const;

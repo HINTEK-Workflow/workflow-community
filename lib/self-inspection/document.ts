@@ -361,6 +361,8 @@ export async function applySelfInspectionAction(
     return { ...doc, instruments: instruments.filter((item) => item.id !== input.id) };
   }
 
+  // Grupper (2026-12-04) are Cloud's: a Local file has one person and no groups.
+  if (input.action === "take_deviation") throw new SelfInspectionError(409, "Grupper finns bara med serverlagring.");
   // Everything below changes the draft: it must exist and be the revision the person edited.
   const program = doc.program;
   if (!program) throw new SelfInspectionError(404, "Skapa programmet från mallen först.");

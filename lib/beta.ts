@@ -93,6 +93,23 @@ export function betaEndFor(company: { betaEndsAt?: Date | null }, rules: { endsO
   return rules.endsOn && LAST_DAY.test(rules.endsOn) ? betaEndInstant(rules.endsOn) : null;
 }
 
+// ---------- Betaregler per företag (2026-12-04) ----------
+
+/**
+ * The beta rules are one common template; a beta company may have its own last day (betaEndsAt) and its own early functions
+ * (betaEarlyOwn + betaEarlyModules). What the company has in fact: its own choice where it has one, otherwise the template's –
+ * so a change of the template reaches every company without its own choice.
+ */
+export function betaEarlyFor(company: { betaEarlyOwn?: boolean | null; betaEarlyModules?: readonly string[] | null }, rules: { earlyModules: readonly string[] }): string[] {
+  return company.betaEarlyOwn ? [...(company.betaEarlyModules ?? [])] : [...rules.earlyModules];
+}
+
+/** Where the company's end of the beta comes from: its own last day, the beta rules' common one, or none at all. */
+export function betaEndSource(company: { betaEndsAt?: Date | null }, rules: { endsOn: string | null }): "own" | "common" | "none" {
+  if (company.betaEndsAt) return "own";
+  return rules.endsOn && LAST_DAY.test(rules.endsOn) ? "common" : "none";
+}
+
 /** "15 januari 2027": the last day in words, as the company sees it. */
 export const betaLastDayText = (endsAt: Date | string) => formatSwedish(new Date(new Date(endsAt).getTime() - 1), { day: "numeric", month: "long", year: "numeric" });
 

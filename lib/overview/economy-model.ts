@@ -210,11 +210,17 @@ export function monthKeys(today: string, count: number): string[] {
 }
 
 export type MonthFigure = { key: string; label: string; count: number; net: number | null };
-/** Invoiced bases per month (their invoiced day in Sweden, "YYYY-MM-DD"); kronor only with the price right. */
-export function invoicedPerMonth(bases: readonly { day: string; net: number }[], keys: readonly string[], prices: boolean): MonthFigure[] {
+/**
+ * Invoiced bases per month (their invoiced day in Sweden, "YYYY-MM-DD"); kronor only with the price right. A credit note
+ * (#26, 2026-12-05) is taken off in the month it was issued – its amount is negative – and it cancels one invoice in the count,
+ * so a credited invoice no longer counts: invoice 130,80 kr credited and 1 625 kr invoiced make 1 625 kr. A month never goes below 0.
+ */
+export function invoicedPerMonth(bases: readonly { day: string; net: number }[], keys: readonly string[], prices: boolean, credits: readonly { day: string; net: number }[] = []): MonthFigure[] {
   return keys.map((key) => {
     const mine = bases.filter((basis) => basis.day.startsWith(`${key}-`));
-    return { key, label: monthShort(key), count: mine.length, net: prices ? Math.round(mine.reduce((sum, basis) => sum + basis.net, 0)) : null };
+    const credited = credits.filter((credit) => credit.day.startsWith(`${key}-`));
+    const net = mine.reduce((sum, basis) => sum + basis.net, 0) + credited.reduce((sum, credit) => sum - Math.abs(credit.net), 0);
+    return { key, label: monthShort(key), count: Math.max(0, mine.length - credited.length), net: prices ? Math.max(0, Math.round(net)) : null };
   });
 }
 

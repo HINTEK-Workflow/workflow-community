@@ -152,7 +152,7 @@ const emptyOrderDetails = () => ({ executionNotes: "", deviations: "", materials
  * and Klart senast and the risk step (the full risk assessment is made on the work order, punkt 2). A project is the work
  * order's own choice (`place.projectId`); `projectOpen` false leaves a closed or archived one out.
  */
-export function roundHolderDraft(schedule: Pick<FormSchedule, "id" | "title" | "assignedToUserId" | "assignedToName"> & Partial<Pick<FormSchedule, "legacyPlace">>, period: RoundPeriod,
+export function roundHolderDraft(schedule: Pick<FormSchedule, "id" | "title" | "assignedToUserId" | "assignedToName"> & Partial<Pick<FormSchedule, "legacyPlace" | "assignedGroupId">>, period: RoundPeriod,
   options: { projectOpen?: boolean; place?: { customerId?: string | null; facilityId?: string | null; projectId?: string | null; tempPlace?: TempPlace | null } } = {}) {
   const place = options.place ?? schedule.legacyPlace ?? null;
   const data = withTempPlace({ kind: "WORK_ORDER" as const, details: emptyOrderDetails(), riskStep: true }, place?.tempPlace ?? null);
@@ -167,6 +167,8 @@ export function roundHolderDraft(schedule: Pick<FormSchedule, "id" | "title" | "
     facilityId: place?.facilityId ?? null,
     assignedToUserId: schedule.assignedToUserId ?? null,
     assignedToName: schedule.assignedToName ?? "",
+    // Grupper (2026-12-04): a group's round makes its work orders for the group (left out where no group is set: Local, the demo).
+    ...(schedule.assignedGroupId ? { assignedGroupId: schedule.assignedGroupId } : {}),
     dueDate: period.to,
     plannedStartDate: period.from,
     roundScheduleId: schedule.id,

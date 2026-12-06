@@ -122,8 +122,12 @@ test("the navy menu in Light shows every function's colour with 3:1 or more for 
   // In Dark too: the soft tone's Dark rule (html[data-theme="dark"] .area-icon[data-tone="soft"]) must not colour the menu.
   assert.ok(css.includes('html[data-theme="dark"] .workspace-sidebar .workspace-menu-item .area-icon,\nhtml:not([data-theme="dark"]) .workspace-sidebar .workspace-menu-item .area-icon { background: transparent; color: inherit; }'), "the menu's plain icons in Dark");
   const chrome = css.slice(css.indexOf('html:not([data-theme="dark"]) :is(.workspace-sidebar, .workspace-drawer, .workspace-header) {'));
-  const navy = new RegExp(`--card: ${HEX};`).exec(chrome)![1]!;
-  const menuBlue = new RegExp(`--primary: ${HEX};`).exec(chrome)![1]!;
+  // The menu's colours are Workflow's tokens since 2026-12-05 (färgregeln): read from :root.
+  const brand = (name: string) => new RegExp(`${name}:\\s*${HEX};`).exec(css)![1]!;
+  assert.ok(new RegExp("--card: var\\(--hintek-navy\\);").test(chrome), "the menu is Workflow mörkblå");
+  assert.ok(new RegExp("--primary: var\\(--hintek-light-on-navy\\);").test(chrome), "the menu's own blue");
+  const navy = brand("--hintek-navy");
+  const menuBlue = brand("--hintek-light-on-navy");
   assert.equal(navy, "#113351");
   for (const [name, colour] of [...FUNCTIONS.map((name) => [name, lightToken(`--type-${name}`)] as const), ["admin", menuBlue] as const]) {
     const ratio = contrastRatio(mix(colour, 0.5, "#ffffff"), mix(colour, 0.28, navy));

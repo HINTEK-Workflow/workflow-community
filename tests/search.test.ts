@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
 import { compactText, editDistance, foldText, SEARCH_FOLD_FROM, SEARCH_FOLD_TO, tokenize } from "../lib/search/normalize";
@@ -7,7 +7,7 @@ import { parseSearchQuery, searchTooShort } from "../lib/search/query";
 import { synonymsFor, vocabularyCorrections } from "../lib/search/synonyms";
 import { highlightRanges, rankCandidates, scoreCandidate } from "../lib/search/score";
 import { commandCandidates, type SearchAccess } from "../lib/search/commands";
-import { customerCandidate, invoiceBasisCandidate, placeCandidate, projectCandidate, quoteCandidate, taskCandidate } from "../lib/search/candidates";
+import { customerCandidate, invoiceBasisCandidate, invoiceCandidate, issueCandidate, placeCandidate, projectCandidate, purchaseCandidate, quoteCandidate, taskCandidate } from "../lib/search/candidates";
 import { searchLocalWorkspace, type LocalSearchData } from "../lib/search/local";
 import { buildSearchSql, searchSpecs } from "../lib/search/sql";
 import { defaultWorkflowPermissionProfile, noWorkflowPermissionProfile } from "../lib/workflow/permissions";
@@ -236,7 +236,7 @@ test("Cloud SQL: always inside the company, and only the kinds the person may re
   assert.doesNotMatch(sqlText(deviationSql({ ...member, workflowPermissions: { version: 1 as const, grants: ["team:read" as const] } })), /AND d\."reportedById" = \$\d+\)\)/, "with Teamet: every incident");
   assert.ok(searchSpecs({ ...member, workflowPermissions: { version: 1 as const, grants: ["maintenance:read" as const] } }, parsed).some((spec) => spec.type === "machine"));
   const admin = { ...member, admin: true, workflowPermissions: defaultWorkflowPermissionProfile() };
-  assert.deepEqual(searchSpecs(admin, parsed).map((spec) => spec.type), ["task", "report", "project", "quote", "invoice_basis", "customer", "place", "round", "deviation", "machine", "person"]);
+  assert.deepEqual(searchSpecs(admin, parsed).map((spec) => spec.type), ["task", "report", "project", "quote", "invoice_basis", "invoice", "purchase", "customer", "place", "round", "deviation", "machine", "person"]);
   assert.deepEqual(searchSpecs(admin, parseSearchQuery("typ:kund volvo")).map((spec) => spec.type), ["customer"]);
   // Offerter (2026-10-09): only with the right Offerter – the latest version, inside the company.
   const quoteReader = { ...member, workflowPermissions: { version: 1 as const, grants: ["quotes:read" as const] } };
@@ -250,8 +250,61 @@ test("Cloud SQL: always inside the company, and only the kinds the person may re
   assert.ok(bases.includes(`b."projectId" IS NULL`), "without the project right no project's basis");
   const adminBases = sqlText(buildSearchSql(searchSpecs(admin, parsed).find((spec) => spec.type === "invoice_basis")!, parsed, "org-1", 40, "match", false));
   assert.ok(adminBases.includes(`"t".kind in (`), "the readable task kinds decide a job's basis");
-  assert.ok(!adminBases.includes(`b."projectId" IS NULL)`) && adminBases.includes(`(b."taskId" IS NOT NULL OR b."projectId" IS NOT NULL)`));
+  assert.ok(!adminBases.includes(`b."projectId" IS NULL)`));
+  // #35: a basis of its own (no job, no project) is found too, as the list Fakturaunderlag shows it.
+  assert.ok(!adminBases.includes(`(b."taskId" IS NOT NULL OR b."projectId" IS NOT NULL)`), "no job or project is no reason to leave a basis out");
   assert.ok(!searchSpecs(member, parsed).some((spec) => spec.type === "invoice_basis"), "never without the right Offerter");
+  // Fakturor (#35): only with Fakturera – läsa, inside the company, and only while invoicing is on.
+  const invoiceReader = { ...member, workflowPermissions: { version: 1 as const, grants: ["invoicing:read" as const] } };
+  assert.ok(searchSpecs(invoiceReader, parsed).some((spec) => spec.type === "invoice"));
+  assert.ok(!searchSpecs(member, parsed).some((spec) => spec.type === "invoice"), "never without Fakturera");
+  assert.ok(!searchSpecs(quoteReader, parsed).some((spec) => spec.type === "invoice"), "Offerter is not Fakturera");
+  const invoices = buildSearchSql(searchSpecs(invoiceReader, parsed).find((spec) => spec.type === "invoice")!, parsed, "org-1", 40, "match", false);
+  assert.match(sqlText(invoices), /"CustomerInvoice" i/);
+  assert.match(sqlText(invoices), /"CustomerInvoiceSeries" s WHERE s\."organizationId" = i\."organizationId" AND s\.enabled = true/, "invoicing turned off: nothing found");
+  assert.doesNotMatch(sqlText(invoices), /identity/i, "the identity number is never read");
+  assert.ok(!searchSpecs({ ...invoiceReader, disabledModules: ["invoicing"] }, parsed).some((spec) => spec.type === "invoice"), "the module turned off");
+  // Inköp (#35): the list's rule – whoever may put material on a work order or a quote.
+  const orderEditor = { ...member, workflowPermissions: { version: 1 as const, grants: ["work-order:read" as const, "work-order:edit" as const] } };
+  assert.ok(searchSpecs(orderEditor, parsed).some((spec) => spec.type === "purchase"));
+  assert.ok(!searchSpecs(member, parsed).some((spec) => spec.type === "purchase"), "reading work orders is not enough");
+  assert.ok(!searchSpecs({ ...orderEditor, disabledModules: ["purchasing"] }, parsed).some((spec) => spec.type === "purchase"), "the module turned off");
+  const purchases = buildSearchSql(searchSpecs(orderEditor, parsed).find((spec) => spec.type === "purchase")!, parsed, "org-1", 40, "match", false);
+  assert.ok(purchases.values.includes("org-1"));
+  assert.match(sqlText(purchases), /"Project" p ON p\.id = pu\."projectId" AND p\."organizationId" = pu\."organizationId"/, "the names around it are read inside the company");
+});
+
+// #35 (2026-12-05): Ctrl K found no invoices, standalone bases, purchases or issues.
+test("an invoice, a purchase, a basis of its own and an issue are found by their numbers and titles and open their own page", () => {
+  const invoice = invoiceCandidate({ id: "i 1", kind: "INVOICE", label: "3", title: "Testfaktura", buyerName: "Anna Ek", issuedOn: "2026-12-01", dueOn: "2026-12-31", paidOn: null, basisLabel: "F-0002", today: "2026-12-05" }, null);
+  assert.equal(invoice.href, "/?view=customer_invoices&invoice=i%201");
+  assert.equal(invoice.subtitle, "Faktura 3 · Obetald · Anna Ek");
+  assert.equal(invoice.state, "open");
+  for (const query of ["Testfaktura", "faktura 3", "anna ek"]) assert.ok(scoreCandidate(parseSearchQuery(query), invoice), query);
+  assert.equal(invoiceCandidate({ ...{ id: "i2", kind: "INVOICE", label: "4", title: "x", issuedOn: "2026-12-01" }, paidOn: "2026-12-04" }, null).state, "done");
+  assert.equal(invoiceCandidate({ id: "i3", kind: "CREDIT", label: "5", title: "x", issuedOn: "2026-12-01" }, null).state, "archived");
+  const purchase = purchaseCandidate({ id: "p1", number: 2, title: "Kabel till Villa Ek", status: "ORDERED", projectName: "Villa Ek" }, null);
+  assert.equal(purchase.href, "/?view=purchase&purchaseId=p1");
+  assert.equal(purchase.subtitle, "I-0002 · Beställd · Villa Ek");
+  for (const query of ["I-0002", "i0002", "inköp kabel"]) assert.ok(scoreCandidate(parseSearchQuery(query), purchase), query);
+  const own = invoiceBasisCandidate({ id: "b9", number: 2, title: "Konsulttimmar", status: "DRAFT" }, null);
+  assert.equal(own.href, "/?view=invoice_bases&basis=b9", "a basis without job and project opens on Fakturaunderlag");
+  assert.ok(scoreCandidate(parseSearchQuery("F-0002"), own));
+  const issue = issueCandidate({ number: 26, title: "Översikt räknar inte av kreditfakturor", statusText: "Sorterat", open: true, mine: true, href: "/?view=issues&issue=26" });
+  for (const query of ["#26", "26", "ärende 26", "kreditfakturor"]) assert.ok(scoreCandidate(parseSearchQuery(query), issue), query);
+  assert.equal(issue.href, "/?view=issues&issue=26");
+  // typ: words lead to the new kinds.
+  assert.deepEqual(parseSearchQuery("typ:faktura x").filters.types, ["invoice", "invoice_basis"]);
+  assert.deepEqual(parseSearchQuery("typ:inköp x").filters.types, ["purchase"]);
+  assert.deepEqual(parseSearchQuery("typ:ärende x").filters.types, ["issue"]);
+  // The issues come from ee/ (Ärenden), only for a person signed in, with the page's own rule.
+  const server = readFileSync("lib/search/server.ts", "utf8");
+  assert.match(server, /serverExtensions\.searchMyIssues/);
+  assert.match(server, /!ctx\.integration/);
+  // Without ee/ (Community, the core-without-ee gate) there are no issues to search.
+  if (!existsSync("ee/reports/my-issues-server.ts")) return;
+  const issues = readFileSync("ee/reports/my-issues-server.ts", "utf8");
+  assert.match(issues, /export async function searchMyIssues[\s\S]*?r\."reportedById" = \$\{viewer\.userId\}[\s\S]*?canSeeIssue\(row, viewer\)/, "own issues, the company's only for an admin, checked twice");
 });
 
 test("an invoice basis is found by its number and opens its job or project", () => {

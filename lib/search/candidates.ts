@@ -107,7 +107,9 @@ export const invoiceBasisNumber = (number: number) => `F-${String(number).padSta
 export function invoiceBasisCandidate(basis: InvoiceBasisSearchInput, me: string | null): SearchCandidate {
   const number = invoiceBasisNumber(basis.number);
   const invoiced = basis.status === "INVOICED";
-  const href = basis.taskId ? `/?view=workflow_task&taskId=${e(basis.taskId)}&taskType=${e(basis.taskKind || "WORK_ORDER")}` : `/?view=project&projectId=${e(basis.projectId ?? "")}`;
+  // A basis of its own (Ny faktura, 2026-11-14) has no job or project: it opens on Fakturaunderlag (#35, 2026-12-05).
+  const href = basis.taskId ? `/?view=workflow_task&taskId=${e(basis.taskId)}&taskType=${e(basis.taskKind || "WORK_ORDER")}`
+    : basis.projectId ? `/?view=project&projectId=${e(basis.projectId)}` : `/?view=invoice_bases&basis=${e(basis.id)}`;
   return {
     type: "invoice_basis", id: basis.id, title: basis.title || number,
     subtitle: join(number, invoiced ? "Fakturerat" : "Utkast", basis.customerName, basis.taskTitle || basis.projectName),
@@ -122,21 +124,87 @@ export function invoiceBasisCandidate(basis: InvoiceBasisSearchInput, me: string
   };
 }
 
+export type InvoiceSearchInput = {
+  id: string; kind: string; label: string; title: string; buyerName?: string | null; customerName?: string | null; issuedOn: string; dueOn?: string | null;
+  paidOn?: string | null; credited?: boolean; basisLabel?: string | null; createdBy?: string | null; updatedAt?: string | Date | null; guaranteed?: boolean; today?: string;
+};
+/**
+ * Fakturor (#35, 2026-12-05): an issued invoice or credit invoice, found by its number, title, buyer and the basis it was made
+ * from; opens the invoice on Fakturor. Unpaid is open work, paid is done, credited and credit invoices are archived.
+ */
+export function invoiceCandidate(invoice: InvoiceSearchInput, me: string | null): SearchCandidate {
+  const credit = invoice.kind === "CREDIT";
+  const state: SearchState = credit || invoice.credited ? "archived" : invoice.paidOn ? "done" : "open";
+  const overdue = state === "open" && Boolean(invoice.dueOn && invoice.today && invoice.dueOn < invoice.today);
+  const word = credit ? "Kreditfaktura" : "Faktura";
+  const status = credit ? "" : invoice.credited ? "Krediterad" : invoice.paidOn ? `Betald ${invoice.paidOn}` : overdue ? "Förfallen" : "Obetald";
+  return {
+    type: "invoice", id: invoice.id, title: invoice.title || `${word} ${invoice.label}`,
+    subtitle: join(`${word} ${invoice.label}`, status, invoice.buyerName || invoice.customerName),
+    href: `/?view=customer_invoices&invoice=${e(invoice.id)}`,
+    fields: [
+      field("Rubrik", invoice.title, "title"), field("Nummer", `${invoice.label} ${word.toLowerCase()} ${invoice.label}`, "code"), field("Typ", credit ? "kreditfaktura faktura" : "faktura", "meta"),
+      field("Köpare", invoice.buyerName, "meta"), field("Kund", invoice.customerName, "meta"), field("Fakturaunderlag", invoice.basisLabel, "code"),
+    ],
+    updatedAt: invoice.updatedAt ?? invoice.issuedOn, state, statusKeys: [state],
+    mine: Boolean(me && invoice.createdBy === me),
+    customerText: [invoice.buyerName, invoice.customerName].filter(Boolean).join(" "), guaranteed: invoice.guaranteed,
+  };
+}
+
+export type PurchaseSearchInput = {
+  id: string; number: number; title: string; status: string; notes?: string | null; projectName?: string | null; customerName?: string | null; workOrderTitle?: string | null;
+  createdBy?: string | null; updatedAt?: string | Date | null; guaranteed?: boolean;
+};
+const PURCHASE_STATUS_TEXT: Record<string, string> = { DRAFT: "Utkast", ORDERED: "Beställd", DELIVERED: "Levererad", CANCELLED: "Makulerad" };
+/** I-0002 (#35, 2026-12-05): an inköp, found by its number, title, project, customer and work order; opens the purchase. */
+export function purchaseCandidate(purchase: PurchaseSearchInput, me: string | null): SearchCandidate {
+  const number = `I-${String(purchase.number).padStart(4, "0")}`;
+  const state: SearchState = purchase.status === "DELIVERED" ? "done" : purchase.status === "CANCELLED" ? "archived" : "open";
+  return {
+    type: "purchase", id: purchase.id, title: purchase.title || number,
+    subtitle: join(number, PURCHASE_STATUS_TEXT[purchase.status], purchase.projectName || purchase.workOrderTitle || purchase.customerName),
+    href: `/?view=purchase&purchaseId=${e(purchase.id)}`,
+    fields: [
+      field("Rubrik", purchase.title, "title"), field("Nummer", `${number} inköp ${purchase.number}`, "code"), field("Typ", "inköp beställning", "meta"),
+      field("Projekt", purchase.projectName, "meta"), field("Arbetsorder", purchase.workOrderTitle, "meta"), field("Kund", purchase.customerName, "meta"), field("Anteckningar", purchase.notes, "body"),
+    ],
+    updatedAt: purchase.updatedAt, state, statusKeys: [state, ...(purchase.status === "DRAFT" ? ["draft"] : [])],
+    mine: Boolean(me && purchase.createdBy === me),
+    customerText: purchase.customerName ?? "", guaranteed: purchase.guaranteed,
+  };
+}
+
+export type IssueSearchInput = { number: number; title: string; statusText: string; open: boolean; mine: boolean; href: string; createdAt?: string | Date | null };
+/** Ärenden (#35, 2026-12-05): an issue sent through Rapportera fel eller förslag, found by #26, 26 or its title; opens Ärenden. */
+export function issueCandidate(issue: IssueSearchInput): SearchCandidate {
+  const state: SearchState = issue.open ? "open" : "done";
+  return {
+    type: "issue", id: `issue-${issue.number}`, title: issue.title,
+    subtitle: join(`Ärende #${issue.number}`, issue.statusText),
+    href: issue.href,
+    fields: [field("Rubrik", issue.title, "title"), field("Nummer", `#${issue.number} ${issue.number} ärende`, "code"), field("Typ", "ärende", "meta")],
+    updatedAt: issue.createdAt, state, statusKeys: [state], mine: issue.mine, guaranteed: true,
+  };
+}
+
 export type CustomerSearchInput = {
   id: string; name: string; company?: string | null; customerType?: string | null; address?: string | null; postalCode?: string | null; city?: string | null;
   email?: string | null; phone?: string | null; mobile?: string | null; notes?: string | null; updatedAt?: string | Date | null; guaranteed?: boolean;
+  /** Arkiverad (ärende #37): still found, last and marked. */
+  archived?: boolean;
 };
 export function customerCandidate(customer: CustomerSearchInput): SearchCandidate {
   return {
     type: "customer", id: customer.id, title: customerTitle(customer),
-    subtitle: join(customerContact(customer), customer.city, customer.phone || customer.mobile || customer.email),
+    subtitle: join(customer.archived && "Arkiverad", customerContact(customer), customer.city, customer.phone || customer.mobile || customer.email),
     href: `/?view=customers&customerId=${e(customer.id)}`,
     fields: [
       field("Namn", customer.name, "title"), field("Företag", customer.company, "title"),
       field("Telefon", [customer.phone, customer.mobile].filter(Boolean).join(" "), "code"), field("E-post", customer.email, "meta"),
       field("Adress", [customer.address, customer.postalCode, customer.city].filter(Boolean).join(" "), "path"), field("Anteckningar", customer.notes, "body"),
     ],
-    updatedAt: customer.updatedAt, state: "open",
+    updatedAt: customer.updatedAt, state: customer.archived ? "archived" : "open",
     customerText: [customer.name, customer.company].filter(Boolean).join(" "), guaranteed: customer.guaranteed,
   };
 }

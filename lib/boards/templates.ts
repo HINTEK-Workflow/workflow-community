@@ -27,8 +27,8 @@ const text = (x: number, y: number, w: number, h: number, heading: string, body:
 
 const TEMPLATES: readonly BoardTemplate[] = [
   { key: "week_work", label: "Veckans arbete", description: "Klara och öppna jobb, förseningar, tid och dagens planering.", layout: layoutOf([
-    // "Alla typer" (betatestrapporten #23): the tile counts protocols and risk assessments too, the chart below only work orders.
-    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i veckan, alla typer", "week"),
+    // Klara jobb counts work orders only since 2026-12-04 (betatestrapporten #23), the same jobs as the chart below.
+    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i veckan", "week"),
     kpi(6, 0, 6, 4, "work_orders_open"),
     kpi(12, 0, 6, 4, "tasks_overdue"),
     kpi(18, 0, 6, 4, "hours_week", "Tid i veckan", "week"),
@@ -98,7 +98,7 @@ const TEMPLATES: readonly BoardTemplate[] = [
     text(0, 9, 8, 5, "Dagens meddelande", "Skriv ett meddelande till alla i verkstaden."),
   ]) },
   { key: "management_meeting", label: "Ledningsgruppens möte", description: "Månadens viktigaste tal, tid per vecka och arbetsordrarnas läge.", layout: layoutOf([
-    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i månaden, alla typer", "month"),
+    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i månaden", "month"),
     kpi(6, 0, 6, 4, "invoiced_amount", "Fakturerat i månaden", "month"),
     kpi(12, 0, 6, 4, "deviations_new", "Nya avvikelser i månaden", "month"),
     kpi(18, 0, 6, 4, "projects_active"),

@@ -4,7 +4,8 @@ import { WORK_LIST_SCOPE_LABEL } from "@/lib/workflow/work-list";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Archive, CalendarClock, Camera, CheckCircle2, ExternalLink, FileSearch, Pencil, Plus, RotateCcw, Send, Tags, Trash2, UserRound, ClipboardList } from "lucide-react";
+import { AlertTriangle, Archive, CalendarClock, Camera, CheckCircle2, ExternalLink, FileSearch, Pencil, Plus, RotateCcw, Send, Tags, Trash2, UserRound, UserRoundCheck, ClipboardList } from "lucide-react";
+import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
@@ -48,6 +49,8 @@ import { DeviationTypeIcon, ICON_ON_TINT, deviationLook, severityOf } from "./de
  */
 type DeviationDraft = { id?: string; kind: keyof typeof DEVIATION_KINDS; type: StoredDeviationType | ""; title: string; description: string; category: keyof typeof DEVIATION_CATEGORIES; systematic: boolean;
   status: keyof typeof DEVIATION_STATUSES; action: string; responsibleId: string | null; dueDate: string; followUp: string;
+  /** Grupper (2026-12-04): the group responsible; with responsibleId, the member who took it. */
+  responsibleGroupId?: string | null;
   occurredAt: string; whatHappened: string; cause: string; serious: boolean; personalInjury: boolean; electrical: boolean; severity: DeviationSeverity };
 // Öppen is grey since the severity scale (2026-10-30): an amber Öppen read as the amber Normal beside it.
 const statusTone = (status: DeviationView["status"]) => status === "DONE" ? "success" : status === "IN_PROGRESS" ? "info" : "neutral";
@@ -77,9 +80,9 @@ const shortWhen = (iso: string) => new Date(iso).toLocaleString("sv-SE", { day: 
 const marksOf = (item: DeviationView) => [item.serious ? REPORTABLE_LABEL : "", item.personalInjury ? "Personskada" : "", item.electrical ? "Gäller el" : ""].filter(Boolean).join(" · ");
 
 const blank = (kind: DeviationDraft["kind"], type: DeviationDraft["type"] = ""): DeviationDraft => ({ kind, type, title: "", description: "", category: "ROUTINE", systematic: false, status: "OPEN", action: "",
-  responsibleId: null, dueDate: "", followUp: "", occurredAt: "", whatHappened: "", cause: "", serious: false, personalInjury: false, electrical: false, severity: DEFAULT_DEVIATION_SEVERITY });
+  responsibleId: null, responsibleGroupId: null, dueDate: "", followUp: "", occurredAt: "", whatHappened: "", cause: "", serious: false, personalInjury: false, electrical: false, severity: DEFAULT_DEVIATION_SEVERITY });
 const draftOf = (item: DeviationView): DeviationDraft => ({ id: item.id, kind: item.kind, type: typeOf(item), title: item.title, description: item.description, category: item.category, systematic: item.systematic,
-  status: item.status, action: item.action, responsibleId: item.responsibleId, dueDate: item.dueDate, followUp: item.followUp, occurredAt: toLocalInput(item.occurredAt), whatHappened: item.whatHappened ?? "",
+  status: item.status, action: item.action, responsibleId: item.responsibleId, responsibleGroupId: item.responsibleGroupId ?? null, dueDate: item.dueDate, followUp: item.followUp, occurredAt: toLocalInput(item.occurredAt), whatHappened: item.whatHappened ?? "",
   cause: item.cause ?? "", serious: Boolean(item.serious), personalInjury: Boolean(item.personalInjury), electrical: Boolean(item.electrical), severity: deviationSeverity(item.severity) });
 /** The draft as the action sends it; the incident fields only for a near miss or an accident. */
 function deviationInput(draft: DeviationDraft) {
@@ -87,7 +90,7 @@ function deviationInput(draft: DeviationDraft) {
   const type: StoredDeviationType | undefined = draft.kind === "IMPROVEMENT" ? "SELF_INSPECTION" : draft.type || undefined;
   const incident = isIncidentType(type);
   return { ...(draft.id ? { id: draft.id } : {}), kind: draft.kind, type, title: draft.title, description: draft.description, category: draft.category, systematic: type === "SELF_INSPECTION" && draft.systematic,
-    status: draft.status, action: draft.action, responsibleId: draft.responsibleId, dueDate: draft.dueDate as "", followUp: draft.followUp,
+    status: draft.status, action: draft.action, responsibleId: draft.responsibleId, ...(draft.responsibleGroupId !== undefined && !incident ? { responsibleGroupId: draft.responsibleGroupId } : incident ? { responsibleGroupId: null } : {}), dueDate: draft.dueDate as "", followUp: draft.followUp,
     occurredAt: incident ? fromLocalInput(draft.occurredAt) : null, whatHappened: incident ? draft.whatHappened : "", cause: incident ? draft.cause : "",
     serious: incident && draft.serious, personalInjury: incident && draft.personalInjury, electrical: incident && draft.electrical,
     ...(draft.kind === "IMPROVEMENT" ? {} : { severity: draft.severity }) };
@@ -147,8 +150,8 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
   // The opened entry names itself in the trail: Översikt › Avvikelser › Tillbud 3.
   usePageTrail(focused ? { deviation: entryLabel(focused) } : {}, focused ? { deviation: focused.id } : {});
   // Antal per val i filterraden (as the work lists' chips): each count respects the other choice.
-  const matches = (item: DeviationView, choice: { status?: DeviationFilter; type?: DeviationTypeFilter }) => deviationInScope(item, scopeValue, view.me.id)
-    && deviationMatches(item, choice.status ?? status, { meId: view.me.id, today }) && deviationTypeMatches(item, choice.type ?? typeFilter) && deviationSearchMatches(item, query);
+  const matches = (item: DeviationView, choice: { status?: DeviationFilter; type?: DeviationTypeFilter }) => deviationInScope(item, scopeValue, view.me.id, view.myGroups)
+    && deviationMatches(item, choice.status ?? status, { meId: view.me.id, today, groupIds: view.myGroups }) && deviationTypeMatches(item, choice.type ?? typeFilter) && deviationSearchMatches(item, query);
   const statusCounts = Object.fromEntries(DEVIATION_STATUS_FILTERS.map((key) => [key, view.deviations.filter((item) => matches(item, { status: key })).length])) as Record<DeviationFilter, number>;
   const typeCounts = Object.fromEntries(DEVIATION_TYPE_FILTERS.map((key) => [key, view.deviations.filter((item) => matches(item, { type: key })).length])) as Record<DeviationTypeFilter, number>;
   // The types the filter offers (2026-11-28): those the company may report and those its entries have, so no empty Elinstallation without a programme.
@@ -189,6 +192,9 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
   };
   const reopen = (item: DeviationView) => void run({ action: "reopen_deviation", id: item.id }, "Avvikelsen är öppen igen.");
   const reported = (item: DeviationView) => void run({ action: "mark_reported_to_authority", id: item.id }, "Markerad som anmäld.");
+  // Grupper (2026-12-04): Jag tar den on an open entry of one of the reader's groups that nobody has taken.
+  const take = (item: DeviationView) => void run({ action: "take_deviation", id: item.id }, "Avvikelsen är din nu.");
+  const mayTake = (item: DeviationView) => item.status !== "DONE" && !item.responsibleId && Boolean(item.responsibleGroupId) && (view.myGroups ?? []).includes(item.responsibleGroupId!);
   // Lagringstid (2026-11-04, lib/self-inspection/retention.ts): only where it applies (Cloud) and on an entry that is closed.
   const hold = (item: DeviationView) => void run({ action: "set_deviation_hold", id: item.id, hold: !item.retentionHoldAt }, item.retentionHoldAt ? "Avvikelsen följer lagringstiden igen." : "Avvikelsen sparas tills vidare.");
   const retentionNote = (item: DeviationView) => {
@@ -244,6 +250,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
       {focused.action ? <ListFact label="Åtgärd">{focused.action}</ListFact> : null}
       {focused.doneNote ? <ListFact label="Notering">{focused.doneNote}</ListFact> : null}
       {focused.responsibleName ? <ListFact label="Ansvarig">{focused.responsibleName}</ListFact> : null}
+      {mayTake(focused) ? <ListRow title="Jag tar den" icon={UserRoundCheck} onClick={() => take(focused)} testId="native-deviation-take" /> : null}
       {focused.dueDate ? <ListFact label="Klart senast">{`${date(focused.dueDate)}${focused.status !== "DONE" && focused.dueDate < today ? " · Förfallen" : ""}`}</ListFact> : null}
       <ListFact label="Rapporterad">{`${date(focused.createdAt)}${focused.reportedByName ? ` av ${focused.reportedByName}` : ""}`}</ListFact>
     </ListGroup>
@@ -309,6 +316,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     ];
     const texts: [string, string | undefined][] = [["Beskrivning", focused.description], ["Vad hände", focused.whatHappened], ["Varför", focused.cause], ["Åtgärd", focused.action], ["Uppföljning", focused.followUp], ["Notering", focused.doneNote]];
     const detailActions = <>
+      {mayTake(focused) ? <Button onClick={() => take(focused)} disabled={busy} data-testid="deviation-take"><UserRoundCheck />Jag tar den</Button> : null}
       {entryExport(focused)}
       {view.canEdit && !focused.personalDataRemovedAt ? <Button variant="outline" onClick={() => { setNewPhotos([]); setDraft(draftOf(focused)); }} data-testid="deviation-edit"><Pencil />Ändra</Button> : null}
     </>;
@@ -488,8 +496,11 @@ function DeviationDialog({ draft: initial, view, busy, photos, onClose, onSave }
       {full && <>
         <Field id="si-dev-action" multiline label="Åtgärd" value={draft.action} onChange={(action) => set({ action })} />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field id="si-dev-responsible" label="Ansvarig" value={draft.responsibleId ?? ""} onChange={(value) => set({ responsibleId: value || null })} options={["", ...responsibleChoices.map((person) => person.id)]}
-            optionLabels={{ "": "Ingen vald", ...Object.fromEntries(view.people.map((person) => [person.id, person.name])) }}
+          {/* Grupper (2026-12-04): a person or a group – never a group for a near miss or an accident. */}
+          <Field id="si-dev-responsible" label="Ansvarig" value={incident ? draft.responsibleId ?? "" : assigneeValue({ assignedToUserId: draft.responsibleId, assignedGroupId: draft.responsibleGroupId ?? null })}
+            onChange={(value) => { const chosen = parseAssigneeValue(value); set({ responsibleId: chosen.userId, responsibleGroupId: chosen.groupId }); }}
+            options={["", ...responsibleChoices.map((person) => person.id), ...(incident ? [] : (view.groups ?? []).map((group) => groupValue(group.id)))]}
+            optionLabels={{ "": "Ingen vald", ...Object.fromEntries(view.people.map((person) => [person.id, person.name])), ...Object.fromEntries((view.groups ?? []).map((group) => [groupValue(group.id), groupOptionLabel(group)])) }}
             help={incident && view.incidentResponsibleIds ? "Bara administratörer och de som får se Teamet." : undefined} />
           <Field id="si-dev-due" type="date" label="Klart senast" value={draft.dueDate} onChange={(dueDate) => set({ dueDate })} />
           <Field id="si-dev-status" label="Status" value={draft.status} onChange={(status) => set({ status: status as DeviationDraft["status"] })} options={Object.keys(DEVIATION_STATUSES)} optionLabels={DEVIATION_STATUSES} />

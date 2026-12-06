@@ -40,7 +40,7 @@ export function WorkflowGuide() {
       </Panel></NativeScreen>
       <NativeScreen show={["ronder"]} lead><Panel icon={Repeat} title="Driftronder och Kalender" description="Kalendern är bara en planering.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6">
-          <li>I kalendern under Planering visas rondernas tillfällen bland aktiviteterna, uträknade ur rondens schema. De är inga planerade aktiviteter och ändras bara under Driftronder.</li>
+          <li>I kalendern under Planering visas rondernas tillfällen bland aktiviteterna, uträknade ur rondens schema. De är inga planerade aktiviteter och ändras bara under Intervall › Driftronder.</li>
           <li><strong>Starta nu</strong> på en rond skapar protokollet av rondens formulär i arbetsordern som håller ronden. Protokollet får arbetsorderns kund och plats och rondens ansvarig, och kopplas till tillfället. Det går alla dagar – också före dagen, och för ett missat tillfälle.</li>
           <li>Ett tillfälle som har ett protokoll räknas som påbörjat eller utfört. Nästa tillfälle är då nästa som ännu inte är gjort, så att en rond som startats i förväg inte visas som kommande igen.</li>
         </ul>

@@ -94,6 +94,8 @@ export async function checkSystemIntegrity(db: PrismaClient, options: { checkFil
       ...(await db.selfInspectionDeviationAttachment.findMany({ select: { id: true, storagePath: true } })).map((item) => ({ ...item, kind: "SelfInspectionDeviationAttachment" })),
       // Pictures of machine parts (Underhåll, 2026-10-30).
       ...(await db.machinePartImage.findMany({ select: { id: true, storagePath: true } })).map((item) => ({ ...item, kind: "MachinePartImage" })),
+      // Bildkartans bakgrundsbilder (Underhåll, 2026-12-05).
+      ...(await db.maintenanceMapImage.findMany({ select: { id: true, storagePath: true } })).map((item) => ({ ...item, kind: "MaintenanceMapImage" })),
       // Customers' documents (Dokument, 0.87.0); an infected one keeps no file.
       ...(await db.customerDocument.findMany({ where: { storagePath: { not: null } }, select: { id: true, storagePath: true } })).map((item) => ({ id: item.id, storagePath: item.storagePath!, kind: "CustomerDocument" })),
       // Machines' own documents (Dokument på maskinen, 0.98.0); an infected one keeps no file.

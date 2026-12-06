@@ -20,6 +20,7 @@ import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components
 import { DialogActions, Empty, Field, FormPage, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
 import { DocumentsSection } from "@/features/documents/documents-panel";
 import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
+import { SideTreeFoldButton, SideTreeRail, useSideTreeFold } from "@/components/side-tree-fold";
 import { useConfirm } from "@/features/kfid/confirm";
 import { PartMachineEvents, PartMachineKeyFigures } from "@/features/integrations/machine-status";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -55,6 +56,9 @@ import { PartHistoryTab } from "./maintenance-history";
 import { FigureBox } from "./maintenance-figures";
 import { partOptions } from "./part-picker";
 import { useSetQuery } from "./use-set-query";
+import { IMAGE_MAP_ICON, IMAGE_MAP_TAB_PARAM, IMAGE_MAP_TAB_VALUE, ImageMapTab } from "./image-map/image-map-tab";
+import { ownerKey, type MapOwner, type MapTree } from "@/lib/maintenance/image-map";
+import { confirmLeave } from "@/lib/workflow/leave-guard";
 import { aboveOf, MachinePositionCard, MachinePositionFields, MachinesMap, usePositionFieldset } from "./maintenance-location";
 
 /**
@@ -67,10 +71,40 @@ import { aboveOf, MachinePositionCard, MachinePositionFields, MachinesMap, usePo
  */
 // Historik (2026-11-27): everything that happened on the part and below in one list, next to the overview.
 // Dokument (2026-12-01): the owner's documents beside the pictures. The row is the shared InPageTabs (role="tab", arrow keys).
-const TABS = ["Översikt", "Historik", "Delar", "Bilder", "Dokument", "Händelser", "Reservdelar", "Underhållsposter", "Planer", "Kostnad"] as const;
+// Bildkarta (2026-12-04, a real tab since 2026-12-05; ./image-map/README.md): a picture of the plant that leads into the tree.
+const TABS = ["Översikt", "Historik", "Delar", "Bilder", "Bildkarta", "Dokument", "Händelser", "Reservdelar", "Underhållsposter", "Planer", "Kostnad"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Historik: History, Delar: ListTree, Bilder: ImageIcon, Dokument: FileText, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Planer: Repeat, Kostnad: Wallet };
+const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Historik: History, Delar: ListTree, Bilder: ImageIcon, Bildkarta: IMAGE_MAP_ICON, Dokument: FileText, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Planer: Repeat, Kostnad: Wallet };
 const PART_TABS: readonly InPageTab<Tab>[] = TABS.map((key) => ({ key, label: key, icon: TAB_ICONS[key] }));
+// Bildkarta on a place and on Alla platser (the main map, 2026-12-05): the place's card gets the same tab row, Översikt and Bildkarta.
+type PlaceTab = "Översikt" | "Bildkarta";
+const PLACE_TABS: readonly InPageTab<PlaceTab>[] = [{ key: "Översikt", label: "Översikt", icon: Gauge }, { key: "Bildkarta", label: "Bildkarta", icon: IMAGE_MAP_ICON }];
+/**
+ * The tab in the address (Bildkarta, 2026-12-05: Bakåt must work): `&flik=bildkarta` opens a node on its Bildkarta, and the
+ * address follows when the tab is changed (the entry is replaced, as a choice in the tree). Another tab is only kept on the page, as
+ * before. A map being edited with changes not saved asks first (Spara-regeln: a tab is a way out too).
+ */
+function useMapTabInAddress<T extends string>(start: T, mapTab: T): [T, (next: T) => void] {
+  const search = useSearchParams();
+  const setQuery = useSetQuery();
+  const onMap = search.get(IMAGE_MAP_TAB_PARAM) === IMAGE_MAP_TAB_VALUE;
+  const [tab, setTab] = useState<T>(onMap ? mapTab : start);
+  // Adjusted while rendering: Bakåt or a link to the map changed the address.
+  const [seen, setSeen] = useState(onMap);
+  if (onMap !== seen) {
+    setSeen(onMap);
+    if (onMap) setTab(mapTab); else if (tab === mapTab) setTab(start);
+  }
+  const choose = (next: T) => {
+    if (next === tab) return;
+    void confirmLeave().then((ok) => {
+      if (!ok) return;
+      setTab(next);
+      if ((next === mapTab) !== onMap) setQuery({ [IMAGE_MAP_TAB_PARAM]: next === mapTab ? IMAGE_MAP_TAB_VALUE : null });
+    });
+  };
+  return [tab, choose];
+}
 /** Ny maskin, Ny del and Redigera are a page of their own (2026-12-01: the popup was too narrow for the map): `&machine=`. */
 const MACHINE_FORMS = ["new", "child", "edit"] as const;
 type MachineForm = (typeof MACHINE_FORMS)[number];
@@ -131,6 +165,8 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   const [q, setQ] = useEntryState("maintenance.q", "");
   const [filter, setFilter] = useEntryState<PartFilter>("maintenance.status", "all");
   const [editing, setEditing] = useState<{ mode: "place" | "edit-place" } | { mode: "move" } | null>(null);
+  // Fäll ihop trädet i sidled (2026-12-05): the tree column folds to a rail, remembered on this device (components/side-tree-fold.tsx).
+  const treeFold = useSideTreeFold("maintenance.tree");
   // Ny maskin, Ny del and Redigera open the form's own page (a new entry, so Bakåt and Avbryt lead back here).
   const openForm = useCallback((mode: MachineForm) => setQuery({ machine: mode }, true), [setQuery]);
   const [detail, setDetail] = useState<PartDetail | null>(null);
@@ -141,6 +177,8 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   useLoadEffect(loadTree);
   const places = useMemo(() => tree?.places ?? [], [tree]);
   const parts = useMemo(() => tree?.parts ?? [], [tree]);
+  // Bildkarta: the whole tree, for what each node's map may point at and the way down to it.
+  const mapTree: MapTree = useMemo(() => ({ places, parts }), [places, parts]);
   const items = useMemo(() => parts.map(asTreeItem), [parts]);
   // Senast använda in the template picker counts the templates the company's machines already are (their Typ).
   const machineTypes = useMemo(() => parts.filter((row) => !row.parentId).map((row) => row.partType), [parts]);
@@ -321,7 +359,8 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     const sum = placeSums.get(row.id);
     return <StatusLine text={row.treeKind === "none" || row.id === PLACE_ALL ? plural(sum?.machines ?? 0, "maskin", "maskiner") : PLACE_LEVEL_LABELS[(row as PlaceTreeItem).level]} sum={sum} />;
   };
-  const openRow = (row: WholeRow) => { if (row.treeKind === "machine" || row.treeKind === "part") selectPart(row.id); else selectPlace(row.id); };
+  // A row of the tree is a way out of a Bildkarta being edited: changes not saved are asked about first (Spara-regeln, byte av rad).
+  const openRow = (row: WholeRow) => void confirmLeave().then((ok) => { if (!ok) return; if (row.treeKind === "machine" || row.treeKind === "part") selectPart(row.id); else selectPlace(row.id); });
   const treeSelected = chosen ?? choice;
   const treeProps = { selected: treeSelected, icon: wholeIcon, line: rowLine, onOpen: openRow, drag: treeDrag } as const;
   const placeTree = <>
@@ -335,9 +374,16 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     : editing.mode === "place" || editing.mode === "edit-place" ? <PlaceDialog place={editing.mode === "edit-place" ? realPlace : null} parent={editing.mode === "place" ? realPlace : null} places={places} onClose={() => setEditing(null)}
       onSaved={async (id) => { setEditing(null); setQuery({ place: id, part: null }); await reload(); }} />
     : part ? <MovePartDialog detail={part} parts={parts} places={places} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} /> : null;
-  const placePane = <PlacePane choice={choice} place={realPlace} sum={placeSums.get(choice)} name={choiceName} path={realPlace ? pathOf(realPlace.parentId) : []} native={native} empty={!places.length && !parts.length}
+  const placePane = <PlacePane choice={choice} place={realPlace} sum={placeSums.get(choice)} name={choiceName} path={realPlace ? pathOf(realPlace.parentId) : []} native={native} empty={!places.length && !parts.length} mapTree={mapTree}
     map={<MachinesMap key={`map-${choice}`} machines={machinesAt(parts, places, choice)} places={places} label={`Maskinerna på karta: ${choiceName}`} />} />;
 
+  // The tree's card beside the content; its header has the button that folds it to the side (two columns only).
+  const treePanel = <div id={treeFold.controls}>
+    <Panel icon={ListTree} title="Platser och maskiner" className="place-tree-panel" actions={<SideTreeFoldButton collapsed={false} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus} />}>
+      <nav aria-label="Platser och maskiner" data-testid="maintenance-tree">{placeTree}</nav>
+      {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
+    </Panel>
+  </div>;
   const view = native ? (!partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
       {top}
       <ListGroup title="Platser och maskiner"><div role="listitem"><nav aria-label="Platser och maskiner" className="p-2">{placeTree}</nav></div></ListGroup>
@@ -350,18 +396,15 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
       {dialog}{confirmElement}
     </div> : <div className="space-y-2" data-testid="maintenance-part-screen">
       <PageHeader title={part?.part.name ?? "Maskin"} />
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} native onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} native onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
       {dialog}{confirmElement}
-    </div>) : <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className="place-explorer">
+    </div>) : <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className={cn("place-explorer", treeFold.gridClass)}>
     <div className="place-explorer-bar">{bar}</div>
     <div className="place-explorer-tree">
-      <Panel icon={ListTree} title="Platser och maskiner" className="place-tree-panel">
-        <nav aria-label="Platser och maskiner" data-testid="maintenance-tree">{placeTree}</nav>
-        {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
-      </Panel>
+      {treeFold.collapsed ? <SideTreeRail title="Platser och maskiner" icon={ListTree} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus}>{treePanel}</SideTreeRail> : treePanel}
     </div>
     <div className="place-pane">
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} />
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} />
         : chosen ? <Panel icon={Cog} title="Hämtar delen…"><RowsSkeleton rows={4} label="Hämtar delen…" /></Panel>
         : placePane}
     </div>
@@ -549,7 +592,7 @@ function MovePartDialog({ detail, parts, places, onClose, onSaved }: { detail: P
 }
 
 /** The place's card (Alla platser and Utan plats too): how many machines, what is wrong under it, and the cost summed upward. */
-function PlacePane({ choice, place, sum, name, path, native, empty, map }: { choice: string; place: PlaceListItem | null; sum?: PlaceRollup; name: string; path: string[]; native: boolean; empty: boolean; map: ReactNode }) {
+function PlacePane({ choice, place, sum, name, path, native, empty, map, mapTree }: { choice: string; place: PlaceListItem | null; sum?: PlaceRollup; name: string; path: string[]; native: boolean; empty: boolean; map: ReactNode; mapTree: MapTree }) {
   const [cost, setCost] = useState<Cost | null>(null);
   const [costError, setCostError] = useState("");
   const load = useCallback(async () => {
@@ -577,14 +620,30 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map }: { cho
     <PlanFollowUpCard key={`plan-${choice}`} scope="place" id={choice} />
     <CostBody cost={cost} error={costError} scopeText="Allt på platsen och under den." />
   </div>;
-  if (native) return <div className="native-group p-4">{content}</div>;
-  return <Panel icon={MapPin} title={name}>{content}</Panel>;
+  // Bildkarta (2026-12-05): Alla platser (the main map) and every place have the tab too, as a machine has; Utan plats is no
+  // node of its own and keeps its card as it is. Who may change the map, the server says.
+  const mapOwner: MapOwner | null = choice === PLACE_NONE ? null : choice === PLACE_ALL ? { kind: "all" } : { kind: "place", id: choice };
+  const [tab, setTab] = useMapTabInAddress<PlaceTab>("Översikt", "Bildkarta");
+  const shown: PlaceTab = mapOwner ? tab : "Översikt";
+  const body = shown === "Bildkarta" && mapOwner ? <ImageMapTab key={ownerKey(mapOwner)} owner={mapOwner} tree={mapTree} native={native} /> : content;
+  if (native) return mapOwner ? <div className="space-y-2">
+    <ListGroup>
+      <NativePickerRow label="Visa" display={shown} testId="maintenance-place-tab-picker">
+        <select aria-label="Platsens flik" value={shown} onChange={(event) => setTab(event.target.value as PlaceTab)}>{PLACE_TABS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
+      </NativePickerRow>
+    </ListGroup>
+    <div className="native-group p-4">{body}</div>
+  </div> : <div className="native-group p-4">{content}</div>;
+  return <Panel icon={MapPin} title={name}>{mapOwner ? <>
+    <InPageTabs label="Platsens flikar" tabs={PLACE_TABS} current={shown} onSelect={setTab} idBase="maintenance-place" testId="maintenance-place-tabs" tabTestId={(key) => `maintenance-place-tab-${key}`} />
+    <div className="min-h-80" role="tabpanel" id="maintenance-place-panel" aria-labelledby={`maintenance-place-tab-${shown}`} data-testid="maintenance-place-content">{body}</div>
+  </> : content}</Panel>;
 }
 
 // ---------- the chosen part ----------
 
-function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit, onMove, onNewChild }: { detail: PartDetail; parts: readonly PartListItem[]; native?: boolean; onChanged: () => Promise<void>; onOpenPart: (id: string) => void; onEdit: () => void; onMove: () => void; onNewChild: () => void }) {
-  const [tab, setTab] = useState<Tab>("Översikt");
+function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPart, onEdit, onMove, onNewChild }: { detail: PartDetail; parts: readonly PartListItem[]; mapTree: MapTree; native?: boolean; onChanged: () => Promise<void>; onOpenPart: (id: string) => void; onEdit: () => void; onMove: () => void; onNewChild: () => void }) {
+  const [tab, setTab] = useMapTabInAddress<Tab>("Översikt", "Bildkarta");
   const [bigImage, setBigImage] = useState<PartDetail["images"][number] | null>(null);
   const [confirmImage, confirmImageElement] = useConfirm();
   const { part } = detail;
@@ -625,6 +684,7 @@ function PartPane({ detail, parts, native = false, onChanged, onOpenPart, onEdit
     : tab === "Historik" ? <PartHistoryTab partId={part.id} />
     : tab === "Delar" ? <PartsTab detail={detail} parts={parts} onOpenPart={onOpenPart} onNewChild={onNewChild} />
     : tab === "Bilder" ? <Images detail={detail} onChanged={onChanged} onOpen={setBigImage} />
+    : tab === "Bildkarta" ? <ImageMapTab key={ownerKey({ kind: "part", id: part.id })} owner={{ kind: "part", id: part.id }} tree={mapTree} images={detail.images} native={native} />
     : tab === "Dokument" ? <PartDocuments parts={parts} partId={part.id} native={native} />
     : tab === "Händelser" ? <PartMachineEvents partId={part.id} />
     : tab === "Reservdelar" ? <Spares detail={detail} onChanged={onChanged} />

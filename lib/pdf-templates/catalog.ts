@@ -750,10 +750,14 @@ const invoice: PdfDocumentDef = {
   type: "invoice",
   name: "Faktura",
   description: "Fakturan till kunden. Den låses när den utfärdas, med mallens texter den dagen.",
-  placeholders: INVOICE_PLACEHOLDERS,
+  placeholders: { ...INVOICE_PLACEHOLDERS, datum: "Betaldagen" },
   blocks: [
     { id: "title", kind: "title", name: "Titel", text: "Faktura", required: true },
     { id: "band.preview", kind: "band", name: "Märke: förhandsgranskning", text: "FÖRHANDSGRANSKNING – INTE UTFÄRDAD", required: true, when: "Förhandsgranskning" },
+    // #34 (2026-12-05): the PDF the customer takes from the link after the invoice is marked as paid asks for nothing.
+    { id: "band.paid", kind: "band", name: "Märke: betald", text: "BETALD {datum}", placeholders: ["datum"], needs: ["datum"], required: true, when: "Betald, hämtad via kundens länk" },
+    { id: "total.paid", kind: "label", name: "Belopp på betald faktura", text: "Fakturans belopp", required: true, when: "Betald, hämtad via kundens länk" },
+    { id: "pay.paid", kind: "paragraph", name: "Betald", text: "Fakturan är betald {datum}. Det finns inget kvar att betala.", placeholders: ["datum"], needs: ["datum"], required: true, when: "Betald, hämtad via kundens länk" },
     { id: "number.preview", kind: "label", name: "Nummer i förhandsgranskning", text: "Utan nummer", required: true, when: "Förhandsgranskning" },
     { id: "title.proforma", kind: "title", name: "Titel: proformafaktura", text: "Proformafaktura", required: true, when: "Proformafaktura" },
     { id: "band.proforma", kind: "band", name: "Märke: proformafaktura", text: "INTE EN FAKTURA – INGET BETALNINGSKRAV", required: true, when: "Proformafaktura" },

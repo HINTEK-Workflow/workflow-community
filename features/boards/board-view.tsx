@@ -61,7 +61,7 @@ export function BoardView({ boardId }: { boardId: string }) {
     </>}>
       {published ? <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarClock className="size-4" aria-hidden="true" />Version {published.number}, publicerad {formatSwedish(published.publishedAt, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</p> : null}
     </PageHeader>
-    {!published ? <div className="rounded-xl border bg-card"><Empty title="Tavlan är inte publicerad än" description={board.canPublish ? "Fasta skärmar och delade länkar visar bara publicerade tavlor. Öppna tavlan i redigeraren, förhandsgranska den där och välj Publicera när den är klar." : "Fasta skärmar och delade länkar visar bara publicerade tavlor. Den syns här när den har publicerats."}>
+    {!published ? <div className="rounded-xl border bg-card"><Empty title="Tavlan är inte publicerad"description={board.canPublish ? "Fasta skärmar och delade länkar visar bara publicerade tavlor. Öppna tavlan i redigeraren, förhandsgranska den där och välj Publicera när den är klar." : "Fasta skärmar och delade länkar visar bara publicerade tavlor. Den syns här när den har publicerats."}>
       {board.canEdit ? <Button asChild><Link href={boardHref(board.id, true)}><Pencil aria-hidden="true" />Redigera</Link></Button> : null}
     </Empty></div>
       : <BoardImages url={appImageUrl}>

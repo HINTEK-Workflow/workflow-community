@@ -29,6 +29,8 @@ import { DEVIATION_PERSONAL_DATA_REFUSAL } from "./retention";
 import { countDeviationsSoonPurged } from "./retention-server";
 import { deviationSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
+import { isWorkGroupMember, listWorkGroups, myWorkGroupIds } from "@/lib/workflow/work-groups-server";
+import { takeRefusal } from "@/lib/workflow/work-groups";
 
 /**
  * Egenkontrollprogram in Cloud (2026-10-06): the tables behind app/api/self-inspection. Everything is read and
@@ -136,11 +138,13 @@ export async function ownDeviationTypes(db: Db, organizationId: string): Promise
 /** The company's deviation log as the reader may read it (./incidents.ts), the latest 200 entries; no programme needed. */
 async function loadDeviationLog(organizationId: string, viewer: DeviationViewer, db: Db): Promise<SelfInspectionDocument["deviations"]> {
   const rows = await db.selfInspectionDeviation.findMany({ where: { organizationId, AND: [deviationReadWhere(viewer)] }, orderBy: { number: "desc" }, take: 200,
-    include: { attachments: { orderBy: { createdAt: "asc" }, select: PHOTO_SELECT } } });
+    include: { attachments: { orderBy: { createdAt: "asc" }, select: PHOTO_SELECT }, responsibleGroup: { select: { name: true } } } });
   return rows.map((item) => ({
     id: item.id, number: item.number, kind: item.kind === "IMPROVEMENT" ? "IMPROVEMENT" : "DEVIATION", title: item.title, description: item.description,
     category: item.category === "IMMEDIATE" ? "IMMEDIATE" : "ROUTINE", systematic: item.systematic,
-    status: item.status === "DONE" ? "DONE" : item.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN", action: item.action, responsibleId: item.responsibleUserId, responsibleName: "",
+    // Grupper (2026-12-04): a group nobody in it has taken yet shows the group's name as Ansvarig.
+    status: item.status === "DONE" ? "DONE" : item.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN", action: item.action, responsibleId: item.responsibleUserId, responsibleGroupId: item.responsibleGroupId,
+    responsibleName: !item.responsibleUserId && item.responsibleGroup ? item.responsibleGroup.name : "",
     dueDate: item.dueDate, followUp: item.followUp, reportedById: item.reportedById, reportedByName: "", createdAt: item.createdAt.toISOString(), updatedAt: item.updatedAt.toISOString(), closedAt: iso(item.closedAt),
     source: item.sourceTaskId ? { taskId: item.sourceTaskId, title: item.sourceTitle, rowId: item.sourceRowId } : null,
     // Avvikelse ↔ arbetsorder (2026-10-10): the order that fixes it and who closed it, by the name kept then.
@@ -249,8 +253,11 @@ export async function cloudSelfInspectionReminders(ctx: Context, today = swedish
   // Kräver åtgärd (beslut 4): an entry of the grade Hög or Akut until it is done (the query already leaves out what is done);
   // for the person it is theirs to do. TE7: an open entry that is the person's.
   const severeOpen = { severity: { in: ["HIGH", "ACUTE"] } };
-  const mySevere = { ...severeOpen, responsibleUserId: ctx.user.id };
-  const myOpen = { status: "OPEN", responsibleUserId: ctx.user.id };
+  // Grupper (2026-12-04): an entry of one of the person's groups that nobody has taken is theirs too.
+  const groupIds = ctx.organization.storageMode === "HINTEK_CLOUD" ? await myWorkGroupIds(ctx.organizationId, ctx.user.id) : [];
+  const mineWhere = { OR: [{ responsibleUserId: ctx.user.id }, ...(groupIds.length ? [{ responsibleUserId: null, responsibleGroupId: { in: groupIds } }] : [])] };
+  const mySevere = { ...severeOpen, ...mineWhere };
+  const myOpen = { status: "OPEN", ...mineWhere };
   const [latest, first, review, deviations] = await Promise.all([
     program ? prisma.selfInspectionVersion.findFirst({ where, orderBy: { number: "desc" }, select: pick }) : null,
     program && ctx.admin ? prisma.selfInspectionVersion.findFirst({ where, orderBy: { number: "asc" }, select: pick }) : null,
@@ -258,7 +265,7 @@ export async function cloudSelfInspectionReminders(ctx: Context, today = swedish
     // Due soon (the person's own, or every one for admins), and – for admins and Teamet – what must be reported to the
     // authority and is not marked reported (användartest 2026-10-31, fel 3), whatever its date.
     prisma.selfInspectionDeviation.findMany({ where: { organizationId: ctx.organizationId, status: { not: "DONE" }, ...(ctx.admin ? { OR: [dueSoon, REPORTABLE_WHERE, severeOpen, myOpen] }
-      : { AND: [deviationReadWhere(deviationViewerOf(ctx)), { OR: [{ responsibleUserId: ctx.user.id, ...dueSoon }, myOpen, mySevere, ...(canViewTeam(ctx) ? [REPORTABLE_WHERE, severeOpen] : [])] }] }) }, orderBy: { dueDate: "asc" }, take: 50 }),
+      : { AND: [deviationReadWhere(deviationViewerOf(ctx)), { OR: [{ AND: [mineWhere, dueSoon] }, myOpen, mySevere, ...(canViewTeam(ctx) ? [REPORTABLE_WHERE, severeOpen] : [])] }] }) }, orderBy: { dueDate: "asc" }, take: 50 }),
   ]);
   const confirmed = latest ? await prisma.selfInspectionReadConfirmation.findUnique({ where: { versionId_userId: { versionId: latest.id, userId: ctx.user.id } }, select: { confirmedAt: true } }) : null;
   const empty = parseContent(null);
@@ -270,12 +277,12 @@ export async function cloudSelfInspectionReminders(ctx: Context, today = swedish
     reviews: review ? [{ id: review.id, reviewedAt: review.reviewedAt, reviewedById: review.reviewedById, reviewedByName: "", versionNumber: review.versionNumber, registrationChecked: review.registrationChecked,
       deviationsReviewed: review.deviationsReviewed, competenceFollowed: review.competenceFollowed, outcome: "NO_CHANGES", notes: "", createdAt: review.createdAt.toISOString() }] : [],
     deviations: deviations.map((item) => ({ id: item.id, number: item.number, kind: item.kind === "IMPROVEMENT" ? "IMPROVEMENT" : "DEVIATION", title: item.title, description: "", category: "ROUTINE", systematic: false,
-      status: item.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN", action: item.action, responsibleId: item.responsibleUserId, responsibleName: "", dueDate: item.dueDate, followUp: "",
+      status: item.status === "IN_PROGRESS" ? "IN_PROGRESS" : "OPEN", action: item.action, responsibleId: item.responsibleUserId, responsibleGroupId: item.responsibleGroupId, responsibleName: "", dueDate: item.dueDate, followUp: "",
       reportedById: item.reportedById, reportedByName: "", createdAt: item.createdAt.toISOString(), updatedAt: item.updatedAt.toISOString(), closedAt: null, source: null, type: storedDeviationType(item.type),
       serious: item.serious, reportedToAuthorityAt: item.reportedToAuthorityAt?.toISOString() ?? null, severity: deviationSeverity(item.severity) })),
     assignments: [], customerRequirements: [], riskClasses: {}, competenceGroups: [], cardVersions: [], ...registers,
   };
-  return documentReminders(doc, { me: { id: ctx.user.id, name: ctx.user.name ?? "" }, admin: ctx.admin, team: canViewTeam(ctx) }, today);
+  return documentReminders(doc, { me: { id: ctx.user.id, name: ctx.user.name ?? "" }, admin: ctx.admin, team: canViewTeam(ctx), groupIds }, today);
 }
 
 /**
@@ -308,7 +315,10 @@ export async function cloudSelfInspectionView(ctx: Context) {
   // Ansvarig for a near miss or an accident is chosen among admins and Teamet (admins choose; members get no list).
   const incidentResponsibleIds = ctx.admin ? (await prisma.organizationMember.findMany({ where: { organizationId: ctx.organizationId, isActive: true }, select: { userId: true, role: true, workflowPermissions: true } }))
     .filter((member) => member.role === "OWNER" || member.role === "ADMIN" || hasWorkflowPermission(normalizeWorkflowPermissionProfile(member.workflowPermissions), "team", "read")).map((member) => member.userId) : undefined;
-  return { ...(await withCloudDeviationOrders(ctx, view)), photos: true, deviationRetention: { soon: await countDeviationsSoonPurged(ctx.organizationId, viewer) }, ...(incidentResponsibleIds ? { incidentResponsibleIds } : {}) };
+  // Grupper (2026-12-04): the groups an admin can give an entry to, and the reader's own (Mina, Jag tar den).
+  const [groups, myGroups] = await Promise.all([ctx.admin ? listWorkGroups(ctx.organizationId) : [], myWorkGroupIds(ctx.organizationId, ctx.user.id)]);
+  return { ...(await withCloudDeviationOrders(ctx, view)), photos: true, deviationRetention: { soon: await countDeviationsSoonPurged(ctx.organizationId, viewer) }, ...(incidentResponsibleIds ? { incidentResponsibleIds } : {}),
+    groups: groups.map((group) => ({ id: group.id, name: group.name })), myGroups };
 }
 
 /**
@@ -469,7 +479,7 @@ const storedIncident = (value: ReturnType<typeof incidentFields>) => ({ ...value
 function deviationActionId(input: ParsedSelfInspectionAction): string | null {
   if (input.action === "save_deviation") return input.deviation.id || null;
   if (input.action === "save_investigation" || input.action === "mark_deviation_done" || input.action === "reopen_deviation" || input.action === "mark_reported_to_authority"
-    || input.action === "set_deviation_hold" || input.action === "withdraw_deviation") return input.id;
+    || input.action === "set_deviation_hold" || input.action === "withdraw_deviation" || input.action === "take_deviation") return input.id;
   return null;
 }
 
@@ -734,7 +744,7 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
     // Avvikelser (2026-10-30): the log needs no programme (the company row above is the lock); an entry is tied to
     // the programme when the company has one. Everything else changes the programme and locks it.
     const logAction = input.action === "save_deviation" || input.action === "withdraw_deviation" || input.action === "save_investigation" || input.action === "mark_deviation_done"
-      || input.action === "reopen_deviation" || input.action === "mark_reported_to_authority" || input.action === "set_deviation_hold";
+      || input.action === "reopen_deviation" || input.action === "mark_reported_to_authority" || input.action === "set_deviation_hold" || input.action === "take_deviation";
     const locked = logAction ? null : await lockProgram(tx, organizationId);
     const programId = locked?.id ?? "";
     const logProgramId = logAction ? (await tx.selfInspectionProgram.findUnique({ where: { organizationId_scopeKey: { organizationId, scopeKey: SCOPE } }, select: { id: true } }))?.id ?? null : null;
@@ -759,6 +769,15 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
       if (resolved.refusal && (!sentValue.id || existingType !== undefined)) throw new SelfInspectionError(400, resolved.refusal);
       const value = { ...sentValue, type: resolved.type };
       if (value.responsibleId) await requireActivePerson(tx, organizationId, value.responsibleId);
+      // Grupper (2026-12-04): a group of the company as Ansvarig – never for a near miss or an accident (privacy first). A
+      // person with the group is the member who took it; a new pair needs the person to be in the group.
+      if (value.responsibleGroupId) {
+        if (isIncidentType(value.type)) throw new SelfInspectionError(400, "Tillbud och olycksfall ges till en person, inte till en grupp.");
+        if (!(await tx.workGroup.findFirst({ where: { id: value.responsibleGroupId, organizationId }, select: { id: true } }))) throw new SelfInspectionError(400, "Gruppen finns inte i företaget.");
+        const stored = value.id ? await tx.selfInspectionDeviation.findFirst({ where: { id: value.id, organizationId }, select: { responsibleUserId: true, responsibleGroupId: true } }) : null;
+        const unchanged = stored?.responsibleGroupId === value.responsibleGroupId && stored.responsibleUserId === value.responsibleId;
+        if (value.responsibleId && !unchanged && !(await isWorkGroupMember(organizationId, value.responsibleGroupId, value.responsibleId, tx))) throw new SelfInspectionError(400, "Personen är inte med i gruppen.");
+      }
       // Ansvarig for a near miss or an accident: an admin or someone with Teamet only (privacy first, 2026-10-30).
       const responsibleRefusal = isIncidentType(value.type) && value.responsibleId ? incidentResponsibleRefusal(value.type, value.responsibleId, await memberRights(tx, organizationId, value.responsibleId)) : null;
       if (responsibleRefusal) throw new SelfInspectionError(400, responsibleRefusal);
@@ -774,7 +793,7 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
         // Avvikelse ↔ arbetsorder (2026-10-10): the link stays as it is, and closing by hand records who did it.
         const closing = manualStatusPatch({ ...current, status: current.status as typeof value.status, closedAt: iso(current.closedAt) }, value.status, actor, new Date().toISOString());
         await tx.selfInspectionDeviation.update({ where: { id: value.id }, data: { kind: value.kind, title: value.title, description: value.description, category: value.category, systematic: value.systematic,
-          status: value.status, action: value.action, responsibleUserId: value.responsibleId, dueDate: value.dueDate, followUp: value.followUp, ...incident,
+          status: value.status, action: value.action, responsibleUserId: value.responsibleId, ...(value.responsibleGroupId !== undefined ? { responsibleGroupId: value.responsibleGroupId } : {}), dueDate: value.dueDate, followUp: value.followUp, ...incident,
           // Allvarlighetsgrad: left out, the entry keeps its own; a Förbättring has none.
           ...(value.kind === "IMPROVEMENT" ? { severity: "NORMAL" } : value.severity ? { severity: value.severity } : {}),
           ...(isIncidentType(value.type) && value.serious ? {} : { reportedToAuthorityAt: null, reportedToAuthorityById: null }),
@@ -787,7 +806,7 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
       // A member's report starts open, without a responsible person or plan; the admin takes it from there.
       // The way back is the source link, so a closing "Från <protokollet>." is not kept in the text as well (simulation 2026-10-10).
       const sent = { ...value, description: withoutSourceNote(value.description, value.source) };
-      const report = ctx.admin ? sent : { ...sent, kind: "DEVIATION" as const, status: "OPEN" as const, action: "", responsibleId: null, dueDate: "" as const, followUp: "", systematic: false };
+      const report = ctx.admin ? sent : { ...sent, kind: "DEVIATION" as const, status: "OPEN" as const, action: "", responsibleId: null, responsibleGroupId: null, dueDate: "" as const, followUp: "", systematic: false };
       // A row taken from a protocol (etapp 2) keeps its way back; the protocol must be one the person can read.
       const source = value.source ? await workTarget(ctx, { taskId: value.source.taskId }, "read").then(() => value.source) : null;
       const now = new Date().toISOString();
@@ -799,11 +818,25 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
       const linked = order ? newEntryPatch({ status: report.status, action: report.action, closedAt: opened.closedAt ?? null, ...incidentFields(value) }, order, actor, now) : {};
       const closedAt = linked.closedAt ?? opened.closedAt;
       const created = await tx.selfInspectionDeviation.create({ data: { organizationId, programId: logProgramId, number: (last?.number ?? 0) + 1, kind: report.kind, title: report.title, description: report.description,
-        category: report.category, systematic: report.systematic, status: linked.status ?? report.status, action: linked.action ?? report.action, responsibleUserId: report.responsibleId, dueDate: report.dueDate, followUp: report.followUp,
+        category: report.category, systematic: report.systematic, status: linked.status ?? report.status, action: linked.action ?? report.action, responsibleUserId: report.responsibleId, responsibleGroupId: report.responsibleGroupId ?? null, dueDate: report.dueDate, followUp: report.followUp,
         reportedById: actorId, closedAt: closedAt ? new Date(closedAt) : null, closedById: linked.closedById ?? opened.closedById ?? null, closedByName: linked.closedByName ?? opened.closedByName ?? "",
         workOrderId: linked.workOrderId ?? null, sourceTaskId: source?.taskId ?? null, sourceTitle: source?.title ?? "", sourceRowId: source?.rowId ?? "", ...incident,
         severity: report.kind === "IMPROVEMENT" ? "NORMAL" : deviationSeverity(value.severity) }, select: { id: true } });
       createdDeviationId = created.id;
+      return;
+    }
+    // Jag tar den (Grupper, 2026-12-04): a member of the entry's group takes the open entry nobody has taken; the group stays.
+    if (input.action === "take_deviation") {
+      if (ctx.integration) throw new SelfInspectionError(403, "Det här görs av en person i appen.");
+      const current = await tx.selfInspectionDeviation.findFirst({ where: { id: input.id, organizationId } });
+      if (!current || !mayReadDeviation(deviationViewerOf(ctx), { type: current.type, reportedById: current.reportedById, responsibleId: current.responsibleUserId })) throw new SelfInspectionError(404, "Avvikelsen hittades inte.");
+      const inGroup = current.responsibleGroupId ? await isWorkGroupMember(organizationId, current.responsibleGroupId, actorId, tx) : false;
+      const refusal = takeRefusal({ assignedToUserId: current.responsibleUserId, assignedGroupId: current.responsibleGroupId, status: current.status === "DONE" ? "COMPLETED" : current.status }, actorId, inGroup);
+      if (refusal) throw new SelfInspectionError(409, refusal);
+      if (current.responsibleUserId === actorId) return;
+      const taken = await tx.selfInspectionDeviation.updateMany({ where: { id: current.id, organizationId, responsibleUserId: null, responsibleGroupId: current.responsibleGroupId }, data: { responsibleUserId: actorId } });
+      if (!taken.count) throw new SelfInspectionError(409, "Någon annan har redan tagit avvikelsen.");
+      await logDeviation(tx, current.id, "deviation_taken", `togs av ${actor.name}`);
       return;
     }
     // Tillbud och olycksfall (2026-10-30): the handling of one entry by whoever may handle it (./incidents.ts mayHandleDeviation).

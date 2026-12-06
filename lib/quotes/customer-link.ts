@@ -24,13 +24,13 @@ export const isQuoteLinkToken = (value: unknown): value is string => typeof valu
 /** The customer page's address (relative); the token is only in the e-mail. */
 export const quoteLinkPath = (token: string) => `/offert/${token}`;
 
-export const QUOTE_LINK_STATES = ["open", "accepted", "declined", "decided", "replaced", "revoked", "expired", "invalid"] as const;
+export const QUOTE_LINK_STATES = ["open", "accepted", "declined", "decided", "replaced", "revoked", "closed", "expired", "invalid"] as const;
 export type QuoteLinkState = (typeof QUOTE_LINK_STATES)[number];
 export type QuoteDecision = "ACCEPTED" | "DECLINED";
 
 type DateLike = Date | string | null | undefined;
 export type QuoteLinkStateInput = {
-  link: { quoteVersion: number; contentHash: string; validUntil: string; revokedAt?: DateLike; usedAt?: DateLike } | null;
+  link: { quoteVersion: number; contentHash: string; validUntil: string; revokedAt?: DateLike; closedAt?: DateLike; usedAt?: DateLike } | null;
   quote: { status: QuoteStatus; version: number; validUntil: string; superseded: boolean } | null;
   /** The quote's answer from a customer, and whether it came through this link. */
   response: { decision: QuoteDecision; viaThisLink: boolean } | null;
@@ -43,6 +43,7 @@ export type QuoteLinkStateInput = {
  * What the link can do now. An answer through this very link is always shown as given. Otherwise a newer version or
  * changed contents (the link is bound to the version it was sent for), a newer link, an answer given otherwise (by the
  * company, or through another link) and a passed valid-until date each make it read only. Only "open" can be answered.
+ * A link the seller closed (2026-12-05) shows nothing of the quote until it is opened again.
  */
 export function quoteLinkState(input: QuoteLinkStateInput): QuoteLinkState {
   const { link, quote, response } = input;
@@ -51,6 +52,7 @@ export function quoteLinkState(input: QuoteLinkStateInput): QuoteLinkState {
   if (link.usedAt) return "decided";
   if (quote.superseded || quote.version !== link.quoteVersion || !input.contentHash || input.contentHash !== link.contentHash) return "replaced";
   if (link.revokedAt) return "revoked";
+  if (link.closedAt) return "closed";
   if (quote.status === "ACCEPTED" || quote.status === "DECLINED") return "decided";
   if (quote.status === "EXPIRED" || (link.validUntil && link.validUntil < input.today) || (quote.validUntil && quote.validUntil < input.today)) return "expired";
   if (quote.status !== "SENT") return "invalid";
@@ -73,6 +75,7 @@ export function quoteLinkStateText(state: QuoteLinkState, context: { company: st
     case "decided": return `Offerten är redan besvarad. Kontakta ${company} om du har frågor.`;
     case "replaced": return `Offerten har ersatts av en nyare version. Använd länken i det senaste e-postmeddelandet från ${company}.`;
     case "revoked": return `Det finns en nyare länk till offerten. Använd länken i det senaste e-postmeddelandet från ${company}.`;
+    case "closed": return `Länken gäller inte längre. Kontakta ${company} om du har frågor om offerten.`;
     case "expired": return `Offerten gällde${context.validUntil ? ` till och med ${context.validUntil}` : ""} och kan inte längre accepteras. Kontakta ${company} om du vill ha en ny offert.`;
     case "invalid": return "Länken fungerar inte. Den kan vara felskriven eller borttagen.";
   }
@@ -118,7 +121,8 @@ export type PublicQuoteTotals = {
   rotPercent: number | null; rotBaseInclVat: number; rot: number; rotCapped: boolean; toPay: number;
 };
 export type PublicQuoteChange = {
-  ofVersion: number; netDelta: number;
+  /** The accepted version's and this version's sums exclusive of VAT (#37: which amount replaces which). */
+  ofVersion: number; netDelta: number; netBefore: number; netAfter: number;
   lines: { kind: QuoteLineKind; name: string; unit: string; change: "added" | "removed" | "changed"; quantityBefore: number | null; quantityAfter: number | null; amountDelta: number }[];
 };
 export type PublicQuoteView = {
@@ -180,7 +184,7 @@ export function publicQuoteView(source: PublicQuoteSource): PublicQuoteView {
       rotPercent: rot ? rot.percent : null, rotBaseInclVat: totals.rotBaseInclVat, rot: totals.rot, rotCapped: totals.rotCapped, toPay: totals.toPay,
     },
     change: change && quote.changeOfVersion ? {
-      ofVersion: quote.changeOfVersion, netDelta: change.netDelta,
+      ofVersion: quote.changeOfVersion, netDelta: change.netDelta, netBefore: change.netBefore, netAfter: change.netAfter,
       lines: change.lines.map((line) => ({ kind: line.kind, name: line.name, unit: line.unit, change: line.change, quantityBefore: line.before?.quantity ?? null, quantityAfter: line.after?.quantity ?? null, amountDelta: line.amountDelta })),
     } : null,
   };
@@ -225,7 +229,10 @@ export const sendQuoteLinkSchema = z.object({
 /** The company's view of the latest link: to whom, when, opened, and whether it still works. */
 export type QuoteCustomerLinkView = {
   email: string; sentAt: string; validUntil: string; openedAt: string | null;
-  state: "active" | "used" | "revoked" | "expired" | "replaced";
+  state: "active" | "used" | "revoked" | "closed" | "expired" | "replaced";
+  /** Stängd av säljaren (2026-12-05): when, and by whom. */
+  closedAt?: string | null;
+  closedBy?: string;
   /** Only on a loopback test instance, where e-mail is never sent: the link to try. */
   testUrl?: string;
   /** The demo: nothing is sent; the answer can be simulated. */
@@ -234,11 +241,30 @@ export type QuoteCustomerLinkView = {
 export type QuoteCustomerResponseView = { decision: QuoteDecision; name: string; reason: string; method: string; methodLabel: string; at: string };
 
 /** The latest link's state for the company. */
-export function customerLinkSummaryState(link: { usedAt?: DateLike; revokedAt?: DateLike; validUntil: string; quoteVersion: number }, quote: { version: number; superseded: boolean }, today: string): QuoteCustomerLinkView["state"] {
+export function customerLinkSummaryState(link: { usedAt?: DateLike; revokedAt?: DateLike; closedAt?: DateLike; validUntil: string; quoteVersion: number }, quote: { version: number; superseded: boolean }, today: string): QuoteCustomerLinkView["state"] {
   if (link.usedAt) return "used";
   if (link.revokedAt) return "revoked";
   if (quote.superseded || quote.version !== link.quoteVersion) return "replaced";
+  if (link.closedAt) return "closed";
   if (link.validUntil && link.validUntil < today) return "expired";
   return "active";
 }
-export const CUSTOMER_LINK_STATE_LABELS: Record<QuoteCustomerLinkView["state"], string> = { active: "Länken fungerar", used: "Besvarad via länken", revoked: "Ersatt av en nyare länk", expired: "Länken har gått ut", replaced: "Ersatt av en nyare version" };
+export const CUSTOMER_LINK_STATE_LABELS: Record<QuoteCustomerLinkView["state"], string> = { active: "Länken fungerar", used: "Besvarad via länken", revoked: "Ersatt av en nyare länk", closed: "Stängd", expired: "Länken har gått ut", replaced: "Ersatt av en nyare version" };
+
+/**
+ * Stäng länken and Öppna länken igen (2026-12-04): what the seller may do with the latest link now. Only a link that
+ * still works can be closed, and only a closed one of a quote that is still Skickad and valid can be opened again. Skicka igen
+ * sends a new link as before, which replaces a closed one too.
+ */
+export function quoteLinkActionError(action: "close" | "reopen", link: { usedAt?: DateLike; revokedAt?: DateLike; closedAt?: DateLike; validUntil: string; quoteVersion: number } | null, quote: { status: QuoteStatus; version: number; validUntil: string; superseded: boolean }, today: string): string | null {
+  if (!link) return "Offerten har ingen länk till kunden.";
+  const state = customerLinkSummaryState(link, quote, today);
+  if (action === "close") {
+    if (state === "closed") return "Länken är redan stängd.";
+    if (state !== "active" || quote.status !== "SENT") return "Länken fungerar inte längre, så den behöver inte stängas.";
+    return null;
+  }
+  if (state !== "closed") return "Länken är inte stängd.";
+  if (quote.status !== "SENT" || (quote.validUntil && quote.validUntil < today) || (link.validUntil && link.validUntil < today)) return "Offerten kan inte längre besvaras, så länken kan inte öppnas igen.";
+  return null;
+}

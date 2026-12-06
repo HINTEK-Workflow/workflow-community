@@ -9,6 +9,7 @@ import { WORK_ORDER_PAGE_SIZE, WORK_ORDER_SCOPES } from "@/lib/workflow/work-ord
 import { CLOSED_TASK_STATUSES } from "@/lib/workflow/task-cancel";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { myWorkGroupIds } from "@/lib/workflow/work-groups-server";
 
 export const dynamic = "force-dynamic";
 
@@ -45,9 +46,11 @@ export async function GET(request: Request) {
     requireCloudStorage(ctx);
     requireWorkflowPermission(ctx, "work-order", "read");
     const input = querySchema.parse(Object.fromEntries(new URL(request.url).searchParams));
+    // Grupper (2026-12-04): "Mina" also holds the open jobs of the person's groups.
+    const groups = input.scope === "mine" ? await myWorkGroupIds(ctx.organizationId, ctx.user.id) : [];
     const base: Prisma.WorkflowTaskWhereInput = {
       organizationId: ctx.organizationId, kind: "WORK_ORDER",
-      ...(input.scope === "mine" ? { OR: [{ assignedToUserId: ctx.user.id }, { assignedToUserId: null, createdBy: ctx.user.id }] } : {}),
+      ...(input.scope === "mine" ? { OR: [{ assignedToUserId: ctx.user.id }, { assignedToUserId: null, assignedGroupId: null, createdBy: ctx.user.id }, ...(groups.length ? [{ assignedToUserId: null, assignedGroupId: { in: groups } }] : [])] } : {}),
       ...(input.q ? { AND: [{ OR: [
         { title: { contains: input.q, mode: "insensitive" } }, { assignedToName: { contains: input.q, mode: "insensitive" } },
         { customer: { OR: [{ name: { contains: input.q, mode: "insensitive" } }, { company: { contains: input.q, mode: "insensitive" } }] } },

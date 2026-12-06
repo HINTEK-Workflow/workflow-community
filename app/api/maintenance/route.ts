@@ -9,8 +9,10 @@ import { partMachineEvents, partMachineKeyFigures } from "@/lib/maintenance/mach
 import { parseKeyFigurePeriod } from "@/lib/machine/key-figures-server";
 import { maintenanceAccess } from "@/lib/maintenance/model";
 import { machineAlarmsOverview } from "@/lib/maintenance/machine-alarms-server";
-import { activateOrder, createPlan, deletePlan, listPlans, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
+import { activateOrder, createPlan, deletePlan, listAllPlans, listPlans, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
+import { answerArticles, workOrderArticles } from "@/lib/maintenance/plan-articles-server";
 import { partHistory, planFollowUpOf } from "@/lib/maintenance/follow-up-server";
+import { deleteImageMap, imageMapOf, imageMapOwnerOf, imageMapOwnerSchema, saveImageMap } from "@/lib/maintenance/image-map-server";
 import {
   callerOf, createItem, createPart, createPartFromTemplate, deleteItem, deletePart, getItem, getPart, itemsOfWorkOrder, jobPartCard, listParts, ownerChoices, partRemovalCheck, removeImage, reportFault, setMainImage, updateItem, updatePart,
 } from "@/lib/maintenance/server";
@@ -26,7 +28,7 @@ export const dynamic = "force-dynamic";
  * ?part=store_article&id= (the store's cards), ?part=events&id=&page= and ?part=kpi&id=&days= (the machine connection
  * for the part and below), ?part=cost&id=, ?part=store (&q= &low=1), ?part=log&itemId=, ?part=item&id=, ?part=work_order&id=
  * (the items a work order holds), ?part=plans&id= (the part's maintenance plans), ?part=planning&from=&to= (the plans' work orders
- * for Planering → Kalender). POST changes; every call checks the session, the company, the rights (lib/maintenance/),
+ * for Planering → Kalender), ?part=image_map&scope=&id= (Bildkarta). POST changes; every call checks the session, the company, the rights (lib/maintenance/),
  * Cloud write access and Origin. Cloud only.
  */
 const noStore = { "Cache-Control": "private, no-store" };
@@ -54,6 +56,10 @@ export async function GET(request: Request) {
       case "item": return json({ item: await getItem(caller, param("id")) });
       case "work_order": return json(await itemsOfWorkOrder(caller, param("id")));
       case "plans": return json(await listPlans(caller, param("id")));
+      // Intervall › Underhållsplaner (ärende #25): every plan of the company with its next job, searchable.
+      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "" }));
+      // Förrådsartiklar (ärende #25): the plan's suggested articles on a work order and the answers so far.
+      case "order_articles": return json(await workOrderArticles(caller, param("id")));
       case "planning": return json(await planningMaintenance(caller, url.searchParams.get("from") ?? "", url.searchParams.get("to") ?? ""));
       // Förfallet och i tid (2026-11-27): &scope=place&id= (a place, all or none) or &scope=part&id= (a part and below).
       case "follow_up": return json(await planFollowUpOf(caller, url.searchParams.get("scope") === "part" ? { partId: param("id") } : { placeChoice: param("id") }));
@@ -69,6 +75,8 @@ export async function GET(request: Request) {
       }
       // Maskinlarm (2026-11-21): the latest alarms, the ones still raised and the rules' open observations; &id= for one part and below.
       case "alarms": return json(await machineAlarmsOverview(caller, { partId: url.searchParams.get("id") ? param("id") : null, days: Number(url.searchParams.get("days")) || undefined }));
+      // Bildkarta (2026-12-05): &scope=all, &scope=place&id= or &scope=part&id= – the node's map, else the nearest map above that draws it.
+      case "image_map": return json(await imageMapOf(caller, imageMapOwnerOf(url.searchParams.get("scope"), url.searchParams.get("id"))));
       default: return NextResponse.json({ error: "Okänd begäran." }, { status: 400 });
     }
   } catch (error) {
@@ -111,6 +119,10 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete_plan"), id }),
   z.object({ action: z.literal("activate_order"), id }),
   z.object({ action: z.literal("postpone_order"), id, day: z.string().trim().max(10) }),
+  // Bildkarta (2026-12-05): the whole map on Spara (`version` null for a new one), and Börja om.
+  z.object({ action: z.literal("save_image_map"), owner: imageMapOwnerSchema, version: z.number().int().min(1).nullable(), map: z.unknown() }),
+  z.object({ action: z.literal("delete_image_map"), owner: imageMapOwnerSchema, version: z.number().int().min(1) }),
+  z.object({ action: z.literal("answer_articles"), workOrderId: id, answers: z.unknown() }),
 ]);
 
 export async function POST(request: Request) {
@@ -166,6 +178,10 @@ export async function POST(request: Request) {
       case "delete_plan": return json(await deletePlan(caller, input.id));
       case "activate_order": return json(await activateOrder(caller, input.id));
       case "postpone_order": return json(await postponeOrder(caller, input.id, input.day));
+      case "save_image_map": { const { version, removedFiles } = await saveImageMap(caller, input.owner, input.version, input.map); for (const file of removedFiles) await remove(file); return json({ version }); }
+      case "delete_image_map": { const { removedFiles } = await deleteImageMap(caller, input.owner, input.version); for (const file of removedFiles) await remove(file); return json({ ok: true }); }
+      // Förrådsartiklar (ärende #25): "Hur många användes?" answered on the work order – drawn once (lib/maintenance/plan-articles-server.ts).
+      case "answer_articles": return json(await answerArticles(caller, input.workOrderId, input.answers));
     }
   } catch (error) {
     return failure(error);

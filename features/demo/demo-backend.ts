@@ -2145,6 +2145,8 @@ function route(request: Request): Json | unknown {
     // Fakturaunderlag från utfört arbete (2026-10-10): features/demo/demo-invoice-bases.ts.
     case "/api/customer-invoices": try { return demoCustomerInvoices(ctx, request); } catch (error) { throw error instanceof DemoInvoiceBasisError ? new DemoError(error.status, error.message) : error; }
     case "/api/invoice-bases": case "/api/invoice-bases/export": try { return demoInvoiceBases(ctx, request, path); } catch (error) { throw error instanceof DemoInvoiceBasisError ? new DemoError(error.status, error.message) : error; }
+    // Grupper (2026-12-04): the demo has none, and none can be made there (a group is saved on the server).
+    case "/api/work-groups": if (get) return { groups: [], mine: [], leads: [], canEdit: false }; throw new DemoError(403, "Grupper kan inte skapas i demon.");
   }
   // Bilder på avvikelser (2026-10-30): removing one; adding one is a form, see handleDemoRequest.
   if (path.startsWith("/api/self-inspection/deviation-photos/") && request.method === "DELETE")

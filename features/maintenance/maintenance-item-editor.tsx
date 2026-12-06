@@ -12,6 +12,7 @@ import { MaintenanceFields } from "@/features/workflow/maintenance-fields";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { formatSwedish, swedishDayKey } from "@/lib/swedish-time";
 import { checklistDoneQuestion, itemOccurrenceState, PLAN_STATE_LABELS, PLAN_STATE_TONES } from "@/lib/maintenance/plan-model";
+import { workOrderChoiceLabels } from "@/lib/maintenance/plan-articles";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { announce } from "@/lib/workflow/toast";
 import { leaveWithoutAsking } from "@/lib/workflow/leave-guard";
@@ -125,7 +126,7 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
           <div className="grid gap-4">
             <Field id="mi-status" label="Status" value={status} options={[...ITEM_STATUSES]} optionLabels={ITEM_STATUS_LABELS} disabled={!item.canEdit} onChange={(next) => setStatus(next as ItemStatus)} />
             <Field id="mi-order" label="Ligger i" value={workOrderId ?? ""} disabled={!item.canEdit} options={["", ...item.workOrders.map((order) => order.id)]}
-              optionLabels={Object.fromEntries([["", "Ingen arbetsorder (utkast)"], ...item.workOrders.map((order) => [order.id, order.title])])} onChange={(next) => setWorkOrderId(next || null)} />
+              optionLabels={{ "": "Ingen arbetsorder (utkast)", ...workOrderChoiceLabels(item.workOrders) }} onChange={(next) => setWorkOrderId(next || null)} />
             {item.workOrder ? <Link className="text-sm font-medium text-primary underline-offset-2 hover:underline" href={workOrderHref(item.workOrder.id)} data-testid="maintenance-item-work-order">Öppna {item.workOrder.title}</Link>
               : <p className="text-xs text-muted-foreground">En post utan arbetsorder är ett utkast. Reservdelar tas ut när den ligger i en arbetsorder.</p>}
           </div>
@@ -150,7 +151,7 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
 
 /** Lägg på arbetsordern: drawn from the store at once (decided 2026-10-30), from a chosen location or the first with enough. */
 export function WithdrawDialog({ spare, workOrders, maintenanceItemId = null, onClose, onDone }: {
-  spare: Spare; workOrders: { id: string; title: string }[]; maintenanceItemId?: string | null; onClose: () => void; onDone: () => Promise<void>;
+  spare: Spare; workOrders: { id: string; title: string; day?: string }[]; maintenanceItemId?: string | null; onClose: () => void; onDone: () => Promise<void>;
 }) {
   const [workOrderId, setWorkOrderId] = useState(workOrders[0]?.id ?? "");
   const stocked = spare.balances.filter((row) => row.quantity > 0);
@@ -167,8 +168,9 @@ export function WithdrawDialog({ spare, workOrders, maintenanceItemId = null, on
   };
   return <Modal open onOpenChange={(next) => { if (!next) onClose(); }} title={`Lägg på arbetsorder · ${spare.name}`} size="form">
     <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void take(); }} data-testid="maintenance-withdraw-form">
-      {workOrders.length > 1 ? <Field id="mw-order" label="Arbetsorder" value={workOrderId} options={workOrders.map((order) => order.id)} optionLabels={Object.fromEntries(workOrders.map((order) => [order.id, order.title]))} onChange={setWorkOrderId} />
-        : <p className="text-sm">Arbetsorder: <strong>{workOrders[0]?.title ?? "–"}</strong></p>}
+      {/* Uttagsdialogen visar datumet (ärende #25): the plan's occurrences share a name, so each says its day. */}
+      {workOrders.length > 1 ? <Field id="mw-order" label="Arbetsorder" value={workOrderId} options={workOrders.map((order) => order.id)} optionLabels={workOrderChoiceLabels(workOrders)} onChange={setWorkOrderId} />
+        : <p className="text-sm">Arbetsorder: <strong>{workOrders[0]?.title ?? "–"}</strong>{workOrders[0]?.day ? ` · ${workOrders[0].day}` : ""}</p>}
       <Field id="mw-location" label="Från" value={locationId} options={stocked.map((row) => row.locationId)} optionLabels={Object.fromEntries(stocked.map((row) => [row.locationId, `${row.locationName} (${quantityText(row.quantity)} ${spare.unit})`]))} onChange={setLocationId} />
       <Field id="mw-qty" label={`Antal (${spare.unit})`} value={quantity} onChange={setQuantity} />
       <p className="text-xs text-muted-foreground">Saldot minskar direkt. Trycker du på Ångra återställs det.</p>
@@ -179,7 +181,7 @@ export function WithdrawDialog({ spare, workOrders, maintenanceItemId = null, on
 
 /** Ny underhållspost: on a part, on one of its open work orders or as a draft. */
 export function NewItemDialog({ partId, partName, workOrders, fixedWorkOrderId = null, onClose, onCreated }: {
-  partId: string | null; partName?: string; workOrders: { id: string; title: string }[]; fixedWorkOrderId?: string | null; onClose: () => void; onCreated: (id: string) => Promise<void>;
+  partId: string | null; partName?: string; workOrders: { id: string; title: string; day?: string }[]; fixedWorkOrderId?: string | null; onClose: () => void; onCreated: (id: string) => Promise<void>;
 }) {
   const [chosenPart, setChosenPart] = useState<string | null>(partId);
   const [workOrderId, setWorkOrderId] = useState(fixedWorkOrderId ?? workOrders[0]?.id ?? "");
@@ -200,7 +202,7 @@ export function NewItemDialog({ partId, partName, workOrders, fixedWorkOrderId =
     <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void create(); }} data-testid="maintenance-item-form">
       {partId ? null : <MachinePartSelect id="mi-part" label="Maskindel" emptyLabel="Välj en del" value={chosenPart} onChange={setChosenPart} testId="maintenance-item-part" />}
       {fixedWorkOrderId ? null : <Field id="mi-new-order" label="Arbetsorder" value={workOrderId} options={["", ...workOrders.map((order) => order.id)]}
-        optionLabels={Object.fromEntries([["", "Ingen än (utkast)"], ...workOrders.map((order) => [order.id, order.title])])} onChange={setWorkOrderId} />}
+        optionLabels={{ "": "Ingen än (utkast)", ...workOrderChoiceLabels(workOrders) }} onChange={setWorkOrderId} />}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="mi-type" label="Typ av underhåll" value={type} options={[...MAINTENANCE_TYPES]} optionLabels={MAINTENANCE_TYPE_LABELS} onChange={setType} />
         <Field id="mi-priority" label="Prioritet" value={priority} options={[...MAINTENANCE_PRIORITIES]} optionLabels={MAINTENANCE_PRIORITY_LABELS} onChange={setPriority} />

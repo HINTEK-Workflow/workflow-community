@@ -60,6 +60,9 @@ import { isRiskAssessmentTask } from "@/lib/workflow/risk-step";
 import { answerAfterTaken, claimIdempotencyKey, IdempotencyTaken, idempotencyClaim, replayedAnswer, storeIdempotentAnswer } from "@/lib/security/idempotency-server";
 import { taskSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
+import { resolveJobAssignment, workGroupMemberIds } from "@/lib/workflow/work-groups-server";
+import { takeGroupJob } from "@/lib/workflow/group-jobs-server";
+import { requireArticlesAnswered } from "@/lib/maintenance/plan-articles-server";
 
 /** Återkommande underhåll (2026-10-30): after a plan's work order changed, its plan fills again; never fails the request. */
 const refillPlan = async (organization: { id: string; disabledModules?: readonly string[] | null }, task: { id: string; maintenancePlanId?: string | null; roundScheduleId?: string | null; roundOccurrence?: string | null } | null | undefined) => {
@@ -378,7 +381,13 @@ export async function POST(request: Request) {
       z.object({ action: z.literal("resolve_obstacle"), id: identifier, version: z.number().int().nonnegative().optional() }),
       // Kvittera ett maskinlarm (S4): "Jag tar den" on an automatic work order; sets Ansvarig if nobody has it.
       z.object({ action: z.literal("claim_machine_alarm"), id: identifier }),
+      // Grupper (2026-12-04): "Jag tar den" on a group's job, and Dela ut by the Gruppansvarig or an admin (lib/workflow/group-jobs-server.ts).
+      z.object({ action: z.literal("take"), id: identifier }),
+      z.object({ action: z.literal("hand_out"), id: identifier, userId: identifier }),
     ]).parse(await body(request));
+
+    if (input.action === "take" || input.action === "hand_out")
+      return NextResponse.json(await takeGroupJob(ctx, input.id, input.action === "hand_out" ? input.userId : null));
 
     if (input.action === "claim_machine_alarm") {
       // A person's own act: never an API/MCP key. The same people who may edit work orders.
@@ -624,6 +633,11 @@ export async function POST(request: Request) {
     await requireSavedTaskLevels(ctx.organizationId, ctx.user, { task, formTemplateId: form.formTemplateId, documented: workflowTaskHasDocumentation(task) });
     const now = new Date();
     const current = task.id ? await prisma.workflowTask.findFirst({ where: { id: task.id, organizationId: ctx.organizationId } }) : null;
+    // Grupper (2026-12-04): Ansvarig is a person, a group, or a person who took the group's job; the group is the company's.
+    // Local has no groups (and the Cloud check above has already passed for every save here).
+    const assignment = await resolveJobAssignment(ctx.organizationId, { userId: task.assignedToUserId, groupId: task.assignedGroupId, name: task.assignedToName },
+      current ? { assignedToUserId: current.assignedToUserId, assignedGroupId: current.assignedGroupId } : null);
+    Object.assign(task, assignment);
     // The round's mark on a work order is the server's: a save keeps the stored one, and a new order gets one only from a brist.
     task.data = withStoredRoundFollowUp(task.data, current?.data);
     if (followUp && task.data.kind === "WORK_ORDER") task.data = { ...task.data, details: { ...task.data.details, roundFollowUp: { kind: followUp.kind, roundOrderId: followUp.roundOrderId } } };
@@ -640,6 +654,8 @@ export async function POST(request: Request) {
       requireWorkflowPermission(ctx, subject, "complete");
       const completion = workflowTaskCompletion(task);
       if (!completion.ready) throw new ApiError(422, completion.issues.map((issue) => issue.message).join(" "));
+      // Förrådsartiklar (ärende #25): the plan's suggested articles are answered (how many were used, 0 too) before Färdigställ.
+      if (task.id && current?.status !== "COMPLETED") await requireArticlesAnswered(ctx.organizationId, task.id);
     }
     // Riskbedömning som steg (2026-10-08): stamps the step and refuses completion until it is done.
     await applyRiskStepOnSave(ctx.organizationId, ctx.user, task, form);
@@ -723,7 +739,7 @@ export async function POST(request: Request) {
         let closed: StoppedTimer[] = [];
         const changed = await tx.workflowTask.updateMany({
           where: { id: task.id, organizationId: ctx.organizationId, version: task.version, status: { notIn: [...CLOSED_TASK_STATUSES] } },
-          data: { projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, ...(task.kind === "WORK_ORDER" && !current.roundOccurrence ? { roundScheduleId } : {}), ...machine, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), version: { increment: 1 }, completedAt: status === "COMPLETED" ? new Date() : null, updatedBy: ctx.user.id },
+          data: { projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, ...(task.kind === "WORK_ORDER" && !current.roundOccurrence ? { roundScheduleId } : {}), ...machine, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, assignedGroupId: task.assignedGroupId ?? null, dueDate: task.dueDate, ...schedule, data: json(task.data), version: { increment: 1 }, completedAt: status === "COMPLETED" ? new Date() : null, updatedBy: ctx.user.id },
         });
         if (!changed.count) throw new ApiError(409, "Uppgiften har ändrats. Läs in den senaste versionen.");
         // Avsluta driftronden (2026-12-03): the round stops with its work order, in the same transaction.
@@ -739,9 +755,11 @@ export async function POST(request: Request) {
           }) });
         // The tasks of a work order follow its Grunduppgifter (Arbetsordern som hållare, 2026-10-30).
         if (following)
-          followed = await followWorkOrder(tx, ctx.organizationId, { id: task.id!, kind: "WORK_ORDER", status, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, plannedStartDate: task.plannedStartDate ?? current.plannedStartDate, dueDate: task.dueDate, roundScheduleId: current.roundOccurrence ? current.roundScheduleId : roundScheduleId }, ctx.user.id);
-        // "Tilldelad dig" (Fas 1B): a new responsible other than the person saving gets a notice in the bell.
-        await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: task.id!, previousUserId: current.assignedToUserId, nextUserId: task.assignedToUserId, actorId: ctx.user.id });
+          followed = await followWorkOrder(tx, ctx.organizationId, { id: task.id!, kind: "WORK_ORDER", status, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, assignedGroupId: task.assignedGroupId ?? null, plannedStartDate: task.plannedStartDate ?? current.plannedStartDate, dueDate: task.dueDate, roundScheduleId: current.roundOccurrence ? current.roundScheduleId : roundScheduleId }, ctx.user.id);
+        // "Tilldelad dig" (Fas 1B): a new responsible other than the person saving gets a notice in the bell – or, for a group's
+        // job nobody has taken (Grupper, 2026-12-04), each member of the group.
+        await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: task.id!, previousUserId: current.assignedToUserId, nextUserId: task.assignedToUserId, actorId: ctx.user.id,
+          previousGroupId: current.assignedGroupId, nextGroupId: task.assignedGroupId, groupMemberIds: task.assignedGroupId && !task.assignedToUserId ? await workGroupMemberIds(ctx.organizationId, task.assignedGroupId, tx) : [] });
         if (status === "COMPLETED") {
           const running = await tx.workflowTimeEntry.findMany({ where: { taskId: task.id, endedAt: null } });
           closed = await closeRunningTimeEntries(tx, running, { id: task.id!, title: task.title }, now);
@@ -783,11 +801,12 @@ export async function POST(request: Request) {
       // First in the transaction: a second request with the same key waits here for this one (lib/security/idempotency-server.ts).
       await claimIdempotencyKey(tx, idempotency);
       const row = await tx.workflowTask.create({
-        data: { organizationId: ctx.organizationId, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, roundScheduleId, ...machine, kind: task.kind, ...form, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: task.dueDate, ...schedule, data: json(task.data), startedAt: status === "IN_PROGRESS" ? new Date() : null, completedAt: status === "COMPLETED" ? new Date() : null, createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } } },
+        data: { organizationId: ctx.organizationId, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId, workOrderId: task.workOrderId, roundScheduleId, ...machine, kind: task.kind, ...form, title: task.title, description: task.description, status, progress, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, assignedGroupId: task.assignedGroupId ?? null, dueDate: task.dueDate, ...schedule, data: json(task.data), startedAt: status === "IN_PROGRESS" ? new Date() : null, completedAt: status === "COMPLETED" ? new Date() : null, createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } } },
         select: { id: true, version: true },
       });
       // "Tilldelad dig" (Fas 1B): a task created for someone else tells them.
-      await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: row.id, previousUserId: null, nextUserId: task.assignedToUserId, actorId: ctx.user.id });
+      await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: row.id, previousUserId: null, nextUserId: task.assignedToUserId, actorId: ctx.user.id,
+        nextGroupId: task.assignedGroupId, groupMemberIds: task.assignedGroupId && !task.assignedToUserId ? await workGroupMemberIds(ctx.organizationId, task.assignedGroupId, tx) : [] });
       await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: row.id, actorId: ctx.user.id, action: "CREATED" });
       // Avvikelse ↔ arbetsorder (2026-10-10): a work order made from a protocol row takes the row's log entries.
       await linkDeviationsOnOrderSave(tx, { organizationId: ctx.organizationId, order: { id: row.id, kind: task.kind, title: task.title, status, data: task.data }, created: true, by: { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email }, now });

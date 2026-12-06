@@ -13,7 +13,7 @@ import {
 } from "@/lib/workflow/round-follow-up";
 import { roundOfProtocolValues } from "@/lib/workflow/round-work-orders";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
-import { readWorkProfile } from "@/lib/workflow/work-profile";
+import { workGroupLead } from "@/lib/workflow/work-groups-server";
 
 /**
  * Driftronden som tillsyn on the server (2026-11-27; the rules: lib/workflow/round-follow-up.ts). A work order from a
@@ -21,7 +21,7 @@ import { readWorkProfile } from "@/lib/workflow/work-profile";
  * write access, the test account's limits and the right to create work orders); this file checks what is the round's: the
  * protocol is the company's, a round protocol the person may read, and its brist has no work order yet; the machine part and
  * the photos are the company's and the protocol's. Then, in the save's transaction, it gives the order its maintenance item
- * (priority Akut, or the brist's) and tells arbetsledare and admin. Every query is bound to the caller's company.
+ * (priority Akut, or the brist's) and tells the admins and the round's Gruppansvarig. Every query is bound to the caller's company.
  */
 
 export type PreparedFollowUp = {
@@ -65,12 +65,18 @@ async function companyPart(organizationId: string, partId: string) {
   return part;
 }
 
-/** Arbetsledare and admin of the company (active), never the person who made the order. */
-export async function followUpRecipients(organizationId: string, actorId: string) {
-  const members = await prisma.organizationMember.findMany({
-    where: { organizationId, isActive: true, user: { isActive: true } }, select: { userId: true, role: true, workflowPermissions: true }, take: 2000,
-  });
-  return roundFollowUpRecipients({ actorId, members: members.map((member) => ({ userId: member.userId, admin: member.role === "OWNER" || member.role === "ADMIN", profile: readWorkProfile(member.workflowPermissions)?.profile ?? null })) });
+/**
+ * The admins of the company and the Gruppansvarig of the round's group (2026-12-04; the group of the round's work order,
+ * else of the round), active ones only, never the person who made the order.
+ */
+export async function followUpRecipients(organizationId: string, actorId: string, roundOrderId: string) {
+  const [members, order] = await Promise.all([
+    prisma.organizationMember.findMany({ where: { organizationId, isActive: true, user: { isActive: true } }, select: { userId: true, role: true }, take: 2000 }),
+    prisma.workflowTask.findFirst({ where: { id: roundOrderId, organizationId }, select: { assignedGroupId: true, roundSchedule: { select: { assignedGroupId: true } } } }),
+  ]);
+  const groupId = order?.assignedGroupId ?? order?.roundSchedule?.assignedGroupId ?? null;
+  const leadUserId = groupId ? await workGroupLead(organizationId, groupId) : null;
+  return roundFollowUpRecipients({ actorId, leadUserId, members: members.map((member) => ({ userId: member.userId, admin: member.role === "OWNER" || member.role === "ADMIN" })) });
 }
 
 /**
@@ -98,7 +104,7 @@ export async function prepareRoundFollowUp(ctx: Context, task: { id?: string; ki
     where: { organizationId: ctx.organizationId, taskId: protocol.id, id: { in: [...new Set(input.imageIds)] }, mimeType: { startsWith: "image/" } },
     select: { id: true, filename: true, storagePath: true, mimeType: true, size: true }, take: 20,
   }) : [];
-  return { kind: input.kind, roundOrderId: order.id, partId, images, recipients: await followUpRecipients(ctx.organizationId, ctx.user.id) };
+  return { kind: input.kind, roundOrderId: order.id, partId, images, recipients: await followUpRecipients(ctx.organizationId, ctx.user.id, order.id) };
 }
 
 /**
@@ -136,7 +142,7 @@ export async function roundOriginOf(ctx: Context, task: { id?: string; kind: str
   if (!from?.taskId || from.kind !== "FORM") return null;
   const protocol = await prisma.workflowTask.findFirst({ where: { id: from.taskId, organizationId: ctx.organizationId, kind: "FORM" }, select: { workOrderId: true, data: true } });
   if (!protocol?.workOrderId || !roundOfProtocolValues(protocol.data)) return null;
-  return { roundOrderId: protocol.workOrderId, recipients: await followUpRecipients(ctx.organizationId, ctx.user.id) };
+  return { roundOrderId: protocol.workOrderId, recipients: await followUpRecipients(ctx.organizationId, ctx.user.id, protocol.workOrderId) };
 }
 
 /** After the save: the brist's photos follow into the work order as its own files (a copy, so each can be removed on its own). */

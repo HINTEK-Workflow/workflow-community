@@ -163,14 +163,17 @@ export async function getQuote(caller: QuoteCaller, id: string, today = todayInS
   const base = row.changeOfVersion ? await prisma.quote.findFirst({ where: { organizationId: caller.organizationId, number: row.number, version: row.changeOfVersion }, select: { lines: { orderBy: [{ position: "asc" }, { id: "asc" }], select: lineSelect } } }) : null;
   // Offert per e-post (steg E): the latest link to the customer and the customer's answer, for the company's eyes.
   const [link, response] = await Promise.all([
-    prisma.quoteLink.findFirst({ where: { organizationId: caller.organizationId, quoteId: row.id }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], select: { email: true, sentAt: true, validUntil: true, openedAt: true, usedAt: true, revokedAt: true, quoteVersion: true } }),
+    prisma.quoteLink.findFirst({ where: { organizationId: caller.organizationId, quoteId: row.id }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], select: { email: true, sentAt: true, validUntil: true, openedAt: true, usedAt: true, revokedAt: true, closedAt: true, closedById: true, quoteVersion: true } }),
     prisma.quoteResponse.findFirst({ where: { organizationId: caller.organizationId, quoteId: row.id }, select: { decision: true, signerName: true, reason: true, acceptanceMethod: true, createdAt: true } }),
   ]);
+  // Stängd av (2026-12-05): the name of the member who closed the link, read within the company.
+  const closer = link?.closedAt && link.closedById ? await prisma.organizationMember.findFirst({ where: { organizationId: caller.organizationId, userId: link.closedById }, select: { user: { select: { name: true } } } }) : null;
   return {
     ...toView(row, await versionsOf(caller.organizationId, row.number), caller, today, base?.lines ?? null, workOrders),
     customerLink: link ? {
       email: link.email, sentAt: link.sentAt.toISOString(), validUntil: link.validUntil, openedAt: link.openedAt?.toISOString() ?? null,
       state: customerLinkSummaryState(link, { version: row.version, superseded: Boolean(row.supersededAt) }, today),
+      closedAt: link.closedAt?.toISOString() ?? null, ...(closer?.user.name ? { closedBy: closer.user.name } : {}),
     } : null,
     customerResponse: response ? {
       decision: response.decision, name: response.signerName, reason: response.reason, method: response.acceptanceMethod,

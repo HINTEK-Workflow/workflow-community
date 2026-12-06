@@ -24,6 +24,8 @@ import { ABSENCE_CONFLICT_PREFIX, NOTICE_READ_CHANNEL, withReadMarks } from "@/l
 import { noticeKey } from "@/lib/workflow/notice-channels";
 import { organizationModuleOn, type ModuleKey } from "@/lib/workflow/modules";
 import { loadNewsNotifications } from "@/lib/news/server";
+import { ledWorkGroupIds, myWorkGroupIds } from "@/lib/workflow/work-groups-server";
+import { untakenGroupNotifications } from "@/lib/workflow/group-notices";
 
 /**
  * The reminders the bell shows, computed from the company's data for one person (their own work, or the team's for a
@@ -44,7 +46,14 @@ export async function loadCloudNotifications(ctx: Context, now = new Date(), opt
   const readable = readableTaskScope(can).any ? readableTaskWhere(can) : null;
   // Organization admins see the team's reminders; members only their own work, using the same rule as "Mina uppgifter".
   const seesTeamTasks = ctx.admin || (options.teamReader === true && canViewTeam(ctx));
-  const ownTasks = seesTeamTasks ? {} : { OR: [{ assignedToUserId: ctx.user.id }, { assignedToUserId: null, createdBy: ctx.user.id }] };
+  // Grupper (2026-12-04): a group's open job is each member's; the Gruppansvarig gets the reminders of all the group's jobs
+  // (nobody has taken it, or it is late), instead of the admins.
+  const [myGroups, ledGroups] = ctx.organization.storageMode === "HINTEK_CLOUD" ? await Promise.all([myWorkGroupIds(ctx.organizationId, ctx.user.id), ledWorkGroupIds(ctx.organizationId, ctx.user.id)]) : [[], []];
+  const ownTasks = seesTeamTasks ? {} : { OR: [{ assignedToUserId: ctx.user.id }, { assignedToUserId: null, assignedGroupId: null, createdBy: ctx.user.id },
+    ...(myGroups.length ? [{ assignedToUserId: null, assignedGroupId: { in: myGroups } }] : []), ...(ledGroups.length ? [{ assignedGroupId: { in: ledGroups } }] : [])] };
+  const isOwnTask = (task: { assignedToUserId: string | null; assignedGroupId: string | null; createdBy: string }) => task.assignedToUserId === ctx.user.id
+    || (!task.assignedToUserId && !task.assignedGroupId && task.createdBy === ctx.user.id)
+    || (!task.assignedToUserId && Boolean(task.assignedGroupId) && myGroups.includes(task.assignedGroupId!)) || (Boolean(task.assignedGroupId) && ledGroups.includes(task.assignedGroupId!));
   // Only tasks that can produce a reminder are read (2026-09-26: bounded server reads): needs action, or a
   // due date no later than the last day of the reminder window. ISO dates compare correctly as text.
   const lastDueDay = swedishDayKey(addSwedishDays(now, NOTIFICATION_DUE_DAYS));
@@ -56,21 +65,24 @@ export async function loadCloudNotifications(ctx: Context, now = new Date(), opt
   const [tasks, urgentIds] = await Promise.all([
     openTasks ? prisma.workflowTask.findMany({
       where: { ...openTasks, AND: [...openTasks.AND, reminderCandidates] },
-      select: { id: true, title: true, kind: true, status: true, dueDate: true, assignedToUserId: true, createdBy: true },
+      select: { id: true, title: true, kind: true, status: true, dueDate: true, assignedToUserId: true, assignedGroupId: true, createdBy: true },
     }) : [],
     openTasks ? prisma.workflowTask.findMany({ where: { ...openTasks, AND: [...openTasks.AND, urgentOrder] }, select: { id: true } }).then((rows) => new Set(rows.map((row) => row.id))) : new Set<string>(),
   ]);
   const today = notificationToday(now);
   // Whose reminder it is: the same rule as "Mina uppgifter". The rest is the team's.
-  const teamTaskIds = new Set(tasks.filter((task) => !(task.assignedToUserId === ctx.user.id || (!task.assignedToUserId && task.createdBy === ctx.user.id))).map((task) => `${task.kind}:${task.id}`));
+  const teamTaskIds = new Set(tasks.filter((task) => !isOwnTask(task)).map((task) => `${task.kind}:${task.id}`));
+  // "Ingen har tagit jobbet" (Grupper, 2026-12-04): a group's job whose start has come and that nobody has taken – for its
+  // Gruppansvarig, or the admins when the group has none.
+  const untaken = readable && ctx.organization.storageMode === "HINTEK_CLOUD" ? await loadUntakenGroupJobs(ctx, readable, ledGroups, today) : [];
   const items = taskNotifications(
     tasks.flatMap((task): NotificationSource[] => task.kind === "WORK_ORDER" || task.kind === "RISK_ASSESSMENT" || task.kind === "FORM" ? [{ ...task, kind: task.kind, urgent: urgentIds.has(task.id) }] : []),
     today);
   // Rounds due today, missed or left unfinished (2026-09-30), for the responsible person – or the admins.
   // The bell needs only each protocol's round marker, not the whole protocol data.
   const roundViews = on("rounds") ? await loadScheduleViews(ctx, today, { deviations: false, places: false }) : [];
-  const othersRounds = new Set(roundViews.filter((view) => !roundReminderFor(view, { id: ctx.user.id, admin: false })).map((view) => view.id));
-  const rounds = roundNotifications(roundViews, { id: ctx.user.id, admin: ctx.admin }, today).map((item) => othersRounds.has(item.id.split(":")[1]) ? { ...item, audience: "team" as const } : item);
+  const othersRounds = new Set(roundViews.filter((view) => !roundReminderFor(view, { id: ctx.user.id, admin: false, groupIds: myGroups })).map((view) => view.id));
+  const rounds = roundNotifications(roundViews, { id: ctx.user.id, admin: ctx.admin, groupIds: myGroups }, today).map((item) => othersRounds.has(item.id.split(":")[1]) ? { ...item, audience: "team" as const } : item);
   // Ej utfört (2026-10-28): the person's unread notices that someone recorded an occurrence of their round as not done.
   const notDone = on("rounds") ? await loadNotDoneNotifications(ctx, new Map(roundViews.map((view) => [view.id, view.title])), now) : [];
   // Från ronden (2026-11-27): work orders made from a brist in a round, for arbetsledare and admin while they are open.
@@ -127,9 +139,26 @@ export async function loadCloudNotifications(ctx: Context, now = new Date(), opt
   // Urgent work orders first, whatever kind of notice would otherwise come before them.
   const teamOnly = selfInspection.map((item) => item.id.startsWith("self-inspection:reportable:") ? { ...item, audience: "team" as const } : item);
   const reminders = withoutAssignedDueSoon(items, assigned).map((item) => teamTaskIds.has(item.id) ? { ...item, audience: "team" as const } : item);
-  const all = orderNotifications([...machineAlarms, ...machineNotes, ...assignedRows, ...obstacles, ...team, ...agents, ...comments, ...news, ...absenceConflicts, ...quoteAnswers, ...faultReports, ...operators, ...teamOnly, ...followUps, ...roundFollowUps, ...notDone, ...rounds, ...reminders]);
+  const all = orderNotifications([...machineAlarms, ...machineNotes, ...assignedRows, ...obstacles, ...untaken, ...team, ...agents, ...comments, ...news, ...absenceConflicts, ...quoteAnswers, ...faultReports, ...operators, ...teamOnly, ...followUps, ...roundFollowUps, ...notDone, ...rounds, ...reminders]);
   const marked = await applyReadMarks(ctx, all);
   return options.includeRead ? marked : marked.filter((item) => !item.read);
+}
+
+/**
+ * The groups' open jobs whose start has come and that nobody has taken (lib/workflow/group-notices.ts): the person's own groups as
+ * Gruppansvarig, and for an admin every group without one. Only jobs the person may read; vilande plan orders are not due yet.
+ */
+async function loadUntakenGroupJobs(ctx: Context, readable: NonNullable<ReturnType<typeof readableTaskWhere>>, ledGroups: readonly string[], today: string) {
+  const unled = ctx.admin ? (await prisma.workGroup.findMany({ where: { organizationId: ctx.organizationId }, select: { id: true, leadUserId: true, members: { where: { member: { isActive: true, user: { isActive: true } } }, select: { userId: true } } }, take: 100 }))
+    .filter((group) => !group.leadUserId || !group.members.some((member) => member.userId === group.leadUserId)).map((group) => group.id) : [];
+  const groupIds = [...new Set([...ledGroups, ...unled])];
+  if (!groupIds.length) return [];
+  const rows = await prisma.workflowTask.findMany({
+    where: { organizationId: ctx.organizationId, assignedToUserId: null, assignedGroupId: { in: groupIds }, status: { notIn: [...CLOSED_TASK_STATUSES] }, plannedStartDate: { not: "", lte: today },
+      AND: [readable, { OR: [{ projectId: null }, { project: { is: { archivedAt: null } } }] }, { OR: [{ maintenancePlanId: null }, { maintenanceDue: { lte: today } }, { maintenanceActivatedAt: { not: null } }] }] },
+    orderBy: { plannedStartDate: "asc" }, take: 50, select: { id: true, title: true, kind: true, plannedStartDate: true, dueDate: true, assignedToName: true },
+  });
+  return untakenGroupNotifications(rows, today);
 }
 
 /** The person's stored read marks on these notices (lib/workflow/notification-list.ts), within the company. */
@@ -252,10 +281,12 @@ async function loadAssignmentNotifications(ctx: Context, readable: ReturnType<ty
   });
   const parsed = rows.flatMap((row) => { const key = parseAssignmentKey(row.key); return key ? [{ ...row, ...key }] : []; });
   if (!parsed.length) return [];
+  // Grupper (2026-12-04): a group's job nobody has taken is each member's notice.
+  const groups = await myWorkGroupIds(ctx.organizationId, ctx.user.id);
   const [tasks, people] = await Promise.all([
     prisma.workflowTask.findMany({
-      where: { organizationId: ctx.organizationId, id: { in: [...new Set(parsed.map((row) => row.taskId))] }, assignedToUserId: ctx.user.id, status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readable, { OR: [{ projectId: null }, { project: { is: { archivedAt: null } } }] }] },
-      select: { id: true, title: true, kind: true, status: true, dueDate: true, assignedToUserId: true },
+      where: { organizationId: ctx.organizationId, id: { in: [...new Set(parsed.map((row) => row.taskId))] }, OR: [{ assignedToUserId: ctx.user.id }, ...(groups.length ? [{ assignedToUserId: null, assignedGroupId: { in: groups } }] : [])], status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readable, { OR: [{ projectId: null }, { project: { is: { archivedAt: null } } }] }] },
+      select: { id: true, title: true, kind: true, status: true, dueDate: true, assignedToUserId: true, assignedGroupId: true, assignedToName: true },
     }),
     // Only the name of someone in the same company (the one who assigned it).
     prisma.organizationMember.findMany({
@@ -265,7 +296,7 @@ async function loadAssignmentNotifications(ctx: Context, readable: ReturnType<ty
   ]);
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const nameById = new Map(people.map((member) => [member.userId, member.user.name || member.user.email]));
-  return assignmentNotifications(parsed.map((row) => ({ key: row.key, createdAt: row.createdAt, task: taskById.get(row.taskId) ?? null, byName: nameById.get(row.byUserId) ?? "", read: row.channel === ASSIGNED_READ_CHANNEL })), ctx.user.id);
+  return assignmentNotifications(parsed.map((row) => ({ key: row.key, createdAt: row.createdAt, task: taskById.get(row.taskId) ?? null, byName: nameById.get(row.byUserId) ?? "", read: row.channel === ASSIGNED_READ_CHANNEL })), ctx.user.id, groups);
 }
 
 /** The person's unread "Hinder rapporterat" (lib/workflow/obstacle-notice.ts), only for open jobs they may read that still have the obstacle. */

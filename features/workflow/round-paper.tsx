@@ -34,7 +34,7 @@ export function RoundPaper({ roundId }: { roundId: string }) {
   const [data, setData] = useState<Paper | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [loadError, setError] = useState("");
-  const error = roundId ? loadError : "Ingen rond är vald. Öppna ronden under Driftronder.";
+  const error = roundId ? loadError : "Ingen rond är vald. Öppna ronden under Intervall › Driftronder.";
   useNativeTopBar(native ? { title: "Rondprotokoll på papper", back: { label: "Driftronder" } } : null);
   useEffect(() => {
     if (!roundId) return;

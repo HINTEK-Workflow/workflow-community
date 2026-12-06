@@ -89,6 +89,8 @@ export const formScheduleInputSchema = z.object({
   templateId: z.string().min(1).max(100),
   assignedToUserId: z.string().min(1).max(100).nullable().default(null),
   assignedToName: z.string().trim().max(160).default(""),
+  /** Grupper (2026-12-04): the round is a group's instead of a person's; its work orders are made for the group. Cloud only. */
+  assignedGroupId: z.string().min(1).max(100).nullable().optional(),
   active: z.boolean().default(true),
   rule: formScheduleRuleSchema,
   reminders: formScheduleRemindersSchema.default(defaultScheduleReminders),
@@ -560,9 +562,14 @@ export function scheduleViews(schedules: FormSchedule[], tasks: { id: string; st
     .sort((a, b) => Number(Boolean(b.active && b.overview.current)) - Number(Boolean(a.active && a.overview.current)) || String(a.overview.next ?? "9999").localeCompare(String(b.overview.next ?? "9999")) || a.title.localeCompare(b.title, "sv"));
 }
 
-/** Who a round's reminder is for: its responsible person, or the company's administrators when none is chosen. */
-export function roundReminderFor(schedule: Pick<FormSchedule, "assignedToUserId">, user: { id: string; admin: boolean }) {
-  return schedule.assignedToUserId ? schedule.assignedToUserId === user.id : user.admin;
+/**
+ * Who a round's reminder is for: its responsible person, the members of its group (Grupper, 2026-12-04), or the company's
+ * administrators when none is chosen.
+ */
+export function roundReminderFor(schedule: Pick<FormSchedule, "assignedToUserId"> & { assignedGroupId?: string | null }, user: { id: string; admin: boolean; groupIds?: readonly string[] }) {
+  if (schedule.assignedToUserId) return schedule.assignedToUserId === user.id;
+  if (schedule.assignedGroupId) return (user.groupIds ?? []).includes(schedule.assignedGroupId);
+  return user.admin;
 }
 
 /**
@@ -570,7 +577,7 @@ export function roundReminderFor(schedule: Pick<FormSchedule, "assignedToUserId"
  * done, or whose latest occurrence within the window was missed or left unfinished. An administrator sees the team's
  * rounds, like the other reminders; anyone else the rounds they are responsible for.
  */
-export function roundNotifications(views: ScheduleView[], user: { id: string; admin: boolean }, today: string) {
+export function roundNotifications(views: ScheduleView[], user: { id: string; admin: boolean; groupIds?: readonly string[] }, today: string) {
   return views.flatMap((view) => {
     const current = view.overview.current;
     if (!view.active || !current || !(view.reminders ?? defaultScheduleReminders).bell) return [];

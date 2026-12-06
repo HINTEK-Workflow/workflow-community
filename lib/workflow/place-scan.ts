@@ -125,7 +125,7 @@ export function scanPoint(document: { blocks: FormBlock[] }, values: Pick<FormVa
  * whose form is missing, says so; a round without any more occurrences says that. The scan itself creates nothing.
  */
 export type RoundScanOutcome = ScanOutcome | { kind: "paused" } | { kind: "blocked"; notice: string };
-export const ROUND_SCAN_PAUSED = "Ronden är pausad. Den startas igen under Driftronder.";
+export const ROUND_SCAN_PAUSED = "Ronden är pausad. Den startas igen under Intervall › Driftronder.";
 export const ROUND_SCAN_NONE = "Ronden har inga fler tillfällen.";
 export function roundScanOutcome(round: ScanRound, today: string): RoundScanOutcome {
   // A removed form makes the round count as paused (rounds-server); the label then says why rather than "pausad".

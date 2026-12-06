@@ -141,9 +141,11 @@ export async function setCompanyBeta(input: { organizationId: string; on: boolea
     const current = await tx.organization.findUniqueOrThrow({ where: { id: input.organizationId }, select: { betaSince: true, betaId: true, betaEndsAt: true } });
     if (Boolean(current.betaSince) === input.on) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
     if (input.onlyIf && !input.onlyIf({ betaSince: current.betaSince, betaEndsAt: current.betaEndsAt })) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
-    // The company's own end date (betaEndsAt, 0.98.0) belongs to the beta that ends: never carried into a new one.
+    // The company's own end date (betaEndsAt, 0.98.0) and own early functions (2026-12-05) belong to the beta that ends: never
+    // carried into a new one, so a new beta starts by following the beta rules.
+    const own = { betaEndsAt: null, betaEarlyOwn: false, betaEarlyModules: [] };
     const updated = await tx.organization.updateMany({ where: { id: input.organizationId, betaSince: input.on ? null : { not: null } },
-      data: input.on ? { betaSince: now, betaEndedAt: null, betaEndsAt: null } : { betaSince: null, betaEndedAt: now, betaEndsAt: null } });
+      data: input.on ? { betaSince: now, betaEndedAt: null, ...own } : { betaSince: null, betaEndedAt: now, ...own } });
     if (!updated.count) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
     const betaId = input.on ? await ensureBetaId(tx, input.organizationId) : current.betaId;
     const trialEnds = new Date(now.getTime() + BETA_TRIAL_DAYS * 86_400_000).toISOString().slice(0, 10);

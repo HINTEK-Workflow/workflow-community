@@ -1,5 +1,6 @@
 /** What Sök finds (2026-10-05), in the order the groups are shown when their best hits score the same. */
-export const SEARCH_TYPES = ["command", "task", "report", "project", "quote", "invoice_basis", "customer", "place", "round", "deviation", "machine", "form", "person"] as const;
+// Fakturor, Inköp and Ärenden (#35, 2026-12-05) are found too, each with its own page's rule.
+export const SEARCH_TYPES = ["command", "task", "report", "project", "quote", "invoice_basis", "invoice", "purchase", "customer", "place", "round", "deviation", "machine", "form", "person", "issue"] as const;
 export type SearchType = (typeof SEARCH_TYPES)[number];
 export const SEARCH_TYPE_LABELS: Record<SearchType, string> = {
   command: "Gå till",
@@ -8,6 +9,9 @@ export const SEARCH_TYPE_LABELS: Record<SearchType, string> = {
   project: "Projekt",
   quote: "Offerter",
   invoice_basis: "Fakturaunderlag",
+  invoice: "Fakturor",
+  purchase: "Inköp",
+  issue: "Ärenden",
   customer: "Kunder",
   place: "Platser",
   round: "Driftronder",

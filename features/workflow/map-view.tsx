@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import type { Map as LeafletMap, LayerGroup } from "leaflet";
 import { MAP_LICENSE, MAP_LICENSE_URL, MAP_SOURCE_NAME, type MapStatus } from "@/lib/map/attribution";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 
 /**
  * Kartan (2026-10-04): Lantmäteriets Topografisk webbkarta from this installation's own server, drawn with
@@ -36,8 +37,11 @@ const SWEDEN: [number, number] = [62.5, 16.5];
 // What an empty place in the map shows (a tile the server answers 204 for): nothing, never a broken picture.
 const EMPTY_TILE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
-// A pin that can be dragged: a 28 px head on a 36 px pin, a comfortable target for a finger; the point is the tip.
-const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35C14 35 2 21.5 2 13a12 12 0 0 1 24 0c0 8.5-12 22-12 22Z" fill="#2f7fd1" stroke="#113351" stroke-width="2"/><circle cx="14" cy="13" r="4.5" fill="#fff"/></svg>`;
+// A pin that can be dragged: a 28 px head on a 36 px pin, a comfortable target for a finger; the point is the tip. Workflow klarblå
+// with a mörkblå edge (färgregeln 2026-12-05; Leaflet draws attributes, so no CSS variable reaches it).
+const PIN_FILL = HINTEK_COLORS.action;
+const PIN_EDGE = HINTEK_COLORS.navy;
+const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35C14 35 2 21.5 2 13a12 12 0 0 1 24 0c0 8.5-12 22-12 22Z" fill="${PIN_FILL}" stroke="${PIN_EDGE}" stroke-width="2"/><circle cx="14" cy="13" r="4.5" fill="#fff"/></svg>`;
 
 export function MapAttribution() {
   return <p className="text-[11px] leading-4 text-muted-foreground" data-testid="map-attribution">
@@ -137,7 +141,7 @@ export function PlaceMap({ status, points, onPick, onMove, focus, height = MAP_M
         }
         const marker = L.circleMarker(at, point.muted
           ? { radius: 8, color: "#6b7280", weight: 2, fillColor: "#9ca3af", fillOpacity: 0.5, opacity: 0.7, dashArray: "3 3" }
-          : { radius: 8, color: "#113351", weight: 2, fillColor: "#2f7fd1", fillOpacity: 0.9 }).addTo(group);
+          : { radius: 8, color: PIN_EDGE, weight: 2, fillColor: PIN_FILL, fillOpacity: 0.9 }).addTo(group);
         marker.bindTooltip(point.label, { direction: "top", offset: [0, -6] });
         if (point.href) marker.on("click", (event) => { L.DomEvent.stopPropagation(event); window.location.href = point.href!; });
       }

@@ -8,6 +8,7 @@ import { CookieNotice } from "@/components/cookie-notice";
 import { TruncationTitles } from "@/components/truncation-titles";
 import { headers } from "next/headers";
 import { publicInstance } from "@/lib/instance";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 import { publicSite, siteOfHost } from "@/lib/public-site";
 import { SITE_DESCRIPTION, SITE_TAGLINE, sitePreview } from "@/lib/site-metadata";
 import { instanceAppUrl } from "@/lib/instance-server";
@@ -32,7 +33,8 @@ export const viewport: Viewport = {
   // Let browsers which support the viewport standard reduce the layout area
   // for the on-screen keyboard, rather than only covering it visually.
   interactiveWidget: "resizes-content",
-  themeColor: "#113351",
+  // Workflow mörkblå (lib/hintek-colors.ts), the menu's and top bar's colour.
+  themeColor: HINTEK_COLORS.navy,
 };
 
 // Fas 1 (2026-09-30): the name and address come from the instance settings; Workflow's installation keeps its texts.
@@ -65,8 +67,8 @@ export async function generateMetadata(): Promise<Metadata> {
         { url: icons["32"], sizes: "32x32", type: "image/png" },
         { url: icons["192"], sizes: "192x192", type: "image/png" },
       ],
-      // Full-bleed so iOS's own rounded mask never shows dark corners.
-      apple: icons.maskable,
+      // Full-bleed so iOS's own rounded mask never shows dark corners; 180 px, the size iOS asks for (2026-12-05).
+      apple: [{ url: icons.apple, sizes: "180x180", type: "image/png" }],
     },
     robots: { index: false, follow: false },
   };

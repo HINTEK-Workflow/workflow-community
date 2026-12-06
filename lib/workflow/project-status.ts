@@ -87,6 +87,22 @@ function closeBlocker(openTasks: number, activePlanning: boolean, taskCount: num
 }
 
 /**
+ * Avsluta projekt (ärende #37, 2026-12-05): what closing does, said before it is done, and a short reason of the person's
+ * own that is optional and kept in the project's Händelser. The same rules as the server's refusals once a project is closed.
+ */
+export const PROJECT_CLOSE_REASON_MAX = 200;
+export const PROJECT_CLOSE_EFFECTS = {
+  stops: "Det går inte längre att lägga till eller koppla jobb, planera arbete, ändra tidplanen, starta tid eller koppla offerter till projektet.",
+  stays: "Allt som finns blir kvar: jobben, protokollen, rapporterna, besluten och händelserna. Du kan fortfarande ta ut projektrapporten.",
+  undo: "Projektansvarig eller en administratör kan återöppna projektet, eller arkivera det när det inte behövs längre.",
+} as const;
+/** The line in Händelser: "Projektet avslutades", with the reason when one is given (trimmed, one line, at most 200 characters). */
+export function projectClosedSummary(reason?: string | null) {
+  const clean = (reason ?? "").replace(/\s+/g, " ").trim().slice(0, PROJECT_CLOSE_REASON_MAX);
+  return clean ? `Projektet avslutades. Skäl: ${clean}` : "Projektet avslutades";
+}
+
+/**
  * Who may close, reopen or (later) move a project's dates: the company admin, or the project's responsible member
  * when that member may edit projects. Being responsible never grants anything on its own.
  */

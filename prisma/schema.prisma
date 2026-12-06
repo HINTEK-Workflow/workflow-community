@@ -404,6 +404,10 @@ model Organization {
   /// Tidiga funktioner (0.98.0): the modules the beta rules turned on for this beta company (lib/beta.ts betaModulePlan), so
   /// only these are turned off again when the rule changes or the beta ends; what the company chose itself is never touched.
   betaModulesOn                  String[]                        @default([])
+  /// Egna tidiga funktioner (2026-12-05): true = this beta company has its own early functions (betaEarlyModules) instead of the
+  /// beta rules' common ones; false follows the rules. Belongs to the beta: cleared when a beta starts or ends.
+  betaEarlyOwn                   Boolean                         @default(false)
+  betaEarlyModules               String[]                        @default([])
   createdAt                      DateTime                        @default(now())
   updatedAt                      DateTime                        @updatedAt
   activeUsers                    User[]                          @relation("ActiveOrganization")
@@ -508,6 +512,9 @@ model Organization {
   maintenancePlaces              MaintenancePlace[]
   machinePartImages              MachinePartImage[]
   machineDocuments               MachineDocument[]
+  /// Bildkarta (2026-12-05): kartorna i underhållsträdet och deras uppladdade bakgrundsbilder.
+  maintenanceImageMaps           MaintenanceImageMap[]
+  maintenanceMapImages           MaintenanceMapImage[]
   machinePartArticles            MachinePartArticle[]
   storeLocations                 StoreLocation[]
   storeItems                     StoreItem[]
@@ -553,6 +560,50 @@ model Organization {
   customerDocuments              CustomerDocument[]
   memberPhones                   MemberPhone[]
   noticeSettings                 OrganizationNoticeSettings?
+  workGroups                     WorkGroup[]
+}
+
+/// Grupper (2026-12-04, lib/workflow/work-groups.ts): the company's groups of people, e.g. Snickare or Elektriker, made only
+/// by an admin under Användare. A person may be in several. A group decides who gets a job, never what anyone may do: wherever a
+/// responsible person is chosen (work order, driftrond, underhållsplan and its work orders, avvikelse, booking) a group can be chosen
+/// instead. Its members see the job under Mina and get the notice; "Jag tar den" makes one of them the only responsible person (the
+/// group stays on the job as where it came from). leadUserId, Gruppansvarig (optional, a member of the group): gets the reminders
+/// when nobody has taken a job or it is late, and may hand out the group's jobs within the group. No other rights. Read only as
+/// the lead while still an active member of the group (the server checks it), so no key is needed to the membership.
+model WorkGroup {
+  id             String                    @id @default(cuid())
+  organizationId String
+  name           String
+  leadUserId     String?
+  version        Int                       @default(1)
+  createdById    String
+  updatedById    String
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members        WorkGroupMember[]
+  tasks          WorkflowTask[]
+  rounds         FormSchedule[]
+  plans          MaintenancePlan[]
+  deviations     SelfInspectionDeviation[]
+  bookings       PlannedActivity[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+}
+
+/// A person in a group: an active membership of the same company (composite key), removed with the membership.
+model WorkGroupMember {
+  id             String             @id @default(cuid())
+  organizationId String
+  groupId        String
+  userId         String
+  createdAt      DateTime           @default(now())
+  group          WorkGroup          @relation(fields: [groupId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  member         OrganizationMember @relation(fields: [organizationId, userId], references: [organizationId, userId], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([organizationId, userId])
 }
 
 model OrganizationMember {
@@ -582,6 +633,8 @@ model OrganizationMember {
   employeeNumber             String?
   absences                   Absence[]
   timePeriods                TimePeriod[]
+  /// Grupper (2026-12-04): the groups the person is in.
+  workGroups                 WorkGroupMember[]
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
@@ -921,6 +974,10 @@ model Customer {
   ownCompany                 Boolean                             @default(false)
   version                    Int                                 @default(1)
   deletedAt                  DateTime?
+  /// Arkiverad (ärende #37, 2026-12-05): a customer that is no longer used but keeps everything – its invoices, quotes,
+  /// projects and places. Not in the register's list or when a customer is chosen; found under Arkiverade and by Sök. Offered
+  /// instead of Ta bort for a customer with invoices.
+  archivedAt                 DateTime?
   createdAt                  DateTime                            @default(now())
   updatedAt                  DateTime                            @updatedAt
   organization               Organization                        @relation(fields: [organizationId], references: [id])
@@ -1207,6 +1264,15 @@ model WorkflowTask {
   maintenancePinned         Boolean                    @default(false)
   maintenanceActivatedAt    DateTime?
   maintenancePlan           MaintenancePlan?           @relation(fields: [maintenancePlanId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
+  /// "Tilldelad dig" för planens arbetsordrar (2026-12-04): when the responsible person or group was told that the occurrence
+  /// is due (the day came or it was activated), so it is told once. Set for every older plan order in the migration.
+  maintenanceNoticeAt       DateTime?
+  /// Grupper (2026-12-04, lib/workflow/work-groups.ts): the group the job is for. Without assignedToUserId nobody has taken it
+  /// yet and every member has it under Mina; with it, that person took it (or was handed it) and the group stays as where it came from.
+  assignedGroupId           String?
+  assignedGroup             WorkGroup?                 @relation(fields: [assignedGroupId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
+  /// Förrådsartiklar (ärende #25, 2026-12-04): what the plan suggests for this occurrence; the use is asked at time reporting.
+  workOrderArticles         WorkOrderArticle[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, roundScheduleId, roundOccurrence])
@@ -1219,6 +1285,7 @@ model WorkflowTask {
   @@index([organizationId, assignedToUserId])
   @@index([machinePartId])
   @@index([organizationId, maintenancePlanId, maintenanceDue])
+  @@index([organizationId, assignedGroupId])
 }
 
 model WorkflowTaskRevision {
@@ -1327,6 +1394,9 @@ model PlannedActivity {
   endsAt           DateTime
   assignedToUserId String?
   assignedToName   String                      @default("")
+  /// Grupper (2026-12-04): a booking for a group; its members see it under Mina until one of them takes it.
+  assignedGroupId  String?
+  assignedGroup    WorkGroup?                  @relation(fields: [assignedGroupId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
   version          Int                         @default(1)
   deletedAt        DateTime?
   createdBy        String
@@ -2323,9 +2393,10 @@ model WorkspaceSettings {
   logoOnLightPath    String?
   logoBlackPath      String?
   themePrimary       String?
-  reportPrimary      String  @default("#174C72")
-  reportAccent       String  @default("#2E7EAA")
-  reportSoft         String  @default("#EDF5F9")
+  /// HINTEK:s färgregel (2026-12-05): the same defaults as DEFAULT_REPORT_BRANDING (lib/kfid/report-branding.ts).
+  reportPrimary      String  @default("#113351")
+  reportAccent       String  @default("#0B65C2")
+  reportSoft         String  @default("#E9EFF5")
   suggestions        Json    @default("{}")
   profile            Json    @default("{}")
   aiPolicy           Json    @default("{}")
@@ -3410,6 +3481,9 @@ model FormSchedule {
   projectId          String?
   assignedToUserId   String?
   assignedToName     String                   @default("")
+  /// Grupper (2026-12-04): the round is the group's; its work orders are made for the group.
+  assignedGroupId    String?
+  assignedGroup      WorkGroup?               @relation(fields: [assignedGroupId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
   rule               Json
   // Round reminders (2026-09-30): { bell, email }.
   reminders          Json                     @default("{}")
@@ -4032,6 +4106,9 @@ model SelfInspectionDeviation {
   status                  String                              @default("OPEN")
   action                  String                              @default("")
   responsibleUserId       String?
+  /// Grupper (2026-12-04): the group responsible; with responsibleUserId, the member who took it.
+  responsibleGroupId      String?
+  responsibleGroup        WorkGroup?                          @relation(fields: [responsibleGroupId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
   /// YYYY-MM-DD or "".
   dueDate                 String                              @default("")
   followUp                String                              @default("")
@@ -5082,6 +5159,9 @@ model QuoteLink {
   openedAt         DateTime?
   /// A newer link to the same quote was sent, or the e-mail could not be sent.
   revokedAt        DateTime?
+  /// Stängd av säljaren (2026-12-05): the customer is told the link no longer applies; Öppna länken igen clears it.
+  closedAt         DateTime?
+  closedById       String?
   /// The customer answered through this link (once).
   usedAt           DateTime?
   organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -5882,6 +5962,8 @@ model MachinePart {
   machineAlarmOrders   MachineAlarmOrder[]
   machineAlarmContacts MachineAlarmContact[]
   machineDaySummaries  MachineDaySummary[]
+  /// Bildkarta (2026-12-05): maskinens eller delens egen karta, högst en.
+  imageMaps            MaintenanceImageMap[]
 
   @@unique([id, organizationId])
   @@index([organizationId, parentId])
@@ -5911,6 +5993,8 @@ model MaintenancePlace {
   parent         MaintenancePlace?  @relation("MaintenancePlaceTree", fields: [parentId, organizationId], references: [id, organizationId], onDelete: NoAction)
   children       MaintenancePlace[] @relation("MaintenancePlaceTree")
   machines       MachinePart[]
+  /// Bildkarta (2026-12-05): platsens egen karta, högst en.
+  imageMaps      MaintenanceImageMap[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, parentId, name])
@@ -5933,6 +6017,60 @@ model MachinePartImage {
   part           MachinePart  @relation(fields: [partId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   @@index([organizationId, partId])
+}
+
+/// Bildkarta (2026-12-05, lib/maintenance/image-map.ts och image-map-server.ts): en bild av anläggningen (planritning, foto
+/// eller skiss) med knappar, rutor, linjer och symboler som pekar in i underhållsträdet. Valfri per nod: Alla platser (scope ALL,
+/// huvudkartan, högst en per företag – partiellt unikt index), en plats (PLACE) eller en maskin eller del (PART). Ägaren nås genom
+/// [id, organizationId], så en karta kan aldrig höra till ett annat företags plats eller del. `elements` är JSON enligt
+/// imageMapElementsSchema (servern kontrollerar varje mål mot ägarens underträd). backgroundKind: sample | site | part_image | upload
+/// (CHECK); partImageId är en av företagets delbilder (kontrolleras vid sparande och läsning), mapImageId en uppladdad bakgrund.
+model MaintenanceImageMap {
+  id             String               @id @default(cuid())
+  organizationId String
+  /// ALL | PLACE | PART (CHECK: exakt rätt ägare satt).
+  scope          String
+  placeId        String?
+  partId         String?
+  backgroundKind String               @default("sample")
+  partImageId    String?
+  mapImageId     String?
+  /// Bakgrundens bredd / höjd.
+  aspect         Float                @default(1.6)
+  elements       Json                 @default("[]")
+  version        Int                  @default(1)
+  createdById    String
+  updatedById    String
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  place          MaintenancePlace?    @relation(fields: [placeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  part           MachinePart?         @relation(fields: [partId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  mapImage       MaintenanceMapImage? @relation(fields: [mapImageId, organizationId], references: [id, organizationId], onDelete: NoAction)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, placeId])
+  @@unique([organizationId, partId])
+  @@index([organizationId, mapImageId])
+}
+
+/// En uppladdad bakgrundsbild till en bildkarta (2026-12-05): som delarnas bilder (högst 10 MB, vänd rätt, sparad som
+/// JPEG, bytena privata i lib/kfid/storage.ts). En bild som ingen karta längre använder tas bort när en karta sparas eller tas bort,
+/// och vid nästa uppladdning i företaget när den är äldre än ett dygn.
+model MaintenanceMapImage {
+  id             String                @id @default(cuid())
+  organizationId String
+  filename       String
+  storagePath    String                @unique
+  mimeType       String
+  size           Int
+  createdById    String
+  createdAt      DateTime              @default(now())
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  maps           MaintenanceImageMap[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, createdAt])
 }
 
 /// Dokument på maskinen (0.98.0, 2026-12-02; lib/documents/machine-server.ts): a file filed directly on a machine in Underhåll,
@@ -6017,28 +6155,31 @@ model StoreLocation {
 /// nummer ur homeStore-förrådets serie (2026-10-31); articleNo och supplierName är raden "Beställs som" och blandas
 /// aldrig med det. shelfText: hyllan som text för den som stannar vid Förråd. unitPrice: priset för en egen artikel utan register.
 model StoreItem {
-  id             String               @id @default(cuid())
-  organizationId String
-  articleRef     String?
-  articleId      String?
-  name           String
-  unit           String               @default("st")
-  articleNo      String               @default("")
-  supplierName   String               @default("")
-  ownNumber      Int?
-  homeStoreId    String?
-  shelfText      String               @default("")
-  unitPrice      Decimal?             @db.Decimal(14, 4)
-  minQuantity    Decimal?             @db.Decimal(14, 4)
-  createdById    String
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  article        CatalogueArticle?    @relation(fields: [articleId], references: [id], onDelete: SetNull)
-  homeStore      StoreLocation?       @relation(fields: [homeStoreId, organizationId], references: [id, organizationId], onDelete: NoAction)
-  balances       StoreBalance[]
-  transactions   StoreTransaction[]
-  parts          MachinePartArticle[]
+  id                String                   @id @default(cuid())
+  organizationId    String
+  articleRef        String?
+  articleId         String?
+  name              String
+  unit              String                   @default("st")
+  articleNo         String                   @default("")
+  supplierName      String                   @default("")
+  ownNumber         Int?
+  homeStoreId       String?
+  shelfText         String                   @default("")
+  unitPrice         Decimal?                 @db.Decimal(14, 4)
+  minQuantity       Decimal?                 @db.Decimal(14, 4)
+  createdById       String
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  organization      Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  article           CatalogueArticle?        @relation(fields: [articleId], references: [id], onDelete: SetNull)
+  homeStore         StoreLocation?           @relation(fields: [homeStoreId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  balances          StoreBalance[]
+  transactions      StoreTransaction[]
+  parts             MachinePartArticle[]
+  /// Förrådsartiklar (ärende #25): on plans and suggested on their work orders.
+  planArticles      MaintenancePlanArticle[]
+  workOrderArticles WorkOrderArticle[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, articleRef])
@@ -6149,11 +6290,11 @@ model MaintenanceItem {
 /// (RUN_HOURS) makes one work order when the part reaches nextRunHours, none ahead. The next occurrence counts from when the
 /// previous one was actually done. CHECKs in the migration.
 model MaintenancePlan {
-  id               String         @id @default(cuid())
+  id               String                   @id @default(cuid())
   organizationId   String
   partId           String
   name             String
-  description      String         @default("")
+  description      String                   @default("")
   /// DAY | WEEK | MONTH | RUN_HOURS (CHECK)
   unit             String
   every            Int
@@ -6162,32 +6303,80 @@ model MaintenancePlan {
   /// RUN_HOURS: the part's drifttimmar at which the next work order is made; NULL while one is open.
   nextRunHours     Float?
   assignedToUserId String?
-  assignedToName   String         @default("")
+  assignedToName   String                   @default("")
+  /// Grupper (2026-12-04): the plan's work orders are made for this group (its members see them under Mina).
+  assignedGroupId  String?
+  assignedGroup    WorkGroup?               @relation(fields: [assignedGroupId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
   estimatedMinutes Int?
-  isActive         Boolean        @default(true)
+  isActive         Boolean                  @default(true)
   /// Vad som ska göras (2026-11-27): a short checklist (texts, at most 30) that follows every occurrence's item;
   /// `description` is the instruction.
-  checklist        Json           @default("[]")
+  checklist        Json                     @default("[]")
   /// Gör i driftronden (2026-11-27): the occurrences are done in this round's work order, as an item there, instead of
   /// a work order of their own. Null = a work order per occurrence as before.
   roundScheduleId  String?
   /// Intervallet (2026-11-27, lib/maintenance/plan-model.ts INTERVAL_MODES): FIXED (Fast schema, the default for every plan)
   /// or FROM_DONE (Räkna från senaste utförda). Only calendar time reads it (CHECK in the migration).
-  intervalMode     String         @default("FROM_DONE")
-  version          Int            @default(1)
+  intervalMode     String                   @default("FROM_DONE")
+  version          Int                      @default(1)
   createdById      String
   updatedById      String
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  part             MachinePart    @relation(fields: [partId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  roundSchedule    FormSchedule?  @relation(fields: [roundScheduleId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  organization     Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  part             MachinePart              @relation(fields: [partId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  roundSchedule    FormSchedule?            @relation(fields: [roundScheduleId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: Cascade)
   workOrders       WorkflowTask[]
   items            MaintenanceItem[]
+  /// Förrådsartiklar (ärende #25): the articles each occurrence's work order suggests.
+  articles         MaintenancePlanArticle[]
 
   @@unique([id, organizationId])
   @@index([organizationId, partId])
   @@index([organizationId, roundScheduleId])
+}
+
+/// Förrådsartiklar på planen (ärende #25, 2026-12-04): an article from the store with the suggested quantity (more than 0,
+/// CHECK) and, optionally, the store place it is taken from (checked within the company by the server; a place removed later
+/// is then left out). Copied to each new work order of the plan; nothing is drawn from the balance until the use is answered.
+model MaintenancePlanArticle {
+  id             String          @id @default(cuid())
+  organizationId String
+  planId         String
+  itemId         String
+  quantity       Decimal         @db.Decimal(14, 4)
+  locationId     String?
+  position       Int             @default(0)
+  createdAt      DateTime        @default(now())
+  plan           MaintenancePlan @relation(fields: [planId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  item           StoreItem       @relation(fields: [itemId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([planId, itemId])
+  @@index([organizationId, itemId])
+}
+
+/// Förrådsartiklar på arbetsordern (ärende #25): the suggestion from the plan, and the answer to "Hur många användes?" – asked at
+/// time reporting, at the latest when the order is färdigställd. usedQuantity 0 is an answer (nothing drawn). The withdrawal is made
+/// once, in the same transaction as the answer (answeredAt set only while it is null), from the chosen place; transactionId is that
+/// withdrawal's log row (no key: the log outlives it).
+model WorkOrderArticle {
+  id                String       @id @default(cuid())
+  organizationId    String
+  workOrderId       String
+  itemId            String
+  suggestedQuantity Decimal      @db.Decimal(14, 4)
+  locationId        String?
+  usedQuantity      Decimal?     @db.Decimal(14, 4)
+  answeredAt        DateTime?
+  answeredById      String?
+  transactionId     String?
+  position          Int          @default(0)
+  createdAt         DateTime     @default(now())
+  workOrder         WorkflowTask @relation(fields: [workOrderId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  item              StoreItem    @relation(fields: [itemId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([workOrderId, itemId])
+  @@index([organizationId, itemId])
 }
 
 /// Operatörssidan (2026-10-30, lib/operator): one row per company. The page's address carries `pageKey` (a random key,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Eye, Pencil, Send, Settings2, X } from "lucide-react";
+import { Eye, EyeOff, Pencil, Send, Settings2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorRibbon, EditorRibbonButton, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup, type EditorRibbonItem } from "@/components/editor-ribbon";
@@ -230,8 +230,20 @@ function Editor({ initial }: { initial: BoardDetail }) {
     } catch (error) { announce(error instanceof Error ? error.message : "Tavlan kunde inte publiceras.", true); return false; }
   };
 
+  /** Avpublicera (2026-12-04): asked first; screens and shared links stop showing the board, and Publicera shows it again. */
+  const unpublish = async () => {
+    if (!(await confirm({ title: "Avpublicera tavlan?", message: "Fasta skärmar och delade länkar slutar visa tavlan direkt. Utkastet finns kvar, och du kan publicera tavlan igen när du vill.", confirmLabel: "Avpublicera", tone: "danger" }))) return;
+    try {
+      await boardsPost({ action: "unpublish_board", id: initial.id });
+      setPublished(null);
+      notice("Tavlan är avpublicerad. Skärmar och delade länkar visar den inte längre.");
+    } catch (error) { announce(error instanceof Error ? error.message : "Tavlan kunde inte avpubliceras.", true); }
+  };
+
   const header = <EditorHeader title={name || "Tavla"} kind="Tavla"
-    detail={<span>{published ? `Publicerad version ${published.number}` : "Inte publicerad"}</span>}
+    detail={<span data-testid="board-published-state">{published ? `Publicerad version ${published.number}` : "Inte publicerad"}</span>}
+    moreActions={initial.canPublish && published ? [{ label: "Avpublicera", icon: EyeOff, danger: true, onSelect: () => void unpublish(), testId: "board-unpublish" }] : undefined}
+    moreTestId="board-more"
     primaryAction={initial.canPublish ? <Button type="button" onClick={async () => { if (await flush()) setPublishing(true); }} data-testid="board-publish"><Send aria-hidden="true" />Publicera</Button> : undefined} />;
 
   // The card types as the ribbon's groups – the same items for the ribbon and the panel on a small tablet. A type not in a group lands in Fler.

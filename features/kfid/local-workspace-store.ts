@@ -4,7 +4,7 @@ import { stampCustomerAndJudgements, workflowTaskCompletion, workflowTaskKinds, 
 import { plannedActivityAssignments, plannedActivityEventSchema, plannedActivityInputSchema, plannedActivitySummary, timeBudgetMinutesSchema } from "@/lib/workflow/planned-activity";
 import { DEFAULT_WEEKLY_WORK_MINUTES, weeklyWorkMinutesOverrideSchema, weeklyWorkMinutesSchema } from "@/lib/workflow/work-schedule";
 import { assertTimeCorrection, timeEntryEventSchema, type TimeEntryEvent, type TimeEntrySnapshot } from "@/lib/workflow/time-correction";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { projectClosedSummary, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { planningFrameError, projectDecisionInputSchema, projectFrameError, taskDueDateError } from "@/lib/workflow/project-frame";
 import { projectShift } from "@/lib/workflow/job-planning";
 import { TO_BOOK_LIMIT, workToBook } from "@/lib/overview/team-followup";
@@ -780,7 +780,7 @@ export function setLocalProjectArchived(workspace: LocalWorkspaceDocument, proje
 }
 
 /** Same rule as Cloud: close only when every task is completed and no planning is active; logged either way. */
-export function setLocalProjectClosed(workspace: LocalWorkspaceDocument, projectId: string, closed: boolean, actorName = "") {
+export function setLocalProjectClosed(workspace: LocalWorkspaceDocument, projectId: string, closed: boolean, actorName = "", reason = "") {
   const project = workspace.projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Projektet hittades inte i den lokala arbetsytan.");
   if (project.archivedAt) throw new Error("Återställ projektet från arkivet först.");
@@ -794,7 +794,7 @@ export function setLocalProjectClosed(workspace: LocalWorkspaceDocument, project
     if (status.state !== "READY_TO_CLOSE") throw new Error("Projektet kan avslutas först när alla uppgifter är slutförda och ingen planering är aktiv.");
   }
   const now = new Date().toISOString();
-  return { ...workspace, projects: workspace.projects.map((item) => item.id === projectId ? { ...item, closedAt: closed ? now : null, updatedAt: now, events: [...item.events, { id: crypto.randomUUID(), kind: closed ? "CLOSED" as const : "REOPENED" as const, summary: closed ? "Projektet avslutades" : "Projektet återöppnades", taskId: null, actorName, createdAt: now }] } : item) };
+  return { ...workspace, projects: workspace.projects.map((item) => item.id === projectId ? { ...item, closedAt: closed ? now : null, updatedAt: now, events: [...item.events, { id: crypto.randomUUID(), kind: closed ? "CLOSED" as const : "REOPENED" as const, summary: closed ? projectClosedSummary(reason) : "Projektet återöppnades", taskId: null, actorName, createdAt: now }] } : item) };
 }
 
 /** Same rule as Cloud: a decision is appended to the log and never edited or removed; an archived project is read-only. */

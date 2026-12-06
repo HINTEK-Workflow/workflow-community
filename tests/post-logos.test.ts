@@ -14,7 +14,8 @@ const text = { heading: "Egenkontroll på 5 minuter", body: "Fyll i protokollet 
 
 test("the new backgrounds: Vit, Blå and Svart exist, are fixed whatever the company's colour, and read at 4.5:1", () => {
   for (const key of ["white", "blue", "black"]) assert.ok(POST_TEMPLATES.some((template) => template.key === key), key);
-  const behind = { white: "#FFFFFF", blue: "#1E3A8A", black: "#000000" } as const;
+  // Blå is Workflow mörkblå since 2026-12-05 (färgregeln).
+  const behind = { white: "#FFFFFF", blue: "#113351", black: "#000000" } as const;
   for (const [key, colour] of Object.entries(behind)) {
     for (const primary of ["#174C72", "#F5B800", "#FFFFFF", "#000000", "#E11D48"]) {
       const plan = planPost({ ...text, template: key }, { primary, companyName: "Elfirma AB" }, fonts, { withName: true });
@@ -28,7 +29,7 @@ test("the new backgrounds: Vit, Blå and Svart exist, are fixed whatever the com
 test("Automatiskt picks the variant made for the background, else the logo; a missing chosen variant falls back", () => {
   const all = { main: true, onDark: true, onLight: true, black: true };
   assert.deepEqual(pickLogo("#000000", all, "auto", "#FFFFFF"), { variant: "onDark", plate: null });
-  assert.deepEqual(pickLogo("#1E3A8A", all, undefined, "#FFFFFF"), { variant: "onDark", plate: null });
+  assert.deepEqual(pickLogo("#113351", all, undefined, "#FFFFFF"), { variant: "onDark", plate: null });
   assert.deepEqual(pickLogo("#FFFFFF", all, "auto", null), { variant: "onLight", plate: null });
   assert.deepEqual(pickLogo("#FFFFFF", { ...all, onLight: false }, "auto", null), { variant: "black", plate: null });
   // Without variants the logo itself, on the template's own plate (white on a dark background).
@@ -101,7 +102,7 @@ test("Bakgrund bakom logotypen: Ruta keeps today's plates, Ingen draws every var
     assert.deepEqual(pickLogo("#FFFFFF", all, "onDark", null, choice), { variant: "onDark", plate: "#0F172A" }, String(choice));
   }
   for (const variant of ["auto", "main", "onDark", "onLight", "black"]) {
-    for (const behind of ["#000000", "#FFFFFF", "#1E3A8A"]) assert.equal(pickLogo(behind, all, variant, "#FFFFFF", "none")?.plate, null, `${variant} on ${behind}`);
+    for (const behind of ["#000000", "#FFFFFF", "#113351"]) assert.equal(pickLogo(behind, all, variant, "#FFFFFF", "none")?.plate, null, `${variant} on ${behind}`);
   }
   assert.equal(pickLogo("#000000", { main: false, onDark: false, onLight: false, black: false }, "auto", null, "none"), null);
   // The plan: the template's plate stays unless Ingen, in the feed and in the story.

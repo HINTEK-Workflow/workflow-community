@@ -21,7 +21,7 @@ import { DAILY_CAP_MAX, DAILY_CAP_MIN } from "@/lib/machine/alarm-scope";
 import { isErasedCompany } from "@/lib/kfid/paused-company";
 import { capChangeText, machineCapInput, placeCapInput } from "@/lib/maintenance/caps";
 import { betaRulesNow, setCompanyBeta } from "@/lib/beta-server";
-import { betaEndFor } from "@/lib/beta";
+import { betaEarlyFor, betaEndFor, betaEndSource } from "@/lib/beta";
 
 // The details a company's documents need (2026-11-04), the same fields as Skapa konto, Kom igång and Företagsuppgifter
 // (features/kfid/company-details-form.tsx). Each is checked again by the profile's own schema when it is merged.
@@ -117,6 +117,8 @@ export async function GET(request: Request) {
         betaEndedAt: true,
         betaId: true,
         betaEndsAt: true,
+        betaEarlyOwn: true,
+        betaEarlyModules: true,
         members: {
           where: { isActive: true },
           select: {
@@ -217,6 +219,12 @@ export async function GET(request: Request) {
           // Betans längd (0.98.0): the company's own end of the beta, or null; and when it ends in fact (its own or the common date).
           betaEndsAt: item.betaEndsAt,
           betaEnds: item.betaSince ? betaEndFor(item, betaRules) : null,
+          // Betaregler per företag (2026-12-05): what the company follows in fact – where its end comes from, its early functions
+          // (its own or the rules'), and the rules' own, so the page can say "Följer betareglerna" or "Eget för det här företaget".
+          beta: item.betaSince ? {
+            endSource: betaEndSource(item, betaRules), rulesEndsOn: betaRules.endsOn,
+            earlyOwn: item.betaEarlyOwn, early: betaEarlyFor(item, betaRules), rulesEarly: betaRules.earlyModules,
+          } : null,
         };
       }),
     });

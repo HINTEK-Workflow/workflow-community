@@ -5,7 +5,7 @@ import { swedishDayKey } from "@/lib/swedish-time";
 import { moduleOnWhere, organizationModuleOn } from "@/lib/workflow/modules";
 import { addDays, daysBetween, isDayKey } from "@/lib/workflow/schedule";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
-import { itemInputSchema, maintenanceAccess, PART_LIMIT, rootOf, type MaintenanceCaller } from "./model";
+import { itemInputSchema, maintenanceAccess, PART_LIMIT, partPath, rootOf, type MaintenanceCaller } from "./model";
 import {
   checklistRows, dormantProblem, firstRunHours, holderForDay, intervalModeOf, intervalText, isDormant, itemOccurrenceState, itemPlanOrder, occurrenceState, PLAN_LIMIT_PER_PART, planFill, planInputSchema, planOrderTitle,
   readChecklistTexts, roundPlanStep, roundWaitingText, runHoursStep,
@@ -16,6 +16,9 @@ import { audit, createItemAs, requireMaintenance, type Db } from "./server";
 import { PLAN_ORDERS_REFUSAL, PLAN_ROUND_REFUSAL, type Removal } from "./removal";
 import { planSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
+import { recordAssignment } from "@/lib/workflow/task-assignment-notice";
+import { groupAssigneeName, listWorkGroups, workGroupMemberIds } from "@/lib/workflow/work-groups-server";
+import { copyPlanArticles, planArticlesOf, refreshDormantArticles, savePlanArticles } from "./plan-articles-server";
 
 /**
  * Återkommande underhåll on the server (2026-10-30; the rules: ./plan-model.ts). A plan belongs to one machine part
@@ -56,6 +59,13 @@ async function memberName(db: Db, organizationId: string, userId: string | null)
   return member.user.name || member.user.email || "";
 }
 
+/** Ansvarig of a plan (Grupper, 2026-12-04): a person or a group of the company, never both; the name it shows. */
+async function assigneeNameOf(db: Db, organizationId: string, input: { assignedToUserId: string | null; assignedGroupId: string | null }) {
+  if (input.assignedGroupId && input.assignedToUserId) throw new ApiError(400, "Välj en person eller en grupp som ansvarig, inte båda.");
+  if (input.assignedGroupId) return (await groupAssigneeName(organizationId, input.assignedGroupId, db)) ?? "";
+  return memberName(db, organizationId, input.assignedToUserId);
+}
+
 // ---------- filling a plan ----------
 
 const orderSelect = {
@@ -90,7 +100,7 @@ async function createOrder(tx: Prisma.TransactionClient, plan: PlanRow, due: str
   const created = await tx.workflowTask.create({
     data: {
       organizationId: plan.organizationId, projectId: null, customerId, facilityId: null, machinePartId: plan.part.id, maintenancePlanId: plan.id, maintenanceDue: due,
-      kind: "WORK_ORDER", title: task.title, description: task.description, assignedToUserId: plan.assignedToUserId, assignedToName: plan.assignedToName, status: "PLANNED",
+      kind: "WORK_ORDER", title: task.title, description: task.description, assignedToUserId: plan.assignedToUserId, assignedToName: plan.assignedToName, assignedGroupId: plan.assignedGroupId, status: "PLANNED",
       progress: workflowTaskProgress(task), dueDate: due, plannedStartDate: due, estimatedMinutes: plan.estimatedMinutes, data: json(task.data), createdBy: actorId, updatedBy: actorId,
       revisions: { create: { version: 1, snapshot: json(task), createdBy: actorId } },
     },
@@ -98,7 +108,35 @@ async function createOrder(tx: Prisma.TransactionClient, plan: PlanRow, due: str
   });
   // The work order holds a preventive maintenance item on the part (the module's item, source PLAN), with what is to be done.
   await createItemAs(tx, { organizationId: plan.organizationId, userId: actorId }, itemInputSchema.parse({ partId: plan.part.id, workOrderId: created.id, type: "PREVENTIVE", fault: plan.name }), "PLAN", { plan: planWork(plan) });
+  // Förrådsartiklar (ärende #25): the plan's suggestion follows; nothing is drawn until the use is answered.
+  await copyPlanArticles(tx, plan.organizationId, plan.id, created.id);
   return created.id;
+}
+
+/**
+ * "Tilldelad dig" for a plan's work orders (2026-12-04, the first gap): the responsible person – or every member of the
+ * group – is told when an occurrence comes due (its day came, or it was activated), once per work order (maintenanceNoticeAt).
+ * The ones ahead are vilande and tell nobody yet. Who "assigned" it is the person who last saved the plan; a person who planned
+ * their own work is not told it (as "Tilldelad dig" always). Bounded per call; the night's job catches the rest.
+ */
+export async function notifyDuePlanOrders(organizationId: string, options: { planId?: string; orderId?: string; now?: Date } = {}) {
+  const today = swedishDayKey(options.now ?? new Date());
+  const rows = await prisma.workflowTask.findMany({
+    where: { organizationId, kind: "WORK_ORDER", maintenancePlanId: options.planId ?? { not: null }, ...(options.orderId ? { id: options.orderId } : {}), maintenanceNoticeAt: null, status: { notIn: [...CLOSED] },
+      OR: [{ assignedToUserId: { not: null } }, { assignedGroupId: { not: null } }], AND: [{ OR: [{ maintenanceDue: { lte: today } }, { maintenanceActivatedAt: { not: null } }, { status: { not: "PLANNED" } }] }] },
+    orderBy: { maintenanceDue: "asc" }, take: 200, select: { id: true, assignedToUserId: true, assignedGroupId: true, maintenancePlan: { select: { updatedById: true } } },
+  });
+  let told = 0;
+  for (const row of rows) {
+    const members = row.assignedGroupId && !row.assignedToUserId ? await workGroupMemberIds(organizationId, row.assignedGroupId) : [];
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.workflowTask.updateMany({ where: { id: row.id, organizationId, maintenanceNoticeAt: null }, data: { maintenanceNoticeAt: new Date() } });
+      if (!claimed.count) return;
+      await recordAssignment(tx, { organizationId, taskId: row.id, previousUserId: null, nextUserId: row.assignedToUserId, actorId: row.maintenancePlan?.updatedById ?? PLAN_CREATOR, previousGroupId: null, nextGroupId: row.assignedGroupId, groupMemberIds: members });
+      told += 1;
+    });
+  }
+  return told;
 }
 
 /** Vad som ska göras (2026-11-27): the plan's instruction and checklist for a new occurrence's item. */
@@ -219,6 +257,13 @@ export type FillSummary = {
  * (drifttimmar). One transaction under a lock per plan, so the job and a save never fill the same plan twice at once.
  */
 export async function fillPlan(organizationId: string, planId: string, now = new Date(), actorId = PLAN_CREATOR): Promise<FillSummary | null> {
+  const summary = await fillPlanNow(organizationId, planId, now, actorId);
+  // "Tilldelad dig" (2026-12-04): an occurrence that came due is told to its person or group; a failure here never undoes the fill.
+  if (summary) await notifyDuePlanOrders(organizationId, { planId, now }).catch(() => 0);
+  return summary;
+}
+
+async function fillPlanNow(organizationId: string, planId: string, now: Date, actorId: string): Promise<FillSummary | null> {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${`maintenance-plan:${planId}`}))`;
     const plan = await tx.maintenancePlan.findFirst({ where: { id: planId, organizationId }, include: { part: { select: { id: true, name: true, runHours: true, isActive: true, status: true } } } });
@@ -330,6 +375,10 @@ export type PlanView = {
   /** Fast schema or Räkna från senaste utförda (2026-11-27). */
   intervalMode: IntervalMode;
   assignedToUserId: string | null; assignedToName: string; estimatedMinutes: number | null; isActive: boolean; version: number;
+  /** Grupper (2026-12-04): the group the plan's work orders are for (Ansvarig shows its name). */
+  assignedGroupId: string | null;
+  /** Förrådsartiklar (ärende #25): what each work order suggests. */
+  articles: { itemId: string; name: string; unit: string; quantity: number; locationId: string | null }[];
   /** Vad som ska göras (2026-11-27): the checklist's texts. */
   checklist: string[];
   /** Gör i driftronden: the round (null: a work order per occurrence), and what the plan waits for ("" when nothing). */
@@ -373,10 +422,12 @@ export async function listPlans(caller: MaintenanceCaller, partId: string) {
   const roundIds = [...new Set(plans.flatMap((plan) => plan.roundScheduleId ? [plan.roundScheduleId] : []))];
   const holders = new Map<string, RoundHolder[]>();
   for (const roundId of roundIds) holders.set(roundId, await roundHolders(prisma, caller.organizationId, roundId));
-  const [members, rounds] = access.edit ? await Promise.all([
+  const [members, rounds, groups] = access.edit ? await Promise.all([
     prisma.organizationMember.findMany({ where: { organizationId: caller.organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, take: 500, select: { userId: true, user: { select: { name: true, email: true } } } }),
     roundChoices(caller.organizationId),
-  ]) : [[], []];
+    listWorkGroups(caller.organizationId),
+  ]) : [[], [], []];
+  const articles = await planArticlesOf(caller.organizationId, planIds);
   const occurrence = (row: (typeof orders)[number]): PlanOccurrence => ({ id: row.id, title: row.title, due: row.maintenanceDue ?? "", state: occurrenceState(row, today), pinned: row.maintenancePinned, assignedToName: row.assignedToName, itemId: null, workOrderId: row.id, workOrderTitle: row.title });
   const itemOccurrence = (row: (typeof items)[number]): PlanOccurrence => ({
     id: row.id, title: row.fault, due: row.planDue ?? "", state: itemOccurrenceState(row, today), pinned: false, assignedToName: row.workOrder?.assignedToName ?? "",
@@ -400,16 +451,66 @@ export async function listPlans(caller: MaintenanceCaller, partId: string) {
       return {
         id: plan.id, partId: plan.partId, name: plan.name, description: plan.description, unit: plan.unit as PlanUnit, every: plan.every, intervalText: intervalText(plan.unit as PlanUnit, plan.every),
         startDate: plan.startDate, nextRunHours: plan.nextRunHours, intervalMode: planRule(plan, true).mode ?? "FROM_DONE", assignedToUserId: plan.assignedToUserId, assignedToName: plan.assignedToName, estimatedMinutes: plan.estimatedMinutes,
+        assignedGroupId: plan.assignedGroupId, articles: articles.get(plan.id) ?? [],
         isActive: plan.isActive, version: plan.version, checklist: readChecklistTexts(plan.checklist), round, waitingText,
         coming, last: closed.length ? closed.at(-1)!.view : null,
       };
     }),
     runHours: part.runHours,
     members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })),
+    /** Grupper (2026-12-04): the groups Ansvarig can be. */
+    groups: groups.map((group) => ({ id: group.id, name: group.name })),
     rounds,
     canEdit: access.edit,
     canActivate: access.edit || access.workOrderEdit,
   };
+}
+
+export const ALL_PLANS_LIMIT = 500;
+export type PlanListRow = {
+  id: string; partId: string; name: string; partPath: string[]; intervalText: string; isActive: boolean; assignedToName: string;
+  /** The next job: its day (calendar time) or the hours (drifttimmar); null when nothing is coming. */
+  next: string | null; nextRunHours: number | null; round: string | null; articles: number;
+};
+
+/**
+ * Intervall › Underhållsplaner (ärende #25, 2026-12-04): every plan of the company on one list – the machine or part it is
+ * for, how often, who has it and when the next job is – with a search over the plan, the machine and Ansvarig. For whoever reads
+ * Underhåll; Ny underhållsplan for whoever edits it (the same rights as on the machine's card).
+ */
+export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string } = {}) {
+  const access = requireMaintenance(caller, "read");
+  const [plans, parts] = await Promise.all([
+    prisma.maintenancePlan.findMany({ where: { organizationId: caller.organizationId }, orderBy: [{ isActive: "desc" }, { name: "asc" }], take: ALL_PLANS_LIMIT + 1,
+      select: { id: true, partId: true, name: true, unit: true, every: true, isActive: true, assignedToName: true, nextRunHours: true, roundSchedule: { select: { title: true, deletedAt: true } }, _count: { select: { articles: true } } } }),
+    prisma.machinePart.findMany({ where: { organizationId: caller.organizationId }, select: { id: true, parentId: true, name: true }, take: PART_LIMIT }),
+  ]);
+  const ids = plans.slice(0, ALL_PLANS_LIMIT).map((plan) => plan.id);
+  const open = { notIn: [...CLOSED] };
+  const [orders, items] = ids.length ? await Promise.all([
+    prisma.workflowTask.groupBy({ by: ["maintenancePlanId"], where: { organizationId: caller.organizationId, maintenancePlanId: { in: ids }, status: open }, _min: { maintenanceDue: true } }),
+    prisma.maintenanceItem.groupBy({ by: ["maintenancePlanId"], where: { organizationId: caller.organizationId, maintenancePlanId: { in: ids }, status: "OPEN" }, _min: { planDue: true } }),
+  ]) : [[], []];
+  const nextOf = new Map<string, string>();
+  for (const row of orders) if (row.maintenancePlanId && row._min.maintenanceDue) nextOf.set(row.maintenancePlanId, row._min.maintenanceDue);
+  for (const row of items) if (row.maintenancePlanId && row._min.planDue && (!nextOf.has(row.maintenancePlanId) || row._min.planDue < nextOf.get(row.maintenancePlanId)!)) nextOf.set(row.maintenancePlanId, row._min.planDue);
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const rows = plans.slice(0, ALL_PLANS_LIMIT).map((plan): PlanListRow => ({
+    id: plan.id, partId: plan.partId, name: plan.name, partPath: [...partPath(parts, plan.partId), byId.get(plan.partId)?.name ?? ""].filter(Boolean),
+    intervalText: intervalText(plan.unit as PlanUnit, plan.every), isActive: plan.isActive, assignedToName: plan.assignedToName,
+    next: nextOf.get(plan.id) ?? null, nextRunHours: (plan.unit as PlanUnit) === "RUN_HOURS" ? plan.nextRunHours : null,
+    round: plan.roundSchedule && !plan.roundSchedule.deletedAt ? plan.roundSchedule.title || "Driftrond" : null, articles: plan._count.articles,
+  }));
+  const needle = (options.q ?? "").trim().toLocaleLowerCase("sv-SE");
+  const shown = needle ? rows.filter((row) => [row.name, ...row.partPath, row.assignedToName, row.round ?? ""].some((text) => text.toLocaleLowerCase("sv-SE").includes(needle))) : rows;
+  // Ny underhållsplan from the list: the same choices as on the machine's card (Ansvarig, groups, Var görs det).
+  const [members, rounds, groups] = access.edit ? await Promise.all([
+    prisma.organizationMember.findMany({ where: { organizationId: caller.organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, take: 500, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    roundChoices(caller.organizationId),
+    listWorkGroups(caller.organizationId),
+  ]) : [[], [], []];
+  return { plans: shown, total: rows.length, truncated: plans.length > ALL_PLANS_LIMIT, canEdit: access.edit,
+    members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })), rounds, groups: groups.map((group) => ({ id: group.id, name: group.name })) };
 }
 
 /** The round a plan names must be the company's own and not removed. */
@@ -426,17 +527,19 @@ export async function createPlan(caller: MaintenanceCaller, raw: unknown) {
   if (!part) throw new ApiError(404, "Delen hittades inte.");
   if (await prisma.maintenancePlan.count({ where: { organizationId: caller.organizationId, partId: part.id } }) >= PLAN_LIMIT_PER_PART) throw new ApiError(422, `Högst ${PLAN_LIMIT_PER_PART} planer per del.`);
   await checkRound(caller.organizationId, input.roundScheduleId);
-  const assignedToName = await memberName(prisma, caller.organizationId, input.assignedToUserId);
+  const assignedToName = await assigneeNameOf(prisma, caller.organizationId, input);
   const plan = await prisma.$transaction(async (tx) => {
     const row = await tx.maintenancePlan.create({
       data: {
         organizationId: caller.organizationId, partId: part.id, name: input.name, description: input.description, unit: input.unit, every: input.every, startDate: input.startDate,
         nextRunHours: input.unit === "RUN_HOURS" ? firstRunHours({ every: input.every, runHours: part.runHours, chosen: input.firstRunHours }) : null,
-        assignedToUserId: input.assignedToUserId, assignedToName, estimatedMinutes: input.estimatedMinutes, isActive: input.isActive, createdById: caller.userId, updatedById: caller.userId,
+        assignedToUserId: input.assignedToUserId, assignedGroupId: input.assignedGroupId, assignedToName, estimatedMinutes: input.estimatedMinutes, isActive: input.isActive, createdById: caller.userId, updatedById: caller.userId,
         checklist: input.checklist, roundScheduleId: input.roundScheduleId, intervalMode: input.intervalMode,
       },
       select: { id: true, version: true },
     });
+    // Förrådsartiklar (ärende #25): what each work order suggests.
+    if (input.articles?.length) await savePlanArticles(tx, caller.organizationId, row.id, input.articles);
     await audit(tx, caller, "maintenance_plan_created", `Underhåll: ny plan ${input.name} på ${part.name}${input.roundScheduleId ? " (görs i driftronden)" : ""}.`);
     await recordChange(tx, { organizationId: caller.organizationId, entityType: "MAINTENANCE_PLAN", entityId: row.id, actorId: caller.userId, action: "CREATED" });
     return row;
@@ -455,7 +558,7 @@ export async function updatePlan(caller: MaintenanceCaller, id: string, version:
   const current = await prisma.maintenancePlan.findFirst({ where: { id, organizationId: caller.organizationId }, include: { part: { select: { name: true, runHours: true } } } });
   if (!current) throw new ApiError(404, NOT_FOUND);
   if (current.partId !== input.partId) throw new ApiError(409, "En plan byter inte del. Skapa en ny plan på den andra delen.");
-  const assignedToName = input.assignedToUserId === current.assignedToUserId ? current.assignedToName : await memberName(prisma, caller.organizationId, input.assignedToUserId);
+  const assignedToName = input.assignedToUserId === current.assignedToUserId && input.assignedGroupId === current.assignedGroupId ? current.assignedToName : await assigneeNameOf(prisma, caller.organizationId, input);
   if (input.roundScheduleId !== current.roundScheduleId) await checkRound(caller.organizationId, input.roundScheduleId);
   // Drifttimmar: a new "Första vid" counts while no work order is open; switching to drifttimmar starts from the hours now.
   const nextRunHours = input.unit !== "RUN_HOURS" ? null
@@ -463,7 +566,7 @@ export async function updatePlan(caller: MaintenanceCaller, id: string, version:
   await prisma.$transaction(async (tx) => {
     const changed = await tx.maintenancePlan.updateMany({
       where: { id, organizationId: caller.organizationId, version },
-      data: { name: input.name, description: input.description, unit: input.unit, every: input.every, startDate: input.startDate, nextRunHours, assignedToUserId: input.assignedToUserId, assignedToName,
+      data: { name: input.name, description: input.description, unit: input.unit, every: input.every, startDate: input.startDate, nextRunHours, assignedToUserId: input.assignedToUserId, assignedGroupId: input.assignedGroupId, assignedToName,
         estimatedMinutes: input.estimatedMinutes, isActive: input.isActive, checklist: input.checklist, roundScheduleId: input.roundScheduleId, intervalMode: input.intervalMode, updatedById: caller.userId, version: { increment: 1 } },
     });
     if (!changed.count) throw new ApiError(409, STALE);
@@ -477,8 +580,13 @@ export async function updatePlan(caller: MaintenanceCaller, id: string, version:
     const dormant = await tx.workflowTask.findMany({ where: dormantWhere, select: { id: true }, take: 2000 });
     await tx.workflowTask.updateMany({
       where: dormantWhere,
-      data: { title: planOrderTitle(input.name, current.part.name), description: input.description, assignedToUserId: input.assignedToUserId, assignedToName, estimatedMinutes: input.estimatedMinutes, version: { increment: 1 }, updatedBy: caller.userId },
+      data: { title: planOrderTitle(input.name, current.part.name), description: input.description, assignedToUserId: input.assignedToUserId, assignedGroupId: input.assignedGroupId, assignedToName, estimatedMinutes: input.estimatedMinutes, version: { increment: 1 }, updatedBy: caller.userId },
     });
+    // Förrådsartiklar (ärende #25): the plan's new articles, and the vilande work orders take them (an answered one is never touched).
+    if (input.articles !== undefined) {
+      await savePlanArticles(tx, caller.organizationId, id, input.articles);
+      await refreshDormantArticles(tx, caller.organizationId, id, dormant.map((row) => row.id));
+    }
     // What is to be done follows to the occurrences nobody has started on: the vilande work orders' items, and an untouched item in
     // the round whose day is ahead (a touched one keeps what the person worked from). The version stays: the plan changed it, not a person.
     const work = { fault: input.name, instruction: input.description.slice(0, 2000), checklist: checklistRows(input.checklist) as unknown as Prisma.InputJsonValue };
@@ -544,6 +652,8 @@ export async function activateOrder(caller: MaintenanceCaller, id: string) {
   const order = await readPlanOrder(caller, id);
   if (!isDormant(order, swedishDayKey(new Date()))) return { ok: true, changed: false };
   await prisma.workflowTask.updateMany({ where: { id, organizationId: caller.organizationId, status: "PLANNED" }, data: { maintenanceActivatedAt: new Date(), version: { increment: 1 }, updatedBy: caller.userId } });
+  // Active now: its person or group is told (once), as when its day comes.
+  await notifyDuePlanOrders(caller.organizationId, { orderId: id }).catch(() => 0);
   return { ok: true, changed: true };
 }
 

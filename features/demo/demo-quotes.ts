@@ -10,7 +10,7 @@ import {
 import { countByFilter, parseListSort, sortListItems } from "@/lib/list-filter";
 import { workListCountsAllowed } from "@/lib/workflow/work-list";
 import { addDays, priceSettingsSchema, type PriceSettings } from "@/lib/quotes/settings";
-import { customerLinkSummaryState, sendQuoteLinkSchema, type QuoteCustomerLinkView, type QuoteCustomerResponseView } from "@/lib/quotes/customer-link";
+import { customerLinkSummaryState, quoteLinkActionError, sendQuoteLinkSchema, type QuoteCustomerLinkView, type QuoteCustomerResponseView } from "@/lib/quotes/customer-link";
 import { quoteAcceptanceMethodLabel } from "@/lib/quotes/acceptance";
 import { formatPrice, parseAmount, type MaterialRow } from "@/lib/workflow/expenses";
 import { parsePercent } from "@/lib/workflow/material-prices";
@@ -37,7 +37,7 @@ export type DemoQuote = {
   customerId: string | null; facilityId: string | null; projectId: string | null; changeOfVersion: number | null; workOrderId: string | null; superseded: boolean;
   lines: QuoteLineView[]; sentAt: string | null; decidedAt: string | null; createdAt: string; updatedAt: string; createdBy: string;
   /** Offert per e-post (steg E): the demo's pretend link (nothing is mailed) and the simulated answer. */
-  link?: { email: string; sentAt: string; validUntil: string; version: number; usedAt: string | null };
+  link?: { email: string; sentAt: string; validUntil: string; version: number; usedAt: string | null; closedAt?: string | null };
   response?: QuoteCustomerResponseView;
   /** Ögonblicksbild av kunden (plan 1D): the customer as it was when the quote was sent, as Cloud keeps it. */
   sentCustomer?: QuoteCustomerDetails;
@@ -189,8 +189,8 @@ function view(ctx: DemoQuoteContext, store: Store, quote: DemoQuote): QuoteView 
     actions: canEdit ? quoteActions({ status: quote.status, validUntil: quote.validUntil, superseded: quote.superseded }, day) : [],
     canEdit,
     customerLink: quote.link ? {
-      email: quote.link.email, sentAt: quote.link.sentAt, validUntil: quote.link.validUntil, openedAt: null, demo: true,
-      state: customerLinkSummaryState({ usedAt: quote.link.usedAt, revokedAt: null, validUntil: quote.link.validUntil, quoteVersion: quote.link.version }, { version: quote.version, superseded: quote.superseded }, day),
+      email: quote.link.email, sentAt: quote.link.sentAt, validUntil: quote.link.validUntil, openedAt: null, demo: true, closedAt: quote.link.closedAt ?? null,
+      state: customerLinkSummaryState({ usedAt: quote.link.usedAt, revokedAt: null, closedAt: quote.link.closedAt, validUntil: quote.link.validUntil, quoteVersion: quote.link.version }, { version: quote.version, superseded: quote.superseded }, day),
     } satisfies QuoteCustomerLinkView : null,
     customerResponse: quote.response ?? null,
   };
@@ -418,9 +418,20 @@ function write(ctx: DemoQuoteContext, store: Store, body: Body) {
     quote.link = { email: input.email, sentAt: now, validUntil: quote.validUntil, version: quote.version, usedAt: null };
     return { ok: true, status: "SENT", email: input.email, sentAt: now, validUntil: quote.validUntil, demo: true };
   }
+  // Stäng länken / Öppna länken igen (2026-12-04): the same rule as Cloud's.
+  if (body.action === "close_link" || body.action === "reopen_link") {
+    if (!access(ctx).edit) throw new DemoQuoteError(403, "Du saknar behörighet att ändra offerter.");
+    const close = body.action === "close_link";
+    const link = quote.link ? { usedAt: quote.link.usedAt, closedAt: quote.link.closedAt, validUntil: quote.link.validUntil, quoteVersion: quote.link.version } : null;
+    const error = quoteLinkActionError(close ? "close" : "reopen", link, { status: quote.status, version: quote.version, validUntil: quote.validUntil, superseded: quote.superseded }, day);
+    if (error || !quote.link) throw new DemoQuoteError(409, error ?? "Offerten har ingen länk till kunden.");
+    quote.link.closedAt = close ? now : null;
+    return { ok: true, state: close ? "closed" : "active" };
+  }
   if (body.action === "demo_answer") {
     const decision = body.decision === "ACCEPTED" || body.decision === "DECLINED" ? body.decision : null;
     if (!decision || !quote.link || quote.link.usedAt) throw new DemoQuoteError(409, "Skicka offerten till kunden först.");
+    if (quote.link.closedAt) throw new DemoQuoteError(409, "Länken är stängd. Öppna den igen först.");
     requireAction(ctx, quote, "accept");
     quote.link.usedAt = now;
     quote.response = { decision, name: "Demokund", reason: "", method: "simple", methodLabel: quoteAcceptanceMethodLabel("simple"), at: now };

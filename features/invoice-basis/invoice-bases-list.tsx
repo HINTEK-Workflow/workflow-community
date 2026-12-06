@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { RowChevron } from "@/components/row-chevron";
 import { FolderKanban, LoaderCircle, Receipt, Wallet } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
@@ -55,6 +56,10 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
   const [filter, setFilter] = useAddressEntryState<InvoiceBasisFilter>("invoice-bases.filter", "filter", (raw) => allowedFilter(raw, INVOICE_BASIS_FILTERS), "all");
   const [query, setQuery] = useEntryState("invoice-bases.q", "");
   const [target, setTarget] = useState<InvoiceBasisTarget | null>(null);
+  // A basis named in the address (&basis=, Sök #35): it opens over the list, as Fakturor opens &invoice=.
+  const wantedBasis = useSearchParams().get("basis");
+  const [seenBasis, setSeenBasis] = useState<string | null>(null);
+  if (wantedBasis && wantedBasis !== seenBasis) { setSeenBasis(wantedBasis); setTarget({ id: wantedBasis }); }
   const params = (page: number) => new URLSearchParams({ list: "1", status: filter, page: String(page), sort: prefs.sort, ...(scope === "mine" ? { mine: "1" } : {}), ...(query.trim() ? { q: query.trim() } : {}), ...(page === 1 ? { counts: "1" } : {}) });
   const key = `/api/invoice-bases?${params(1)}`;
   const read = useWorkspaceData<Page>(key, (signal) => api<Page>(key, { cache: "no-store", signal }).catch((cause: unknown) => { if (isDenied(cause)) return DENIED; throw cause; }), { keepPrevious: true, delayMs: query ? 250 : 0, merge: keepLoadedPages });

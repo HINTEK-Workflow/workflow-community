@@ -7,7 +7,13 @@
 // isCompanyInvitee); an old `beta` list in the saved value is no longer read.
 
 export type LoginAccessMode = "ALL" | "ONLY" | "BLOCK";
-export type LoginRule = { mode: LoginAccessMode | null; allow: string[]; block: string[] };
+/**
+ * Hålls inloggade (2026-12-05, "Bara testagenterna"): full addresses – never a domain – whose sign-in lasts thirty days
+ * in place of the ordinary hours without use and seven days at most (lib/auth/session-rules.ts). Meant for the test agents'
+ * accounts, which are used only after a release; a superadmin never gets it. Absent when the list is empty.
+ */
+export type LoginRule = { mode: LoginAccessMode | null; allow: string[]; block: string[]; stay?: string[] };
+export const STAY_SIGNED_IN_MAX = 10;
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const DOMAIN = /^@[^@\s]+\.[^@\s]+$/;
@@ -37,7 +43,15 @@ export function readLoginRule(value: unknown): LoginRule {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const list = (items: unknown) => (Array.isArray(items) ? items.map((item) => normalizeLoginEntry(String(item))).filter((item): item is string => Boolean(item)) : []);
   const mode = raw.mode === "ALL" || raw.mode === "ONLY" || raw.mode === "BLOCK" ? raw.mode : null;
-  return { mode, allow: list(raw.allow), block: list(raw.block) };
+  const stay = staySignedInList(raw.stay);
+  return { mode, allow: list(raw.allow), block: list(raw.block), ...(stay.length ? { stay } : {}) };
+}
+
+/** The "Hålls inloggade" list: full addresses only (a domain is left out), unique, at most STAY_SIGNED_IN_MAX. */
+export function staySignedInList(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  const addresses = items.map((item) => normalizeLoginEntry(String(item))).filter((item): item is string => Boolean(item && !item.startsWith("@")));
+  return [...new Set(addresses)].slice(0, STAY_SIGNED_IN_MAX);
 }
 
 export function loginListMatches(email: string, list: readonly string[]) {
@@ -57,3 +71,9 @@ export function ruleAllows(rule: LoginRule, email: string) {
 let current: LoginRule = { mode: null, allow: [], block: [] };
 export const loginRule = () => current;
 export function setLoginRule(rule: LoginRule) { current = rule; }
+
+/** Whether the address is on the "Hålls inloggade" list last read (refreshed with the rule every 15 seconds). */
+export function staysSignedIn(email: string | null | undefined) {
+  const normalized = email?.trim().toLowerCase();
+  return Boolean(normalized && current.stay?.includes(normalized));
+}

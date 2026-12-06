@@ -34,6 +34,8 @@ export const plannedActivityInputSchema = z.object({
   assignedToUserIds: z.array(identifier).max(25).default([]),
   assignments: z.array(plannedActivityAssignmentSchema).max(25).default([]),
   assignedToName: z.string().trim().max(160).default(""),
+  /** Grupper (2026-12-04, Cloud): the group the booking is for; left out = unchanged on a save, null = none. */
+  assignedGroupId: identifier.nullable().optional(),
   /** A logged exception for planning outside the project's frame; only the project's responsible or an admin. */
   frameExceptionReason: z.string().trim().max(500).default(""),
 }).superRefine((activity, context) => {

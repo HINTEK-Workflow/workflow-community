@@ -27,6 +27,7 @@ import { useConfirm } from "./confirm";
 import { DialogPage } from "./dialog-page";
 import { Columns } from "@/features/overview/viz";
 import { DangerZone, DialogActions, Empty, Field, Panel, ShowMore } from "./ui";
+import { WorkGroupsPanel } from "./work-groups-panel";
 
 /**
  * Användare (2026-10-31, som Kunder; a tab of Inställningar since 2026-11-02, with the button Operatörskonton). The list has the shared filter bar
@@ -539,6 +540,9 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
         </div>
         {form}
       </div>
+      {/* Grupper (2026-12-04): who gets a job – Snickare, Elektriker – with an optional Gruppansvarig; Cloud only. */}
+      {members && !local ? <WorkGroupsPanel people={members.members.filter((item) => item.isActive && item.user.isActive).map((item) => ({ id: item.user.id, name: item.user.name || item.user.email }))
+        .sort((a, b) => a.name.localeCompare(b.name, "sv"))} /> : null}
       {children}
       {/* Administrationshistorik (one page per tab, 2026-10-15): folded at the end, open when the address asks for it. */}
       {log && data ? <SettingsPart id="log">

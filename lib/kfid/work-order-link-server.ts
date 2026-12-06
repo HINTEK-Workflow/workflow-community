@@ -43,7 +43,9 @@ export async function linkWorkOrder(organizationId: string, input: WorkOrderLink
   input.customerId = inherited.customerId;
   input.facilityId = inherited.facilityId ?? null;
   // Grunduppgifter är gemensamma (2026-10-30): the responsible person and the dates are the work order's too.
-  if (input.workOrderId && workOrder) Object.assign(input, { assignedToUserId: inherited.assignedToUserId ?? null, assignedToName: inherited.assignedToName ?? "", ...(inherited.plannedStartDate !== undefined ? { plannedStartDate: inherited.plannedStartDate ?? "" } : {}), ...(inherited.dueDate !== undefined ? { dueDate: inherited.dueDate } : {}) });
+  if (input.workOrderId && workOrder) Object.assign(input, { assignedToUserId: inherited.assignedToUserId ?? null, assignedToName: inherited.assignedToName ?? "", ...(inherited.plannedStartDate !== undefined ? { plannedStartDate: inherited.plannedStartDate ?? "" } : {}), ...(inherited.dueDate !== undefined ? { dueDate: inherited.dueDate } : {}),
+    // Grupper (2026-12-04): the work order's group too, so the task is the group's while the work order is.
+    assignedGroupId: workOrder.assignedGroupId ?? null });
   const error = workOrderLinkError(input, workOrder, { changed, previousWorkOrderId: previous?.workOrderId ?? null });
   if (error) throw new ApiError(workOrder?.status === "COMPLETED" || workOrder?.status === "CANCELLED" || previous?.workOrderId ? 409 : 400, error);
   // En riskbedömning per arbete (punkt 2): a risk assessment going into a work order that already has one is refused.
@@ -55,7 +57,7 @@ export async function linkWorkOrder(organizationId: string, input: WorkOrderLink
 }
 
 /** What a work order's tasks take from it (2026-10-30: Grunduppgifter are the same data). */
-const SHARED_ORDER_SELECT = { id: true, kind: true, title: true, status: true, projectId: true, customerId: true, facilityId: true, assignedToUserId: true, assignedToName: true, plannedStartDate: true, dueDate: true, roundScheduleId: true } as const;
+const SHARED_ORDER_SELECT = { id: true, kind: true, title: true, status: true, projectId: true, customerId: true, facilityId: true, assignedToUserId: true, assignedToName: true, assignedGroupId: true, plannedStartDate: true, dueDate: true, roundScheduleId: true } as const;
 
 /**
  * After a work order's Grunduppgifter changed (customer, place, project, responsible person, dates), its tasks follow – they
@@ -69,6 +71,8 @@ export async function followWorkOrder(tx: Prisma.TransactionClient, organization
     const row = await tx.workflowTask.update({ where: { id: next.id }, data: { projectId: next.projectId, customerId: next.customerId, facilityId: next.facilityId ?? null, assignedToUserId: next.assignedToUserId ?? null, assignedToName: next.assignedToName ?? "", plannedStartDate: next.plannedStartDate ?? "", dueDate: next.dueDate ?? "", version: { increment: 1 }, updatedBy: actorId }, select: { id: true, version: true } });
     changed.push(row);
   }
+  // Grupper (2026-12-04): the open tasks take the work order's group as well (no new version: the name and person moved above).
+  if (order.assignedGroupId !== undefined) await tx.workflowTask.updateMany({ where: { organizationId, workOrderId: order.id, status: { notIn: ["COMPLETED", "CANCELLED"] } }, data: { assignedGroupId: order.assignedGroupId } });
   return changed;
 }
 

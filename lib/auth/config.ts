@@ -20,7 +20,8 @@ import { MICROSOFT_MFA_METHOD, MICROSOFT_PROVIDER, type MicrosoftClaims } from "
 import { REGISTRATION_COOKIE, RegistrationError, readRegistrationIntent, refreshRegistrationGate, registerAccount } from "@/lib/auth/registration";
 import { cookies, headers } from "next/headers";
 import { canAccessTest, isAllowedPrivateEmail, localRoleQaSessionCookie, mayAuthenticate } from "@/lib/auth/access";
-import { sessionTooOld, tokenRevoked } from "@/lib/auth/session-rules";
+import { idleLimitSeconds, sessionTooOld, STAY_SIGNED_IN_SECONDS, tokenRevoked, tokenUnusedTooLong } from "@/lib/auth/session-rules";
+import { staysSignedIn } from "@/lib/auth/login-rule";
 import { createOAuthCodeStep, OAUTH_CODE_COOKIE, OAUTH_CODE_EXPIRED, oauthCodeCookieOptions, readOAuthCodeStep, type OAuthCodeStep } from "@/lib/auth/oauth-code-step";
 import { endSignedOutSession, sessionStillValid, startSession } from "@/lib/auth/sessions";
 import { backupCodesLeft, TOTP_INVALID, TOTP_REQUIRED, twoFactorEnabled, verifySecondFactor } from "@/lib/auth/two-factor";
@@ -148,7 +149,9 @@ export const authOptions: NextAuthOptions = {
   } : {}),
   session: {
     strategy: "jwt",
-    maxAge: env.SESSION_MAX_AGE_HOURS * 60 * 60,
+    // Hålls inloggade (2026-12-05): the cookie lives as long as the longest allowed sign-in; the jwt callback below holds every
+    // address not on the list to SESSION_MAX_AGE_HOURS without use, as the cookie's own end did before.
+    maxAge: Math.max(env.SESSION_MAX_AGE_HOURS * 60 * 60, STAY_SIGNED_IN_SECONDS),
   },
   pages: {
     signIn: "/login",
@@ -372,12 +375,17 @@ export const authOptions: NextAuthOptions = {
         try {
           const dbUser = await findUserById(token.sub);
 
+          // Hålls inloggade (2026-12-05): an address on the product administration's list, never a superadmin, has thirty days.
+          const stay = staysSignedIn(dbUser?.email);
+          const idleSeconds = idleLimitSeconds(env.SESSION_MAX_AGE_HOURS, stay, dbUser?.role);
           // Ended by a password change or "Logga ut överallt", and – for a token with a session row – by ending that row.
           if (canAccessTest(dbUser) && dbUser
             && !tokenRevoked(token.authAt ?? (token.iat as number | undefined), dbUser.passwordChangedAt, dbUser.sessionsRevokedAt)
             // Längsta inloggning (G-21): however often it is used, a sign-in ends after its absolute length.
-            && !sessionTooOld(token.authAt, dbUser.role)
-            && (!token.sid || await sessionStillValid(token.sid, dbUser.id))) {
+            && !sessionTooOld(token.authAt, dbUser.role, Date.now(), stay)
+            // Unused longer than allowed: what the cookie's end decided before it was made as long as the list needs.
+            && !tokenUnusedTooLong(token.iat as number | undefined, idleSeconds)
+            && (!token.sid || await sessionStillValid(token.sid, dbUser.id, Date.now(), idleSeconds))) {
             return setTokenFromUser(token, dbUser);
           }
         } catch {

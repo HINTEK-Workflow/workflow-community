@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requestFingerprint, recordSecurityEvent } from "@/lib/security/security-log";
-import { sessionNeedsTouch, sessionRowEnded } from "@/lib/auth/session-rules";
+import { idleLimitSeconds, sessionNeedsTouch, sessionRowEnded } from "@/lib/auth/session-rules";
+import { staysSignedIn } from "@/lib/auth/login-rule";
 
 type HeaderSource = Headers | Record<string, string | string[] | undefined>;
 
-const maxAgeSeconds = () => env.SESSION_MAX_AGE_HOURS * 3600;
+const maxAgeSeconds = (idleSeconds?: number) => idleSeconds ?? env.SESSION_MAX_AGE_HOURS * 3600;
 
 /** A new session row at sign-in; its id goes into the JWT as `sid`. */
 export async function startSession(userId: string, method: string, headers?: HeaderSource | null) {
@@ -15,9 +16,9 @@ export async function startSession(userId: string, method: string, headers?: Hea
 }
 
 /** Whether the token's session still holds; touches lastSeenAt now and then. */
-export async function sessionStillValid(sid: string, userId: string, now = Date.now()) {
+export async function sessionStillValid(sid: string, userId: string, now = Date.now(), idleSeconds?: number) {
   const row = await prisma.userSession.findUnique({ where: { id: sid }, select: { userId: true, revokedAt: true, lastSeenAt: true } });
-  if (sessionRowEnded(row, userId, maxAgeSeconds(), now)) return false;
+  if (sessionRowEnded(row, userId, maxAgeSeconds(idleSeconds), now)) return false;
   if (row && sessionNeedsTouch(row.lastSeenAt, now))
     await prisma.userSession.updateMany({ where: { id: sid, revokedAt: null }, data: { lastSeenAt: new Date(now) } }).catch(() => undefined);
   return true;
@@ -37,7 +38,9 @@ export async function markReauthenticated(sid: string | undefined, userId: strin
 
 /** Mina inställningar → Aktiva inloggningar: the sessions that still hold, newest use first. */
 export async function listSessions(userId: string, currentSid?: string) {
-  const since = new Date(Date.now() - maxAgeSeconds() * 1000);
+  // Hålls inloggade (2026-12-05): an address on the list keeps its sign-ins thirty days without use, so the list shows them as long.
+  const person = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, role: true } });
+  const since = new Date(Date.now() - maxAgeSeconds(idleLimitSeconds(env.SESSION_MAX_AGE_HOURS, staysSignedIn(person?.email), person?.role)) * 1000);
   const rows = await prisma.userSession.findMany({
     where: { userId, revokedAt: null, lastSeenAt: { gte: since } },
     orderBy: { lastSeenAt: "desc" }, take: 30,

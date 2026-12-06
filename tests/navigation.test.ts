@@ -190,7 +190,7 @@ test("menu: Planering first, the work, customers and business, Verktyg with its 
   assert.deepEqual(company({ ...admin, memberRole: "MEMBER" }), []);
   for (const key of ["project_planning", "project_summary", "tasks", "capacity"]) assert.ok(!(MENU_HIDEABLE as readonly string[]).includes(key), `${key} is no menu button`);
   assert.deepEqual(["planning", "purchases", "quotes", "projects", "work_orders", "rounds", "time", "customers"].map((key) => MENU_LABEL[key as keyof typeof MENU_LABEL]),
-    ["Planering", "Inköp", "Offerter", "Projekt", "Arbetsordrar", "Driftronder", "Tid", "Kunder"], "the menu says nouns, never Ny …");
+    ["Planering", "Inköp", "Offerter", "Projekt", "Arbetsordrar", "Intervall", "Tid", "Kunder"], "the menu says nouns, never Ny …");
   assert.equal(VIEW_LABEL.tools, "Mer");
   assert.equal(TOOLS_LABEL, "Mer");
   assert.equal(VIEW_LABEL.customers, "Kunder");
@@ -371,11 +371,12 @@ test("forms as pages: breadcrumbs under their own list or record", () => {
   assert.deepEqual(labels(breadcrumbTrail({ view: "planning", params: { new: "1" } })), ["Översikt", "Planering", "Ny planering"]);
   assert.equal(breadcrumbTrail({ view: "planning", params: { new: "1" } })[1].href, "/?view=planning", "back to Planering's Kalender");
   assert.deepEqual(labels(breadcrumbTrail({ view: "planning", params: { activityId: "a1", edit: "1" } })), ["Översikt", "Planering", "Redigera planering"]);
-  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { new: "1" } })), ["Översikt", "Driftronder", "Ny driftrond"]);
-  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { roundId: "r1", edit: "1" } })), ["Översikt", "Driftronder", "Ändra rond"]);
+  // Intervall (ärende #25, 2026-12-04): Driftronder is a tab of the menu button Intervall.
+  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { new: "1" } })), ["Översikt", "Intervall", "Ny driftrond"]);
+  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { roundId: "r1", edit: "1" } })), ["Översikt", "Intervall", "Ändra rond"]);
   assert.equal(labels(breadcrumbTrail({ view: "place", params: { placeId: "x", new: "1" }, labels: { place: "Garage" } })).at(-1), "Ny plats");
   assert.equal(labels(breadcrumbTrail({ view: "place", params: { placeId: "x", edit: "1" }, labels: { place: "Garage" } })).at(-1), "Redigera plats");
-  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds" })), ["Översikt", "Driftronder"], "the list itself, called as its menu button");
+  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds" })), ["Översikt", "Intervall"], "the list itself, called as its menu button");
 });
 
 // Popup eller sida (2026-10-11, plan 1Q): the size decides, the display decides how.
@@ -405,7 +406,8 @@ test("menu: Driftronder is one button like Arbetsordrar, without Ny/Mina", () =>
   // Hiding the button hides it; the open page (the list or the form) is still shown.
   assert.ok(!resolveMenu(admin, { hidden: ["rounds"], shortcuts: [] }).flat().some((entry) => entry.key === "rounds"));
   assert.ok(resolveMenu(admin, { hidden: ["rounds"], shortcuts: [] }, "rounds").flat().some((entry) => entry.key === "rounds"));
-  assert.equal(VIEW_LABEL.rounds, "Driftronder");
+  // Intervall (ärende #25, 2026-12-04): the button that was Driftronder, with Driftronder and Underhållsplaner as tabs.
+  assert.equal(VIEW_LABEL.rounds, "Intervall");
   assert.equal(menuKeyOfView("rounds"), "rounds");
 });
 

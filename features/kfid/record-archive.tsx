@@ -6,16 +6,17 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "rea
 import { useConfirm } from "./confirm";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Plus, Search, Trash2, RotateCcw, ChevronLeft, ChevronRight, Pencil, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Search, Trash2, RotateCcw, ChevronLeft, ChevronRight, Pencil, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
+import { invoiceCountsOf, type ArchiveAction } from "./customer-removal";
 import { useWorkspaceData } from "./use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
-import { bulkOutcomeMessage, selectedLabel, selectionState, toggleAllOnPage, toggleOne, type BulkAction, type BulkOutcome } from "@/lib/kfid/bulk-selection";
+import { archiveOutcomeMessage, bulkOutcomeMessage, customerRemovalWarning, selectedLabel, selectionState, toggleAllOnPage, toggleOne, type BulkAction, type BulkOutcome } from "@/lib/kfid/bulk-selection";
 import { Panel, Empty } from "./ui";
 import type { CustomerItem } from "./types";
 import { CustomerAccordionList } from "./customer-accordion-list";
@@ -91,11 +92,17 @@ export type { BulkOutcome };
  * The names for screen readers keep the customer's name ("Kundkort för …"). Phones and tablets use the accordion list,
  * which already names every action.
  */
-export function CustomerRowActions({ id, name, trash, busy, onEdit, onDelete, onRestore, onPurge }: {
+export function CustomerRowActions({ id, name, trash, busy, onEdit, onDelete, onRestore, onPurge, onUnarchive }: {
   id: string; name: string; trash: boolean; busy: boolean;
   onEdit?: () => void; onDelete?: () => void; onRestore?: () => void; onPurge?: () => void;
+  /** Arkiverade (ärende #37): Ta tillbaka to the list, beside Kundkort. */
+  onUnarchive?: () => void;
 }) {
   const cell = "w-full justify-start";
+  if (onUnarchive) return <div className="ml-auto grid w-56 grid-cols-2 gap-1">
+    <Button asChild variant="ghost" size="sm" className={cell}><Link aria-label={`Kundkort för ${name}`} href={`/?view=customers&customerId=${encodeURIComponent(id)}`}>Kundkort</Link></Button>
+    <Button variant="ghost" size="sm" className={cell} aria-label={`Ta tillbaka ${name}`} disabled={busy} onClick={onUnarchive} data-testid="customer-unarchive"><ArchiveRestore />Ta tillbaka</Button>
+  </div>;
   if (trash) return <div className="ml-auto grid w-44 gap-1">
     {onRestore ? <Button variant="ghost" size="sm" className={cell} aria-label={`Återställ ${name}`} disabled={busy} onClick={onRestore}><RotateCcw />Återställ</Button> : null}
     {onPurge ? <Button variant="ghost" size="sm" className={`${cell} text-destructive hover:text-destructive`} aria-label={`Radera permanent ${name}`} disabled={busy} onClick={onPurge}><Trash2 />Radera permanent</Button> : null}
@@ -116,7 +123,6 @@ type Result = {
 };
 type Filters = {
   q: string;
-  trash: string;
   sort: string;
   direction: string;
   page: number;
@@ -191,13 +197,24 @@ export function RecordArchive({
     [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useState<Filters>({
     q: "",
-    trash: "false",
     sort: "name",
     direction: "asc",
     page: 1,
     limit: 25,
   });
-  const trash = filter.trash === "true";
+  // The papperskorg is a place in the address (`trash=1`, #32 2026-12-05), never part of the saved filter: Kunder in the menu or
+  // the plain address always shows the active customers, Bakåt leaves the papperskorg, and a reload stays where it was.
+  const trash = params.get("trash") === "1";
+  // Arkiverade (ärende #37) is a place in the address the same way (`archived=1`).
+  const archived = !trash && params.get("archived") === "1";
+  const showPlace = (place: "active" | "trash" | "archived") => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("trash"); url.searchParams.delete("archived");
+    if (place !== "active") url.searchParams.set(place, "1");
+    setFilter((f) => ({ ...f, page: 1 }));
+    router.push(`${url.pathname}${url.search}`, { scroll: false });
+  };
+  const showTrash = (on: boolean) => showPlace(on ? "trash" : "active");
   // The shared toppvisning (2026-10-31): the chip follows the history entry, the sort and Rader | Kort the person and device.
   const prefs = useListPrefs("customers", personId, { sorts: CUSTOMER_SORTS });
   const [type, setType] = useAddressEntryState<CustomerFilter>("customers.type", "filter", (raw) => allowedFilter(raw, CUSTOMER_FILTERS), "all");
@@ -214,11 +231,13 @@ export function RecordArchive({
   if (readFilterFor !== readFor) {
     setReadFilterFor(readFor);
     try {
-      const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+      // A filter saved before #32 may still hold the papperskorg; it is dropped here and never read again.
+      const { trash: _oldTrash, ...saved } = (JSON.parse(sessionStorage.getItem(key) || "null") || {}) as Partial<Filters> & { trash?: unknown };
+      void _oldTrash;
       setFilter((f) => ({
         ...f,
-        ...(saved || {}),
-        ...(query !== null ? { q: query, trash: "false" } : {}),
+        ...saved,
+        ...(query !== null ? { q: query } : {}),
         page: 1,
       }));
     } catch {}
@@ -235,7 +254,7 @@ export function RecordArchive({
   }, [ready, key, filter]);
   // Steg 7 (stabil sidladdning): the page of customers through the workspace's memory cache – Bakåt from a customer shows
   // the rows at once and reads them again; a new search or page keeps the old rows (aria-busy) until its answer comes.
-  const recordsKey = ready ? `/api/records?${new URLSearchParams({ kind: "customers", ...Object.fromEntries(Object.entries(filter).map(([k, v]) => [k, String(v)])), ...(trash ? {} : { ...customerSortQuery(prefs.sort), type, counts: "1" }) })}` : null;
+  const recordsKey = ready ? `/api/records?${new URLSearchParams({ kind: "customers", ...Object.fromEntries(Object.entries(filter).map(([k, v]) => [k, String(v)])), trash: String(trash), archived: String(archived), ...(trash || archived ? {} : { ...customerSortQuery(prefs.sort), type, counts: "1" }) })}` : null;
   const read = useWorkspaceData<Result>(recordsKey, (signal) => api<Result>(recordsKey!, { signal }), { keepPrevious: true, delayMs: 200 });
   const data = read.data ?? null;
   const loading = read.fetching;
@@ -257,22 +276,29 @@ export function RecordArchive({
   // Level 1 (audit 2026-10-12): removing customers is an edit mode behind Redigera in the top bar, not a row under Ny kund.
   // Redigera/Klar is plain text (2026-10-14): a filled blue button looked like Spara.
   // + Ny kund sits at the bar's right like Ny on the other lists (mobil 2026-11-18; before a row of its own above the search).
-  useNativeTopBar(native && !trash && !selectedId && (admin || canEdit) ? { title: "Kunder",
+  useNativeTopBar(native && !trash && !archived && !selectedId && (admin || canEdit) ? { title: "Kunder",
     save: admin ? { label: removing ? "Klar" : "Redigera", plain: true, onClick: () => setRemoving((value) => !value) } : null,
     add: canEdit ? { label: "Ny kund", onClick: () => edit(), testId: "native-customer-new" } : null } : null);
-  const [seenSelected, setSeenSelected] = useState(selectedId);
-  if (selectedId !== seenSelected) { setSeenSelected(selectedId); if (selectedId && filter.trash === "true") setFilter((f) => ({ ...f, trash: "false", page: 1 })); }
   const update = (change: Partial<Filters>) =>
     setFilter((f) => ({ ...f, ...change, page: 1 }));
   // A new chip or sort starts from the first page again, as a new search does.
   const chooseType = (value: CustomerFilter) => { setType(value); update({}); };
   const chooseSort = (value: CustomerSort) => { prefs.setSort(value); update({}); };
-  async function bulk(action: BulkAction, ids = selected) {
+  async function bulk(requested: BulkAction | ArchiveAction, ids = selected) {
     if (!ids.length) return false;
+    let action = requested;
     const noun: [string, string] = ["kund", "kunder"];
     const purgeNote = `${ids.length === 1 ? "Kunden och dess platser raderas" : "Kunderna och deras platser raderas"}. Projekt och uppgifter behåller kundnamnet som text men tappar kopplingen till platsen. Det går inte att ångra.`;
-    // One post restores without asking; several, delete and purge always ask first.
-    if ((action !== "restore" || ids.length > 1) && !(await confirmAction(bulkConfirm(action, ids.length, noun, purgeNote)))) return false;
+    // Ta bort kund (ärende #37): a customer with invoices is warned about with the number, and Arkivera is offered instead.
+    if (action === "delete" || action === "purge") {
+      const warning = customerRemovalWarning(action, await invoiceCountsOf(ids), ids);
+      const asked = warning ? action === "delete"
+        ? await confirmAction({ title: warning.title, message: warning.message, confirmLabel: "Flytta till papperskorgen", tone: "danger", alternative: { label: "Arkivera i stället" } })
+        : await confirmAction({ title: warning.title, message: `${warning.message} ${purgeNote}`, confirmLabel: "Radera permanent", tone: "danger" })
+        : await confirmAction(bulkConfirm(action, ids.length, noun, purgeNote));
+      if (!asked) return false;
+      if (asked === "alternative") action = "archive";
+    } else if (action === "restore" && ids.length > 1 && !(await confirmAction(bulkConfirm(action, ids.length, noun, purgeNote)))) return false;
     const oneName = ids.length === 1 ? customerTitle(data?.items.find((item) => item.id === ids[0])) || undefined : undefined;
     setBusy(true);
     try {
@@ -281,8 +307,9 @@ export function RecordArchive({
         body: JSON.stringify({ kind: "customers", action, ids }),
       });
       const outcome: BulkOutcome = { ok: answer.count, failed: answer.failed ?? [] };
-      const message = bulkOutcomeMessage(action, outcome, noun);
-      notify(oneName && !outcome.failed.length ? `${oneName} ${action === "restore" ? "återställd" : action === "purge" ? "raderad" : "flyttad till papperskorgen"}.` : message.text, message.error);
+      const message = action === "archive" || action === "unarchive" ? archiveOutcomeMessage(action, outcome) : bulkOutcomeMessage(action, outcome, noun);
+      const done = action === "restore" ? "återställd" : action === "purge" ? "raderad" : action === "archive" ? "arkiverad. Du hittar den under Arkiverade" : action === "unarchive" ? "är tillbaka i kundlistan" : "flyttad till papperskorgen";
+      notify(oneName && !outcome.failed.length ? `${oneName} ${done}.` : message.text, message.error);
       // Whatever failed stays marked so it can be tried again; whatever went through is unmarked.
       const failedIds = new Set(outcome.failed.map((failure) => failure.id));
       setSelected((current) => current.filter((id) => failedIds.has(id)));
@@ -297,6 +324,8 @@ export function RecordArchive({
     }
   }
   const pageIds = (data?.items ?? []).map((item) => item.id);
+  // Several at once is the papperskorg's (Återställ valda, Radera valda permanent); Arkiverade takes one customer at a time.
+  const selectable = admin && trash;
   const headState = selectionState(selected, pageIds);
   const pager = (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -335,7 +364,7 @@ export function RecordArchive({
   );
   // Nivå 1 på mobil (2026-10-09): the register as rows to the customer card, where Redigera and Ny uppgift are;
   // the papperskorg keeps the ordinary view.
-  if (native && !trash) return <NativePage testId="customer-register">
+  if (native && !trash && !archived) return <NativePage testId="customer-register">
     {confirmElement}
     {/* Ta bort sits behind Redigera, as in the phone's own lists (2026-10-09: no bins on every row). */}
     {/* M4 (2026-10-12): the top bar names the page; Ny kund and Redigera are rows, not buttons beside a second heading. */}
@@ -357,16 +386,21 @@ export function RecordArchive({
           : <ListEmpty>{loading ? "Hämtar…" : "Inga träffar. Ändra sökningen."}</ListEmpty>}
       </ListGroup>}
     {data && data.pages > 1 ? <div className="pt-3">{pager}</div> : null}
-    <ListGroup><ListRow type="neutral" icon={Trash2} title="Papperskorg" onClick={() => update({ trash: "true" })} testId="native-customer-trash" /></ListGroup>
+    {/* Drawn once the list is there (stable-loading, 0.99.2): below a list that is still loading the two rows would be pushed down
+        when it comes, and the page would move. */}
+    {data ? <ListGroup>
+      <ListRow type="neutral" icon={Archive} title="Arkiverade" onClick={() => showPlace("archived")} testId="native-customer-archived" />
+      <ListRow type="neutral" icon={Trash2} title="Papperskorg" onClick={() => showTrash(true)} testId="native-customer-trash" />
+    </ListGroup> : null}
   </NativePage>;
   // Display 2 and 3 (2026-10-14): an ordinary list page as Mina projekt; a row opens the customer's own page (the
   // workspace draws CustomerCard for an address with customerId). The papperskorg keeps its table below.
-  if (!native && !trash) {
+  if (!native && !trash && !archived) {
     return <div className="space-y-6">
       {confirmElement}
       <CustomerCreateDialog open={creating} onOpenChange={setCreating} onSaved={(customer) => { void refresh(); openCardWhenClosed(customer.id); }} />
       <CustomerListPage description="Företagets kunder med kontaktuppgifter och kopplat arbete." count={data?.total}
-        onTrash={() => update({ trash: "true" })} onNew={canEdit ? () => edit() : undefined}
+        onTrash={() => showTrash(true)} onArchived={() => showPlace("archived")} onNew={canEdit ? () => edit() : undefined}
         items={data?.items.map((item) => ({ id: item.id, name: item.name, company: item.company, customerType: item.customerType, address: item.address, city: item.city, phone: item.phone, mobile: item.mobile, email: item.email, projects: item.work?.projects ?? null })) ?? []}
         query={filter.q} onQuery={(q) => update({ q })} searchLabel="Sök kunder" loading={loading || !data} error={error}
         emptyText={filter.q ? "Ändra sökningen eller skapa en ny kund." : canEdit ? "Skapa den första kunden med Ny kund." : "Det finns inga kunder att visa."}
@@ -381,9 +415,13 @@ export function RecordArchive({
       {confirmElement}
       <CustomerCreateDialog open={creating} onOpenChange={setCreating}
         onSaved={(customer) => { void refresh(); openCardWhenClosed(customer.id); }} />
-      <PageHeader title="Kunder" description="Företagets kunder med kontaktuppgifter och kopplat arbete." actions={canEdit ? <Button onClick={() => edit()} data-testid="customer-new"><Plus />Ny kund</Button> : undefined} />
+      {/* Only the papperskorg and Arkiverade are drawn here (#32, #37): the name stands in the heading and the way back beside it, so an empty list never looks like lost customers. */}
+      {archived ? <PageHeader title="Arkiverade kunder" description="Kunder som inte används längre. De finns kvar med fakturor, offerter, projekt och platser. Ta tillbaka en kund till kundlistan när den behövs igen."
+        actions={<Button variant="outline" onClick={() => showPlace("active")} data-testid="customer-archived-back"><ArrowLeft />Tillbaka till kunderna</Button>} />
+        : <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent."
+          actions={<Button variant="outline" onClick={() => showTrash(false)} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button>} />}
       <Panel
-        title="Kunder"
+        title={archived ? "Arkiverade kunder" : "Borttagna kunder"}
         actions={
           // A named action, not a lone icon (open finding 2026-10-09: the register's icon actions were unclear).
           <Button
@@ -431,13 +469,6 @@ export function RecordArchive({
                 </select>
               </div>
             )}
-            <Button
-              variant={trash ? "secondary" : "outline"}
-              onClick={() => update({ trash: trash ? "false" : "true" })}
-            >
-              <Trash2 />
-              {trash ? "Visa aktiva" : "Papperskorg"}
-            </Button>
           </div>
           {(
             <details className="rounded-lg border bg-background p-3 lg:hidden">
@@ -468,7 +499,7 @@ export function RecordArchive({
               </div>
             </details>
           )}
-          {admin && <BulkBar count={selected.length} trash={trash} busy={busy || loading} onRestore={() => void bulk("restore")} onPurge={() => void bulk("purge")} onDelete={() => void bulk("delete")} onClear={() => setSelected([])} />}
+          {admin && trash && <BulkBar count={selected.length} trash={trash} busy={busy || loading} onRestore={() => void bulk("restore")} onPurge={() => void bulk("purge")} onDelete={() => void bulk("delete")} onClear={() => setSelected([])} />}
           {data && pager}
         </div>
         {error ? (
@@ -480,17 +511,17 @@ export function RecordArchive({
           <DelayedSkeleton><RowsSkeleton rows={7} label="Hämtar poster…" /></DelayedSkeleton>
         ) : !data?.items.length ? (
           <Empty
-            title={loading ? "Hämtar poster…" : "Inga träffar"}
-            description="Ändra sökning eller filter, eller skapa en ny post."
+            title={loading ? "Hämtar poster…" : filter.q ? `Inga träffar ${archived ? "bland de arkiverade" : "i papperskorgen"}` : archived ? "Inga arkiverade kunder" : "Papperskorgen är tom"}
+            description={filter.q ? "Ändra sökningen, eller gå tillbaka till kunderna." : archived ? "Kunder som du arkiverar hamnar här. Dina kunder finns kvar i kundlistan." : "Inga kunder har tagits bort. Dina kunder finns kvar i kundlistan."}
           />
         ) : (
           <div onKeyDown={escapeClears(() => setSelected([]))}>
-          {admin && <SelectAllRow selected={selected} pageIds={pageIds} onChange={setSelected} />}
+          {selectable && <SelectAllRow selected={selected} pageIds={pageIds} onChange={setSelected} />}
           {(
             <CustomerAccordionList
               items={data.items}
-              editor={(item) => editingId === item.id && canEdit && !trash && !wide ? <CustomerInlineEdit customerId={item.id} idPrefix="customer" onClose={() => setEditingId(null)} onSaved={() => { void reload(); void refresh(); }} /> : null}
-              leading={admin ? (item) => (
+              editor={(item) => editingId === item.id && canEdit && !trash && !archived && !wide ? <CustomerInlineEdit customerId={item.id} idPrefix="customer" onClose={() => setEditingId(null)} onSaved={() => { void reload(); void refresh(); }} /> : null}
+              leading={selectable ? (item) => (
                 <Checkbox
                   aria-label={`Markera ${item.name}`}
                   checked={selected.includes(item.id)}
@@ -501,10 +532,13 @@ export function RecordArchive({
               actions={(item) => {
                 const customer = data.items.find((candidate) => candidate.id === item.id)!;
                 return (
-                  <div className={`grid grid-cols-1 gap-2 ${trash ? "sm:grid-cols-2" : admin ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  <div className={`grid grid-cols-1 gap-2 ${trash || archived ? "sm:grid-cols-2" : admin ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                     {trash ? admin && <>
                       <Button variant="outline" disabled={busy || loading} onClick={() => void bulk("restore", [item.id])}><RotateCcw />Återställ</Button>
                       <Button variant="destructive" disabled={busy || loading} onClick={() => void bulk("purge", [item.id])}><Trash2 />Radera permanent</Button>
+                    </> : archived ? <>
+                      <CustomerCardLink customer={customer} />
+                      {admin && <Button variant="outline" disabled={busy || loading} onClick={() => void bulk("unarchive", [item.id])} data-testid="customer-unarchive"><ArchiveRestore />Ta tillbaka</Button>}
                     </> : <>
                       {canEdit && <Button variant="outline" aria-label={`Redigera ${customer.name}`} onClick={() => edit(customer)}><Pencil />Redigera</Button>}<CustomerCardLink customer={customer} />
                       {admin && <Button variant="outline" disabled={busy || loading} onClick={() => void bulk("delete", [item.id])}><Trash2 />Ta bort</Button>}
@@ -520,7 +554,7 @@ export function RecordArchive({
             <table className="data-table">
               {/* Fixed columns (steg 10): the actions' buttons and the tick box keep their width, the rest share the room. */}
               <colgroup>
-                {admin ? <col className="w-12" /> : null}
+                {selectable ? <col className="w-12" /> : null}
                 <col />
                 <col className="hidden min-[1440px]:table-column" />
                 <col className="w-64" />
@@ -529,7 +563,7 @@ export function RecordArchive({
               </colgroup>
               <thead>
                 <tr>
-                  {admin && (
+                  {selectable && (
                     <th>
                       <Checkbox
                         aria-label="Markera alla på sidan"
@@ -551,7 +585,7 @@ export function RecordArchive({
                 {data.items.map((item) => (
                   <Fragment key={item.id}>
                   <tr>
-                    {admin && (
+                    {selectable && (
                       <td>
                         <Checkbox
                           aria-label={`Markera ${item.name}`}
@@ -611,14 +645,15 @@ export function RecordArchive({
                     </td>
                     <td>
                       <CustomerRowActions id={item.id} name={item.name} trash={trash} busy={busy || loading}
-                        onEdit={!trash && canEdit ? () => edit(item) : undefined}
-                        onDelete={!trash && admin ? () => void bulk("delete", [item.id]) : undefined}
+                        onEdit={!trash && !archived && canEdit ? () => edit(item) : undefined}
+                        onDelete={!trash && !archived && admin ? () => void bulk("delete", [item.id]) : undefined}
                         onRestore={trash && admin ? () => void bulk("restore", [item.id]) : undefined}
-                        onPurge={trash && admin ? () => void bulk("purge", [item.id]) : undefined} />
+                        onPurge={trash && admin ? () => void bulk("purge", [item.id]) : undefined}
+                        onUnarchive={archived && admin ? () => void bulk("unarchive", [item.id]) : undefined} />
                     </td>
                   </tr>
                   {editingId === item.id && canEdit && !trash && wide ? <tr data-testid="customer-edit-row">
-                    <td colSpan={admin ? 6 : 5} className="bg-muted/20">
+                    <td colSpan={selectable ? 6 : 5} className="bg-muted/20">
                       <CustomerInlineEdit customerId={item.id} idPrefix="customer" onClose={() => setEditingId(null)} onSaved={() => { void reload(); void refresh(); }} />
                     </td>
                   </tr> : null}

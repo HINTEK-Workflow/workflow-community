@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 
 /**
  * Utskick som block (2026-10-03: "html-baserad med formulärseditorns egenskaper, för snyggare utskick"): a
@@ -61,7 +62,8 @@ export function parseMailingBody(body: string): MailingDocument {
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 const safeUrl = (value: string) => (/^(https?:\/\/|mailto:)/i.test(value.trim()) ? escapeHtml(value.trim()) : "");
-const LINK_STYLE = "color:#135bec;text-decoration:underline;";
+// Workflows färgregel (2026-12-05): a link in running text in the link blue, the button in the clear blue (COLORS below).
+const LINK_STYLE = `color:${HINTEK_COLORS.link};text-decoration:underline;`;
 /** Text with **bold**, *italic*, [link text](https://…), bare web addresses as links and line breaks. */
 function inline(value: string) {
   return escapeHtml(value)
@@ -112,7 +114,7 @@ const htmlToText = (value: string) => cleanMailingHtml(value)
   .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
   .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
-const COLORS = { ink: "#172033", body: "#384458", muted: "#6b7280", brand: "#113351", accent: "#135bec", line: "#e5eaf2", page: "#f3f7ff" };
+const COLORS = { ink: HINTEK_COLORS.text, body: "#384458", muted: "#6b7280", brand: HINTEK_COLORS.navy, accent: HINTEK_COLORS.action, line: "#e5eaf2", page: HINTEK_COLORS.page, notice: HINTEK_COLORS.light };
 
 function blockHtml(block: MailingBlock) {
   switch (block.type) {
@@ -124,7 +126,7 @@ function blockHtml(block: MailingBlock) {
       const image = `<img src="${safeUrl(block.src)}" alt="${escapeHtml(block.alt)}" width="544" style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:12px;">`;
       return `<div style="margin:6px 0 18px;">${safeUrl(block.link) ? `<a href="${safeUrl(block.link)}">${image}</a>` : image}</div>`;
     }
-    case "notice": return block.text.trim() ? `<div style="margin:6px 0 18px;padding:14px 16px;border-radius:12px;font-size:14px;line-height:1.6;${block.tone === "warning" ? "background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;" : "background:#eef4ff;border:1px solid #dbeafe;color:#1e3a5f;"}">${inline(block.text.trim())}</div>` : "";
+    case "notice": return block.text.trim() ? `<div style="margin:6px 0 18px;padding:14px 16px;border-radius:12px;font-size:14px;line-height:1.6;${block.tone === "warning" ? "background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;" : `background:${COLORS.notice};border:1px solid #dbeafe;color:#123b6b;`}">${inline(block.text.trim())}</div>` : "";
     case "divider": return `<hr style="margin:20px 0;border:0;border-top:1px solid ${COLORS.line};">`;
     case "spacer": return `<div style="height:24px;line-height:24px;">&nbsp;</div>`;
     case "html": return block.html.trim() ? `<div style="margin:0 0 14px;">${cleanMailingHtml(block.html)}</div>` : "";

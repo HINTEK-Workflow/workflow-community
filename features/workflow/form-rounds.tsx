@@ -42,6 +42,9 @@ import { roundLabelsHref, roundPaperHref } from "@/lib/workflow/navigation";
 import { useNativeMode } from "./use-detail-level";
 import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
+import { useWorkGroups } from "./use-work-groups";
+import { INTERVAL_TITLE } from "@/lib/workflow/interval-tabs";
 
 type PublishedForm = { id: string; name: string };
 type Option = { id: string; name: string };
@@ -60,7 +63,9 @@ type RoundsData = { schedules: (ScheduleView & { canEdit?: boolean })[]; canPlan
    * Ny driftrond i ett steg (2026-12-02): Spara makes the round and its work order (Var and Gäller) – Cloud, the demo and
    * Local. `machines`: a machine in Underhåll can be chosen in Var (Cloud and the demo; Underhåll is Cloud's, a Local file has none).
    */
-  oneStep?: { machines: boolean } };
+  oneStep?: { machines: boolean };
+  /** Grupper (2026-12-04, Cloud): the person's groups – their rounds are under Mina. */
+  myGroups?: string[] };
 const mayEdit = (data: RoundsData, schedule: ScheduleView & { canEdit?: boolean }) => schedule.canEdit ?? data.canPlan;
 /** The same view in Cloud (API) and Local (the open file). */
 export type RoundsBackend = {
@@ -154,7 +159,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   // Level 1 keeps its own Alla | Behöver åtgärd; the computer's list has scope, search, the chips and the sort.
   const nativeFilter: "all" | "attention" = filter === "attention" ? "attention" : "all";
   const nativeShown = schedules.filter((item) => roundMatches(item, nativeFilter));
-  const listed = listRounds(schedules, { scope: prefs.scope ?? null, personId, filter, q: query, sort: prefs.sort, where: (item) => [roundWhereLabel(item.holder), item.holder?.customerName, item.holder?.projectName].filter(Boolean).join(" ") });
+  const listed = listRounds(schedules, { scope: prefs.scope ?? null, personId, groupIds: data?.myGroups ?? [], filter, q: query, sort: prefs.sort, where: (item) => [roundWhereLabel(item.holder), item.holder?.customerName, item.holder?.projectName].filter(Boolean).join(" ") });
   const shown = listed.items;
   // A few rounds at a time with Visa fler (the fold rule, 2026-11-02); a new choice starts from the top again.
   const [rows, setRows] = useState(ROUND_PAGE);
@@ -266,7 +271,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   return <div className="space-y-6" data-testid="form-rounds" data-view={prefs.view} data-scope={prefs.scope}>
     {confirmCard}
     {notDoneDialog}
-    <PageHeader title="Driftronder" description={startRound ? "Driftronder är återkommande tillsyn. Varje rond görs i en arbetsorder, som skapas när du startar ronden om den inte redan finns." : "Driftronder är återkommande tillsyn. En arbetsorder samlar ronden under en period. Här startar du dagens rond."}
+    <PageHeader title={INTERVAL_TITLE} description={startRound ? "Driftronder är återkommande tillsyn. Varje rond görs i en arbetsorder, som skapas när du startar ronden om den inte redan finns." : "Driftronder är återkommande tillsyn. En arbetsorder samlar ronden under en period. Här startar du dagens rond."}
       actions={<>
         {mapStatus && schedules.some((item) => roundPin(item)) ? <Button type="button" variant="outline" aria-pressed={showMap} onClick={() => setShowMap((current) => !current)} data-testid="rounds-show-map"><MapPin />{showMap ? "Dölj kartan" : "Ronderna på karta"}</Button> : null}
         {data?.canPlan ? <Button onClick={() => setEditing("new")} data-testid="round-new"><CalendarPlus />Ny driftrond</Button> : null}
@@ -311,7 +316,7 @@ function NoRoundsAccess({ native = false }: { native?: boolean }) {
     <NativeActions><Link href="/?view=stats" data-testid="no-permission-home">Till Översikt</Link></NativeActions>
   </>;
   return <div className="space-y-6" data-testid="form-rounds">
-    <PageHeader title="Driftronder" />
+    <PageHeader title={INTERVAL_TITLE} />
     <NoPermission />
   </div>;
 }
@@ -503,9 +508,11 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
   initial?: FormScheduleInput; heading?: string; backend: RoundsBackend; onClose: () => void; onSaved: () => void }) {
   const [forms, setForms] = useState<PublishedForm[]>([]);
   const [members, setMembers] = useState<Option[]>(backend.members ?? []);
+  // Grupper (2026-12-04): Cloud only – Local and the demo have none.
+  const workGroups = useWorkGroups(backend === cloudRoundsBackend);
   const today = useMemo(() => swedishDayKey(new Date()), []);
   const [draft, setDraft] = useState<FormScheduleInput>(() => schedule
-    ? { id: schedule.id, version: schedule.version, title: schedule.title, templateId: schedule.templateId, assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, active: schedule.active, rule: schedule.rule, reminders: schedule.reminders }
+    ? { id: schedule.id, version: schedule.version, title: schedule.title, templateId: schedule.templateId, assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, assignedGroupId: schedule.assignedGroupId ?? null, active: schedule.active, rule: schedule.rule, reminders: schedule.reminders }
     : initial ? { ...initial } : { title: "", templateId: "", assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: today, endDate: "" }, reminders: { ...defaultScheduleReminders } });
   const [error, setError] = useState("");
   const [templateError, setTemplateError] = useState("");
@@ -566,7 +573,14 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
       <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="T.ex. Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       {/* No customer, place, temporary place or project on the round (2026-10-27 kväll): the work order that holds it brings them. */}
       {withHolder ? null : <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="round-place-note">{schedule?.holder ? `Kund och plats följer arbetsordern ${schedule.holder.title?.trim() || ""}: ${roundWhereLabel(schedule.holder) || "ingen plats vald"}.` : "Kund och plats följer arbetsordern som håller ronden."}</p>}
-      <label className={label}>Ansvarig (valfritt)<select className="form-select" value={draft.assignedToUserId ?? ""} onChange={(event) => { const member = members.find((item) => item.id === event.target.value); setDraft({ ...draft, assignedToUserId: member?.id ?? null, assignedToName: member?.name ?? "" }); }}><option value="">Ingen</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select>{planOthers === false ? <span className="font-normal" data-testid="round-own-only">Du planerar ronder åt dig själv. Ronder åt andra planeras av en administratör eller projektansvarig.</span> : null}</label>
+      {/* Grupper (2026-12-04): a person or a group (Cloud); the group's members get the round's work orders and reminders. */}
+      <label className={label}>Ansvarig (valfritt)<select className="form-select" data-testid="round-assignee" value={assigneeValue(draft)} onChange={(event) => {
+        const chosen = parseAssigneeValue(event.target.value);
+        const group = chosen.groupId ? workGroups.groups.find((item) => item.id === chosen.groupId) : undefined;
+        const member = members.find((item) => item.id === chosen.userId);
+        setDraft({ ...draft, assignedToUserId: member?.id ?? null, assignedGroupId: group?.id ?? null, assignedToName: group?.name ?? member?.name ?? "" });
+      }}><option value="">Ingen</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+        {workGroups.groups.length ? <optgroup label="Grupper">{workGroups.groups.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{planOthers === false ? <span className="font-normal" data-testid="round-own-only">Du planerar ronder åt dig själv. Ronder åt andra planeras av en administratör eller projektansvarig.</span> : null}</label>
       </>)}
       {section("hur-ofta", <div className="grid gap-4 sm:col-span-2">
         <RoundRuleFields rule={draft.rule} today={today} onChange={(rule) => setDraft((current) => ({ ...current, rule }))}

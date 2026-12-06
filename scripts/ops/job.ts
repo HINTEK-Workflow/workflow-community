@@ -9,14 +9,16 @@ import { spawn } from "node:child_process";
 import { prisma } from "../../lib/db";
 import { prismaJobStore, runControlledJob } from "../../lib/ops/job-control";
 import { isControlledJob } from "../../lib/ops/server-jobs";
+import { jobChildArguments } from "./job-child";
 
 const SCRIPT = /^(ee\/)?scripts\/[a-z0-9/-]+\.ts$/;
 const KEEP = 8_192;
 
 function runScript(script: string, args: string[], capture: boolean) {
   return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    // The same loader as this process (tsx's own flags in execArgv), so the script runs exactly as "tsx <script>" did.
-    const child = spawn(process.execPath, [...process.execArgv, script, ...args], { stdio: capture ? ["inherit", "pipe", "pipe"] : "inherit", env: process.env });
+    // The same loader as this process (tsx's own flags in execArgv), so the script runs exactly as "tsx <script>" did, and
+    // outside-next.cjs first, so a module marked "server-only" loads outside Next (agents:run, 2026-12-05).
+    const child = spawn(process.execPath, jobChildArguments(process.execArgv, script, args), { stdio: capture ? ["inherit", "pipe", "pipe"] : "inherit", env: process.env });
     let stdout = "", stderr = "";
     const keep = (text: string, chunk: Buffer) => (text + chunk.toString("utf8")).slice(-KEEP);
     child.stdout?.on("data", (chunk: Buffer) => { process.stdout.write(chunk); stdout = keep(stdout, chunk); });

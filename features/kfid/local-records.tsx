@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { CustomerListPage, customerChips } from "./customer-register-layout";
 import Link from "next/link";
 import {
+  ArrowLeft,
   HardDrive,
   Pencil,
   Plus,
@@ -219,7 +220,9 @@ export function LocalRecordArchive({
   return (
     <div className="space-y-6">
       {confirmElement}
-      <PageHeader title="Kunder" description={fileBased ? "Kundregister i den öppna lokala Workflow-arbetsytefilen." : "Kundregister i den anslutna lokala Workflow-mappen."} actions={<Button onClick={() => openCustomer()}><Plus />Ny kund</Button>} />
+      {/* The papperskorg says so in the heading, with the way back beside it (#32), as in Cloud's register. */}
+      <PageHeader title={trash ? "Papperskorg – Kunder" : "Kunder"} description={trash ? "Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent." : fileBased ? "Kundregister i den öppna lokala Workflow-arbetsytefilen." : "Kundregister i den anslutna lokala Workflow-mappen."}
+        actions={trash ? <Button variant="outline" onClick={() => { setSelected([]); setTrash(false); }} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button> : <Button onClick={() => openCustomer()}><Plus />Ny kund</Button>} />
       <p className="notice flex items-center gap-2">
         <HardDrive className="size-4 shrink-0" />
         {fileBased

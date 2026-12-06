@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/kfid/errors";
 import { absoluteUrl } from "@/lib/env";
 import { sendSystemEmail } from "@/lib/mail/mailer";
 import { renderBaseTemplate } from "@/lib/mail/templates";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 import { createInvoiceLink, revokeInvoiceLink } from "@/lib/customer-invoice/link-server";
 import { mailConfig } from "@/lib/mail/settings-server";
 import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
@@ -128,7 +129,7 @@ async function sendInvoiceLink(ctx: Context, who: InvoiceCaller, view: InvoiceVi
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]!);
 function invoiceMail(heading: string, paragraphs: readonly string[]) {
   return {
-    html: `<div style="font-family:'Segoe UI',Arial,sans-serif;color:#172033;font-size:15px;line-height:1.6;"><h1 style="font-size:22px;margin:0 0 12px;">${escapeHtml(heading)}</h1>${paragraphs.map((text) => `<p style="margin:0 0 12px;">${escapeHtml(text)}</p>`).join("")}</div>`,
+    html: `<div style="font-family:'Segoe UI',Arial,sans-serif;color:${HINTEK_COLORS.text};font-size:15px;line-height:1.6;"><h1 style="font-size:22px;margin:0 0 12px;">${escapeHtml(heading)}</h1>${paragraphs.map((text) => `<p style="margin:0 0 12px;">${escapeHtml(text)}</p>`).join("")}</div>`,
     text: [heading, ...paragraphs].join("\n\n"),
   };
 }

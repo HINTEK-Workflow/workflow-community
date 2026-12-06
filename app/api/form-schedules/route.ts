@@ -14,6 +14,10 @@ import { planningRoundPeriod } from "@/lib/workflow/planning-rounds";
 import { requireAssignLevels } from "@/lib/self-inspection/levels-server";
 import { markNotDoneSchema, revokeNotDoneSchema } from "@/lib/workflow/round-outcome";
 import { markNotDoneNoticesSeen, markRoundNotDone, revokeRoundNotDone } from "@/lib/kfid/round-outcome-server";
+import { groupAssigneeName, listWorkGroups, myWorkGroupIds } from "@/lib/workflow/work-groups-server";
+
+/** Grupper (2026-12-04): a group's round counts as planned for someone else in the planning rule (a group never widens a right). */
+const asPlanned = (round: { assignedToUserId: string | null; assignedGroupId?: string | null }) => round.assignedToUserId ?? (round.assignedGroupId ? `group:${round.assignedGroupId}` : null);
 
 export const dynamic = "force-dynamic";
 const identifier = z.string().min(1).max(100);
@@ -74,9 +78,12 @@ export async function GET(request: Request) {
     const hidden = !views.length && !ctx.admin && (await prisma.formSchedule.count({ where: { organizationId: ctx.organizationId, deletedAt: null } })) > 0;
     // Each round says whether this person may change it, so the page offers Ändra and Ta bort only there.
     // A round from before 2026-10-27 (kväll) may still have a project stored; it decides who may change the round, as before.
-    const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, views.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: view.assignedToUserId })));
+    const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, views.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: asPlanned(view) })));
     const schedules = views.map((view, index) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, states![index]) }));
+    // Grupper (2026-12-04): the groups Ansvarig can be, and the person's own (their group's rounds are under Mina).
+    const [groups, myGroups] = await Promise.all([listWorkGroups(ctx.organizationId), myWorkGroupIds(ctx.organizationId, ctx.user.id)]);
     return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true,
+      groups: groups.map((group) => ({ id: group.id, name: group.name })), myGroups,
       // Ny driftrond i ett steg (2026-12-02): Var (a customer's place or a machine in Underhåll) and Gäller make the work order with it.
       oneStep: { machines: true }, today, schedules, ...(hidden ? { hidden: true } : {}) });
   } catch (error) {
@@ -106,13 +113,14 @@ export async function POST(request: Request) {
     // Planning rights (2026-10-10): the round as it is now and as it becomes must both be allowed.
     const actor: RoundPlanActor = { admin: ctx.admin, userId: ctx.user.id, permissions: ctx.workflowPermissions };
     const currentId = input.action === "delete" ? input.id : input.schedule.id;
-    const current = currentId ? await prisma.formSchedule.findFirst({ where: { id: currentId, organizationId: ctx.organizationId, deletedAt: null }, select: { templateId: true, projectId: true, assignedToUserId: true } }) : null;
-    if (currentId && !current) throw new ApiError(404, "Ronden hittades inte.");
+    const stored = currentId ? await prisma.formSchedule.findFirst({ where: { id: currentId, organizationId: ctx.organizationId, deletedAt: null }, select: { templateId: true, projectId: true, assignedToUserId: true, assignedGroupId: true } }) : null;
+    if (currentId && !stored) throw new ApiError(404, "Ronden hittades inte.");
+    const current = stored ? { templateId: stored.templateId, projectId: stored.projectId, assignedToUserId: asPlanned(stored) } : null;
     if (!ctx.admin) {
       const [before, after] = await roundPlanStates(ctx.organizationId, [
         ...(current ? [current] : []),
         // The round's project is never changed by a save (2026-10-27 kväll): an older round keeps the one it has.
-        ...(input.action === "save" ? [{ templateId: input.schedule.templateId, projectId: current?.projectId ?? null, assignedToUserId: input.schedule.assignedToUserId }] : []),
+        ...(input.action === "save" ? [{ templateId: input.schedule.templateId, projectId: current?.projectId ?? null, assignedToUserId: asPlanned(input.schedule) }] : []),
       ]).then((states) => current ? [states[0], states[1] ?? null] : [null, states[0] ?? null]);
       const refusal = roundChangeRefusal(actor, before, after);
       if (refusal) throw new ApiError(403, refusal);
@@ -125,6 +133,11 @@ export async function POST(request: Request) {
     const schedule = input.schedule;
     if (!(await prisma.formTemplate.findFirst({ where: { id: schedule.templateId, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true } }))) throw new ApiError(400, "Formuläret hittades inte.");
     if (schedule.assignedToUserId && !(await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: schedule.assignedToUserId, isActive: true }, select: { id: true } }))) throw new ApiError(400, "Den ansvariga är inte medlem i företaget.");
+    // Grupper (2026-12-04): a person or a group of the company; the group's name stands for Ansvarig.
+    if (schedule.assignedGroupId) {
+      if (schedule.assignedToUserId) throw new ApiError(400, "Välj en person eller en grupp som ansvarig, inte båda.");
+      schedule.assignedToName = (await groupAssigneeName(ctx.organizationId, schedule.assignedGroupId)) ?? "";
+    }
     // Roller med nivå (2026-10-07): the person a round is given to must reach the form's risk class (a new assignee only).
     if (schedule.assignedToUserId) {
       const current = schedule.id ? await prisma.formSchedule.findFirst({ where: { id: schedule.id, organizationId: ctx.organizationId, deletedAt: null }, select: { assignedToUserId: true } }) : null;
@@ -135,7 +148,7 @@ export async function POST(request: Request) {
     // round are left as they are, and a new round has none.
     const data = {
       title: schedule.title, templateId: schedule.templateId,
-      assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, active: schedule.active, rule: schedule.rule as Prisma.InputJsonValue, reminders: schedule.reminders as Prisma.InputJsonValue, updatedBy: ctx.user.id,
+      assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, assignedGroupId: schedule.assignedGroupId ?? null, active: schedule.active, rule: schedule.rule as Prisma.InputJsonValue, reminders: schedule.reminders as Prisma.InputJsonValue, updatedBy: ctx.user.id,
     };
     if (schedule.id) {
       const updated = await prisma.formSchedule.updateMany({ where: { id: schedule.id, organizationId: ctx.organizationId, deletedAt: null, ...(schedule.version !== undefined ? { version: schedule.version } : {}) }, data: { ...data, version: { increment: 1 } } });

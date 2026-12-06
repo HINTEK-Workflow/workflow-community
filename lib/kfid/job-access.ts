@@ -85,8 +85,9 @@ export async function customerChoices(ctx: Member, input: { query: string; limit
   const include = { facilities: { orderBy: { name: "asc" as const }, select: choicePlaceSelect } };
   const searched = customerChoiceSearch(input.query);
   const [page, own] = await Promise.all([
-    pick ? prisma.customer.findMany({ where: { organizationId: ctx.organizationId, deletedAt: null, ...searched }, orderBy: [{ ownCompany: "desc" }, { name: "asc" }], take: take + 1, include }) : [],
-    reach.customers.size ? prisma.customer.findMany({ where: { organizationId: ctx.organizationId, id: { in: [...reach.customers] }, ...(input.activeOnly ? { deletedAt: null } : {}), ...searched }, orderBy: { name: "asc" }, include }) : [],
+    // An archived customer (ärende #37) is no choice, as a removed one is not.
+    pick ? prisma.customer.findMany({ where: { organizationId: ctx.organizationId, deletedAt: null, archivedAt: null, ...searched }, orderBy: [{ ownCompany: "desc" }, { name: "asc" }], take: take + 1, include }) : [],
+    reach.customers.size ? prisma.customer.findMany({ where: { organizationId: ctx.organizationId, id: { in: [...reach.customers] }, ...(input.activeOnly ? { deletedAt: null, archivedAt: null } : {}), ...searched }, orderBy: { name: "asc" }, include }) : [],
   ]);
   const shown = new Map([...page.slice(0, take), ...own].map((row) => [row.id, row]));
   const customers = ownCompanyFirst([...shown.values()].sort((a, b) => a.name.localeCompare(b.name, "sv"))).map(({ facilities, ...row }) => ({

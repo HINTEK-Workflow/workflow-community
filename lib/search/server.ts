@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { serverExtensions } from "@/lib/extensions/server";
 import type { Context } from "@/lib/kfid/server";
 import { typoAllowance } from "./normalize";
 import { trigramSchema } from "./trgm";
@@ -80,6 +81,14 @@ export async function searchCloud(ctx: Context, parsed: ParsedSearch, options: {
         if (!seen.has(candidate.id)) matched[index].push({ ...candidate, guaranteed: false });
       }
     });
+  }
+  // Ärenden (#35, 2026-12-05): the person's issues, from ee/ when it is there, with the page's own rule; they have no customer or place.
+  const issueWanted = Boolean(serverExtensions.searchMyIssues) && !ctx.integration && scoped.terms.length > 0
+    && (!scoped.filters.types || scoped.filters.types.includes("issue")) && !scoped.filters.customer && !scoped.filters.place;
+  if (issueWanted) {
+    const issues = await serverExtensions.searchMyIssues!({ userId: ctx.user.id, organizationId: ctx.organizationId, admin: ctx.admin }, scoped.terms.map((term) => term.text), limit).catch(() => []);
+    totals.issue = { total: issues.length, fetched: issues.length };
+    matched.push(issues);
   }
   const ids = new Set(scoped.ids);
   const candidates = matched.flat().map((candidate) => (ids.has(candidate.id) ? { ...candidate, exactId: true } : candidate));

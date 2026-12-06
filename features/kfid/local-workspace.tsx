@@ -772,8 +772,8 @@ export function LocalWorkspace({
           archive: async (targetProjectId, archived) => {
             await commit(setLocalProjectArchived(workspace, targetProjectId, archived, user?.name || user?.email || ""));
           },
-          close: async (targetProjectId, closed) => {
-            await commit(setLocalProjectClosed(workspace, targetProjectId, closed, user?.name || user?.email || ""));
+          close: async (targetProjectId, closed, reason) => {
+            await commit(setLocalProjectClosed(workspace, targetProjectId, closed, user?.name || user?.email || "", reason));
           },
           decide: async (targetProjectId, decision) => {
             await commit(addLocalProjectDecision(workspace, targetProjectId, decision, user?.name || user?.email || ""));

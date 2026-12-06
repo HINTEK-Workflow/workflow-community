@@ -162,6 +162,7 @@ export async function erasurePreview(organizationId: string): Promise<ErasurePre
       (SELECT count(*) FROM "SelfInspectionCredentialFile" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "SelfInspectionDeviationAttachment" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "MachinePartImage" WHERE "organizationId" = ${organizationId}) +
+      (SELECT count(*) FROM "MaintenanceMapImage" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "ReportArchiveEntry" WHERE "organizationId" = ${organizationId}) +
       (SELECT count(*) FROM "CustomerDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL) +
       (SELECT count(*) FROM "MachineDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL)) AS count`.then((rows) => Number(rows[0]?.count ?? 0)),

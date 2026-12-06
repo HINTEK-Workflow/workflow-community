@@ -1326,6 +1326,11 @@ export function formRowFixedOnSite(block: Pick<FormTableBlock, "columns">, row: 
 
 type FindingRow = { cells: Record<string, unknown>; example?: boolean; workOrderId?: string; source?: { checklist: string; item: string } };
 const severityColumns = (block: Pick<FormTableBlock, "columns">) => block.columns.filter((column) => column.input === "choice" && column.deviationOptions.length);
+type FindingBlock = Pick<FormTableBlock, "columns"> & Partial<Pick<FormTableBlock, "startEmpty" | "rowMode" | "workOrders">>;
+/** A list of brister: followed up as work orders, starts empty and takes free rows – every row in it is one the person added. */
+export const formFindingList = (block: FindingBlock) => Boolean(block.workOrders && block.startEmpty && block.rowMode !== "fixed");
+/** A protocol of its own: not a round's (ärende #33). */
+export const formStandalone = (values: Pick<FormValues, "round">) => !values.round;
 const rowFilled = (row: FindingRow) => Object.values(row.cells).some((value) => value !== null && value !== "" && value !== false && !(Array.isArray(value) && !value.length));
 
 /**
@@ -1336,12 +1341,19 @@ const rowFilled = (row: FindingRow) => Object.values(row.cells).some((value) => 
  * severity it got), or – in a table with a severity column – has one of the column's deviation values; a table without one
  * counts every filled row. So "Ingen anmärkning", "Bevaka", "Observera" or a lifting gear that is Godkänd is no brist
  * (simulation 2026-10-02), while a point that is Ej OK always is.
+ *
+ * A list of brister (ärende #33, 2026-12-05, first for a protocol of its own, then "Ja, samma i driftronder"): a row the
+ * person adds to a list of brister (a table that starts empty and takes free rows, as Brister in Daglig tillsyn – truck or in a
+ * Skyddsrond) is a brist whatever its severity, an Observera too – the same as a row registered from a point that is Ej OK, in a
+ * protocol of its own and in a round alike. `context` is kept for the callers; the rule no longer depends on it.
  */
-export function formRowIsFinding(block: Pick<FormTableBlock, "columns">, row: FindingRow) {
+export function formRowIsFinding(block: FindingBlock, row: FindingRow, context: { standalone?: boolean } = {}) {
+  void context;
   if (row.example) return false;
   if (row.workOrderId) return true;
   if (!rowFilled(row)) return false;
   if (row.source?.checklist || formRowFixedOnSite(block, row)) return true;
+  if (formFindingList(block)) return true;
   const severity = severityColumns(block);
   return !severity.length || severity.some((column) => typeof row.cells[column.key] === "string" && column.deviationOptions.includes(row.cells[column.key] as string));
 }
@@ -1367,9 +1379,10 @@ export function formRowFindingLevel(block: Pick<FormTableBlock, "columns">, row:
 /** Brister without a work order that are not fixed on the spot (formRowIsFinding): what still waits for a work order. */
 export function formRowsWithoutOrder(document: FormDocument, values: FormValues) {
   let count = 0;
+  const context = { standalone: formStandalone(values) };
   for (const block of formLeafBlocks(document)) {
     if (block.type !== "table" || !block.workOrders) continue;
-    for (const row of values.tables[block.key] ?? []) if (formRowIsFinding(block, row) && !row.workOrderId && !formRowFixedOnSite(block, row)) count++;
+    for (const row of values.tables[block.key] ?? []) if (formRowIsFinding(block, row, context) && !row.workOrderId && !formRowFixedOnSite(block, row)) count++;
   }
   return count;
 }

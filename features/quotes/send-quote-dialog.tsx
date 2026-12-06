@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Link2, XCircle, Send } from "lucide-react";
+import { BadgeCheck, Link2, Link2Off, XCircle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
 import { ListFact, ListGroup, NativeActions } from "@/components/native";
@@ -80,11 +80,31 @@ export function SendQuoteScreen({ formRef, defaultEmail, defaultMessage, validUn
 
 const when = (iso: string) => formatSwedish(new Date(iso), { dateStyle: "short", timeStyle: "short" });
 
-export function CustomerLinkPanel({ link, response, testUrl, demo, busy, onDemoAnswer }: {
+/** Länken: its state, the last day while it works, and who closed it and when (Stäng länken, 2026-12-04). */
+function linkStateText(link: QuoteCustomerLinkView) {
+  if (link.state === "closed") return `${CUSTOMER_LINK_STATE_LABELS.closed}${link.closedAt ? ` ${when(link.closedAt)}` : ""}${link.closedBy ? ` av ${link.closedBy}` : ""}. Kunden ser att länken inte längre gäller.`;
+  return `${CUSTOMER_LINK_STATE_LABELS[link.state]}${link.state === "active" && link.validUntil ? `, till och med ${link.validUntil}` : ""}`;
+}
+
+/**
+ * Stäng länken and Öppna länken igen (2026-12-04): shown to the one who may edit quotes, on a link that works or is
+ * closed. Closing asks first; the customer then sees a calm message and nothing of the quote. Skicka igen sends a new link.
+ */
+function linkToggle(link: QuoteCustomerLinkView | null | undefined, response: QuoteCustomerResponseView | null | undefined, onLinkClosed: ((closed: boolean) => void) | undefined) {
+  if (!link || response || !onLinkClosed) return null;
+  if (link.state === "active") return { closed: true, label: "Stäng länken", icon: Link2Off, testId: "quote-link-close" };
+  if (link.state === "closed") return { closed: false, label: "Öppna länken igen", icon: Link2, testId: "quote-link-reopen" };
+  return null;
+}
+
+export function CustomerLinkPanel({ link, response, testUrl, demo, busy, onDemoAnswer, onLinkClosed }: {
   link: QuoteCustomerLinkView | null | undefined; response: QuoteCustomerResponseView | null | undefined; testUrl: string;
   demo: boolean; busy: boolean; onDemoAnswer: (decision: "ACCEPTED" | "DECLINED") => void;
+  /** Stäng länken (true) or Öppna länken igen (false); absent for one who may not edit quotes. */
+  onLinkClosed?: (closed: boolean) => void;
 }) {
   if (!link && !response) return null;
+  const toggle = linkToggle(link, response, onLinkClosed);
   // The same header as the quote's other panels (Grunduppgifter, Rader, Summa): no icon.
   return <Panel icon={Send} title="Skickad till kunden">
     <div className="space-y-3 text-sm" data-testid="quote-customer-link">
@@ -93,8 +113,9 @@ export function CustomerLinkPanel({ link, response, testUrl, demo, busy, onDemoA
         <div><dt className="text-xs text-muted-foreground">Skickad</dt><dd>{when(link.sentAt)}</dd></div>
         {/* "Inte än" only while the customer has not answered: an answer means the quote was opened (QA 2026-10-10). */}
         {link.openedAt || !response ? <div><dt className="text-xs text-muted-foreground">Öppnad av kunden</dt><dd data-testid="quote-customer-link-opened">{link.openedAt ? when(link.openedAt) : "Inte än"}</dd></div> : null}
-        <div><dt className="text-xs text-muted-foreground">Länken</dt><dd data-testid="quote-customer-link-state">{CUSTOMER_LINK_STATE_LABELS[link.state]}{link.state === "active" && link.validUntil ? `, till och med ${link.validUntil}` : ""}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Länken</dt><dd data-testid="quote-customer-link-state" data-state={link.state}>{linkStateText(link)}</dd></div>
       </dl> : null}
+      {toggle ? <div className="flex flex-wrap gap-3"><Button type="button" variant="outline" disabled={busy} onClick={() => onLinkClosed?.(toggle.closed)} data-testid={toggle.testId}><toggle.icon />{toggle.label}</Button></div> : null}
       {response ? <p className={`notice flex items-start gap-2 ${response.decision === "ACCEPTED" ? "text-emerald-700 dark:text-emerald-300" : ""}`} data-testid="quote-customer-response" data-decision={response.decision}>
         {response.decision === "ACCEPTED" ? <BadgeCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <XCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
         <span>{response.decision === "ACCEPTED" ? "Accepterad" : "Avböjd"} av kunden {when(response.at)}{response.name ? `, ${response.name} (${response.methodLabel.toLowerCase()})` : ""}.{response.reason ? ` Skäl: ${response.reason}` : ""}</span>
@@ -116,8 +137,9 @@ export function CustomerLinkPanel({ link, response, testUrl, demo, busy, onDemoA
  * it was sent, whether the customer opened it, the link, and the customer's answer – and in the demo the two answers as
  * rows. Read only; the answer comes from the customer's own page.
  */
-export function NativeCustomerLink({ link, response, testUrl, demo, busy, onDemoAnswer }: React.ComponentProps<typeof CustomerLinkPanel>) {
+export function NativeCustomerLink({ link, response, testUrl, demo, busy, onDemoAnswer, onLinkClosed }: React.ComponentProps<typeof CustomerLinkPanel>) {
   if (!link && !response) return null;
+  const toggle = linkToggle(link, response, onLinkClosed);
   return <>
     <ListGroup title="Skickad till kunden" testId="quote-customer-link">
       {response ? <ListFact label="Kundens svar" testId="quote-customer-response">
@@ -129,10 +151,11 @@ export function NativeCustomerLink({ link, response, testUrl, demo, busy, onDemo
         <ListFact label="Skickad till">{link.email}</ListFact>
         <ListFact label="Skickad">{when(link.sentAt)}</ListFact>
         {link.openedAt || !response ? <ListFact label="Öppnad av kunden" testId="quote-customer-link-opened">{link.openedAt ? when(link.openedAt) : "Inte än"}</ListFact> : null}
-        <ListFact label="Länken" testId="quote-customer-link-state">{CUSTOMER_LINK_STATE_LABELS[link.state]}{link.state === "active" && link.validUntil ? `, till och med ${link.validUntil}` : ""}</ListFact>
+        <ListFact label="Länken" testId="quote-customer-link-state">{linkStateText(link)}</ListFact>
       </> : null}
       {testUrl ? <ListFact label="Testlänk (ingen e-post från en lokal testinstans)" testId="quote-test-link"><a className="text-primary" href={testUrl} target="_blank" rel="noopener noreferrer">{testUrl}</a></ListFact> : null}
     </ListGroup>
+    {toggle ? <NativeActions testId="quote-link-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => onLinkClosed?.(toggle.closed)} data-testid={toggle.testId}><toggle.icon />{toggle.label}</Button></NativeActions> : null}
     {demo && link?.state === "active" && !response ? <NativeActions title="Prova kundens svar" footer="I demon skickas ingen e-post. Prova hur kundens svar kommer tillbaka." testId="quote-demo-answer">
       <Button type="button" variant="ghost" disabled={busy} onClick={() => onDemoAnswer("ACCEPTED")} data-testid="quote-demo-accept"><BadgeCheck />Kunden accepterar</Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => onDemoAnswer("DECLINED")} data-testid="quote-demo-decline"><XCircle />Kunden avböjer</Button>

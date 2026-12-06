@@ -389,7 +389,7 @@ export async function renderPdfExample(type: PdfDocumentType, variant: string | 
     case "invoice_basis": return createInvoiceBasisPdf({ identity, fontBytes, basis: exampleBasisVariant(key), createdAt: CREATED });
     case "invoice": case "credit_invoice": {
       const content = exampleInvoiceContent(key, templates);
-      return createCustomerInvoicePdf({ identity, fontBytes, content, createdAt: CREATED, personalNumber: content.rot ? EXAMPLE_PERSONAL_NUMBER : undefined, preview: key === "preview", proforma: key === "proforma" });
+      return createCustomerInvoicePdf({ identity, fontBytes, content, createdAt: CREATED, personalNumber: content.rot ? EXAMPLE_PERSONAL_NUMBER : undefined, preview: key === "preview", proforma: key === "proforma", paidOn: key === "paid" ? "2026-11-20" : null });
     }
     case "work_order": return orderPdf(key);
     case "protocol": {

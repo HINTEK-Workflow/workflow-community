@@ -80,6 +80,8 @@ export type CustomerItem = {
   ownCompany?: boolean;
   version: number;
   deletedAt: string | null;
+  /** Arkiverad (ärende #37, Cloud): kept with everything, but not in the list or the pickers; absent in Local. */
+  archivedAt?: string | null;
   /** The customer's facilities (decision 11), active and paused. */
   facilities?: FacilityItem[];
 };

@@ -34,7 +34,8 @@ export const VIEW_LABEL = {
   // Fakturaunderlag (2026-10-28): the company's list of invoice bases, a page under Offerter like Artiklar under Inköp.
   invoice_bases: "Fakturaunderlag",
   customer_invoices: "Fakturor",
-  rounds: "Driftronder",
+  // Intervall (ärende #25, 2026-12-04): Driftronder and Underhållsplaner as tabs of one page.
+  rounds: "Intervall",
   // Avvikelser (2026-10-30): the company's deviation log – Egenkontroll, Riskobservation, Tillbud, Olycksfall – a page of
   // its own in the work part of the menu, not a part of the egenkontroll programme.
   deviations: "Avvikelser",
@@ -392,7 +393,7 @@ export function viewGroupLabel(view: string): string | null {
     case "projects": case "new_project": case "project": case "project_summary": return "Projekt";
     case "work_orders": case "tasks": case "controls": case "new_task": case "new": case "workflow_task": return "Arbetsordrar";
     // QR hör till driftronden (2026-10-22): the label sheet marks Driftronder.
-    case "rounds": case "place_labels": case "round_paper": case "round_scan": return "Driftronder";
+    case "rounds": case "place_labels": case "round_paper": case "round_scan": return "Intervall";
     case "deviations": return null;
     case "maintenance": return "Underhåll";
     case "boards": return "Tavlor";

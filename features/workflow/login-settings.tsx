@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import Link from "next/link";
 import { LogIn, Search, Trash2 } from "lucide-react";
 import { ChoiceCard } from "@/components/ui/choice-card";
-import { parseLoginList, ruleAllows, type LoginAccessMode } from "@/lib/auth/login-rule";
+import { parseLoginList, ruleAllows, STAY_SIGNED_IN_MAX, type LoginAccessMode } from "@/lib/auth/login-rule";
 import { clientExtensions } from "@ee/client";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -18,7 +18,7 @@ import { KEY_STATUS, KeyCard, KeyExpiryLine, type KeyCardStatus } from "@/featur
 import { WARN_DAYS, expiryDateProblem } from "@/lib/secrets/key-expiry";
 import type { MicrosoftSettingsView } from "@/features/workflow/microsoft-settings";
 
-type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; chosen: boolean; pilotCount: number; owner: string | null };
+type LoginAccess = { mode: LoginAccessMode; allow: string[]; block: string[]; stay: string[]; chosen: boolean; pilotCount: number; owner: string | null };
 type Settings = { me: string; loginAccess: LoginAccess; googleSignIn: boolean; googleConfigured: boolean; googleAvailable: boolean; registrationOpen: boolean; companyLookup: { configured: boolean; keyHint: string | null; updatedAt: string | null; updatedBy: string | null; validUntil: string | null } };
 
 const MODES: { value: LoginAccessMode; title: string; text: string }[] = [
@@ -70,6 +70,32 @@ function LoginAccessSettings({ settings, busy, save, onDirty }: { settings: Sett
   </div>;
 }
 
+/**
+ * Hålls inloggade (2026-12-05, "Bara testagenterna"): whole addresses whose sign-in lasts thirty days, for the test agents'
+ * accounts that are used only after a release. Saved with its own Spara, in a card like Vem får logga in.
+ */
+function StaySignedInSettings({ saved, busy, save, onDirty }: { saved: string[]; busy: boolean; save: (text: string) => Promise<void>; onDirty: (dirty: boolean) => void }) {
+  const [text, setText] = useState(saved.join("\n"));
+  const list = parseLoginList(text);
+  const problems = [...list.invalid, ...list.entries.filter((entry) => entry.startsWith("@"))];
+  const tooMany = list.entries.length > STAY_SIGNED_IN_MAX;
+  const edited = list.entries.join("\n") !== saved.join("\n");
+  useEffect(() => { onDirty(edited); }, [edited, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  return <div className="mb-3 space-y-3 rounded-lg border p-3 text-sm" data-testid="stay-signed-in">
+    <div>
+      <p className="field-label text-xs font-medium">Hålls inloggade</p>
+      <p className="text-xs text-muted-foreground">Konton som bara används ibland, till exempel testagenternas. De loggas ut först efter 30 dagar. Alla andra loggas ut efter några timmar utan användning och efter högst 7 dagar. En produktadministratör loggas alltid ut efter 12 timmar.</p>
+    </div>
+    <label className="block space-y-1.5 text-xs font-medium">En hel e-postadress per rad, högst {STAY_SIGNED_IN_MAX}{list.entries.length ? ` (${list.entries.length})` : ""}
+      <textarea className="form-textarea min-h-20 bg-card font-mono text-xs" value={text} disabled={busy} spellCheck={false} onChange={(event) => setText(event.target.value)} data-testid="stay-signed-in-list" placeholder="namn@foretag.se" />
+    </label>
+    {problems.length ? <p className="text-xs text-destructive" role="alert">Raderna kan inte tolkas: {problems.slice(0, 5).join(", ")}. Skriv en hel e-postadress, ingen domän.</p> : null}
+    {tooMany ? <p className="text-xs text-destructive" role="alert">Högst {STAY_SIGNED_IN_MAX} adresser.</p> : null}
+    <Button type="button" disabled={busy || !edited || problems.length > 0 || tooMany} onClick={() => void save(text)} data-testid="stay-signed-in-save">Spara</Button>
+  </div>;
+}
+
 /** Bjud in kundföretag (0.98.0) is there only with ee/ (Cloud); the line below points to it in place of the old beta testers list. */
 const invitesPresent = Boolean(clientExtensions.CompanyInvitations);
 
@@ -81,8 +107,10 @@ export function LoginSettings({ notify }: { notify: (text: string, error?: boole
   // or Hem asks "Kasta ändringarna?".
   const [accessChanged, setAccessChanged] = useState(false);
   const accessDirty = useCallback((value: boolean) => setAccessChanged(value), []);
+  const [stayChanged, setStayChanged] = useState(false);
+  const stayDirty = useCallback((value: boolean) => setStayChanged(value), []);
   const [confirm, confirmElement] = useConfirm();
-  useUnsavedGuard(accessChanged && !busy, confirm);
+  useUnsavedGuard((accessChanged || stayChanged) && !busy, confirm);
   useEffect(() => { void api<Settings>("/api/superadmin/login-settings", { cache: "no-store" }).then(setSettings).catch((error) => notify((error as Error).message, true)); }, [notify]);
   const change = async (patch: Partial<Pick<Settings, "googleSignIn" | "registrationOpen">>) => {
     setBusy(true);
@@ -99,10 +127,18 @@ export function LoginSettings({ notify }: { notify: (text: string, error?: boole
       notify("Vem som får logga in är sparat.");
     } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
   };
+  const saveStay = async (staySignedIn: string) => {
+    setBusy(true);
+    try {
+      setSettings(await api<Settings>("/api/superadmin/login-settings", { method: "POST", body: JSON.stringify({ staySignedIn }) }));
+      notify("Sparat. Kontona i listan hålls inloggade i 30 dagar från nästa inloggning.");
+    } catch (error) { notify((error as Error).message, true); } finally { setBusy(false); }
+  };
   return <Panel title="Inloggning" description="Här väljer du vem som får logga in och skapa konto, och på vilket sätt. Inloggning med e-post och lösenord finns alltid."
     icon={LogIn}>
     {confirmElement}
     {settings ? <LoginAccessSettings key={JSON.stringify(settings.loginAccess)} settings={settings} busy={busy} save={saveAccess} onDirty={accessDirty} /> : null}
+    {settings ? <StaySignedInSettings key={settings.loginAccess.stay.join("\n")} saved={settings.loginAccess.stay} busy={busy} save={saveStay} onDirty={stayDirty} /> : null}
     {/* Betatestare (2026-12-02) moved to Bjud in kundföretag (0.98.0): one invitation flow for every customer company. */}
     {settings && invitesPresent ? <p className="mb-3 text-xs text-muted-foreground" data-testid="beta-testers-moved">Betatestare och nya kundföretag bjuds in under <Link href="/?view=customer_companies" className="underline underline-offset-2">Kundföretag</Link> med Bjud in kundföretag. En inbjuden adress får skapa konto och logga in även när nya konton inte tillåts. Betareglerna finns på samma sida.</p> : null}
     {/* Spara-regeln (2026-12-02): the card above is saved with its Spara; the switches below are saved at once and

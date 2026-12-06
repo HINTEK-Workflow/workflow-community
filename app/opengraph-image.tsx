@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
 import { publicInstance } from "@/lib/instance";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 import { SITE_TAGLINE } from "@/lib/site-metadata";
 
 /**
@@ -19,10 +20,10 @@ export default async function OpenGraphImage() {
   const tagline = SITE_TAGLINE.charAt(0).toUpperCase() + SITE_TAGLINE.slice(1);
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 96px", background: "#113351", color: "#ffffff", fontFamily: "Manrope" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 96px", background: HINTEK_COLORS.navy, color: HINTEK_COLORS.onNavy, fontFamily: "Manrope" }}>
         <div style={{ fontSize: 96, lineHeight: 1.1 }}>{name}</div>
-        <div style={{ marginTop: 32, fontSize: 44, lineHeight: 1.3, color: "#cfe0f2" }}>{tagline}</div>
-        <div style={{ marginTop: 56, fontSize: 30, color: "#9fbbd8" }}>Operatörsterminal och AI på samma ställe</div>
+        <div style={{ marginTop: 32, fontSize: 44, lineHeight: 1.3, color: HINTEK_COLORS.onNavyMuted }}>{tagline}</div>
+        <div style={{ marginTop: 56, fontSize: 30, color: HINTEK_COLORS.onNavyMuted }}>Operatörsterminal och AI på samma ställe</div>
       </div>
     ),
     { ...size, fonts: [{ name: "Manrope", data: font, weight: 700, style: "normal" }] },

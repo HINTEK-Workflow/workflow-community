@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { allocateInvoiceNumber, BLANK_INVOICE_SETTINGS, buildCredit, buildInvoice, freezeInvoiceTexts, frozenPdfTexts, invoiceContentOf, invoiceDetailsSchema, invoiceLabel, invoiceLinkPath, invoiceLinkState, invoicePaymentState, invoiceRetainedThrough, invoiceRetentionCutoff, INVOICE_LINK_DAYS, INVOICE_RETENTION_YEARS, publicInvoiceView, invoiceSums, invoiceUnit, ocrIsValid, ocrNumber, secondMonthEnd, sellerIsLimitedCompany, sellerProblems, signedSek, startNumberProblem, type InvoiceContent, type InvoiceDetails, type InvoiceSource } from "../lib/customer-invoice/model";
+import { allocateInvoiceNumber, BLANK_INVOICE_SETTINGS, buildCredit, buildInvoice, freezeInvoiceTexts, frozenPdfTexts, invoiceContentOf, invoiceDetailsSchema, invoiceLabel, invoiceLinkPath, invoiceLinkState, invoicePaymentState, invoiceRetainedThrough, invoiceRetentionCutoff, INVOICE_LINK_DAYS, INVOICE_RETENTION_YEARS, PAID_DAY_LATER, paidDayProblem, publicInvoiceView, invoiceSums, invoiceUnit, ocrIsValid, ocrNumber, secondMonthEnd, sellerIsLimitedCompany, sellerProblems, signedSek, startNumberProblem, type InvoiceContent, type InvoiceDetails, type InvoiceSource } from "../lib/customer-invoice/model";
 import { EXAMPLE_PERSONAL_NUMBER, exampleInvoiceContent, exampleInvoiceDetails, exampleInvoiceSource } from "../lib/customer-invoice/examples";
 import { invoiceSellerOf } from "../lib/customer-invoice/seller";
 import { createCustomerInvoicePdf } from "../lib/customer-invoice/report";
@@ -312,11 +312,63 @@ test("the customer's page: only what is allow-listed, never the identity number 
   const view = publicInvoiceView(content, false);
   const text = JSON.stringify(view);
   assert.ok(!text.includes("19121212") && !text.includes("Exemplet 1:23") && !text.includes("exempel") && !text.includes("Org.nr"));
-  assert.deepEqual(Object.keys(view).sort(), ["creditedNote", "credit", "dueOn", "issuedOn", "label", "ocr", "payment", "reference", "title", "toPay"].sort());
+  assert.deepEqual(Object.keys(view).sort(), ["creditedNote", "credit", "dueOn", "issuedOn", "label", "ocr", "paidOn", "payment", "reference", "status", "title", "toPay"].sort());
   assert.deepEqual(view.payment, [{ label: "Bankgiro", value: "123-4567" }]);
+  assert.equal(view.status, "due");
   assert.deepEqual(publicInvoiceView(exampleInvoiceContent("credit"), false).payment, [], "a credit asks for no payment");
+  assert.equal(publicInvoiceView(exampleInvoiceContent("credit"), false).status, "credit");
   assert.equal(invoiceLinkPath("abc"), "/faktura/abc");
   assert.equal(INVOICE_LINK_DAYS, 60);
+});
+
+// #34 (2026-12-05): a paid invoice asked the customer to pay again. Only an invoice still to be paid shows an amount to pay, a reference and an account.
+test("the customer's page asks for payment only while the invoice is to be paid", () => {
+  const content = exampleInvoiceContent("invoice");
+  const paid = publicInvoiceView(content, false, "2026-12-04");
+  assert.equal(paid.status, "paid");
+  assert.equal(paid.paidOn, "2026-12-04");
+  assert.deepEqual(paid.payment, [], "no account to pay to");
+  assert.equal(paid.reference, "", "no reference to pay with");
+  assert.equal(paid.toPay, content.toPay, "the amount is still shown, as the invoice's amount");
+  const credited = publicInvoiceView(content, true, "2026-12-04");
+  assert.equal(credited.status, "credited", "credited wins over paid: the payment is to be returned, not made");
+  assert.deepEqual(credited.payment, []);
+  assert.equal(credited.paidOn, null);
+  const credit = publicInvoiceView(exampleInvoiceContent("credit"), false, "2026-12-04");
+  assert.equal(credit.status, "credit");
+  assert.equal(credit.reference, "");
+  const open = publicInvoiceView(content, false, null);
+  assert.equal(open.status, "due");
+  assert.equal(open.reference, content.reference);
+  assert.equal(open.paidOn, null);
+});
+
+// #36: the dialog says why a payment day cannot be saved, with the server's words.
+test("a payment day: chosen, written as a day, not after today", () => {
+  assert.equal(paidDayProblem("", "2026-12-05"), "Välj betaldag.");
+  assert.equal(paidDayProblem("2027-05-01", "2026-12-05"), PAID_DAY_LATER);
+  assert.equal(paidDayProblem("2026-12-06", "2026-12-05"), PAID_DAY_LATER);
+  assert.equal(paidDayProblem("2026-12-05", "2026-12-05"), "", "today is fine");
+  assert.equal(paidDayProblem("2026-11-30", "2026-12-05"), "");
+  assert.match(paidDayProblem("5 dec", "2026-12-05"), /ÅÅÅÅ-MM-DD/);
+  const view = readFileSync("features/customer-invoice/invoice-view.tsx", "utf8");
+  assert.ok(view.includes("paidDayProblem(") && view.includes("invoice-paid-error"), "the dialog checks the day and shows the server's answer itself");
+});
+
+test("the PDF of a paid invoice from the link is marked paid and asks for nothing", async () => {
+  const content = exampleInvoiceContent("invoice");
+  const { text } = await textOf(await createCustomerInvoicePdf({ identity, fontBytes: fontBytes(), content, paidOn: "2026-12-04" }));
+  assert.ok(text.includes("BETALD 2026-12-04"), "the band");
+  assert.ok(text.includes("Fakturan är betald 2026-12-04. Det finns inget kvar att betala."));
+  assert.ok(text.includes("Fakturans belopp"));
+  assert.ok(!text.includes("Att betala"), "never Att betala");
+  assert.ok(!text.includes("OCR-nummer") && !text.includes("dröjsmålsränta"), "no payment box");
+  // Not paid: the same invoice as before.
+  const unpaid = (await textOf(await createCustomerInvoicePdf({ identity, fontBytes: fontBytes(), content, paidOn: null }))).text;
+  assert.ok(unpaid.includes("Att betala") && !unpaid.includes("BETALD"));
+  // A credit invoice never gets the paid band.
+  const credit = (await textOf(await createCustomerInvoicePdf({ identity, fontBytes: fontBytes(), content: exampleInvoiceContent("credit"), paidOn: "2026-12-04" }))).text;
+  assert.ok(!credit.includes("BETALD"));
 });
 
 test("the customer's link: open through its last day, then expired; replaced is replaced", () => {

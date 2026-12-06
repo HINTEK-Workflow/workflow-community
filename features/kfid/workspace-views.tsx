@@ -41,6 +41,8 @@ const load = {
   quote: () => import("@/features/quotes/quote-editor"),
   purchases: () => import("@/features/purchases/purchases-list"),
   maintenance: () => import("@/features/maintenance/maintenance-page"),
+  // Intervall › Underhållsplaner (ärende #25).
+  planList: () => import("@/features/maintenance/plan-list"),
   boards: () => import("@/features/boards/boards-page"),
   news: () => import("@/features/news/news-page"),
   documents: () => import("@/features/documents/documents-page"),
@@ -119,6 +121,7 @@ export const QuotesList = dynamic(() => load.quotes().then((module) => module.Qu
 export const QuoteEditorFromAddress = dynamic(() => load.quote().then((module) => module.QuoteEditorFromAddress), { loading: ViewLoading });
 export const PurchasesList = dynamic(() => load.purchases().then((module) => module.PurchasesList), { loading: ViewLoading });
 export const MaintenancePage = dynamic(() => load.maintenance().then((module) => module.MaintenancePage), { loading: ViewLoading });
+export const MaintenancePlanList = dynamic(() => load.planList().then((module) => module.MaintenancePlanList), { loading: ViewLoading });
 export const BoardsPage = dynamic(() => load.boards().then((module) => module.BoardsPage), { loading: ViewLoading });
 export const NewsPage = dynamic(() => load.news().then((module) => module.NewsPage), { loading: ViewLoading });
 export const DocumentsPage = dynamic(() => load.documents().then((module) => module.DocumentsPage), { loading: ViewLoading });

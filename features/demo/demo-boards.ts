@@ -36,7 +36,9 @@ export type DemoBoardsContext = {
 };
 type Request = { method: string; url: URL; body: unknown };
 type DemoBoard = { id: string; name: string; description: string; draft: BoardLayout; revision: number; createdBy: string; updatedBy: string; updatedAt: string;
-  published: { id: string; number: number; publishedAt: string; layout: BoardLayout; visibility: Visibility } | null };
+  published: { id: string; number: number; publishedAt: string; layout: BoardLayout; visibility: Visibility } | null;
+  /** The last version's number after Avpublicera, so the next Publicera continues from it as in Cloud. */
+  unpublishedNumber?: number };
 type Store = { boards: DemoBoard[]; sequence: number };
 
 const stores = new WeakMap<DemoDatabase, Store>();
@@ -143,10 +145,19 @@ export async function demoBoards(ctx: DemoBoardsContext, request: Request): Prom
     case "publish_board": {
       if (!rights.publish) throw new DemoBoardsError(403, "Du saknar behörighet att publicera tavlor.");
       const board = findBoard(store, body.id);
-      const number = (board.published?.number ?? 0) + 1;
+      const number = (board.published?.number ?? board.unpublishedNumber ?? 0) + 1;
       const visibility = visibilitySchema.parse(input(body.publish).visibility ?? {});
       board.published = { id: `${board.id}-v${number}`, number, publishedAt: now, layout: normalizeLayout(JSON.parse(JSON.stringify(board.draft))), visibility };
       return { number, publishedAt: now };
+    }
+    // Avpublicera (2026-12-04), as in Cloud: the board is no longer shown; the next Publicera gives the next version number.
+    case "unpublish_board": {
+      if (!rights.publish) throw new DemoBoardsError(403, "Du saknar behörighet att publicera tavlor.");
+      const board = findBoard(store, body.id);
+      if (!board.published) throw new DemoBoardsError(409, "Tavlan är inte publicerad.");
+      board.unpublishedNumber = board.published.number;
+      board.published = null;
+      return { ok: true };
     }
     case "delete_board": {
       edit();
@@ -214,7 +225,7 @@ async function countDemoMetric(ctx: DemoBoardsContext, key: MetricKey, period: P
       .map((task) => workStateOf({ status: task.status, progress: workflowTaskProgress(task) })));
     case "tasks_overdue": return { kind: "number", value: readable.filter((task) => OPEN_TASK(task.status) && task.dueDate && task.dueDate < today)
       .filter((task) => workStateMatches({ status: task.status, progress: workflowTaskProgress(task), dueDate: task.dueDate, state: workStateOf({ status: task.status, progress: workflowTaskProgress(task) }) }, "overdue", today)).length };
-    case "tasks_completed_week": return counted(readable.filter((task) => task.status === "COMPLETED").map((task) => task.completedAt));
+    case "tasks_completed_week": return counted(readable.filter((task) => task.kind === "WORK_ORDER" && task.status === "COMPLETED").map((task) => task.completedAt));
     case "projects_active": return { kind: "number", value: db.projects.filter((project) => !project.archivedAt && !project.closedAt).length };
     case "deviations_open": return { kind: "number", value: (await deviations()).filter((entry) => entry.status !== "DONE").length };
     case "deviations_new": return counted((await deviations()).map((entry) => entry.createdAt));

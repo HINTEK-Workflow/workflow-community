@@ -120,7 +120,7 @@ test("the round's own address and pages: a safe id, the login with returnTo, the
   assert.equal(roundScanHref("r1"), "/?view=round_scan&roundId=r1");
   assert.equal(VIEW_LABEL.round_scan, "Skannad rond");
   assert.equal(VIEW_LABEL.scan, "Skanna");
-  assert.deepEqual(breadcrumbTrail({ view: "round_scan", params: { roundId: "r1" } }).map((crumb) => crumb.label), ["Översikt", "Driftronder", "Skannad rond"]);
+  assert.deepEqual(breadcrumbTrail({ view: "round_scan", params: { roundId: "r1" } }).map((crumb) => crumb.label), ["Översikt", "Intervall", "Skannad rond"]);
   const page = text("app/r/[id]/page.tsx");
   assert.match(page, /\/\^\[A-Za-z0-9_-\]\{1,100\}\$\/\.test\(id\)/, "the id is checked before anything else");
   assert.match(page, /redirect\(`\/login\?returnTo=\$\{encodeURIComponent\(roundLabelPath\(safe\)\)\}`\)/);

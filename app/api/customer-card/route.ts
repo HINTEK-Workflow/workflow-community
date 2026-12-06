@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     const can = (subject: WorkflowPermissionSubject) => ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, subject, "read");
     const customer = await prisma.customer.findFirst({
       where: { id: query.id, organizationId: ctx.organizationId },
-      select: { id: true, ownCompany: true, name: true, company: true, customerType: true, address: true, postalCode: true, city: true, email: true, phone: true, mobile: true, notes: true, specialRequirements: true, accountingCustomerNumber: true, version: true, deletedAt: true, lat: true, lng: true },
+      select: { id: true, ownCompany: true, name: true, company: true, customerType: true, address: true, postalCode: true, city: true, email: true, phone: true, mobile: true, notes: true, specialRequirements: true, accountingCustomerNumber: true, version: true, deletedAt: true, archivedAt: true, lat: true, lng: true },
     });
     if (!customer) throw new ApiError(404, "Kunden hittades inte.");
     // Protocols are listed when any form area is readable; each row is then filtered by its own area (2026-09-27).

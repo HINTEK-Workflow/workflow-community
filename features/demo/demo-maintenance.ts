@@ -457,6 +457,19 @@ function plansAnswer(ctx: MaintenanceContext, s: State, partId: string) {
   };
 }
 
+/** Intervall › Underhållsplaner in the demo: the plans of every part, in the server's shape (lib/maintenance/plan-server.ts listAllPlans). */
+function allPlansAnswer(ctx: MaintenanceContext, s: State) {
+  const pathOf = (partId: string) => { const names: string[] = []; let at = s.parts.find((part) => part.id === partId); while (at) { names.unshift(at.name); at = at.parentId ? s.parts.find((part) => part.id === at!.parentId) : undefined; } return names; };
+  const partIds = [...new Set(s.plans.map((plan) => plan.partId))];
+  const answers = partIds.map((partId) => plansAnswer(ctx, s, partId) as ReturnType<typeof plansAnswer> & { plans: { id: string; partId: string; name: string; intervalText: string; isActive: boolean; assignedToName: string; nextRunHours: number | null; round: { title: string } | null; coming: { due: string }[] }[] });
+  const plans = answers.flatMap((answer) => answer.plans).map((plan) => ({ id: plan.id, partId: plan.partId, name: plan.name, partPath: pathOf(plan.partId), intervalText: plan.intervalText, isActive: plan.isActive,
+    assignedToName: plan.assignedToName, next: plan.coming[0]?.due ?? null, nextRunHours: plan.nextRunHours, round: plan.round?.title ?? null, articles: 0 }));
+  const edit = ctx.can("maintenance", "edit");
+  const schedules = ctx.db.schedules ?? [];
+  return { plans, total: plans.length, truncated: false, canEdit: edit, members: edit ? ctx.db.users.map((user) => ({ id: user.id, name: user.name })) : [], groups: [],
+    rounds: edit ? schedules.map((schedule) => ({ id: schedule.id, title: schedule.title, ruleText: scheduleRuleText(schedule.rule), active: schedule.active })) : [] };
+}
+
 /** Förfallet och i tid in the demo: the same rule as the server (plan-model planFollowUp) over the demo's occurrences. */
 function followUpAnswer(ctx: MaintenanceContext, s: State, scope: string, id: string) {
   const today = dayOf(ctx.now, 0);
@@ -1001,6 +1014,10 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "detail": return detailAnswer(ctx, s, id);
       case "item": return itemAnswer(ctx, s, id);
       case "plans": return plansAnswer(ctx, s, id);
+      // Intervall › Underhållsplaner (ärende #25): every demo plan with its machine and next job, as the server's listAllPlans.
+      case "all_plans": return allPlansAnswer(ctx, s);
+      // Förrådsartiklar (ärende #25): the demo's plans suggest none.
+      case "order_articles": return { articles: [], canAnswer: false };
       case "planning": return planningAnswer(ctx, s, params.get("from") ?? "", params.get("to") ?? "");
       case "store": return storeAnswer(ctx, s, params.get("q") ?? "", params.get("low") === "1");
       case "store_place": return placeCardAnswer(ctx, s, id || null);
@@ -1014,6 +1031,8 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "history": return historyAnswer(ctx, s, id);
       // Ta bort säger det före (2026-12-01): the demo keeps no history that blocks, only parts under a part.
       case "removal": return { removal: params.get("kind") === "part" && s.parts.some((part) => part.parentId === id) ? { kind: "blocked", text: PART_CHILDREN_REFUSAL } : null };
+      // Bildkarta (2026-12-05): the demo has no maps and saves none (a save is NOT_IN_DEMO): the tab shows its empty view.
+      case "image_map": return { map: null, above: null, owners: [], rounds: [], canEdit: false };
       default: return fail(400, "Okänd begäran.");
     }
   }

@@ -27,7 +27,8 @@ export const MENU_ITEM_GROUPS = [
     { key: "planning", label: "Planering", detail: "Kalender, Tidplan och Kapacitet" },
     // Uppgifter is a tab of Arbetsordrar (2026-11-01, decision 2).
     { key: "work_orders", label: "Arbetsordrar", detail: "Med Uppgifter" },
-    { key: "rounds", label: "Driftronder" },
+    // Intervall (ärende #25, 2026-12-04): was Driftronder; its page has the tabs Driftronder and Underhållsplaner.
+    { key: "rounds", label: "Intervall", detail: "Driftronder och Underhållsplaner" },
     // Avvikelser (2026-10-30): the company's deviation log, its own button beside the work (it was a tab of Egenkontroll).
     { key: "deviations", label: "Avvikelser" },
     // Underhåll (2026-10-30): Cloud only, with the right Underhåll – the machine tree, the store and the items.

@@ -53,6 +53,12 @@ test("the demo has Tavlor: ready boards with figures counted in the browser, Ny 
       const again = await call("GET", `/api/boards?part=board&id=${id}`);
       assert.equal(again.json.name, "Min vecka");
       assert.equal(((again.json.published as { layout: { cards: { settings: { accent?: string } }[] } }).layout.cards[0]!.settings.accent), "round");
+      // Avpublicera (2026-12-04): not published any more, and the next Publicera is the next version, as in Cloud.
+      assert.equal((await call("POST", "/api/boards", { action: "unpublish_board", id })).status, 200);
+      assert.equal((await call("GET", `/api/boards?part=board&id=${id}`)).json.published, null);
+      assert.equal((await call("POST", "/api/boards", { action: "unpublish_board", id })).status, 409);
+      const republished = await call("POST", "/api/boards", { action: "publish_board", id, revision: saved.json.revision, publish: { visibility: {} } });
+      assert.equal(republished.json.number, 2);
     }
   }
 

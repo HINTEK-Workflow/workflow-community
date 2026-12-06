@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudStorage, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
 import {
-  boardFeedInApp, boardsCallerOf, boardSources, createBoard, createTable, deleteBoard, deleteTable, getBoard, getTable, listBoards, listTables, publishBoard, publishPreview, saveBoard, saveTable,
+  boardFeedInApp, boardsCallerOf, boardSources, createBoard, createTable, deleteBoard, deleteTable, getBoard, getTable, listBoards, listTables, publishBoard, publishPreview, saveBoard, saveTable, unpublishBoard,
 } from "@/lib/boards/server";
 import { boardsAccess } from "@/lib/boards/access";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
@@ -60,6 +60,8 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save_board"), id, revision, board: z.unknown() }),
   z.object({ action: z.literal("delete_board"), id }),
   z.object({ action: z.literal("publish_board"), id, revision, publish: z.unknown() }),
+  // Avpublicera (2026-12-04): screens and links stop showing the board; Publicera shows it again.
+  z.object({ action: z.literal("unpublish_board"), id }),
   z.object({ action: z.literal("create_table"), table: z.unknown() }),
   z.object({ action: z.literal("save_table"), id, revision, table: z.unknown() }),
   z.object({ action: z.literal("delete_table"), id }),
@@ -99,6 +101,7 @@ export async function POST(request: Request) {
       case "save_board": return json(await saveBoard(caller, input.id, input.revision, input.board));
       case "delete_board": return json(await deleteBoard(caller, input.id));
       case "publish_board": return json(await publishBoard(caller, input.id, input.revision, input.publish));
+      case "unpublish_board": return json(await unpublishBoard(caller, input.id));
       case "create_table": return json(await createTable(caller, input.table));
       case "save_table": return json(await saveTable(caller, input.id, input.revision, input.table));
       case "delete_table": return json(await deleteTable(caller, input.id));

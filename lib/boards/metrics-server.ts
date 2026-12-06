@@ -65,9 +65,10 @@ const COUNT: Record<MetricKey, (caller: MetricCaller, now: Date, period: Period)
   },
   async tasks_completed_week(caller, now, period) {
     const range = periodRange(period, now);
-    const rows = await prisma.workflowTask.findMany({ where: { organizationId: caller.organizationId, status: "COMPLETED", completedAt: { gte: range.previousFrom, lt: range.to } }, select: { kind: true, formArea: true, completedAt: true }, take: 20_000 });
-    const readable = rows.filter((row) => reads(caller, row.kind, row.formArea));
-    return withPrevious(period, readable.filter((row) => row.completedAt! >= range.from).length, readable.filter((row) => row.completedAt! < range.previousTo).length);
+    // Klara jobb = work orders only (2026-12-04): protocols and risk assessments are parts of a work order, not jobs of their own.
+    if (!reads(caller, "WORK_ORDER", null)) return { kind: "number", value: 0 } satisfies NumberShape;
+    const rows = await prisma.workflowTask.findMany({ where: { organizationId: caller.organizationId, kind: "WORK_ORDER", status: "COMPLETED", completedAt: { gte: range.previousFrom, lt: range.to } }, select: { completedAt: true }, take: 20_000 });
+    return withPrevious(period, rows.filter((row) => row.completedAt! >= range.from).length, rows.filter((row) => row.completedAt! < range.previousTo).length);
   },
   async projects_active(caller) {
     const value = await prisma.project.count({ where: { organizationId: caller.organizationId, archivedAt: null, closedAt: null } });

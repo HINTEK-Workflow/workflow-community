@@ -102,3 +102,17 @@ test("the subtitles say KPI-tavlor and never the English word", () => {
   const visible = [...sources.matchAll(/"([^"\n]*)"/g)].map((match) => match[1]).join("\n");
   assert.doesNotMatch(visible, /dashboard/i);
 });
+
+test("Klara jobb counts work orders only (2026-12-04), and an older tile no longer says alla typer", () => {
+  const definition = metricDefinition("tasks_completed_week");
+  assert.match(definition.description, /^Arbetsordrar som blev klara/);
+  const viewer = (grants: string[]) => ({ admin: false, workflowPermissions: { grants } }) as unknown as Parameters<typeof definition.allowed>[0];
+  assert.equal(definition.allowed(viewer(["forms:read"])), false, "a person who reads only protocols has no Klara jobb");
+  assert.equal(definition.allowed(viewer(["work-order:read"])), true);
+  for (const template of BOARD_TEMPLATES) for (const card of template.layout.cards) assert.doesNotMatch(card.title, /alla typer/, `${template.key}: ${card.title}`);
+  const stored = layoutSchema.parse({ version: 1, orientation: "landscape", rows: 14, cards: [
+    { id: "a", type: "kpi", x: 0, y: 0, w: 6, h: 4, title: "Klara jobb i veckan, alla typer", data: { kind: "metric", metric: "tasks_completed_week", period: "week" } },
+    { id: "b", type: "kpi", x: 6, y: 0, w: 6, h: 4, title: "Egen rubrik, alla typer", data: { kind: "metric", metric: "work_orders_open" } },
+  ] });
+  assert.deepEqual(stored.cards.map((card) => card.title), ["Klara jobb i veckan", "Egen rubrik, alla typer"]);
+});

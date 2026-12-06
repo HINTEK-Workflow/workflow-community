@@ -14,6 +14,7 @@ import { addDays } from "@/lib/quotes/settings";
 import { QUOTE_VAT_PERCENT, quoteLabel, quoteTotals, type QuoteLineKind } from "@/lib/quotes/model";
 import { invoiceBasisLinesOf, invoiceBasisTotals } from "@/lib/invoice-basis/model";
 import { readCreditSummary } from "@/lib/credits/wallet-summary-server";
+import { invoiceNet } from "@/lib/boards/metric-shapes";
 // Read the instance directly, not through lib/ai/credit-settings-server (it imports "server-only", which the database tests
 // cannot load; tests/overview-economy.integration.ts and tests/workflow-chain.integration.ts import this file).
 import { publicInstance } from "@/lib/instance";
@@ -171,6 +172,9 @@ async function invoicedSection(organizationId: string, access: EconomyAccess, to
   const since = new Date(startOfSwedishMonth(now, -(INVOICED_MONTHS - 1)).getTime() - 86_400_000);
   const invoicedWhere: Prisma.InvoiceBasisWhereInput = { organizationId, status: "INVOICED", invoicedAt: { gte: since } };
   const invoicedOrder: Prisma.InvoiceBasisOrderByWithRelationInput[] = [{ invoicedAt: "desc" }, { id: "asc" }];
+  // Kreditfakturor (#26, 2026-12-05): issued in the months shown, taken off where they were issued (content.net is negative).
+  const creditRows = await prisma.customerInvoice.findMany({ where: { organizationId, kind: "CREDIT", issuedOn: { gte: `${keys[0]}-01` } }, select: { issuedOn: true, content: access.prices }, take: INVOICED_LIMIT });
+  const credits = creditRows.map((row) => ({ day: row.issuedOn, net: access.prices ? invoiceNet(row.content) : 0 }));
   const [invoiced, drafts, draftCount] = await Promise.all([
     // The lines (for the amounts) only for someone who may see them; the others get the count per month.
     access.prices
@@ -183,7 +187,7 @@ async function invoicedSection(organizationId: string, access: EconomyAccess, to
   ]);
   const bases = invoiced.flatMap((row) => row.invoicedAt ? [{ day: todayInSweden(row.invoicedAt), net: row.net }] : []);
   return {
-    invoiced: { months: invoicedPerMonth(bases, keys, access.prices), partial: invoiced.length >= INVOICED_LIMIT },
+    invoiced: { months: invoicedPerMonth(bases, keys, access.prices, credits), partial: invoiced.length >= INVOICED_LIMIT },
     drafts: moneyCount(draftCount, drafts.map(basisNet), access.prices),
   };
 }

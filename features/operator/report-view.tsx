@@ -130,7 +130,7 @@ export function ReportView({ api, data, level, initialMachine, onReload, onLogge
   const severityStep = choices("Hur allvarligt?", SEVERITIES.map((item) => choice(SEVERITY_LABELS[item], severity === item, () => setSeverity(item), SEVERITY_TONE[item], `op-severity-${item}`)));
   const textStep = <div className="space-y-3">
     <textarea aria-label="Vad hände?" className="form-textarea min-h-24" maxLength={REPORT_TEXT_MAX} placeholder="Kort, till exempel: droppar olja under pumpen" value={text} onChange={(event) => setText(event.target.value)} data-testid="op-text-input" />
-    <PhotoPicker files={photos} onChange={(files) => setPhotos(files.slice(0, REPORT_PHOTO_LIMIT))} label="Foto (frivilligt)" />
+    <PhotoPicker files={photos} onChange={(files) => setPhotos(files.slice(0, REPORT_PHOTO_LIMIT))} label="Foto (frivilligt)" limit={REPORT_PHOTO_LIMIT} />
     {data.account.shared ? <label className="grid gap-1.5 text-xs font-medium">Ditt namn (frivilligt)<Input className="font-normal" maxLength={REPORTER_NAME_MAX} value={reporter} onChange={(event) => setReporter(event.target.value)} placeholder="Så vet vi vem som anmälde" data-testid="op-reporter" /></label> : null}
   </div>;
   const onCallNote = <p className={cn("min-h-10 px-1 pt-1 text-xs", onCall ? "font-medium text-destructive" : "text-muted-foreground")} data-testid="op-oncall-note">

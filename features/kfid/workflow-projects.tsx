@@ -24,7 +24,7 @@ import { api } from "./api";
 import { PlanningDelegateRow } from "@/features/workflow/planning-delegate";
 import { bookedUserIds, bookingChangeRefusal, bookJobHref, canChangeOthersBookings } from "@/lib/workflow/bookings";
 import { parseBookPeople } from "@/lib/workflow/assign-work-order";
-import { CollapsibleSection, Empty, DialogActions, FormPage, FormPanel, Modal, Panel, ShowMore, useFormPopup } from "./ui";
+import { CollapsibleSection, Empty, DialogActions, Field, FormPage, FormPanel, Modal, Panel, ShowMore, useFormPopup } from "./ui";
 import { groupProjectJobs, JOB_LIST_PAGE, JOB_STEP_LABELS, type JobStep } from "@/lib/workflow/project-jobs";
 import { datesOnProjectLink, groupByStage, projectShift, stageSummary } from "@/lib/workflow/job-planning";
 import { jobObstacle, type Obstacle } from "@/lib/workflow/obstacles";
@@ -47,7 +47,7 @@ import { placeLabel } from "@/lib/workflow/customer-facility";
 import { projectFlow } from "@/lib/workflow/task-flow";
 import { canReadRounds as mayReadRounds, defaultWorkflowPermissionProfile, hasWorkflowPermission, workflowSubjectForTask, type WorkflowPermissionAction, type WorkflowPermissionProfile, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { summarizeProjectBudget } from "@/lib/workflow/project-budget";
-import { canArchiveProject, canManageProjectLifecycle, isActivePlanning, summarizeProjectStatus, type ProjectStatus } from "@/lib/workflow/project-status";
+import { canArchiveProject, canManageProjectLifecycle, isActivePlanning, PROJECT_CLOSE_EFFECTS, PROJECT_CLOSE_REASON_MAX, summarizeProjectStatus, type ProjectStatus } from "@/lib/workflow/project-status";
 import { formatFrame, frameMovedWhole, frameShiftDays, hasProjectFrame, planningAfterTaskDue, planningFrameError, projectAboutRows, projectFrameError, projectFrameIssues, taskDueDateError } from "@/lib/workflow/project-frame";
 import { customerContactName, customerDisplayName, type ProjectCustomerChange } from "@/lib/workflow/project-customer";
 import { canBookAnything, plannedActivityWriteRefusal } from "@/lib/workflow/planned-activity-access";
@@ -107,6 +107,7 @@ import { saveBlob } from "@/lib/download";
 import { DownloadButton } from "@/components/ui/download-button";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { ChatOfferSlot } from "@/features/ai/chat-offer-slot";
+import { useWorkGroups } from "@/features/workflow/use-work-groups";
 
 const { PlanningProposal } = clientExtensions;
 
@@ -182,6 +183,8 @@ export type PlannedActivity = {
   assignedToUserIds: string[];
   assignments: { userId: string; plannedMinutes: number | null; startsAt: string | null; endsAt: string | null }[];
   assignedToName: string;
+  /** Grupper (2026-12-04, Cloud): a booking for a group; its members have it under Mina until one of them is booked. */
+  assignedGroupId?: string | null;
   deletedAt?: string | null;
   project?: { id: string; name: string; timeBudgetMinutes: number } | null;
   /** The booked job's status (Cloud and Local): a booking on a job that has utgått never clashes (2026-10-09). */
@@ -205,7 +208,8 @@ type LocalProjectAdapter = {
   save: (project: ProjectFormInput) => Promise<string>;
   link: (task: WorkflowTask, projectId: string, apply: LinkChoices) => Promise<void>;
   archive: (projectId: string, archived: boolean) => Promise<void>;
-  close: (projectId: string, closed: boolean) => Promise<void>;
+  /** `reason` (ärende #37): the optional short reason for closing, kept in Händelser. */
+  close: (projectId: string, closed: boolean, reason?: string) => Promise<void>;
   decide: (projectId: string, decision: ProjectDecisionInput) => Promise<void>;
   reopen: (taskId: string) => Promise<void>;
   plannedActivities: PlannedActivity[];
@@ -376,6 +380,9 @@ export function WorkflowProjects({
   useEffect(() => { const timer = setTimeout(() => setListSearch(listQuery.trim()), 250); return () => clearTimeout(timer); }, [listQuery]);
   const listParams = `&scope=${projectPrefs.scope}&sort=${projectPrefs.sort}${listSearch ? `&q=${encodeURIComponent(listSearch)}` : ""}${listStatus && listTab === "ongoing" ? `&status=${listStatus}` : ""}`;
   const [reopening, setReopening] = useState(false);
+  // Avsluta projekt asks first (ärende #37): what happens, and an optional reason.
+  const [closing, setClosing] = useState(false);
+  const [closeReason, setCloseReason] = useState("");
   const [linkTarget, setLinkTarget] = useState<(WorkflowTask & { fromProject?: string; plannedCount?: number }) | null>(null);
   // Only the project's responsible (with project edit rights) or a company admin may plan outside its frame, with a logged reason.
   const canFrameException = (project: WorkflowProject) => Boolean(local) || canManageProjectLifecycle({ admin, userId: currentUserId, responsibleUserId: project.responsibleUserId, canEditProjects: can("projects", "edit") });
@@ -582,12 +589,14 @@ export function WorkflowProjects({
     } catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
   }
 
-  async function setClosed(projectId: string, closed: boolean) {
+  async function setClosed(projectId: string, closed: boolean, reason = "") {
     setBusy(true); setError("");
     try {
-      if (local) await local.close(projectId, closed);
-      else { await api("/api/projects", { method: "POST", body: JSON.stringify({ action: closed ? "close" : "reopen_project", id: projectId }) }); await load(); }
-    } catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
+      const why = reason.trim();
+      if (local) await local.close(projectId, closed, why);
+      else { await api("/api/projects", { method: "POST", body: JSON.stringify({ action: closed ? "close" : "reopen_project", id: projectId, ...(closed && why ? { reason: why } : {}) }) }); await load(); }
+      return true;
+    } catch (issue) { setError((issue as Error).message); return false; } finally { setBusy(false); }
   }
 
   // Errors are shown in the decision form, so they are thrown rather than set on the page.
@@ -742,7 +751,7 @@ export function WorkflowProjects({
         advisor={{ kind: "PROJECT", saved: true, completed: locked, today, dueDate: current.dueDate || undefined, project: { taskCount: countedTasks, openCount: countedTasks - groups.done.length, closed: locked, readyToCloseShown: readyToClose, startsOn: futureStart, editHref: `${projectHref}&edit=1` } }} /></NativeScreen>
       <NativeScreen show={["menu"]}>{archived && <div className="notice">Projektet är arkiverat och skrivskyddat. Återställ det för att ändra eller lägga till arbete.</div>}
       {closed && <div data-testid="project-closed-notice" className="notice">Projektet är avslutat. Nya uppgifter och ny planering är spärrade. {canManage ? "Återöppna projektet om arbetet ska fortsätta." : "Projektansvarig eller en administratör kan återöppna det."}</div>}
-      {readyToClose && <div data-testid="project-ready-to-close" className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm", indicatorBadge("success"))}><span><strong>Klar att avsluta.</strong> Alla uppgifter är färdigställda{remainingBookings ? `, ${remainingBookings === 1 ? "en bokning" : `${remainingBookings} bokningar`} återstår men hindrar inte.` : "."}{duePassed ? ` Slutdatumet ${current.dueDate} har passerat.` : ""} {canManage ? "Avsluta projektet när arbetet är klart, eller återuppta arbetet." : "Projektansvarig eller en administratör kan avsluta det."}</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setReopening(true)}><RotateCcw />Återuppta arbete</Button>{canManage && <Button id="project-close" size="sm" disabled={busy} onClick={() => void setClosed(current.id, true)}><CheckCircle2 />Avsluta projekt</Button>}</div></div>}
+      {readyToClose && <div data-testid="project-ready-to-close" className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm", indicatorBadge("success"))}><span><strong>Klar att avsluta.</strong> Alla uppgifter är färdigställda{remainingBookings ? `, ${remainingBookings === 1 ? "en bokning" : `${remainingBookings} bokningar`} återstår men hindrar inte.` : "."}{duePassed ? ` Slutdatumet ${current.dueDate} har passerat.` : ""} {canManage ? "Avsluta projektet när arbetet är klart, eller återuppta arbetet." : "Projektansvarig eller en administratör kan avsluta det."}</span><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setReopening(true)}><RotateCcw />Återuppta arbete</Button>{canManage && <Button id="project-close" size="sm" disabled={busy} onClick={() => { setError(""); setCloseReason(""); setClosing(true); }}><CheckCircle2 />Avsluta projekt</Button>}</div></div>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {/* Hidden once the project is ready to close; otherwise it names exactly what is missing (2026-10-02). */}
       {!locked && !readyToClose && frameMissing && <div data-testid="project-frame-missing" className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm", indicatorBadge("warning"))}><span><strong>Projektet saknar {frameMissing}.</strong> Ange {frameMissing === "start- och slutdatum" ? "dem" : "det"} så att uppgifter och planering kan följa projektets ram.</span>{canManage && can("projects", "edit") ? <Button size="sm" variant="outline" onClick={() => setEditing(true)}><CalendarDays />Ange tidsram</Button> : null}</div>}
@@ -800,6 +809,18 @@ export function WorkflowProjects({
         <p className="page-description mb-5">Välj hur arbetet ska fortsätta.</p>
         <div className="space-y-2">{groups.done.map((task) => <article key={task.id} className="flex items-center gap-3 rounded-xl border p-4"><div className="min-w-0 flex-1"><p className="font-medium">{task.title}</p><p className="text-xs text-muted-foreground">{taskTypeLabel(task)}</p></div>{task.kind ? canReopenTask(task) && <Button size="sm" variant="outline" disabled={busy} onClick={() => void reopenTask(task.id)}><RotateCcw />Återöppna</Button> : canEditTask(task) && <Button asChild size="sm" variant="outline"><Link href={taskHref(task)}>Öppna och välj Spara som</Link></Button>}</article>)}</div>
         {canCreateTask && <div className="mt-5 flex justify-end"><Button asChild><Link href={subPage(`/?view=new_task&projectId=${encodeURIComponent(current.id)}`)}><Plus />Skapa ny uppgift</Link></Button></div>}
+      </Modal>
+      {/* Avsluta projekt (ärende #37, 2026-12-05): what closing does before it is done, and a short reason of one's own that
+          is kept in Händelser; empty is fine. */}
+      <Modal open={closing} onOpenChange={(open) => { if (!open) setClosing(false); }} title={`Avsluta ${current.name}?`} size="compact">
+        <div className="space-y-3 text-sm" data-testid="project-close-dialog">
+          <p>{PROJECT_CLOSE_EFFECTS.stops}</p>
+          <p>{PROJECT_CLOSE_EFFECTS.stays}</p>
+          <p className="text-muted-foreground">{PROJECT_CLOSE_EFFECTS.undo}</p>
+          <Field id="project-close-reason-input" label="Skäl (valfritt)" value={closeReason} onChange={(value) => setCloseReason(value.slice(0, PROJECT_CLOSE_REASON_MAX))} placeholder="Till exempel: Arbetet godkänt av beställaren" hint="Sparas i projektets händelser." />
+          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        </div>
+        <DialogActions cancel={{ label: "Avbryt", onClick: () => setClosing(false) }} primary={{ label: "Avsluta projektet", busy, busyLabel: "Avslutar…", testId: "project-close-confirm", onClick: () => void setClosed(current.id, true, closeReason).then((done) => { if (done) setClosing(false); }) }} />
       </Modal>
     </div>;
     // Forms as pages (plan 1O): Redigera projekt and Koppla befintlig uppgift replace the project page on levels 2–3;
@@ -1096,15 +1117,17 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
   }, [activities, planningTasks, summary]);
   const currentUserId = capacity?.currentUserId ?? "";
   const canQuickFilterTeam = Boolean(teamCapacity?.canViewTeam && teamCapacity.members.some((member) => member.id !== currentUserId));
+  const planningGroups = useWorkGroups();
   // 2026-09-25: "Tidsperiod" narrows only the list; the calendar shows whatever period it is navigated to.
   const calendarVisible = useMemo(() => activities
     .filter((activity) => !activity.deletedAt)
     .filter((activity) => projectId === "all" || activity.projectId === projectId)
     .filter((activity) => taskId === "all" || activity.workflowTaskId === taskId)
-    .filter((activity) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && activity.assignedToUserIds.includes(currentUserId) : activity.assignedToUserIds.length > 0))
+    // Grupper (2026-12-04): a group's booking nobody is booked on yet is each member's under Mina.
+    .filter((activity) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && (activity.assignedToUserIds.includes(currentUserId) || (!activity.assignedToUserIds.length && Boolean(activity.assignedGroupId) && planningGroups.mine.includes(activity.assignedGroupId!))) : activity.assignedToUserIds.length > 0 || Boolean(activity.assignedGroupId)))
     .filter((activity) => !assignedTo.length || (assignedTo.includes("unallocated") && !activity.assignedToUserIds.length && !activity.assignedToName) || activity.assignedToUserIds.some((userId) => assignedTo.includes(userId)))
     .filter((activity) => status === "all" || activity.status === status)
-    .sort((left, right) => left.startsAt.localeCompare(right.startsAt)), [activities, assignedTo, audience, currentUserId, projectId, status, taskId]);
+    .sort((left, right) => left.startsAt.localeCompare(right.startsAt)), [activities, assignedTo, audience, currentUserId, projectId, status, taskId, planningGroups.mine]);
   const visible = useMemo(() => calendarVisible
     .filter((activity) => scope === "all" || (scope === "upcoming" ? new Date(activity.endsAt) >= now && new Date(activity.startsAt) <= horizon : new Date(activity.endsAt) < now)), [calendarVisible, horizon, now, scope]);
   // Driftronder (2026-10-06): the occurrences of the round schedules in the calendar's period and 30 days around today,
@@ -1259,7 +1282,7 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
       </Panel> : <EmptyPanelLine title="Planerade aktiviteter" text={loadRounds ? "Inga bokningar i den valda perioden. Driftronderna står i sin egen lista nedanför." : "Inga bokningar i den valda perioden. Ändra tidsperiod eller filter."} action={scopeFilter} />}
     </div>
     {showRounds ? <div id="planning-part-rounds" className={part}>
-      {roundData.error || listRounds.length ? <Panel title="Driftronder" description={`Följer listans filter och tidsperiod (${scope === "upcoming" ? "kommande 30 dagar" : scope === "past" ? "senaste 30 dagarna" : "den visade perioden"}). Tillfällena ändras under Driftronder.`}
+      {roundData.error || listRounds.length ? <Panel title="Driftronder" description={`Följer listans filter och tidsperiod (${scope === "upcoming" ? "kommande 30 dagar" : scope === "past" ? "senaste 30 dagarna" : "den visade perioden"}). Tillfällena ändras under Intervall › Driftronder.`}
         icon={Repeat} actions={<Button asChild size="sm" variant="outline"><Link href="/?view=rounds">Alla driftronder</Link></Button>}>
         {roundData.error ? <p role="alert" className="text-sm text-destructive">{roundData.error}</p> : <>
           <ol data-testid="planning-round-list" className="divide-y rounded-xl border">{listRounds.slice(0, roundsShown).map((round) => <li key={round.key} className="flex flex-wrap items-start gap-3 p-4" data-testid="planning-round-row">
@@ -1394,7 +1417,7 @@ function PlanningCalendar({ pending = false, focusDay = null, absences = [], rou
 {mode === "week" ? <><span className="block font-semibold">{timeLabel.format(new Date(activity.startsAt))}</span><span className="line-clamp-2">{activity.title}</span></> : <span className={mode === "month" ? "max-lg:line-clamp-2" : undefined}><span className="font-semibold">{timeLabel.format(new Date(activity.startsAt))}</span> {activity.title}</span>}</button></li>)}{/* A round with a klockslag takes its place among the day's bookings by time (2026-10-28); without one it is first. */}{shownRounds.map((round) => <li key={round.key} style={{ order: round.time ? Number(round.time.slice(0, 2)) * 60 + Number(round.time.slice(3, 5)) : 0 }}><button type="button" data-testid="planning-calendar-round" data-state={round.state} onClick={() => setSelectedRound(round)} aria-label={`Visa driftrond ${round.title}, ${PLANNING_ROUND_STATE_LABEL[round.state].toLowerCase()}`} title={`Driftrond · ${round.title} · ${PLANNING_ROUND_STATE_LABEL[round.state]}`} className={cn("flex w-full items-center gap-1 rounded-md border border-dashed px-2 py-1 max-lg:min-h-11 text-left text-[11px] leading-4 transition-[filter] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", planningRoundCalendarTone(round.state))}><Repeat aria-hidden="true" className={cn("size-3 shrink-0", mode === "month" && "max-lg:hidden")} />{round.time ? <span className="font-semibold" data-testid="planning-calendar-round-time">{round.time}</span> : null}{/* Two lines in a narrow month (resa 4, 2026-11-06: "QA an…" at 768 px); the dashed edge marks the round there. */}<span className={cn("min-w-0", mode === "month" ? "max-lg:line-clamp-2 lg:truncate" : "truncate")}>{round.title}</span></button></li>)}{/* A maintenance plan's work order (2026-10-30): dashed with the wrench; a vilande one says so and is greyed. */}{shownMaintenance.map((occurrence) => <li key={`maintenance-${occurrence.id}`} style={{ order: 0 }}><Link href={taskHref({ id: occurrence.id, kind: "WORK_ORDER" })} data-testid="planning-calendar-maintenance" data-state={occurrence.state} aria-label={`Öppna underhåll ${occurrence.title}, ${PLAN_STATE_LABELS[occurrence.state].toLowerCase()}`} title={`Underhåll · ${occurrence.title} · ${PLAN_STATE_LABELS[occurrence.state]}`} className={cn("flex w-full items-center gap-1 rounded-md border border-dashed px-2 py-1 max-lg:min-h-11 text-left text-[11px] leading-4 transition-[filter] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", planningMaintenanceCalendarTone(occurrence.state))}><Wrench aria-hidden="true" className="size-3 shrink-0" />{occurrence.state === "dormant" ? <span className="font-semibold">Vilande</span> : null}<span className="truncate">{occurrence.title}</span></Link></li>)}</ol>{hiddenCount > 0 ? <p className="mt-1 px-1 text-[11px] text-muted-foreground">+{hiddenCount} till</p> : null}{mode === "day" && !pending && !items.length && !dayRounds.length && !dayMaintenance.length ? <p className="px-1 text-xs text-muted-foreground">Inget planerat</p> : null}</section>;
     })}</div>
     </div>
-    <p className="mt-3 text-xs text-muted-foreground" data-detail-min="3">Kalendern följer filtren ovan.{rounds.length ? " Streckade rader är driftronder; de ändras under Driftronder." : ""}{maintenance.length ? " Rader med skiftnyckel är underhåll från underhållsplaner; vilande blir aktiva på sin dag." : ""}{onMove && mode !== "day" && activities.some(canEdit) ? " Dra en aktivitet till en annan dag för att flytta den." : ""}</p>
+    <p className="mt-3 text-xs text-muted-foreground" data-detail-min="3">Kalendern följer filtren ovan.{rounds.length ? " Streckade rader är driftronder; de ändras under Intervall › Driftronder." : ""}{maintenance.length ? " Rader med skiftnyckel är underhåll från underhållsplaner; vilande blir aktiva på sin dag." : ""}{onMove && mode !== "day" && activities.some(canEdit) ? " Dra en aktivitet till en annan dag för att flytta den." : ""}</p>
     <Modal open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }} title="Planeringsdetaljer" className="max-w-lg">
       {selected ? <div className="space-y-4"><div><div className="flex flex-wrap items-center gap-2"><p className="text-base font-semibold">{selected.title}</p><Badge variant="outline">{planningStatusLabel(selected.status)}</Badge></div><p data-testid="planning-shared-interval" className="mt-1 text-sm text-muted-foreground"><span className="font-medium text-foreground">Aktivitetens gemensamma intervall:</span> {formatDateTime(selected.startsAt)} – {formatDateTime(selected.endsAt)}</p></div><dl className="grid gap-3 rounded-xl border bg-muted/20 p-4 text-sm"><div><dt className="text-xs font-medium text-muted-foreground">Projekt</dt><dd className="mt-1">{selected.project?.name ?? selectedProject?.name ?? "Utan projekt"}</dd></div><div><dt className="text-xs font-medium text-muted-foreground">Ansvarig</dt><dd className="mt-1">{selected.assignedToName || "Ingen ansvarig"}</dd></div><div><dt className="text-xs font-medium text-muted-foreground">Typ</dt><dd className="mt-1">{planningKindLabel(selected.kind)}</dd></div></dl>{selectedAssignments.length ? <section data-testid="planning-assignment-details" className="rounded-xl border bg-muted/20 p-4"><p className="text-xs font-medium text-muted-foreground">Deltagare och kapacitet</p><p className="mt-1 text-xs text-muted-foreground">Personens tid visas separat från aktivitetens tid.</p><ol className="mt-3 divide-y rounded-lg border bg-background/70">{selectedAssignments.map((assignment) => { const assignmentConflicts = selectedConflictsByUserId.get(assignment.userId) ?? []; return <li key={assignment.userId} className="p-3 text-sm"><div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"><div><p className="font-medium">{memberNameById.get(assignment.userId) ?? "Intern deltagare"}</p><p className="mt-1 text-xs text-muted-foreground">{assignment.startsAt && assignment.endsAt ? `Individuellt intervall: ${formatDateTime(assignment.startsAt)}–${formatDateTime(assignment.endsAt)}` : "Delar aktivitetens gemensamma intervall"}</p></div><p className="text-xs font-medium text-primary">Belastning: {assignmentLoadText(selected, assignment, weeklyWorkMinutesFor(assignment.userId))}{!assignment.startsAt && assignment.plannedMinutes !== null && swedishDayKey(selected.startsAt) !== swedishDayKey(new Date(new Date(selected.endsAt).getTime() - 1)) ? " fördelat på arbetsdagarna" : ""}</p></div>{assignmentConflicts.length ? <div data-testid="planning-assignment-conflict" className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" /><div><p className="font-medium">Tidskrock i planeringen</p>{assignmentConflicts.map((conflict) => <p key={`${conflict.kind}-${conflict.first.activityId}-${conflict.second.activityId}-${conflict.startsAt}`} className="mt-1">{conflictLine(conflict, selected.id)}</p>)}</div></div> : null}</li>; })}</ol></section> : null}{selectedProject && selectedProjectBudget ? <section className="rounded-xl border bg-muted/20 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-medium text-muted-foreground">Projektkontext</p><p className="mt-1 text-sm font-semibold">{selectedProject.name}</p></div><Button asChild size="sm" variant="outline"><Link href={`/?view=project&projectId=${encodeURIComponent(selectedProject.id)}`}>Öppna projekt</Link></Button></div><div className="mt-3 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-background/70 p-2"><p className="text-muted-foreground">Klart</p><p className="mt-1 font-semibold">{projectProgress(selectedProject)}%</p></div><div className="rounded-lg bg-background/70 p-2"><p className="text-muted-foreground">Budget</p><p className="mt-1 font-semibold">{selectedProjectBudget.hasBudget ? formatMinutes(selectedProjectBudget.budgetMinutes) : "—"}</p></div><div className="rounded-lg bg-background/70 p-2"><p className="text-muted-foreground">Rapporterat totalt</p><p className="mt-1 font-semibold">{formatMinutes(selectedProjectBudget.reportedMinutes)}</p></div></div></section> : null}{selectedTask ? <section className="rounded-xl border bg-muted/20 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-medium text-muted-foreground">{taskTypeLabel(selectedTask)}</p><p className="mt-1 text-sm font-semibold">{selectedTask.title}</p><p className="mt-1 text-xs text-muted-foreground">{taskProgress(selectedTask)}% verkligt klart</p></div>{canReadTask(selectedTask) ? <div className="flex flex-wrap gap-2"><Button asChild size="sm" variant="outline"><Link href={taskHref(selectedTask)}>{selectedTask.kind === "WORK_ORDER" ? "Öppna arbetsordern" : "Öppna"}</Link></Button>{timeReportHref ? <Button asChild size="sm"><Link href={timeReportHref}>Visa tidrapport<Clock3 /></Link></Button> : null}</div> : null}</div></section>
       : !selectedTaskId && canCreateWorkOrder && !selectedProject?.archivedAt && !selectedProject?.closedAt ? <section data-testid="planning-create-task" className="rounded-xl border border-dashed p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-medium text-muted-foreground">Ingen arbetsorder</p><p className="mt-1 text-sm">{selected.projectId ? "Skapa arbetsordern direkt i projektet." : "Skapa en arbetsorder för arbetet."}</p></div><Button asChild size="sm"><Link href={subPage(`/?view=workflow_task&taskType=WORK_ORDER${selected.projectId ? `&projectId=${encodeURIComponent(selected.projectId)}` : ""}`)}><Plus />Ny arbetsorder</Link></Button></div></section> : null}{selected.description ? <div><p className="text-xs font-medium text-muted-foreground">Beskrivning</p><p className="mt-1 whitespace-pre-wrap text-sm">{selected.description}</p></div> : null}<details className="rounded-xl border bg-muted/20 p-3"><summary className="cursor-pointer text-xs font-medium">Historik ({selected.eventCount ?? selected.events?.length ?? 0})</summary>{(selected.eventCount ?? 0) > (selected.events?.length ?? 0) ? <p className="mt-2 text-xs text-muted-foreground">Visar de {selected.events?.length} senaste händelserna.</p> : null}{selected.events?.length ? <ol className="mt-3 space-y-2 text-xs">{selected.events.map((event) => <li key={event.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1"><span>{event.summary}{event.actorName ? ` · ${event.actorName}` : ""}</span><span className="text-muted-foreground">{formatDateTime(event.createdAt)}</span></li>)}</ol> : <p className="mt-2 text-xs text-muted-foreground">Ingen historik är tillgänglig för den här aktiviteten.</p>}</details>{canEdit(selected) ? <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => { onEdit(selected); setSelected(null); }}><Pencil />Redigera</Button><Button type="button" variant="destructive" onClick={() => { onDelete(selected); setSelected(null); }}><Trash2 />Ta bort</Button></div> : <p className="text-xs text-muted-foreground">Du har läsbehörighet till planeringen men saknar behörighet att ändra den.</p>}<p className="text-xs text-muted-foreground">Planerad tid är inte rapporterad tid.</p></div> : null}
@@ -1403,7 +1426,7 @@ function PlanningCalendar({ pending = false, focusDay = null, absences = [], rou
       {selectedRound ? <div className="space-y-4" data-testid="planning-round-details"><div><div className="flex flex-wrap items-center gap-2"><p className="text-base font-semibold">{selectedRound.title}</p><Badge variant="outline" className={indicatorBadge(planningRoundTone(selectedRound.state))}>{PLANNING_ROUND_STATE_LABEL[selectedRound.state]}</Badge></div>
         <p className="mt-1 text-sm text-muted-foreground">{formatSwedish(`${selectedRound.date}T12:00:00`, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · {selectedRound.ruleText}</p></div>
         <dl className="grid gap-3 rounded-xl border bg-muted/20 p-4 text-sm"><div><dt className="text-xs font-medium text-muted-foreground">Formulär</dt><dd className="mt-1">{selectedRound.templateName || "—"}</dd></div>{selectedRound.facilityName || selectedRound.customerName ? <div><dt className="text-xs font-medium text-muted-foreground">Plats</dt><dd className="mt-1">{[selectedRound.facilityName, selectedRound.customerName].filter(Boolean).join(" · ")}</dd></div> : null}{selectedRound.projectName ? <div><dt className="text-xs font-medium text-muted-foreground">Projekt</dt><dd className="mt-1">{selectedRound.projectName}</dd></div> : null}<div><dt className="text-xs font-medium text-muted-foreground">Ansvarig</dt><dd className="mt-1">{selectedRound.assignedToName || "Ingen vald"}</dd></div></dl>
-        <p className="text-xs text-muted-foreground">Tillfället ändras bara under Driftronder.{selectedRound.state !== "done" && !selectedRound.taskId && !selectedRound.formNotice ? " Ronden kan startas redan nu." : ""}</p>
+        <p className="text-xs text-muted-foreground">Tillfället ändras bara under Intervall › Driftronder.{selectedRound.state !== "done" && !selectedRound.taskId && !selectedRound.formNotice ? " Ronden kan startas redan nu." : ""}</p>
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button asChild variant="outline"><Link href="/?view=rounds">Alla driftronder</Link></Button><PlanningRoundAction round={selectedRound} /></div></div> : null}
     </Modal>
   </Panel>;
@@ -1549,7 +1572,10 @@ function PlannedActivityForm({ project, projects = [], projectRight = true, canB
   const [individualTimesByUserId, setIndividualTimesByUserId] = useState<Record<string, { startsAt: string; endsAt: string }>>(() => initialIndividualTimes);
   const individualTimesRef = useRef<Record<string, { startsAt: string; endsAt: string }>>(initialIndividualTimes);
   const [formError, setFormError] = useState("");
-  const [externalAssigneeName, setExternalAssigneeName] = useState(activity && !activity.assignedToUserIds.length && !activity.assignedToUserId ? activity.assignedToName : "");
+  // Grupper (2026-12-04, Cloud): a booking for a group – its members have it under Mina until one of them is booked.
+  const workGroups = useWorkGroups();
+  const [bookedGroupId, setBookedGroupId] = useState(activity?.assignedGroupId ?? "");
+  const [externalAssigneeName, setExternalAssigneeName] = useState(activity && !activity.assignedToUserIds.length && !activity.assignedToUserId && !activity.assignedGroupId ? activity.assignedToName : "");
   const existingTask = activity?.workflowTaskId ? `workflow:${activity.workflowTaskId}` : bookJob ? `workflow:${bookJob.id}` : "";
   const [taskReference, setTaskReference] = useState(existingTask);
   const [jobQuery, setJobQuery] = useState("");
@@ -1710,6 +1736,8 @@ function PlannedActivityForm({ project, projects = [], projectRight = true, canB
       startsAt: activityStartsAt.toISOString(), endsAt: activityEndsAt.toISOString(), projectId: selectedProject?.id ?? null,
       workflowTaskId: referenceKind === "workflow" ? referenceId : null,
       assignedToUserId: assignedToUserIds[0] ?? null, assignedToUserIds, assignedToName: internalNames || externalAssigneeName,
+      // Grupper (2026-12-04): the group goes with the booking only in Cloud (Local has none).
+      ...(workGroups.groups.length || activity?.assignedGroupId ? { assignedGroupId: bookedGroupId || null } : {}),
       assignments, frameExceptionReason: frameError ? frameExceptionReason.trim() : "",
     });
   }}>
@@ -1735,6 +1763,13 @@ function PlannedActivityForm({ project, projects = [], projectRight = true, canB
       <p className="mt-1.5 text-xs text-muted-foreground">Är ingen markerad är ingen bokad än.</p>
       {hasPreservedCloudAssignee ? <p className="mt-1.5 text-xs text-muted-foreground">Kopplingen från Cloud saknar en lokal medlem och kan inte ändras här.</p> : null}
     </div> : <fieldset className="field-group rounded-xl border p-4"><legend className="px-1 text-xs font-medium text-muted-foreground">Bokad personal</legend><p className="mb-3 text-xs text-muted-foreground">Är ingen markerad är ingen bokad än.</p><div className="grid gap-2 sm:grid-cols-2">{members.map((member) => <CheckboxRow key={member.id} className="rounded-lg border px-3 py-2" checked={assignedToUserIds.includes(member.id)} onCheckedChange={() => toggleAssignee(member.id)} label={member.name} />)}</div>{hasPreservedCloudAssignee ? <p className="mt-3 text-xs text-muted-foreground">Kopplingen från Cloud saknar en lokal medlem och kan inte ändras här.</p> : null}</fieldset>}
+    {/* Grupper (2026-12-04): a group instead of named people; shown when the company has groups. */}
+    {workGroups.groups.length || bookedGroupId ? <label className="block space-y-2 text-xs font-medium text-muted-foreground">Grupp (valfritt)
+      <select className="form-select" data-testid="planning-group" value={bookedGroupId} onChange={(event) => setBookedGroupId(event.target.value)}>
+        <option value="">Ingen grupp</option>{workGroups.groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        {bookedGroupId && !workGroups.groups.some((group) => group.id === bookedGroupId) ? <option value={bookedGroupId}>{activity?.assignedToName || "Gruppen"}</option> : null}
+      </select>
+      <span className="block font-normal">Gruppens medlemmar ser bokningen under Mina. Markera en person ovan när någon tar den.</span></label> : null}
     {/* The warnings stand after the people, where the last thing changed is, with nothing important below them. */}
     {assignedToUserIds.length ? <div className="space-y-2">{members.filter((member) => assignedToUserIds.includes(member.id)).map((member) => {
       const conflicts = previewConflictsByUserId.get(member.id) ?? [];

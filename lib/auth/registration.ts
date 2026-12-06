@@ -3,11 +3,13 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { registrationAllowsEmail, setCompanyInvitees, setInvitedMembers, setRegistrationGate } from "@/lib/auth/registration-gate";
-import { readLoginRule, setLoginRule, type LoginRule } from "@/lib/auth/login-rule";
+import { readLoginRule, setLoginRule, staySignedInList, type LoginRule } from "@/lib/auth/login-rule";
+import type { Prisma } from "@prisma/client";
 import { LOGIN_RULE_REFUSAL, loginRuleAllows } from "@/lib/auth/access";
 import { recordRegistrationAcceptances, registrationDocuments } from "@/lib/legal";
 import { formatOrgNumber, looksLikePersonalNumber, maskPersonalNumber, normalizePartyNumber } from "@/lib/kfid/org-number";
 import { NEW_COMPANY_DISABLED_MODULES } from "@/lib/workflow/modules";
+import { DEFAULT_REPORT_BRANDING } from "@/lib/kfid/report-branding";
 import { BETA_TERMS_MISSING, INVITE_GONE, betaAcceptanceRefusal } from "@/lib/beta";
 import { betaRulesNow, companyInvite, companyInviteSignInEmails, ensureBetaId, useCompanyInvite } from "@/lib/beta-server";
 
@@ -106,7 +108,24 @@ export async function saveLoginRule(rule: LoginRule) {
   // saved value as it was, so an earlier version still finds it after a rollback.
   const row = await prisma.systemSettings.findUnique({ where: { id: "global" }, select: { loginAccess: true } });
   const old = row?.loginAccess && typeof row.loginAccess === "object" && !Array.isArray(row.loginAccess) ? (row.loginAccess as Record<string, unknown>).beta : undefined;
-  const loginAccess = { mode: rule.mode, allow: rule.allow, block: rule.block, ...(Array.isArray(old) ? { beta: old.filter((item): item is string => typeof item === "string") } : {}) };
+  // Hålls inloggade (2026-12-05) is saved on its own (saveStaySignedIn); the rule keeps the list that is there.
+  const stay = staySignedInList(row?.loginAccess && typeof row.loginAccess === "object" && !Array.isArray(row.loginAccess) ? (row.loginAccess as Record<string, unknown>).stay : undefined);
+  const loginAccess = { mode: rule.mode, allow: rule.allow, block: rule.block, ...(stay.length ? { stay } : {}), ...(Array.isArray(old) ? { beta: old.filter((item): item is string => typeof item === "string") } : {}) };
+  await prisma.systemSettings.upsert({ where: { id: "global" }, update: { loginAccess }, create: { id: "global", loginAccess } });
+  setLoginRule(readLoginRule(loginAccess));
+  checkedAt = Date.now();
+}
+
+/**
+ * Hålls inloggade (2026-12-05, "Bara testagenterna"): the addresses whose sign-in lasts thirty days. Saved beside the rule
+ * in the same value; everything else in it stays as it was.
+ */
+export async function saveStaySignedIn(addresses: string[]) {
+  const row = await prisma.systemSettings.findUnique({ where: { id: "global" }, select: { loginAccess: true } });
+  const saved = row?.loginAccess && typeof row.loginAccess === "object" && !Array.isArray(row.loginAccess) ? { ...(row.loginAccess as Record<string, unknown>) } : {};
+  const stay = staySignedInList(addresses);
+  if (stay.length) saved.stay = stay; else delete saved.stay;
+  const loginAccess = saved as Prisma.InputJsonObject;
   await prisma.systemSettings.upsert({ where: { id: "global" }, update: { loginAccess }, create: { id: "global", loginAccess } });
   setLoginRule(readLoginRule(loginAccess));
   checkedAt = Date.now();
@@ -228,8 +247,10 @@ export async function registerAccount(input: CompanyInput, person: { email: stri
       newsletterOptInAt: input.newsletter ? now : null,
     } });
     if (beta) await ensureBetaId(tx, organization.id);
+    // Workflow's report colours from the start (färgregeln 2026-12-05), the same as the code's and the database's defaults.
     await tx.workspaceSettings.create({ data: {
       organizationId: organization.id, companyName, contactEmail: email,
+      reportPrimary: DEFAULT_REPORT_BRANDING.primary, reportAccent: DEFAULT_REPORT_BRANDING.accent, reportSoft: DEFAULT_REPORT_BRANDING.soft,
       profile: { companyType: input.companyType, organizationNumber: number ? formatOrgNumber(number) : "", contactName: person.name, email, address: input.address ?? "", postalCode: input.postalCode ?? "", city: input.city ?? "", phone: input.phone ?? "" },
     } });
     await tx.organizationMember.create({ data: { organizationId: organization.id, userId: user.id, role: "OWNER" } });

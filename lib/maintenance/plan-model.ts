@@ -114,9 +114,16 @@ export const planInputSchema = z.object({
   /** RUN_HOURS: "Första vid" – the drifttimmar of the first work order; empty = the part's hours now plus the interval. */
   firstRunHours: z.number().min(0).max(10_000_000).nullable().default(null),
   assignedToUserId: z.string().trim().min(1).max(100).nullable().default(null),
+  /** Grupper (2026-12-04): the group the plan's work orders are for, instead of a person; left out = none. */
+  assignedGroupId: z.string().trim().min(1).max(100).nullable().default(null),
   estimatedMinutes: z.number().int().min(0).max(100_000).nullable().default(null),
   isActive: z.boolean().default(true),
   checklist: checklistSchema.default([]),
+  /**
+   * Förrådsartiklar (ärende #25, lib/maintenance/plan-articles.ts): the articles each work order suggests, with the quantity and the
+   * store place. Left out = unchanged on a save (an older caller), [] = none.
+   */
+  articles: z.array(z.object({ itemId: z.string().trim().min(1).max(100), quantity: z.union([z.string().trim().max(20), z.number()]), locationId: z.string().trim().min(1).max(100).nullable().optional() })).max(20).optional(),
   /** Gör i driftronden (2026-11-27): the round whose work order holds the occurrences; null = a work order per occurrence. */
   roundScheduleId: z.string().trim().min(1).max(100).nullable().default(null),
   /** Fast schema or Räkna från senaste utförda (2026-11-27); left out = Räkna från senaste utförda. Only calendar time reads it. */

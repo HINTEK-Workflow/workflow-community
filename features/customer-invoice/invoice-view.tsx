@@ -16,7 +16,7 @@ import { downloadExport } from "@/features/quotes/quote-export";
 import { announce } from "@/lib/workflow/toast";
 import { formatPrice } from "@/lib/workflow/expenses";
 import { swedishDayKey } from "@/lib/swedish-time";
-import { invoiceEventWord, sentToOf, signedSek, vatRowLabel, type InvoiceView } from "@/lib/customer-invoice/model";
+import { invoiceEventWord, PAID_DAY_LATER, paidDayProblem, sentToOf, signedSek, vatRowLabel, type InvoiceView } from "@/lib/customer-invoice/model";
 import { PaymentPill } from "./invoices-list";
 
 /**
@@ -92,7 +92,11 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
   // The dialogs' titles name the document in words ("Skicka faktura 1", testrapport #23), and a blocked main button says
   // why in a visible line beside it (DisabledReason, as Ny planering and Nytt projekt), not only when it is tapped.
   const documentName = `${invoice.kind === "CREDIT" ? "kreditfaktura" : "faktura"} ${invoice.label}`;
-  const paidReason = paidOn ? null : "Välj betaldag.";
+  // #36: a payment day after today is refused by the server; the dialog says so at the field before it is tried, and the
+  // server's own answer (another reason) stands in the dialog too, never only on the page behind it.
+  const paidProblem = paidDayProblem(paidOn, swedishDayKey(new Date()));
+  const paidLater = paidProblem === PAID_DAY_LATER;
+  const paidReason = paidProblem || null;
   const creditReason = reason.trim() ? null : "Skriv varför fakturan krediteras.";
   const sendReason = email.trim() ? null : "Skriv en e-postadress.";
   const facts: [string, string][] = [
@@ -127,7 +131,8 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
     ...(invoice.creditId ? [{ label: `Öppna ${invoice.creditLabel}`, icon: BadgeCheck, onSelect: () => onOpen(invoice.creditId!), testId: "invoice-open-credit" }] : []),
   ] : [];
   return page(<>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+    {/* While a dialog is open its own answer stands in the dialog; the page behind it says nothing then. */}
+    {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {/* The payment status stands in the header on a computer (as the fakturaunderlag's status), in the card's head in the app. */}
     <Panel icon={FileText} title="Uppgifter" description="Fakturan är låst. Ett fel rättar du med en kreditfaktura." actions={native ? <PaymentPill state={invoice.state} /> : undefined}>
       <dl className="grid gap-x-5 gap-y-1.5 text-sm sm:grid-cols-2" data-testid="invoice-facts">
@@ -153,7 +158,10 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
       <ul className="divide-y text-sm" data-testid="invoice-log">{invoice.events.map((event) => <li key={event.id} className="py-2"><span className="font-medium">{invoiceEventWord(event.action)}</span> {event.action === "sent" && sentToOf(event.detail) ? `till ${sentToOf(event.detail)}` : event.detail} <span className="text-xs text-muted-foreground">{swedishDayKey(new Date(event.createdAt))} · {event.actorName}</span></li>)}</ul>
     </Panel>
     <Modal open={dialog === "paid"} onOpenChange={(value) => { if (!value) setDialog(null); }} title="Markera som betald" size="compact">
-      <Field id="invoice-paid-on" type="date" label="Betaldag" value={paidOn} onChange={setPaidOn} />
+      <div className="space-y-3">
+        <Field id="invoice-paid-on" type="date" label="Betaldag" value={paidOn} onChange={(value) => { setPaidOn(value); setError(""); }} error={paidLater ? `${PAID_DAY_LATER} Välj i dag eller en tidigare dag.` : undefined} />
+        {error ? <p role="alert" className="text-sm text-destructive" data-testid="invoice-paid-error">{error}</p> : null}
+      </div>
       <DialogActions cancel={{ label: "Avbryt", onClick: () => setDialog(null) }} primary={{ label: "Markera", busy, busyLabel: "Sparar…", testId: "invoice-paid-submit", disabledReason: paidReason, describedBy: paidReason ? "invoice-paid-reason" : undefined, onClick: () => void post({ action: "paid", id, paidOn }, () => announce(`${invoice.label} är markerad som betald.`)) }}>
         <DisabledReason id="invoice-paid-reason" reason={paidReason} className="mr-auto self-center" />
       </DialogActions>

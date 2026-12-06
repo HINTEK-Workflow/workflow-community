@@ -255,7 +255,8 @@ export async function GET(request: Request) {
       // Beslut 10 (2026-11-01): without Kunder a short page for someone who can make a job, and the customers of the person's own jobs.
       if (!mayReadCustomerRegister(ctx)) return NextResponse.json(await customerChoices(ctx, { query, limit, activeOnly }), { headers: { "Cache-Control": "private, no-store" } });
       const customers = await prisma.customer.findMany({
-        where: { organizationId: ctx.organizationId, ...(activeOnly ? { deletedAt: null } : {}), ...customerChoiceSearch(query) },
+        // An archived customer (ärende #37) is not active either: it is kept for its old references, never offered.
+        where: { organizationId: ctx.organizationId, ...(activeOnly ? { deletedAt: null, archivedAt: null } : {}), ...customerChoiceSearch(query) },
         orderBy: { name: "asc" },
         take: limit,
         include: { facilities: { orderBy: { name: "asc" }, select: { id: true, customerId: true, parentId: true, kind: true, latitude: true, longitude: true, name: true, address: true, postalCode: true, city: true, description: true, isActive: true } } },

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { FolderKanban, Mail, MapPin, Phone, Plus, Trash2 } from "lucide-react";
+import { Archive, FolderKanban, Mail, MapPin, Phone, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AreaIcon } from "@/components/area-icon";
 import { PageHeader } from "@/components/page-shell";
@@ -44,11 +44,13 @@ export const RegisterTabsContext = createContext<{ objects: { register: ReactNod
  * normal page width. The company stands first and the contact person under it (beslut 18, lib/kfid/customer-name.ts).
  * Display 2 and 3, Cloud and Local; the phone (level 1) keeps its own list.
  */
-export function CustomerListPage({ title = "Kunder", description, onTrash, onNew, intro, items, query, onQuery, searchLabel, filter, sort, view, footer, error, loading, emptyText, count }: {
+export function CustomerListPage({ title = "Kunder", description, onTrash, onArchived, onNew, intro, items, query, onQuery, searchLabel, filter, sort, view, footer, error, loading, emptyText, count }: {
   title?: string;
   description: string;
   /** The header's buttons, the same on Kunder and Alla objekt: Papperskorg, then Ny kund (primary, last; only with the right). */
   onTrash: () => void;
+  /** Arkiverade (ärende #37, Cloud): the customers that are kept but no longer used; before Papperskorg. */
+  onArchived?: () => void;
   onNew?: () => void;
   /** Something between the toolbar and the list (Local's notice). */
   intro?: ReactNode;
@@ -70,6 +72,7 @@ export function CustomerListPage({ title = "Kunder", description, onTrash, onNew
   const objects = useContext(RegisterTabsContext)?.objects ?? null;
   useEffect(() => { for (const item of items) shownNames.set(item.id, customerTitle(item)); }, [items]);
   const actions = <>
+    {onArchived ? <Button variant="outline" onClick={() => { objects?.leave(); onArchived(); }} data-testid="customer-archived-toggle"><Archive />Arkiverade</Button> : null}
     <Button variant="outline" onClick={() => { objects?.leave(); onTrash(); }} data-testid="customer-trash-toggle"><Trash2 />Papperskorg</Button>
     {onNew ? <Button onClick={onNew} data-testid="customer-new"><Plus />Ny kund</Button> : null}
   </>;

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { buildMailingEmail, validWebVersion } from "@/lib/mail/mailings";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ const HEADERS = {
 };
 
 const missing = () => new Response(`<!doctype html><html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Utskicket finns inte</title></head>
-<body style="margin:0;padding:48px 16px;background:#f3f7ff;font-family:'Segoe UI',Arial,sans-serif;color:#172033;text-align:center;">
+<body style="margin:0;padding:48px 16px;background:${HINTEK_COLORS.page};font-family:'Segoe UI',Arial,sans-serif;color:${HINTEK_COLORS.text};text-align:center;">
 <h1 style="margin:0 0 12px;font-size:20px;">Utskicket finns inte</h1>
 <p style="font-size:15px;">Utskicket finns inte längre, eller så är länken ofullständig.</p></body></html>`, { status: 404, headers: HEADERS });
 

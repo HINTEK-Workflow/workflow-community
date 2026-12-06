@@ -45,6 +45,13 @@ export type BetaRules = {
   endsOn: string | null;
 };
 
+/**
+ * Betaregler per företag (2026-12-05), as the product administration's company page gets them: where the end comes from (`own`,
+ * `common` or `none`) and the rules' common last day, and the early functions the company has in fact (its own or the rules') with
+ * the rules' own beside them.
+ */
+export type CompanyBetaFacts = { endSource: "own" | "common" | "none"; rulesEndsOn: string | null; earlyOwn: boolean; early: string[]; rulesEarly: string[] };
+
 /** An open invitation for one address, as Skapa konto needs it. */
 export type CompanyInviteMatch = { beta: boolean; companyName: string | null };
 
@@ -280,6 +287,12 @@ export type ServerExtensions = {
    * status or an answer, one notice per change (kind ISSUE_UPDATE). Absent without ee/.
    */
   myIssueNotices?(viewer: { userId: string; organizationId: string }, now: Date): Promise<import("@/lib/workflow/task-notifications").TaskNotification[]>;
+  /**
+   * Sök (#35, 2026-12-05): the issues the person may read on Ärenden (their own; a company admin the company's), found by their
+   * number (#26) or the words of their title. `words` are folded query words; every word must be in the title or be the number.
+   * Absent without ee/.
+   */
+  searchMyIssues?(viewer: { userId: string; organizationId: string; admin: boolean }, words: string[], limit: number): Promise<import("@/lib/search/types").SearchCandidate[]>;
   /** Called once when the server process starts (instrumentation.ts); absent without ee/. Never throws. */
   serverStarted?(): void;
 };
@@ -335,8 +348,11 @@ export type ClientExtensions = {
    * button opens the dialog (`inviteOpen`). null without ee/.
    */
   CompanyInvitations: ComponentType<{ inviteOpen: boolean; onInviteOpenChange: (open: boolean) => void }> | null;
-  /** Betans längd on a beta company's page: its own last day of the beta. null without ee/. */
-  CompanyBetaEnd: ComponentType<{ organizationId: string; endsAt: string | null; onSaved: () => void }> | null;
+  /**
+   * A beta company's page (2026-12-05): "Följer betareglerna" with the actual last day and early functions, and "Eget för det här
+   * företaget" – its own last day (`endsAt`) and its own early functions. `ends` is when the beta ends in fact. null without ee/.
+   */
+  CompanyBetaEnd: ComponentType<{ organizationId: string; endsAt: string | null; onSaved: () => void; ends?: string | null; beta?: CompanyBetaFacts | null }> | null;
   /** The landing page's inline editor. */
   LandingEditor: ComponentType | null;
   /** Min webbsida: the extension's automatic blocks for the editor, loaded when the server says they apply; null without ee/. */

@@ -119,7 +119,7 @@ export async function bindFormTask(organizationId: string, task: FormTask): Prom
   if (!existing && (row.template.status !== "PUBLISHED" || row.template.publishedVersion !== version)) {
     // A round is never started on a form that is not published (2026-10-24): the refusal says what to do.
     const round = (details.values as { round?: unknown } | null | undefined)?.round;
-    if (round && row.template.status !== "PUBLISHED") throw new ApiError(409, "Rondens formulär är inte publicerat. Ronden kan startas när formuläret publiceras eller byts under Driftronder.");
+    if (round && row.template.status !== "PUBLISHED") throw new ApiError(409, "Rondens formulär är inte publicerat. Ronden kan startas när formuläret publiceras eller byts under Intervall › Driftronder.");
     throw new ApiError(409, "Formuläret finns inte längre i den här versionen. Välj formuläret på nytt under Ny uppgift.");
   }
   // Where the form may be used is part of its version (decision 2): standalone, in a project, or both.

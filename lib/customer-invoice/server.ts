@@ -13,7 +13,7 @@ import { openValue, sealValue } from "@/lib/security/key-ring";
 import { pdfDocumentDef } from "@/lib/pdf-templates/catalog";
 import { pdfTemplateOverrides } from "@/lib/pdf-templates/server";
 import { resolvePdfDocument } from "@/lib/pdf-templates/model";
-import { allocateInvoiceNumber, BLANK_INVOICE_SETTINGS, buildCredit, buildInvoice, freezeInvoiceTexts, invoiceContentOf, invoiceDetailsSchema, invoicePaymentState, sentToOf, standaloneInvoiceSchema, INVOICE_PAGE_SIZE, ocrNumber, sellerProblems, startNumberProblem, type InvoiceBasisState, type InvoiceContent, type InvoiceDetails, type InvoiceEventItem, type InvoiceListSort, type InvoiceListFilter, type InvoiceListItem, type InvoicePage, type InvoicePrepare, type InvoiceSettings, type InvoiceSettingsView, type InvoiceSource, type InvoiceView, type InvoiceKind } from "@/lib/customer-invoice/model";
+import { allocateInvoiceNumber, BLANK_INVOICE_SETTINGS, buildCredit, buildInvoice, freezeInvoiceTexts, invoiceContentOf, invoiceDetailsSchema, invoicePaymentState, PAID_DAY_LATER, paidDayProblem, sentToOf, standaloneInvoiceSchema, INVOICE_PAGE_SIZE, ocrNumber, sellerProblems, startNumberProblem, type InvoiceBasisState, type InvoiceContent, type InvoiceDetails, type InvoiceEventItem, type InvoiceListSort, type InvoiceListFilter, type InvoiceListItem, type InvoicePage, type InvoicePrepare, type InvoiceSettings, type InvoiceSettingsView, type InvoiceSource, type InvoiceView, type InvoiceKind } from "@/lib/customer-invoice/model";
 import { invoiceSellerOf } from "@/lib/customer-invoice/seller";
 import { z } from "zod";
 
@@ -383,7 +383,8 @@ export async function markInvoicePaid(caller: InvoiceCaller, id: string, paidOn:
     const row = await readRow(tx, caller.organizationId, id);
     if (row.kind !== "INVOICE") throw new ApiError(409, "En kreditfaktura har ingen betalning att markera.");
     if (paidOn !== null) {
-      if (!DAY.test(paidOn) || paidOn > today) throw new ApiError(422, "Skriv betaldagen som ÅÅÅÅ-MM-DD, senast i dag.");
+      const problem = DAY.test(paidOn) ? paidDayProblem(paidOn, today) : "Skriv betaldagen som ÅÅÅÅ-MM-DD, senast i dag.";
+      if (problem) throw new ApiError(422, problem === PAID_DAY_LATER ? `${PAID_DAY_LATER} Välj i dag eller en tidigare dag.` : problem);
       if (row.creditId) throw new ApiError(409, "Fakturan är krediterad.");
     } else if (!row.paidOn) throw new ApiError(409, "Fakturan är inte markerad som betald.");
     await tx.$executeRaw`UPDATE "CustomerInvoice" SET "paidOn" = ${paidOn} WHERE "organizationId" = ${caller.organizationId} AND "id" = ${id}`;

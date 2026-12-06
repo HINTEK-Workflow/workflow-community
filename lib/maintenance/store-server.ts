@@ -432,6 +432,25 @@ export async function withdraw(caller: MaintenanceCaller, raw: unknown) {
   const input = z.object({ itemId: id, locationId: id.optional(), quantity: quantityInput, workOrderId: id, maintenanceItemId: id.nullable().optional(), note: z.string().trim().max(300).default("") }).parse(raw);
   const quantity = parseQuantity(input.quantity);
   if (quantity === null) throw new ApiError(422, "Ange ett antal större än noll.");
+  const prepared = await prepareWithdrawal(caller, { ...input, quantity });
+  const done = await prisma.$transaction((tx) => applyWithdrawal(tx, caller, prepared));
+  await announceOrderChange(caller, prepared.order.id, done.version);
+  return { id: done.id, balance: done.balance, text: done.text };
+}
+
+/**
+ * Förrådsartiklar (ärende #25, lib/maintenance/plan-articles-server.ts): the same withdrawal inside the caller's transaction, so the
+ * answer to "Hur många användes?" and the withdrawal are one change (and the answer is never drawn twice). The caller has checked
+ * the rights; the order is the company's open work order; the version of the order is returned for the live sync.
+ */
+export async function withdrawInTransaction(tx: Prisma.TransactionClient, caller: MaintenanceCaller, input: { itemId: string; locationId?: string; quantity: number; workOrderId: string; note: string }) {
+  return applyWithdrawal(tx, caller, await prepareWithdrawal(caller, { ...input, maintenanceItemId: null }));
+}
+export { announceOrderChange };
+
+type PreparedWithdrawal = Awaited<ReturnType<typeof prepareWithdrawal>>;
+async function prepareWithdrawal(caller: MaintenanceCaller, input: { itemId: string; locationId?: string; quantity: number; workOrderId: string; maintenanceItemId?: string | null; note: string }) {
+  const quantity = input.quantity;
   const order = await prisma.workflowTask.findFirst({ where: { id: input.workOrderId, organizationId: caller.organizationId, kind: "WORK_ORDER" }, select: { id: true, status: true, title: true, machinePartId: true } });
   if (!order) throw new ApiError(404, "Arbetsordern hittades inte.");
   if (order.status === "COMPLETED" || order.status === "CANCELLED") throw new ApiError(409, "Arbetsordern är avslutad. Öppna den igen först.");
@@ -448,26 +467,27 @@ export async function withdraw(caller: MaintenanceCaller, raw: unknown) {
   // An own article without the register has its own price, for the machine's cost.
   const unitPrice = hit?.price?.unitPrice ?? decimal(article.unitPrice);
   const { markupPercent } = await readPriceSettings(caller.organizationId);
-  const done = await prisma.$transaction(async (tx) => {
-    // The work order is locked first, as in returnWithdrawal, so the two never wait for each other the other way round.
-    await tx.$queryRaw`SELECT id FROM "WorkflowTask" WHERE id = ${order.id} AND "organizationId" = ${caller.organizationId} FOR UPDATE`;
-    const { location } = await readItemAndLocation(tx, caller, article.id, locationId);
-    const updated = await tx.storeBalance.updateMany({ where: { organizationId: caller.organizationId, itemId: article.id, locationId, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
-    if (!updated.count) throw new ApiError(409, "Saldot räcker inte längre. Läs in förrådet igen.");
-    const after = await balanceOf(tx, article.id, locationId);
-    const row = await tx.storeTransaction.create({
-      data: { organizationId: caller.organizationId, itemId: article.id, locationId, kind: "WITHDRAWAL", change: -quantity, balanceAfter: after, unitPrice, workOrderId: order.id, maintenanceItemId: item?.id ?? null,
-        machinePartId: item?.partId ?? order.machinePartId ?? null, note: input.note, userId: caller.userId },
-      select: { id: true },
-    });
-    // The same moment the part is on the work order's material (2026-10-30): a locked row only the store changes.
-    const materialRow = storeWithdrawalRow({ id: randomUUID(), transactionId: row.id, locationName: location.name, quantity, hit, markupPercent,
-      article: { name: article.name, unit: article.unit, articleNo: article.articleNo, supplierName: article.supplierName } });
-    const version = await writeOrderRows(tx, caller, order.id, (rows) => [...rows, materialRow], `Från förrådet: ${quantityText(quantity)} ${article.unit} ${article.name} (${location.name}).`, { open: true });
-    return { id: row.id, balance: after, version, text: `${quantityText(quantity)} ${article.unit} ${article.name} lades på ${order.title} och drogs från ${location.name}.` };
+  return { order, item, article, locationId, quantity, hit, unitPrice, markupPercent, note: input.note };
+}
+
+async function applyWithdrawal(tx: Prisma.TransactionClient, caller: MaintenanceCaller, prepared: PreparedWithdrawal) {
+  const { order, item, article, locationId, quantity, hit, unitPrice, markupPercent } = prepared;
+  // The work order is locked first, as in returnWithdrawal, so the two never wait for each other the other way round.
+  await tx.$queryRaw`SELECT id FROM "WorkflowTask" WHERE id = ${order.id} AND "organizationId" = ${caller.organizationId} FOR UPDATE`;
+  const { location } = await readItemAndLocation(tx, caller, article.id, locationId);
+  const updated = await tx.storeBalance.updateMany({ where: { organizationId: caller.organizationId, itemId: article.id, locationId, quantity: { gte: quantity } }, data: { quantity: { decrement: quantity } } });
+  if (!updated.count) throw new ApiError(409, "Saldot räcker inte längre. Läs in förrådet igen.");
+  const after = await balanceOf(tx, article.id, locationId);
+  const row = await tx.storeTransaction.create({
+    data: { organizationId: caller.organizationId, itemId: article.id, locationId, kind: "WITHDRAWAL", change: -quantity, balanceAfter: after, unitPrice, workOrderId: order.id, maintenanceItemId: item?.id ?? null,
+      machinePartId: item?.partId ?? order.machinePartId ?? null, note: prepared.note, userId: caller.userId },
+    select: { id: true },
   });
-  await announceOrderChange(caller, order.id, done.version);
-  return { id: done.id, balance: done.balance, text: done.text };
+  // The same moment the part is on the work order's material (2026-10-30): a locked row only the store changes.
+  const materialRow = storeWithdrawalRow({ id: randomUUID(), transactionId: row.id, locationName: location.name, quantity, hit, markupPercent,
+    article: { name: article.name, unit: article.unit, articleNo: article.articleNo, supplierName: article.supplierName } });
+  const version = await writeOrderRows(tx, caller, order.id, (rows) => [...rows, materialRow], `Från förrådet: ${quantityText(quantity)} ${article.unit} ${article.name} (${location.name}).`, { open: true });
+  return { id: row.id, balance: after, version, text: `${quantityText(quantity)} ${article.unit} ${article.name} lades på ${order.title} och drogs från ${location.name}.` };
 }
 
 /** The most material rows a work order holds (lib/workflow/task-model.ts). */

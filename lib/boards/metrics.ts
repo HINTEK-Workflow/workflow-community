@@ -61,7 +61,8 @@ export const METRICS: readonly MetricDefinition[] = [
   { key: "work_orders_open", label: "Öppna arbetsordrar", description: "Arbetsordrar som inte är klara eller avbrutna.", group: "Arbete", shape: "number", module: null, allowed: (v) => reads(v, "work-order") },
   { key: "work_orders_by_status", label: "Arbetsordrar per status", description: "Bara arbetsordrar: planerade och pågående nu, och de som blev klara under perioden.", group: "Arbete", shape: "series", module: null, periods: SPANS, allowed: (v) => reads(v, "work-order") },
   { key: "tasks_overdue", label: "Förfallna jobb", description: "Jobb vars Klart senast har passerat.", group: "Arbete", shape: "number", module: null, allowed: readsJobs },
-  { key: "tasks_completed_week", label: "Klara jobb", description: "Alla jobb som blev klara under perioden: arbetsordrar, protokoll och riskbedömningar.", group: "Arbete", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: readsJobs },
+  // Only work orders (2026-12-04, betatestrapporten #23): the tile and the chart Arbetsordrar count the same jobs.
+  { key: "tasks_completed_week", label: "Klara jobb", description: "Arbetsordrar som blev klara under perioden.", group: "Arbete", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: (v) => reads(v, "work-order") },
   { key: "projects_active", label: "Pågående projekt", description: "Projekt som inte är avslutade eller arkiverade.", group: "Arbete", shape: "number", module: "projects", allowed: (v) => reads(v, "projects") },
   { key: "deviations_open", label: "Öppna avvikelser", description: "Avvikelser som inte är klara.", group: "Avvikelser och ronder", shape: "number", module: null, allowed: () => true },
   { key: "deviations_new", label: "Nya avvikelser", description: "Avvikelser som skrevs under perioden.", group: "Avvikelser och ronder", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: () => true },

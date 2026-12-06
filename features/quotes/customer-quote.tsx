@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { CheckField, Field, Panel } from "@/features/kfid/ui";
 import { formatSek } from "@/lib/workflow/expenses";
-import { QUOTE_CUSTOMER_TYPE_LABELS, REVERSE_VAT_LABEL, REVERSE_VAT_TEXT } from "@/lib/quotes/model";
+import { ataAmountSummary, QUOTE_CUSTOMER_TYPE_LABELS, REVERSE_VAT_LABEL, REVERSE_VAT_TEXT } from "@/lib/quotes/model";
 import { ROT_NOTE } from "@/lib/pdf-templates/catalog";
 import type { PublicQuotePage, PublicQuoteView } from "@/lib/quotes/customer-link";
 import { saveResponse } from "@/lib/download";
@@ -144,7 +144,16 @@ function QuoteContents({ quote }: { quote: PublicQuoteView }) {
         <span className="min-w-0 break-words">{line.name} <span className="text-muted-foreground">({line.change === "added" ? "tillagt" : line.change === "removed" ? "borttaget" : "ändrat"})</span></span>
         <span className="tabular-nums">{line.amountDelta > 0 ? "+" : ""}{formatSek(line.amountDelta)} kr</span>
       </li>)}</ul>
-      <p className="mt-2 text-sm font-semibold">Förändring exklusive moms: {quote.change.netDelta > 0 ? "+" : ""}{formatSek(quote.change.netDelta)} kr</p>
+      {/* #37: the same words as the company's editor – the sum replaces the accepted version, the change is what is added. */}
+      {(() => {
+        const summary = ataAmountSummary(quote.change, { ofVersion: quote.change.ofVersion, vatPercent: totals.vatPercent, reverseVat: quote.reverseVat, rot: Boolean(totals.rotPercent) });
+        return <>
+          <p className="mt-3 text-sm" data-testid="customer-quote-change-explained">{summary.text}</p>
+          <dl className="mt-2 grid gap-y-1.5 text-sm" data-testid="customer-quote-change">
+            {summary.rows.map((row) => <div key={row.label} className={`flex justify-between gap-3${row.key ? " font-semibold" : ""}`}><dt className={row.key ? undefined : "text-muted-foreground"}>{row.label}</dt><dd className="tabular-nums">{row.value}</dd></div>)}
+          </dl>
+        </>;
+      })()}
     </Panel> : null}
     <Panel icon={Sigma} title="Summa">
       <dl className="grid gap-y-1.5 text-sm" data-testid="customer-quote-totals">

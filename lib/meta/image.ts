@@ -1,5 +1,7 @@
 import fontkit from "@pdf-lib/fontkit";
 import sharp, { type OverlayOptions } from "sharp";
+import { HINTEK_COLORS } from "@/lib/hintek-colors";
+import { DEFAULT_REPORT_BRANDING } from "@/lib/kfid/report-branding";
 import { BODY_MAX, checklistItems, HEADING_MAX, IMAGE_HEIGHT, IMAGE_WIDTH, isLogoSize, isLogoVariant, isTemplate, wrapText, type LogoSize, type PostTemplate } from "./text";
 
 /**
@@ -121,7 +123,8 @@ function fit(text: string, faces: Faces, width: number, sizes: number[], maxLine
 // ---------- colours ----------
 
 const HEX = /^#([0-9a-f]{6})$/i;
-export const brandColour = (value: string | null | undefined, fallback = "#174C72") => (value && HEX.test(value.trim()) ? value.trim().toUpperCase() : fallback);
+// The fallback is the PDF's default primary (Workflow mörkblå, färgregeln 2026-12-05), as a company without its own colour has there.
+export const brandColour = (value: string | null | undefined, fallback: string = DEFAULT_REPORT_BRANDING.primary) => (value && HEX.test(value.trim()) ? value.trim().toUpperCase() : fallback);
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
 /** Relative luminance (WCAG). */
 export function luminance(hex: string) {
@@ -156,8 +159,9 @@ export function surfaceOf(hex: string) {
 }
 const DARK_BACKGROUND = "#0F172A";
 const BODY_GREY = "#334155";
-/** Vit, Blå och Svart (2026-11-13): fixed backgrounds, the same for every company; the company's colour is only an accent. */
-const BLUE_BACKGROUND = "#1E3A8A";
+/** Vit, Blå och Svart (2026-11-13): fixed backgrounds, the same for every company; the company's colour is only an accent. Blå is
+ *  Workflow mörkblå since 2026-12-05 (färgregeln; before, Tailwind's blue-900). */
+export const BLUE_BACKGROUND = HINTEK_COLORS.navy;
 const BLACK_BACKGROUND = "#000000";
 
 // ---------- the plan: what is drawn where ----------

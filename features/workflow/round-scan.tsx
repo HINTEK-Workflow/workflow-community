@@ -88,7 +88,7 @@ export function RoundScanPage({ roundId }: { roundId: string }) {
     : <Panel title={data.round.title} icon={Repeat} actions={toRounds}>
       {where}
       <p role={outcome.kind === "none" ? "status" : "alert"} className={cn("mt-1 text-sm", outcome.kind === "none" ? "text-muted-foreground" : cn("font-medium", indicatorText("warning")))} data-testid={`round-scan-${outcome.kind}`}>
-        {outcome.kind === "paused" ? ROUND_SCAN_PAUSED : outcome.kind === "blocked" ? `${outcome.notice}. Publicera eller byt formuläret under Driftronder.` : ROUND_SCAN_NONE}
+        {outcome.kind === "paused" ? ROUND_SCAN_PAUSED : outcome.kind === "blocked" ? `${outcome.notice}. Publicera eller byt formuläret under Intervall › Driftronder.` : ROUND_SCAN_NONE}
       </p>
     </Panel>}
   </div>;

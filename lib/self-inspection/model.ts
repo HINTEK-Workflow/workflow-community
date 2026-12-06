@@ -302,6 +302,8 @@ export const instrumentSchema = z.object({
 export const deviationSchema = z.object({
   id, number: z.number().int().positive(), kind: enumOf(DEVIATION_KINDS), title: text(200), description: text(4000), category: enumOf(DEVIATION_CATEGORIES), systematic: z.boolean(),
   status: enumOf(DEVIATION_STATUSES), action: text(4000), responsibleId: id.nullable(), responsibleName: text(160).default(""), dueDate: z.union([day, z.literal("")]), followUp: text(4000),
+  /** Grupper (2026-12-04, Cloud): the group responsible; with responsibleId, the member who took it. */
+  responsibleGroupId: id.nullable().optional(),
   reportedById: id, reportedByName: text(160).default(""), createdAt: timestamp, updatedAt: timestamp, closedAt: timestamp.nullable(),
   /** Etapp 2: the protocol row it was taken from ("Till avvikelseloggen"), so the log leads back to it. */
   source: deviationSourceSchema.nullable().default(null),
@@ -447,6 +449,8 @@ export const selfInspectionActionSchema =z.discriminatedUnion("action", [
   z.object({ action: z.literal("save_deviation"), deviation: z.object({ id: id.optional(), kind: enumOf(DEVIATION_KINDS).default("DEVIATION"), title: z.string().trim().min(1, "Ange en rubrik.").max(200),
     description: z.string().trim().max(4000).default(""), category: enumOf(DEVIATION_CATEGORIES).default("ROUTINE"), systematic: z.boolean().default(false), status: enumOf(DEVIATION_STATUSES).default("OPEN"),
     action: z.string().trim().max(4000).default(""), responsibleId: id.nullable().default(null), dueDate: z.union([day, z.literal("")]).default(""), followUp: z.string().trim().max(4000).default(""),
+    // Grupper (2026-12-04, Cloud): a group as Ansvarig instead of a person; left out = the saved entry keeps its own.
+    responsibleGroupId: id.nullable().optional(),
     source: deviationSourceSchema.nullable().default(null),
     // Tillbud och olycksfall (2026-10-30): the type first; the rest is kept only for a near miss or an accident.
     // Left out (a protocol row, an older client) a new entry is Elinstallation with a programme and Övrigt without one
@@ -462,6 +466,8 @@ export const selfInspectionActionSchema =z.discriminatedUnion("action", [
   // still lacks, saved together with the close (2026-11-02); `plan` is Åtgärd. Öppna igen; Markera som anmäld.
   z.object({ action: z.literal("mark_deviation_done"), id, doneNote: z.string().trim().max(1000).default(""), investigation: z.object({ occurredAt: investigationInput.occurredAt.optional(), whatHappened: investigationInput.whatHappened.optional(), cause: investigationInput.cause.optional(), plan: z.string().trim().max(4000).optional() }).optional() }),
   z.object({ action: z.literal("reopen_deviation"), id }),
+  // Grupper (2026-12-04): "Jag tar den" – a member of the entry's group becomes its only Ansvarig (Cloud).
+  z.object({ action: z.literal("take_deviation"), id }),
   z.object({ action: z.literal("mark_reported_to_authority"), id }),
   // Spara tills vidare (2026-11-04, ./retention.ts), Cloud only: the nightly job leaves the entry alone while a claim runs.
   z.object({ action: z.literal("set_deviation_hold"), id, hold: z.boolean() }),
@@ -547,6 +553,8 @@ export function actionNeedsAdmin(input: ParsedSelfInspectionAction) {
   if (input.action === "save_deviation") return Boolean(input.deviation.id) || input.deviation.kind === "IMPROVEMENT";
   // Withdrawing is the reporter's own right too; the check against the entry is made where it is stored.
   if (input.action === "withdraw_deviation") return false;
+  // Jag tar den (Grupper, 2026-12-04): a member of the entry's group, checked where it is stored.
+  if (input.action === "take_deviation") return false;
   // Tillbud och olycksfall (2026-10-30): checked against the entry where it is stored (mayHandleDeviation).
   if (input.action === "save_investigation" || input.action === "mark_deviation_done" || input.action === "reopen_deviation" || input.action === "mark_reported_to_authority" || input.action === "set_deviation_hold") return false;
   return true;
@@ -1004,6 +1012,9 @@ export type SelfInspectionView = {
   deviationRetention?: { soon: number };
   /** Who may be Ansvarig for a near miss or an accident (admins and Teamet, ./incidents.ts); absent = no limit known (Local's owner). */
   incidentResponsibleIds?: string[];
+  /** Grupper (2026-12-04, Cloud): the groups an entry can be given to (admins), and the reader's own (Mina, Jag tar den). */
+  groups?: { id: string; name: string }[];
+  myGroups?: string[];
   /** Competence cards: every card for admins, a member's own otherwise (personal data). A card of a person who left is kept three months. */
   credentials: CredentialView[];
   /** Kompetenskort v2: the rest of the cards, read like the lines (admins all, a member their own while a member). */
@@ -1201,10 +1212,10 @@ export function ownLevels(doc: Pick<SelfInspectionDocument, "program"> & Partial
 }
 
 /** The bell's reminders straight from the document (no hashing), for the notification route, Local and the demo. */
-export function documentReminders(doc: SelfInspectionDocument, viewer: { me: Person; admin: boolean; team?: boolean }, today = swedishDayKey(new Date())) {
+export function documentReminders(doc: SelfInspectionDocument, viewer: { me: Person; admin: boolean; team?: boolean; /** Grupper (2026-12-04). */ groupIds?: string[] }, today = swedishDayKey(new Date())) {
   const latest = latestVersion(doc);
   return selfInspectionReminders({
-    canEdit: viewer.admin, me: viewer.me, team: viewer.team,
+    canEdit: viewer.admin, me: viewer.me, team: viewer.team, myGroups: viewer.groupIds,
     current: latest ? { ...latest, approvedByName: latest.approvedByName } : null,
     myConfirmation: latest ? doc.confirmations.find((item) => item.versionId === latest.id && item.personId === viewer.me.id)?.confirmedAt ?? null : null,
     review: reviewState(doc, today),
@@ -1237,7 +1248,10 @@ export const isDeviationOverdue = (item: { status: string; dueDate?: string | nu
 export const DEVIATION_SCOPES = ["mine", "all"] as const;
 export type DeviationScope = (typeof DEVIATION_SCOPES)[number];
 export const DEVIATION_STATUS_FILTERS = ["open", "overdue", "all"] as const satisfies readonly DeviationFilter[];
-export const deviationInScope = (item: { responsibleId?: string | null }, scope: DeviationScope, meId: string) => scope === "all" || (Boolean(meId) && item.responsibleId === meId);
+/** Grupper (2026-12-04): the entry is the person's, or an open one of their group that nobody has taken. */
+export const deviationIsMine = (item: { responsibleId?: string | null; responsibleGroupId?: string | null }, meId: string, groupIds: readonly string[] = []) =>
+  Boolean(meId) && (item.responsibleId === meId || (!item.responsibleId && Boolean(item.responsibleGroupId) && groupIds.includes(item.responsibleGroupId!)));
+export const deviationInScope = (item: { responsibleId?: string | null; responsibleGroupId?: string | null }, scope: DeviationScope, meId: string, groupIds: readonly string[] = []) => scope === "all" || deviationIsMine(item, meId, groupIds);
 /** Free-text search in the log: number, heading, text, action and responsible. */
 export function deviationSearchMatches(item: { number?: number | string | null; title?: string | null; description?: string | null; action?: string | null; responsibleName?: string | null }, query: string) {
   const words = query.trim().toLocaleLowerCase("sv").split(/\s+/).filter(Boolean);
@@ -1265,18 +1279,18 @@ export function deviationTypeFilterChoices(input: { hasProgram: boolean; ownType
 }
 /** What an entry is called in a line: Förbättring, or its type's name (the company's own type by its own name). */
 export const deviationTypeWord = (item: { kind?: string | null; type?: string | null }) => item.kind === "IMPROVEMENT" ? DEVIATION_KINDS.IMPROVEMENT : deviationTypeLabel(item.type);
-export function deviationMatches(item: { status: string; dueDate?: string | null; responsibleId?: string | null }, filter: DeviationFilter, input: { meId: string; today: string }) {
+export function deviationMatches(item: { status: string; dueDate?: string | null; responsibleId?: string | null; responsibleGroupId?: string | null }, filter: DeviationFilter, input: { meId: string; today: string; groupIds?: readonly string[] }) {
   switch (filter) {
     case "open": return item.status !== "DONE";
     case "overdue": return isDeviationOverdue(item, input.today);
-    case "mine": return item.status !== "DONE" && Boolean(input.meId) && item.responsibleId === input.meId;
+    case "mine": return item.status !== "DONE" && deviationIsMine(item, input.meId, input.groupIds);
     case "all": return true;
   }
 }
 
 /** Reminders for the bell: the yearly review (admins), an unread current version, and overdue actions. */
 export type SelfInspectionReminder = { id: string; title: string; label?: string; detail?: string; href: string; dueDate: string; deadline: "OVERDUE" | "DUE_SOON" | null; needsAction: boolean; audience?: "mine" | "team"; selfReported?: boolean };
-export function selfInspectionReminders(view: Pick<SelfInspectionView, "canEdit" | "current" | "myConfirmation" | "review" | "deviations" | "me"> & Partial<Pick<SelfInspectionView, "credentials" | "instruments" | "competenceCards">> & { /** The Teamet right (team:read). */ team?: boolean }, today = swedishDayKey(new Date())): SelfInspectionReminder[] {
+export function selfInspectionReminders(view: Pick<SelfInspectionView, "canEdit" | "current" | "myConfirmation" | "review" | "deviations" | "me"> & Partial<Pick<SelfInspectionView, "credentials" | "instruments" | "competenceCards" | "myGroups">> & { /** The Teamet right (team:read). */ team?: boolean }, today = swedishDayKey(new Date())): SelfInspectionReminder[] {
   const items: SelfInspectionReminder[] = [];
   // Anmälningspliktigt (användartest 2026-10-31, fel 3): a near miss or an accident to report to the authority the same day
   // is told to the company's admins and to those with the Teamet right – who may mark it reported – first and as needing
@@ -1297,7 +1311,7 @@ export function selfInspectionReminders(view: Pick<SelfInspectionView, "canEdit"
   const reportableShown = (item: SelfInspectionView["deviations"][number]) => items.some((shown) => shown.id === `self-inspection:reportable:${item.id}`);
   for (const item of view.deviations) {
     if (item.status === "DONE" || (item.severity !== "HIGH" && item.severity !== "ACUTE") || reportableShown(item)) continue;
-    const mine = item.responsibleId === view.me.id;
+    const mine = deviationIsMine(item, view.me.id, view.myGroups);
     const selfReported = item.reportedById === view.me.id;
     if (selfReported ? !view.team : !(view.canEdit || view.team || mine)) continue;
     const about = item.responsibleId ? item.action : "Ny avvikelse utan ansvarig.";
@@ -1307,7 +1321,7 @@ export function selfInspectionReminders(view: Pick<SelfInspectionView, "canEdit"
     if (items.length >= 10) break;
   }
   // An open entry made someone's, as "Tilldelad dig", until they start on it (TE7, användartest 2026-10-31).
-  const assignedOpen = (item: SelfInspectionView["deviations"][number]) => item.status === "OPEN" && item.responsibleId === view.me.id && item.reportedById !== view.me.id;
+  const assignedOpen = (item: SelfInspectionView["deviations"][number]) => item.status === "OPEN" && deviationIsMine(item, view.me.id, view.myGroups) && item.reportedById !== view.me.id;
   for (const item of view.deviations) {
     if (!assignedOpen(item) || reportableShown(item) || severeShown(item)) continue;
     items.push({ id: `self-inspection:assigned:${item.id}`, label: "Tilldelad dig", title: `${typeWord(item)} ${item.number}: ${item.title}`, detail: item.action || undefined,
@@ -1323,7 +1337,7 @@ export function selfInspectionReminders(view: Pick<SelfInspectionView, "canEdit"
   const soon = new Date((dayNumber(today) + 7) * 86_400_000).toISOString().slice(0, 10);
   for (const item of view.deviations) {
     if (item.status === "DONE" || !item.dueDate || item.dueDate > soon || reportableShown(item) || severeShown(item) || items.some((shown) => shown.id === `self-inspection:assigned:${item.id}`)) continue;
-    if (!view.canEdit && item.responsibleId !== view.me.id) continue;
+    if (!view.canEdit && !deviationIsMine(item, view.me.id, view.myGroups)) continue;
     if (view.canEdit && item.responsibleId && item.responsibleId !== view.me.id && item.dueDate >= today) continue;
     items.push({ id: `self-inspection:deviation:${item.id}`, label: "Avvikelse", title: `${DEVIATION_KINDS[item.kind]} ${item.number}: ${item.title}`, detail: item.action || undefined,
       href: deviationHref(item.id), dueDate: item.dueDate, deadline: isDeviationOverdue(item, today) ? "OVERDUE" : "DUE_SOON", needsAction: false });

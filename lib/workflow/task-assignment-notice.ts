@@ -40,10 +40,27 @@ export function assignmentChange(input: { previousUserId: string | null | undefi
   return { notify: next && next !== input.actorId ? next : null, clear: true };
 }
 
+/**
+ * Grupper (2026-12-04): the same for a job given to a group. A group's open job (no person) tells every member but the person
+ * saving, once, when the job became the group's; "Jag tar den" or Dela ut (a person within the group) clears the others' notices and
+ * tells the person handed it (never the one who took it). Without groups it is exactly assignmentChange.
+ */
+export function groupAssignmentChange(input: { previousUserId: string | null | undefined; nextUserId: string | null | undefined; previousGroupId?: string | null; nextGroupId?: string | null; actorId: string; groupMemberIds?: readonly string[] }): { notify: string[]; clear: boolean } {
+  const previousUser = input.previousUserId || null, nextUser = input.nextUserId || null;
+  const previousGroup = input.previousGroupId || null, nextGroup = input.nextGroupId || null;
+  const openBefore = !previousUser && previousGroup, openAfter = !nextUser && nextGroup;
+  if (previousUser === nextUser && (previousGroup === nextGroup || nextUser)) return { notify: [], clear: false };
+  if (nextUser) return { notify: nextUser !== input.actorId ? [nextUser] : [], clear: true };
+  if (openAfter && (!openBefore || previousGroup !== nextGroup)) return { notify: [...new Set((input.groupMemberIds ?? []).filter((id) => id !== input.actorId))], clear: true };
+  return { notify: [], clear: true };
+}
+
 export type AssignmentNoticeRow = {
   key: string;
   createdAt: Date;
-  task: { id: string; title: string; kind: string; status: string; dueDate: string; assignedToUserId: string | null } | null;
+  task: { id: string; title: string; kind: string; status: string; dueDate: string; assignedToUserId: string | null;
+    /** Grupper: the job's group and its name (assignedToName while nobody has taken it). */
+    assignedGroupId?: string | null; assignedToName?: string } | null;
   byName: string;
   /** The person has opened the task. */
   read?: boolean;
@@ -55,17 +72,20 @@ const kindWord: Record<string, string> = { WORK_ORDER: "Arbetsordern", RISK_ASSE
  * The bell's "Tilldelad dig" items for one person. Callers pass only tasks the person may read in their company; a notice
  * whose task is finished or has another responsible by now is not shown. Newest first.
  */
-export function assignmentNotifications(rows: AssignmentNoticeRow[], userId: string): TaskNotification[] {
+export function assignmentNotifications(rows: AssignmentNoticeRow[], userId: string, myGroupIds: readonly string[] = []): TaskNotification[] {
   return rows.flatMap((row): TaskNotification[] => {
     const parsed = parseAssignmentKey(row.key);
     const task = row.task;
-    if (!parsed || !task || task.id !== parsed.taskId || task.assignedToUserId !== userId || task.status === "COMPLETED" || task.status === "CANCELLED") return [];
+    // Grupper (2026-12-04): a group's job nobody has taken is each member's until one of them takes it.
+    const groupJob = Boolean(task && !task.assignedToUserId && task.assignedGroupId && myGroupIds.includes(task.assignedGroupId));
+    if (!parsed || !task || task.id !== parsed.taskId || (task.assignedToUserId !== userId && !groupJob) || task.status === "COMPLETED" || task.status === "CANCELLED") return [];
     // A name is written by a person: one line without the e-mail's formatting marks, as the digest needs (notice-digest.ts).
     const by = row.byName.replace(/[\r\n*[\]()]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 80) || "En kollega";
+    const group = (task.assignedToName ?? "").replace(/[\r\n*[\]()]+/g, " ").trim().slice(0, 80);
     return [{
       // The time is part of the id, so a new assignment of the same task to the same person is a new notice to send.
       id: `${ASSIGNED_NOTICE_PREFIX}${task.id}:${row.createdAt.getTime()}`, title: task.title, kind: "ASSIGNED",
-      detail: `${kindWord[task.kind] ?? "Uppgiften"} har tilldelats dig av ${by}.`,
+      detail: groupJob ? `${kindWord[task.kind] ?? "Uppgiften"} har tilldelats gruppen ${group || "du är med i"} av ${by}. Välj Jag tar den om du gör den.` : `${kindWord[task.kind] ?? "Uppgiften"} har tilldelats dig av ${by}.`,
       href: `/?view=workflow_task&taskId=${encodeURIComponent(task.id)}&taskType=${encodeURIComponent(task.kind)}`,
       dueDate: /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate) ? task.dueDate : "", deadline: null, needsAction: false,
       assignedBy: by, assignedAt: row.createdAt.toISOString(),
@@ -87,13 +107,16 @@ export type AssignmentNoticeDb = {
  * Called by the save path (app/api/workflow-tasks/route.ts) inside its transaction, after the tenant, permission and
  * member checks: the responsible was verified as an active member of the same company (verifyTaskReferences).
  */
-export async function recordAssignment(db: AssignmentNoticeDb, input: { organizationId: string; taskId: string; previousUserId: string | null | undefined; nextUserId: string | null | undefined; actorId: string }) {
-  const change = assignmentChange(input);
+export async function recordAssignment(db: AssignmentNoticeDb, input: { organizationId: string; taskId: string; previousUserId: string | null | undefined; nextUserId: string | null | undefined; actorId: string;
+  /** Grupper (2026-12-04): the job's group before and after, and the group's active members (the caller reads them in the company). */
+  previousGroupId?: string | null; nextGroupId?: string | null; groupMemberIds?: readonly string[] }) {
+  const grouped = groupAssignmentChange(input);
+  const change = { notify: grouped.notify[0] ?? null, clear: grouped.clear, notifyAll: grouped.notify };
   if (!change.clear) return change;
   // Any unread "Tilldelad dig" of this task is no longer current: the task has another responsible now.
   await db.noticeDelivery.deleteMany({ where: { organizationId: input.organizationId, channel: ASSIGNED_NOTICE_CHANNEL, key: { startsWith: assignmentKeyPrefix(input.taskId) } } });
   await db.noticeDelivery.deleteMany({ where: { organizationId: input.organizationId, channel: ASSIGNED_READ_CHANNEL, key: { startsWith: assignmentKeyPrefix(input.taskId) } } });
-  if (change.notify) await db.noticeDelivery.create({ data: { organizationId: input.organizationId, userId: change.notify, key: assignmentKey(input.taskId, input.actorId), channel: ASSIGNED_NOTICE_CHANNEL }, select: { id: true } });
+  for (const userId of grouped.notify) await db.noticeDelivery.create({ data: { organizationId: input.organizationId, userId, key: assignmentKey(input.taskId, input.actorId), channel: ASSIGNED_NOTICE_CHANNEL }, select: { id: true } });
   return change;
 }
 

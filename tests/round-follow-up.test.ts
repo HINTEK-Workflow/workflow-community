@@ -172,12 +172,15 @@ test("Från ronden: Akut first, open before closed; Klar and Utgått are closed"
 
 // ---------- the notices ----------
 
-test("who is told: arbetsledare and admin, never the one who made it, each once", () => {
+test("who is told: the admins and the round's Gruppansvarig (2026-12-04), never the one who made it, each once", () => {
   const members = [
-    { userId: "admin", admin: true, profile: null }, { userId: "lead", admin: false, profile: "work_lead" }, { userId: "upkeep", admin: false, profile: "maintenance_lead" },
-    { userId: "tech", admin: false, profile: "electrician" }, { userId: "me", admin: true, profile: "work_lead" },
+    { userId: "admin", admin: true }, { userId: "lead", admin: false }, { userId: "upkeep", admin: false },
+    { userId: "tech", admin: false }, { userId: "me", admin: true },
   ];
-  assert.deepEqual(roundFollowUpRecipients({ actorId: "me", members }), ["admin", "lead", "upkeep"]);
+  assert.deepEqual(roundFollowUpRecipients({ actorId: "me", members, leadUserId: "lead" }), ["admin", "lead"]);
+  // Without a Gruppansvarig only the admins – a yrkesprofil (Arbetsledare) no longer decides it.
+  assert.deepEqual(roundFollowUpRecipients({ actorId: "me", members }), ["admin"]);
+  assert.deepEqual(roundFollowUpRecipients({ actorId: "lead", members, leadUserId: "lead" }), ["admin", "me"], "the lead who made it is not told");
 });
 
 test("the notice: Akut stands under Kräver åtgärd and goes by e-mail from the start; a planned one is in the app", () => {

@@ -8,7 +8,7 @@ import { QUOTE_FILTERS, QUOTE_SORTS } from "@/lib/quotes/model";
 import { parseListSort } from "@/lib/list-filter";
 import { workListCountsAllowed } from "@/lib/workflow/work-list";
 import { createWorkOrderFromQuote, projectQuoteSummary, quoteMaterialSource, quoteWorkOrderSummary } from "@/lib/quotes/flow-server";
-import { markQuoteNoticeSeen, sendQuoteLink } from "@/lib/quotes/customer-link-server";
+import { markQuoteNoticeSeen, sendQuoteLink, setQuoteLinkClosed } from "@/lib/quotes/customer-link-server";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +76,9 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("work_order"), id }),
   // Offert per e-post (steg E): mail the customer a link; a draft is sent (locked) at the same time.
   z.object({ action: z.literal("send_link"), id, revision: revision.optional(), email: z.string().max(254), message: z.string().max(2000).optional() }),
+  // Stäng länken / Öppna länken igen (2026-12-04): the latest link to the customer, Offerter – redigera.
+  z.object({ action: z.literal("close_link"), id }),
+  z.object({ action: z.literal("reopen_link"), id }),
   z.object({ action: z.literal("settings"), settings: z.unknown() }),
 ]);
 
@@ -105,6 +108,7 @@ export async function POST(request: Request) {
     if (input.action === "status") return NextResponse.json(await changeQuoteStatus(who, input.id, input.revision, input.to));
     if (input.action === "new_version") return NextResponse.json(await newQuoteVersion(who, input.id));
     if (input.action === "send_link") return NextResponse.json(await sendQuoteLink(who, { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email }, input.id, input.revision, { email: input.email, message: input.message ?? "" }));
+    if (input.action === "close_link" || input.action === "reopen_link") return NextResponse.json(await setQuoteLinkClosed(who, { id: ctx.user.id }, input.id, input.action === "close_link"));
     await deleteQuote(who, input.id);
     return NextResponse.json({ ok: true });
   } catch (error) {

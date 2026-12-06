@@ -11,7 +11,7 @@ import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { acceptanceStatement, DEFAULT_QUOTE_ACCEPTANCE_METHOD, QuoteAcceptanceError, quoteAcceptanceMethod } from "./acceptance";
 import {
-  canAnswerQuoteLink, customerAnswerSchema, decisionStatus, publicQuoteView, quoteLinkPath, quoteLinkState, quoteLinkStateText, sendQuoteLinkSchema, showsQuoteContents,
+  canAnswerQuoteLink, customerAnswerSchema, decisionStatus, publicQuoteView, quoteLinkActionError, quoteLinkPath, quoteLinkState, quoteLinkStateText, sendQuoteLinkSchema, showsQuoteContents,
   type PublicQuotePage, type QuoteContent, type QuoteDecision, type QuoteLinkState,
 } from "./customer-link";
 import { createQuoteLinkToken, hashQuoteLinkToken, quoteContentHash } from "./customer-link-token";
@@ -150,6 +150,33 @@ export async function sendQuoteLink(caller: QuoteCaller, sender: QuoteLinkSender
     // A loopback test instance: no e-mail, the link is shown to the tester instead.
     ...(blockedReason ? { testUrl: url, notice: blockedReason } : {}),
   };
+}
+
+// ---------- closing and opening the link again ----------
+
+/**
+ * Stäng länken and Öppna länken igen (2026-12-04): the seller closes the quote's latest link (the customer is told it no
+ * longer applies and sees nothing of the quote) or opens it again while the quote can still be answered. Offerter – redigera, the
+ * caller's company only; the change is written only if the link is still as it was read, and both are logged for the company.
+ */
+export async function setQuoteLinkClosed(caller: QuoteCaller, actor: { id: string }, id: string, closed: boolean, options: { now?: Date; today?: string } = {}): Promise<{ ok: true; state: "closed" | "active" }> {
+  requireQuotes(caller, "edit");
+  const now = options.now ?? new Date();
+  const today = options.today ?? todayInSweden();
+  const quote = await prisma.quote.findFirst({ where: { id, organizationId: caller.organizationId }, select: { id: true, number: true, version: true, status: true, validUntil: true, supersededAt: true } });
+  if (!quote) throw new ApiError(404, "Offerten hittades inte.");
+  const link = await prisma.quoteLink.findFirst({ where: { organizationId: caller.organizationId, quoteId: quote.id }, orderBy: [{ sentAt: "desc" }, { id: "desc" }], select: { id: true, email: true, usedAt: true, revokedAt: true, closedAt: true, validUntil: true, quoteVersion: true } });
+  const error = quoteLinkActionError(closed ? "close" : "reopen", link, { status: quote.status, version: quote.version, validUntil: quote.validUntil, superseded: Boolean(quote.supersededAt) }, today);
+  if (error || !link) throw new ApiError(409, error ?? "Offerten har ingen länk till kunden.");
+  const changed = await prisma.quoteLink.updateMany({
+    where: { id: link.id, organizationId: caller.organizationId, usedAt: null, revokedAt: null, closedAt: closed ? null : { not: null } },
+    data: closed ? { closedAt: now, closedById: actor.id } : { closedAt: null, closedById: null },
+  });
+  if (!changed.count) throw new ApiError(409, STALE);
+  const label = quoteLabel(quote);
+  await prisma.administrationEvent.create({ data: { actorId: actor.id, organizationId: caller.organizationId, action: closed ? "quote_link_closed" : "quote_link_reopened",
+    detail: `${closed ? "Stängde" : "Öppnade igen"} länken till offert ${label} (skickad till ${link.email})`.slice(0, 500), createdAt: now } });
+  return { ok: true, state: closed ? "closed" : "active" };
 }
 
 // ---------- the customer page ----------
@@ -321,7 +348,8 @@ export async function answerQuoteByToken(raw: unknown, meta: PublicRequestMeta, 
 
   try {
     await prisma.$transaction(async (tx) => {
-      const used = await tx.quoteLink.updateMany({ where: { id: found.id, organizationId: found.organizationId, usedAt: null, revokedAt: null }, data: { usedAt: now } });
+      // A link the seller closed in the meantime is not answered (2026-12-05).
+      const used = await tx.quoteLink.updateMany({ where: { id: found.id, organizationId: found.organizationId, usedAt: null, revokedAt: null, closedAt: null }, data: { usedAt: now } });
       if (!used.count) throw new ApiError(409, ALREADY);
       const moved = await tx.quote.updateMany({
         where: { id: quote.id, organizationId: found.organizationId, status: "SENT", supersededAt: null, version: found.quoteVersion },

@@ -33,31 +33,36 @@
   --floating-nav-divider: rgb(255 255 255 / .22);
   --floating-nav-ring: #ffffff;
   --floating-nav-shadow: 0 6px 18px rgb(11 40 80 / .22), 0 1px 3px rgb(11 40 80 / .18);
+  /* HINTEK:s färgregel (2026-12-05): the brand's colours as tokens, so a fixed colour is written once. The same values
+     are in lib/hintek-colors.ts for what CSS does not reach (PDF, e-mail, the link picture, post pictures, the map's pin);
+     tests/hintek-colors.test.ts compares them. Mellanblå is only the top of a gradient and the menu's chosen row, never a button. */
+  --hintek-navy: #113351;
+  --hintek-navy-mid: #174c72;
+  --hintek-action: #0b65c2;
+  --hintek-action-hover: #0952a0;
+  --hintek-link: #0b5cb0;
+  --hintek-link-hover: #08467f;
+  --hintek-light: #e7f1fc;
+  --hintek-light-on-navy: #8ec3f5;
+  --hintek-yellow: #f0b400;
+  --hintek-text: #13223a;
+  --hintek-on-navy-muted: #c9d8e8;
+  /* The theme colours below that both Light and Dark set (--primary, --secondary, --accent, --ring, --selection, the notice …)
+     are not repeated here: the old values never showed (removed 2026-12-05, färgregeln). */
   --background: #f4f7fb;
   --foreground: #18181b;
   --card: #fff;
   --card-foreground: #18181b;
   --popover: #fff;
   --popover-foreground: #18181b;
-  --primary: #174c72;
-  --primary-hover: #103b5b;
   --primary-foreground: #ffffff;
-  --secondary: #e8f2f8;
-  --secondary-foreground: #123f60;
   --muted: #eef2f7;
   --muted-foreground: #46566b;
-  --accent: #dcecf5;
-  --accent-foreground: #123f60;
   --destructive: #b91c1c;
   /* Red text that carries a meaning (Förfallen, Försenat, a failed check): its own token, readable on cards in both themes (D2). */
   --danger-text: #b91c1c;
   --border: #e2e8f0;
   --input: #d9e0ea;
-  --ring: #2e7eaa;
-  --selection: #c8e3f1;
-  --hintek-brand-start: #2e7eaa;
-  --hintek-brand-end: #103b5b;
-  --hintek-brand-shadow: #174c723d;
   --feature-control: #6d28d9;
   --feature-control-soft: #f5f3ff;
   --feature-customer: #0e7490;
@@ -65,13 +70,11 @@
   --feature-credit: #92400e;
   --feature-credit-soft: #fffbeb;
   /* The name in the menu and on the login card: HINTEK's dark blue from the wordmark (2026-10-03). */
-  --brand-wordmark: #113351;
+  --brand-wordmark: var(--hintek-navy);
   --workflow-card-border: #e2e8f0;
   --workflow-card-border-hover: #c3cfdd;
   --workflow-field-border: #d9e0ea;
   --workflow-field-border-hover: #c3cfdd;
-  --workflow-notice: #eaf2fb;
-  --workflow-notice-foreground: #23364f;
   /* The plain header surface (table heads in cards use it); a card's title row is the band below (.card-head). */
   --panel-header: var(--card);
   /* Rubrikband (2026-11-21, variant A; on every card since 2026-11-22): a card's title row on a darker neutral grey
@@ -352,9 +355,6 @@ html[data-theme="dark"] input[data-slot="input"]:-webkit-autofill:focus {
   --input: #d9e0ea;
   --ring: #2d84d9;
   --selection: #cfe4fa;
-  --hintek-brand-start: #2d84d9;
-  --hintek-brand-end: #0a4d93;
-  --hintek-brand-shadow: #0b65c233;
   --feature-control: #6d3fd4;
   --feature-control-soft: #f3effe;
   --feature-customer: #0b7c8c;
@@ -376,22 +376,22 @@ html[data-theme="dark"] input[data-slot="input"]:-webkit-autofill:focus {
 .field-group > legend { padding: 0 .625rem 0 0; font-size: .8125rem; font-weight: 600; color: var(--foreground); }
 /* A collapsible group keeps its row: only the frame and tint go. */
 :is(details, section[data-open], section[data-testid]).field-group { padding-top: .25rem; }
-/* The Light theme's chrome (HINTEK Blue, 2026-09-26): navy #113351 menu and drawer with white text; the menu's icons
+/* The Light theme's chrome (HINTEK Blue, 2026-09-26): navy (--hintek-navy) menu and drawer with white text; the menu's icons
    in their function's colour since 2026-10-24 (the rule below). The selected
    item is only a lighter tone, with no extra edge or ring. The top bar stays navy too (2026-10-16: "toppen skall vara
    blå som innan"). */
 html:not([data-theme="dark"]) :is(.workspace-sidebar, .workspace-drawer, .workspace-header) {
-  --card: #113351;
+  --card: var(--hintek-navy);
   --background: #1a3e62;
   --foreground: #ffffff;
   --muted: #1d4269;
   --muted-foreground: #d3deea;
   --secondary: #22496f;
   --secondary-foreground: #ffffff;
-  --primary: #8ec3f5;
-  --primary-foreground: #113351;
+  --primary: var(--hintek-light-on-navy);
+  --primary-foreground: var(--hintek-navy);
   --border: #2a5077;
-  --ring: #8ec3f5;
+  --ring: var(--hintek-light-on-navy);
   color: var(--foreground);
 }
 html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-header) { border-color: #2a5077; }
@@ -411,7 +411,7 @@ html:not([data-theme="dark"]) .workspace-sidebar .workspace-menu-item .area-icon
 .workspace-sidebar .workspace-menu-item .area-icon,
 html[data-theme="dark"] .workspace-sidebar .workspace-menu-item .area-icon,
 html:not([data-theme="dark"]) .workspace-sidebar .workspace-menu-item .area-icon { background: transparent; color: inherit; }
-html:not([data-theme="dark"]) .workspace-sidebar .workspace-menu-item-active { background: #24507a; color: #ffffff; box-shadow: none; }
+html:not([data-theme="dark"]) .workspace-sidebar .workspace-menu-item-active { background: var(--hintek-navy-mid); color: #ffffff; box-shadow: none; }
 html:not([data-theme="dark"]) .workspace-sidebar-note { background: color-mix(in srgb, #ffffff 6%, transparent); border-color: var(--border); }
 /* Text wordmark in the self-hosted Gugi font (SIL OFL, public/picture/fonts/gugi), in every theme (2026-10-03). */
 .workflow-brand-text { display: block; overflow: hidden; font-family: Gugi, var(--font-manrope), sans-serif; font-size: 1.25rem; line-height: 1.75rem; color: var(--brand-wordmark); white-space: nowrap; text-overflow: ellipsis; }
@@ -470,11 +470,11 @@ html:not([data-theme="dark"]) :is(.workspace-sidebar, .workspace-header, .worksp
   --border: #dde7f2; --ring: #2d84d9;
 }
 .landing-brand { font-family: Gugi, var(--font-manrope), sans-serif; color: #ffffff; white-space: nowrap; }
-.landing-brand-dark { color: #113351; }
+.landing-brand-dark { color: var(--hintek-navy); }
 /* The landing page's bar, the app picture's bar and menu: the navy of the app's own top bar and menu (2026-10-16). */
-.landing-bar { background: #113351; color: #ffffff; border-bottom: 1px solid #2a5077; }
-.landing-grid { background-image: linear-gradient(to right, color-mix(in srgb, #113351 6%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, #113351 6%, transparent) 1px, transparent 1px); background-size: 40px 40px; }
-.landing-dark { background: #113351; color: #ffffff; }
+.landing-bar { background: var(--hintek-navy); color: #ffffff; border-bottom: 1px solid #2a5077; }
+.landing-grid { background-image: linear-gradient(to right, color-mix(in srgb, var(--hintek-navy) 6%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--hintek-navy) 6%, transparent) 1px, transparent 1px); background-size: 40px 40px; }
+.landing-dark { background: var(--hintek-navy); color: #ffffff; }
 .landing-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; height: 2.5rem; padding-inline: 1rem; border-radius: var(--radius-control); font-size: .875rem; font-weight: 600; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
 .landing-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .landing-button-lg { height: 2.75rem; padding-inline: 1.25rem; }
@@ -482,7 +482,7 @@ html:not([data-theme="dark"]) :is(.workspace-sidebar, .workspace-header, .worksp
 .landing-button-primary:hover { background: var(--primary-hover); }
 .landing-button-outline { border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
 .landing-button-outline:hover { border-color: color-mix(in srgb, var(--primary) 40%, transparent); background: var(--secondary); color: var(--secondary-foreground); }
-.landing-button-light { background: #ffffff; color: #113351; }
+.landing-button-light { background: #ffffff; color: var(--hintek-navy); }
 .landing-button-light:hover { background: #e7f1fc; }
 .landing-button-ghost-light { border: 1px solid rgb(255 255 255 / .3); color: #ffffff; }
 /* A plan that cannot be chosen yet (prices "Kommer snart", 2026-10-16): looks like a button, does nothing. */
@@ -530,7 +530,7 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-header summary::-webkit-details-marker { display: none; }
 /* z-index 1 (ärende #5, 2026-11-23): on a computer the centred menu's transform makes it a layer of its own, so Verktyg's panel
    could not rise above the light bar that comes after the blue one; the whole blue bar now stands above the light bar. */
-.landing-company { position: relative; z-index: 1; background: #113351; border-bottom: 1px solid #2a5077; }
+.landing-company { position: relative; z-index: 1; background: var(--hintek-navy); border-bottom: 1px solid #2a5077; }
 .landing-company-home { display: block; line-height: 0; }
 .landing-company-logo { display: block; width: 150px; height: auto; }
 @media (max-width: 860px) { .landing-company-logo { width: 128px; } }
@@ -550,9 +550,9 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-company-panel { display: none; position: absolute; right: 0; top: 100%; z-index: 60; min-width: calc(13rem + 2px); padding: .375rem 0; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 12px 24px rgb(11 40 80 / .12); }
 .landing-company-sub[data-open] > .landing-company-panel { display: block; }
 @media (hover: hover) { .landing-company-sub:hover > .landing-company-panel { display: block; } }
-.landing-company-panel-link { display: flex; align-items: center; min-height: 3.5rem; width: 100%; padding: .375rem 1rem; color: #113351; font-size: 16px; font-weight: 600; line-height: 1.3; white-space: nowrap; transition: background-color 150ms ease; }
+.landing-company-panel-link { display: flex; align-items: center; min-height: 3.5rem; width: 100%; padding: .375rem 1rem; color: var(--hintek-navy); font-size: 16px; font-weight: 600; line-height: 1.3; white-space: nowrap; transition: background-color 150ms ease; }
 .landing-company-panel-link:hover, .landing-company-panel-link[aria-current] { background: #e7f1fc; }
-.landing-company-button { display: inline-flex; align-items: center; height: 40px; padding: 0 1rem; border: 1px solid #ffffff; border-radius: 6px; background: #ffffff; color: #113351; font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease; }
+.landing-company-button { display: inline-flex; align-items: center; height: 40px; padding: 0 1rem; border: 1px solid #ffffff; border-radius: 6px; background: #ffffff; color: var(--hintek-navy); font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease; }
 .landing-company-button:hover, .landing-company-button:focus-visible { background: #e7f1fc; border-color: #e7f1fc; }
 .landing-company :where(a, button, summary):focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
 .landing-header :is(.landing-company-panel, .landing-menu-panel, .landing-sub) :where(a, button, summary):focus-visible { outline: 3px solid #0b5cb0; outline-offset: 2px; }
@@ -566,21 +566,22 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-sub-menu-panel { padding-top: .5rem; }
 .landing-menu-row { border-bottom: 1px solid #e2e8f0; }
 /* Rows of 48 px (2026-11-12: the 64 px rows were clumsy on a phone). */
-.landing-menu-link { display: flex; align-items: center; min-height: 48px; padding: .375rem .75rem; border-radius: 6px; color: #113351; font-size: 16px; font-weight: 600; line-height: 1.4286; transition: background-color 150ms ease; }
+.landing-menu-link { display: flex; align-items: center; min-height: 48px; padding: .375rem .75rem; border-radius: 6px; color: var(--hintek-navy); font-size: 16px; font-weight: 600; line-height: 1.4286; transition: background-color 150ms ease; }
 .landing-menu-link:hover, .landing-menu-link[aria-current] { background: #e7f1fc; }
 .landing-menu-child { min-height: 44px; padding: .25rem .75rem; font-size: 15px; }
 .landing-menu-label { display: flex; align-items: center; min-height: 44px; padding: .375rem .75rem 0; color: #46566b; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; line-height: 1.4286; }
-.landing-menu-cta { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1.25rem; border-radius: 6px; background: #174c72; color: #ffffff; font-size: 14px; font-weight: 600; line-height: 1.25; transition: background-color 150ms ease; }
-.landing-menu-cta:hover { background: #103b5b; }
+.landing-menu-cta { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1.25rem; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 600; line-height: 1.25; transition: background-color 150ms ease; }
+.landing-menu-cta:hover { background: var(--primary-hover); }
 /* The product's light bar ("Ljus undermeny"): 52 px with its border, the page's parts and two buttons. */
 .landing-sub { position: relative; background: #ffffff; border-bottom: 1px solid #e2e8f0; }
-.landing-sub-link { display: inline-flex; align-items: center; padding: .375rem .75rem; border-radius: 6px; color: #113351; font-size: 15px; font-weight: 600; line-height: 1.4; white-space: nowrap; transition: background-color 150ms ease; }
+.landing-sub-link { display: inline-flex; align-items: center; padding: .375rem .75rem; border-radius: 6px; color: var(--hintek-navy); font-size: 15px; font-weight: 600; line-height: 1.4; white-space: nowrap; transition: background-color 150ms ease; }
 .landing-sub-link:hover, .landing-sub-link[aria-current] { background: #e7f1fc; }
-.landing-sub-button { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 14px; border: 1px solid #174c72; border-radius: 6px; background: #174c72; color: #ffffff; font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease; }
-.landing-sub-button:hover { background: #103b5b; border-color: #103b5b; }
-.landing-sub-button-outline { border-color: #c3cfdd; background: #ffffff; color: #113351; }
-.landing-sub-button-outline:hover { background: #e7f1fc; border-color: #c3cfdd; color: #113351; }
-.landing-sub-menu-button { display: inline-flex; align-items: center; gap: .375rem; height: 36px; padding: 0 .75rem; border: 1px solid #c3cfdd; border-radius: 6px; background: #ffffff; color: #113351; font-size: 15px; font-weight: 600; line-height: 1.4; cursor: pointer; user-select: none; transition: background-color 150ms ease; }
+.landing-sub-button { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 14px; border: 1px solid var(--primary); border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; transition: background-color 150ms ease, border-color 150ms ease; }
+/* Prova demon in the page's own button blue (färgregeln 2026-12-05: every button HINTEK klarblå; it was mellanblå #174c72). */
+.landing-sub-button:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.landing-sub-button-outline { border-color: #c3cfdd; background: #ffffff; color: var(--hintek-navy); }
+.landing-sub-button-outline:hover { background: #e7f1fc; border-color: #c3cfdd; color: var(--hintek-navy); }
+.landing-sub-menu-button { display: inline-flex; align-items: center; gap: .375rem; height: 36px; padding: 0 .75rem; border: 1px solid #c3cfdd; border-radius: 6px; background: #ffffff; color: var(--hintek-navy); font-size: 15px; font-weight: 600; line-height: 1.4; cursor: pointer; user-select: none; transition: background-color 150ms ease; }
 .landing-sub-menu-button:hover, .landing-sub-menu[open] > .landing-sub-menu-button { background: #e7f1fc; }
 .landing-sub-menu-chevron { transition: transform 150ms ease; }
 /* Narrow screens: the blue bar's button and Logga in move into the menus (the utilities' hidden would lose to the rules above). */
@@ -609,7 +610,7 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
    on one row from 861 px (it overlapped the logo there); the public website the same. */
 @media (min-width: 861px) and (max-width: 1023px) { .landing-company-nav .landing-company-link { padding-left: .375rem; } .landing-company-nav li > a.landing-company-link { padding-right: .375rem; } }
 /* The page's parts under the top buttons: quiet chips. */
-.landing-hero-link { display: inline-flex; align-items: center; min-height: 36px; padding: .375rem .875rem; border: 1px solid #d9e0ea; border-radius: 999px; background: #ffffff; color: #113351; font-size: 14px; font-weight: 600; line-height: 1.3; transition: background-color 150ms ease; }
+.landing-hero-link { display: inline-flex; align-items: center; min-height: 36px; padding: .375rem .875rem; border: 1px solid #d9e0ea; border-radius: 999px; background: #ffffff; color: var(--hintek-navy); font-size: 14px; font-weight: 600; line-height: 1.3; transition: background-color 150ms ease; }
 .landing-hero-link:hover { background: #e7f1fc; }
 /* Kom igång (2026-11-16): the numbers 1 – 2 – 3 above a step; the one the visitor chose is larger and filled, the others quiet; each
    is a link to its step (ee/landing/ui/landing-steps.tsx). At least 28 px, so a finger hits them. */
@@ -789,13 +790,6 @@ a.landing-edit-off, img.landing-edit-off { height: auto; background-image: repea
 input[data-slot="input"] { border-color: var(--workflow-field-border); border-radius: var(--radius-control); }
 input[data-slot="input"]:hover:not(:disabled) { border-color: var(--workflow-field-border-hover); }
 input[data-slot="input"]:focus-visible { border-color: var(--primary); }
-
-@layer components {
-  .hintek-mark {
-    background: linear-gradient(145deg, var(--hintek-brand-start), var(--hintek-brand-end));
-    box-shadow: 0 .5rem 1.5rem var(--hintek-brand-shadow);
-  }
-}
 
 .editor-workflow-progress { min-height: 1.5rem; }
 /* Högerställd sammanfattning (components/editor-aside.tsx, 2026-10-16): the panels stack with the page's 20 px step;

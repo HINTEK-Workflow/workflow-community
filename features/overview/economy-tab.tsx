@@ -215,7 +215,8 @@ function Invoiced({ data }: { data: EconomyTabData }) {
       {invoiced.months.map((month, index) => <span key={month.key} className={cn("flex-1 text-center text-[11px]", index === last ? "font-semibold text-primary" : "text-muted-foreground")}>{month.label}</span>)}
     </div>
     </>}
-    <p className="mt-3 text-[11px] text-muted-foreground">Fakturerade underlag{prices ? ", exkl. moms" : ", antal"}{invoiced.partial ? " (de senaste 3 000)" : ""}.{goal === null && prices ? " Målet anges under Inställningar → Arbetssätt." : ""}</p>
+    {/* #26 (2026-12-05): a credit note is taken off in the month it was issued. */}
+    <p className="mt-3 text-[11px] text-muted-foreground">Fakturerade underlag minus kreditfakturor{prices ? ", exkl. moms" : ", antal"}{invoiced.partial ? " (de senaste 3 000)" : ""}.{goal === null && prices ? " Målet anges under Inställningar → Arbetssätt." : ""}</p>
     <SrTable caption={`Fakturerat per månad${goal !== null ? `, mål ${kr(goal)}` : ""}`} head={["Månad", prices ? "Kronor exkl. moms" : "Antal underlag"]} rows={invoiced.months.map((month) => [monthShort(month.key), value(month)])} />
   </Box>;
 }

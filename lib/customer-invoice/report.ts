@@ -29,9 +29,10 @@ function columns(t: Words, numbered: boolean, rates: boolean) {
 
 const quantityText = (value: number) => `${value < 0 ? "−" : ""}${formatPrice(Math.abs(value))}`;
 
-export async function createCustomerInvoicePdf(input: { identity: KitIdentity; fontBytes: ReportFontBytes; content: InvoiceContent; personalNumber?: string; preview?: boolean; proforma?: boolean; createdAt?: Date }) {
+export async function createCustomerInvoicePdf(input: { identity: KitIdentity; fontBytes: ReportFontBytes; content: InvoiceContent; personalNumber?: string; preview?: boolean; proforma?: boolean; createdAt?: Date; /** The payment day when the customer's link hands out a paid invoice (#34): a band, no payment box, no "Att betala". */ paidOn?: string | null }) {
   const { content } = input;
   const credit = content.kind === "CREDIT";
+  const paidOn = !credit && !input.proforma && !input.preview && input.paidOn ? input.paidOn : null;
   const type: PdfDocumentType = credit ? "credit_invoice" : "invoice";
   // The template editor's example (only it has a trace) reads the same texts through the catalogue, so its words can be clicked; a real invoice reads its locked snapshot.
   const trace = traceOf(input.identity.templates);
@@ -61,6 +62,7 @@ export async function createCustomerInvoicePdf(input: { identity: KitIdentity; f
   kit.firstPage();
   if (proforma) kit.band(t.text("band.proforma"));
   else if (input.preview) kit.band(t.text("band.preview"));
+  else if (paidOn) kit.band(t.text("band.paid", { datum: paidOn }));
 
   const sellerLines = [
     seller.address,
@@ -115,7 +117,7 @@ export async function createCustomerInvoicePdf(input: { identity: KitIdentity; f
     rows.push({ label: t.text("sum.other"), value: signedSek(content.rot.otherInclVat) });
     rows.push({ label: `${t.text("sum.rot", { sats: formatPrice(content.rot.percent) })}${content.rot.capped ? ` ${t.text("sum.rot-cap")}` : ""}`, value: signedSek(-content.rot.deduction) });
   }
-  const totalLabel = t.text(proforma ? "total.proforma" : credit ? "total.credit" : "total.pay");
+  const totalLabel = t.text(proforma ? "total.proforma" : credit ? "total.credit" : paidOn ? "total.paid" : "total.pay");
   const notes = [
     ...(content.reverseVat ? [t.text("note.reverse-vat")] : []),
     ...(seller.vatExempt ? [t.text("note.vat-exempt")] : []),
@@ -127,6 +129,8 @@ export async function createCustomerInvoicePdf(input: { identity: KitIdentity; f
   kit.keep(() => {
     // A credit invoice asks for no payment, so it has no payment box: the amount and the reference stand above.
     if (credit || proforma) return;
+    // A paid invoice asks for nothing more: one line in place of the payment box, no account and no reference.
+    if (paidOn) { kit.paragraph(t.text("pay.paid", { datum: paidOn }), { size: 10, after: mm(1) }); return; }
     const ways = [
       ...(seller.bankgiro ? [{ label: t.text("pay.bankgiro"), value: seller.bankgiro }] : []),
       ...(seller.plusgiro ? [{ label: t.text("pay.plusgiro"), value: seller.plusgiro }] : []),

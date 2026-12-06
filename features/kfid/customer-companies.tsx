@@ -19,7 +19,7 @@ import { useAddressEntryState } from "@/components/use-address-filter";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { COMPANY_FILTER_LABEL, COMPANY_FILTERS, COMPANY_PAYMENT_LABEL, COMPANY_PAYMENT_TONE, COMPANY_SORTS, listCustomerCompanies, paymentSumText, type CompanyFilter } from "@/lib/kfid/customer-company-list";
-import type { CompanyPayment } from "@/lib/extensions/types";
+import type { CompanyBetaFacts, CompanyPayment } from "@/lib/extensions/types";
 import { listSortOptions } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
 import { Input } from "@/components/ui/input";
@@ -84,6 +84,8 @@ type CustomerCompany = {
   betaEndsAt?: string | null;
   /** When the beta ends in fact: the company's own date or the common one; null = no end. */
   betaEnds?: string | null;
+  /** Betaregler per företag (2026-12-05): what the beta company follows in fact and what is its own. */
+  beta?: CompanyBetaFacts | null;
 };
 
 type CustomerAuditEvent = { id: string; label: string; createdAt: string };
@@ -315,7 +317,7 @@ export function CustomerCompanies() {
                 ? <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-end" onClick={() => void setCompanyBeta(item, false)}>Avsluta betan</Button>
                 : <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy} data-testid="company-beta-start" onClick={() => void setCompanyBeta(item, true)}>Gör till betaföretag</Button>}
               {/* Betans längd (0.98.0, Cloud): the company's own last day of the beta. */}
-              {item.betaSince && CompanyBetaEnd ? <CompanyBetaEnd key={`beta-end-${item.id}-${item.betaEndsAt ?? ""}`} organizationId={item.id} endsAt={item.betaEndsAt ?? null} onSaved={() => setRevision((value) => value + 1)} /> : null}
+              {item.betaSince && CompanyBetaEnd ? <CompanyBetaEnd key={`beta-end-${item.id}-${item.betaEndsAt ?? ""}`} organizationId={item.id} endsAt={item.betaEndsAt ?? null} ends={item.betaEnds ?? null} beta={item.beta ?? null} onSaved={() => setRevision((value) => value + 1)} /> : null}
             </div>
           </Panel>
           <CompanyEvents key={item.id} companyId={item.id} revision={revision} />

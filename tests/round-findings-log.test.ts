@@ -26,9 +26,9 @@ const fixed = { id: "r4", cells: { punkt: "Nödutgång", beskrivning: "Blockerad
 const ordered = { id: "r5", workOrderId: "wo1", cells: { punkt: "Elcentral", beskrivning: "Öppen lucka", allvarlighet: "Medel" } };
 const rows = [fromPoint, freeLow, open, fixed, ordered, { id: "r6", cells: {} }, { id: "r7", example: true, cells: { punkt: "Exempel", allvarlighet: "Hög" } }];
 
-test("#20 a brist: a point judged Ej OK always is one, whatever its severity; Observera-levels, empty and example rows are not", () => {
+test("#20/#33 a brist: a point judged Ej OK and every row added to a list of brister are one, whatever the severity; empty and example rows are not", () => {
   const parsed = values(rows).tables.avvikelser!;
-  assert.deepEqual(parsed.map((row) => formRowIsFinding(brister, row)), [true, false, true, true, true, false, false]);
+  assert.deepEqual(parsed.map((row) => formRowIsFinding(brister, row)), [true, true, true, true, true, false, false]);
   // Kontroll av lyftredskap: a redskap that is Godkänd is no brist, one that is Kasseras is.
   const redskap = tableOf(gear, "redskap");
   const gearRow = (bedomning: string) => ({ cells: { mark: "S-1", typ: "Sele", band: "OK", bedomning } });
@@ -36,10 +36,35 @@ test("#20 a brist: a point judged Ej OK always is one, whatever its severity; Ob
   assert.equal(formRowIsFinding(redskap, gearRow("Kasseras")), true);
 });
 
+// Ärende #33 (Dot, 0.99.1; 2026-12-05): a brist added by hand with Observera in a truck protocol of its own (no round) was
+// in the locked protocol but not in Avvikelser. Every row of a list of brister is one, Observera too – in a protocol of its own and,
+// on the owner's word the same day ("Ja, samma i driftronder"), in a round as well – and the counts still agree.
+test("#33 a protocol of its own: every brist added to its list counts, Observera too, on the same way to Avvikelser", () => {
+  const truck = form("hintek-truck-daglig");
+  const list = tableOf(truck, "avvikelser");
+  const observe = { id: "t1", cells: { punkt: "Gaffel", beskrivning: "Liten spricka i lacken", allvarlighet: "Observera" } };
+  const serious = { id: "t2", cells: { punkt: "Broms", beskrivning: "Tar sent", allvarlighet: "Åtgärdas" } };
+  const standalone = formValuesSchema.parse({ tables: { avvikelser: [observe, serious, { id: "t3", cells: {} }] } });
+  assert.equal(formRowIsFinding(list, observe, { standalone: true }), true, "Observera in a protocol of its own");
+  assert.equal(formRowIsFinding(list, observe), true, "the same in a round");
+  assert.deepEqual(roundFindings(truck, standalone).map((finding) => [finding.rowId, finding.level]), [["t1", "LOW"], ["t2", "NORMAL"]], "Observera is Låg in the log");
+  assert.equal(formRowsWithoutOrder(truck, standalone), 2, "Färdigställ counts the same two");
+  const drafts = protocolDeviationDrafts({ kind: "FORM", data: { details: { document: truck, values: standalone } } }, { hasProgram: false, logged: new Set() });
+  assert.deepEqual(drafts.map((draft) => [draft.rowId, draft.severity]), [["t1", "LOW"], ["t2", "NORMAL"]], "both go to Avvikelser when it is färdigställt");
+  // The same truck protocol in a round: Observera is a brist there too, and every count says the same.
+  const inRound = formValuesSchema.parse({ tables: { avvikelser: [observe, serious] }, round: { scheduleId: "s1", occurrence: "2026-12-05" } });
+  assert.deepEqual(roundFindings(truck, inRound).map((finding) => finding.rowId), ["t1", "t2"]);
+  assert.equal(formRowsWithoutOrder(truck, inRound), 2);
+  assert.deepEqual(protocolDeviationDrafts({ kind: "FORM", data: { details: { document: truck, values: inRound } } }, { hasProgram: false, logged: new Set() }).map((draft) => draft.rowId), ["t1", "t2"]);
+  // A table of checked objects (not a list of brister) is unchanged in a protocol of its own: Godkänd is no brist.
+  const redskap = tableOf(gear, "redskap");
+  assert.equal(formRowIsFinding(redskap, { cells: { mark: "S-1", typ: "Sele", band: "OK", bedomning: "Godkänd" } }, { standalone: true }), false);
+});
+
 test("#20 the counts agree: Driftronder, the round's work order (Från ronden) and Färdigställ read the same number", () => {
   const all = values(rows);
   const counts = roundFollowUpCounts(roundFindings(safety, all));
-  assert.deepEqual(counts, { total: 4, fixedOnSite: 1, withOrder: 1, open: 2, handled: 2 });
+  assert.deepEqual(counts, { total: 5, fixedOnSite: 1, withOrder: 1, open: 3, handled: 2 });
   assert.equal(formRowsWithoutOrder(safety, all), counts.open, "Färdigställ and Driftronder");
   const round = taskRound({ id: "p1", status: "COMPLETED", data: { kind: "FORM", details: { document: safety, values: all } } });
   assert.equal(round?.openDeviations, counts.open, "Driftronder's Brister utan arbetsorder");
@@ -62,10 +87,11 @@ test("#20 the severity on the log's scale: below the deviation options Låg, the
 test("#20 the entries: title from the point, the comment as Åtgärd, Åtgärdad direkt closed, rows already in the log left out", () => {
   const protocol = { kind: "FORM", data: { kind: "FORM", details: { document: safety, values: values(rows) } } };
   const drafts = protocolDeviationDrafts(protocol, { hasProgram: false, logged: new Set(["r5"]) });
-  assert.deepEqual(drafts.map((item) => item.rowId), ["r1", "r3", "r4"]);
+  assert.deepEqual(drafts.map((item) => item.rowId), ["r1", "r2", "r3", "r4"]);
   assert.deepEqual(drafts[0], { rowId: "r1", title: "Brandsläckare är kontrollerade och åtkomliga", description: "Skymd av pall", action: "", severity: "LOW", category: "ROUTINE", type: "OTHER", fixedOnSite: false });
-  assert.deepEqual([drafts[1]!.severity, drafts[1]!.category, drafts[1]!.action], ["HIGH", "IMMEDIATE", "Byt armatur"]);
-  assert.deepEqual([drafts[2]!.fixedOnSite, drafts[2]!.action], [true, "Pallen flyttad"]);
+  assert.equal(drafts[1]!.severity, "LOW", "a row added with Låg is a brist, Låg in the log");
+  assert.deepEqual([drafts[2]!.severity, drafts[2]!.category, drafts[2]!.action], ["HIGH", "IMMEDIATE", "Byt armatur"]);
+  assert.deepEqual([drafts[3]!.fixedOnSite, drafts[3]!.action], [true, "Pallen flyttad"]);
   assert.deepEqual(protocolDeviationDrafts({ kind: "WORK_ORDER", data: protocol.data }, { hasProgram: false, logged: new Set() }), [], "only a protocol");
   assert.equal(protocolFindings({ details: { document: { nonsense: true } } }).length, 0, "an unreadable protocol has none");
   // Åtgärdad direkt without a comment still says what happened.
@@ -81,20 +107,20 @@ test("#20 Local and the demo: Färdigställ logs the brister once, linked to the
   const now = "2026-12-03T20:56:00.000Z";
   const protocol: StoredOrder = { id: "p1", kind: "FORM", title: "Skyddsrond 3 dec", status: "COMPLETED", data: { kind: "FORM", details: { document: safety, values: values(rows) } } };
   const order: StoredOrder = { id: "wo1", kind: "WORK_ORDER", title: "Åtgärda: Elcentral", status: "PLANNED", createdAt: now, data: { kind: "WORK_ORDER", details: { source: { taskId: "p1", rowId: "r5" } } } };
-  const ids = ["d1", "d2", "d3", "d4", "d5"];
+  const ids = ["d1", "d2", "d3", "d4", "d5", "d6"];
   const doc = documentAfterOrderSave(emptySelfInspectionDocument(), { order: protocol, previousStatus: "IN_PROGRESS", by, now, tasks: [protocol, order], newId: () => ids.shift()! });
   const entries = doc.deviations;
   assert.deepEqual(entries.map((item) => [item.number, item.source?.rowId, item.status, item.severity, item.workOrderId ?? null]), [
-    [1, "r1", "OPEN", "LOW", null], [2, "r3", "OPEN", "HIGH", null], [3, "r4", "DONE", "NORMAL", null], [4, "r5", "IN_PROGRESS", "NORMAL", "wo1"],
+    [1, "r1", "OPEN", "LOW", null], [2, "r2", "OPEN", "LOW", null], [3, "r3", "OPEN", "HIGH", null], [4, "r4", "DONE", "NORMAL", null], [5, "r5", "IN_PROGRESS", "NORMAL", "wo1"],
   ]);
-  assert.deepEqual([entries[2]!.closedAt, entries[2]!.closedByName, entries[2]!.action], [now, "Elna Strömtång", "Pallen flyttad"]);
+  assert.deepEqual([entries[3]!.closedAt, entries[3]!.closedByName, entries[3]!.action], [now, "Elna Strömtång", "Pallen flyttad"]);
   assert.ok(entries.every((item) => item.reportedById === "u1" && item.source?.taskId === "p1" && item.source.title === "Skyddsrond 3 dec" && item.kind === "DEVIATION"));
   // Reopened and färdigställt again: nothing twice; a new brist is added after the others.
   const again = documentWithProtocolFindings(doc, { protocol, previousStatus: "IN_PROGRESS", by, now, tasks: [protocol, order], newId: () => "d9" });
   assert.equal(again, doc);
   const more: StoredOrder = { ...protocol, data: { kind: "FORM", details: { document: safety, values: values([...rows, { id: "r8", cells: { punkt: "Stege", beskrivning: "Sprucken", allvarlighet: "Medel" } }]) } } };
   const added = documentWithProtocolFindings(doc, { protocol: more, previousStatus: "IN_PROGRESS", by, now, tasks: [more, order], newId: () => "d9" });
-  assert.deepEqual(added.deviations.slice(4).map((item) => [item.id, item.number, item.source?.rowId]), [["d9", 5, "r8"]]);
+  assert.deepEqual(added.deviations.slice(5).map((item) => [item.id, item.number, item.source?.rowId]), [["d9", 6, "r8"]]);
   // Only when it is färdigställt now: a save of a finished one, or one still in progress, logs nothing.
   assert.equal(documentWithProtocolFindings(emptySelfInspectionDocument(), { protocol, previousStatus: "COMPLETED", by, now, tasks: [] }).deviations.length, 0);
   assert.equal(documentWithProtocolFindings(emptySelfInspectionDocument(), { protocol: { ...protocol, status: "IN_PROGRESS" }, previousStatus: "PLANNED", by, now, tasks: [] }).deviations.length, 0);

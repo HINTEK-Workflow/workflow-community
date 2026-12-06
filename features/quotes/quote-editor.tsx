@@ -52,7 +52,7 @@ import { PurchaseChangedNotice, readPurchase, usePurchaseChanges, usePurchaseQui
 import { purchaseRefsOf, quoteLinesFromPurchase, quoteSumLineFromPurchase, refreshQuoteLines, type QuoteLineFromPurchase } from "@/lib/purchases/model";
 import {
   parseKronor, parseShare, quantityProblem, QUOTE_CUSTOMER_TYPE_LABELS, QUOTE_CUSTOMER_TYPES, QUOTE_LINE_DEFAULT_UNIT, QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, QUOTE_STATUS_LABELS, QUOTE_VAT_PERCENT,
-  quoteDatePassed, quoteLineNumbers, quoteRotOf, quoteSendIssues, quoteTotals, quoteVersionDiff,
+  ataAmountSummary, quoteDatePassed, quoteLineNumbers, quoteRotOf, quoteSendIssues, quoteTotals, quoteVersionDiff,
   type QuoteAction, type QuoteCustomerType, type QuoteLineKind, type QuoteLineView, type QuoteView,
   REVERSE_VAT_LABEL,
 } from "@/lib/quotes/model";
@@ -276,6 +276,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
   const totals = quoteTotals(draft.lines, vatPercent ?? QUOTE_VAT_PERCENT, rot);
   // ÄTA: the changes against the accepted version, live while the draft is written.
   const ataChange = quote?.changeBase ? quoteVersionDiff(quote.changeBase, draft.lines) : quote?.change ?? null;
+  const ataSummary = ataChange && quote?.changeOfVersion ? ataAmountSummary(ataChange, { ofVersion: quote.changeOfVersion, vatPercent: totals.vatPercent, reverseVat: draft.reverseVat, rot: rotOn }) : null;
   // Omvänd byggmoms is for a company only: a customer or Kundtyp that makes the quote a private person's takes it away, and the VAT comes back.
   const change = (patch: Partial<Draft>) => { const next = { ...draft, ...patch }; setDraft(next.customerType === "PRIVATE" && next.reverseVat ? { ...next, reverseVat: false, vatPercent: String(QUOTE_VAT_PERCENT) } : next); setDirty(true); };
   // Functional, so an Ångra or a justerare that comes later never writes back an older copy of the draft.
@@ -445,6 +446,18 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       return true;
     } catch (cause) { announce((cause as Error).message, true); return false; } finally { setBusy(false); }
   };
+  /** Stäng länken (asked first) and Öppna länken igen (2026-12-04); both are logged for the company on the server. */
+  const setLinkClosed = async (closed: boolean) => {
+    if (!quote) return;
+    if (closed && !await confirm({ title: "Stäng länken?", message: "Kunden kan inte längre öppna eller svara på offerten via länken. Kunden ser att länken inte längre gäller. Du kan öppna den igen eller skicka en ny.", confirmLabel: "Stäng länken" })) return;
+    setBusy(true);
+    try {
+      await api("/api/quotes", { method: "POST", body: JSON.stringify({ action: closed ? "close_link" : "reopen_link", id: quote.id }) });
+      announce(closed ? "Länken är stängd. Kunden ser att den inte längre gäller." : "Länken fungerar igen.");
+      await load();
+    } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
+  };
+  const linkClosedHandler = quote?.canEdit ? (closed: boolean) => void setLinkClosed(closed) : undefined;
   /** The demo only: the customer's answer, simulated (no e-mail, no customer page in the demo). */
   const demoAnswer = async (decision: "ACCEPTED" | "DECLINED") => {
     if (!quote) return;
@@ -561,6 +574,8 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
         </> : null}
       </> : <p className="text-xs text-muted-foreground sm:col-span-3">ROT-avdrag finns för offerter till privatpersoner (välj Kundtyp).</p>}
     </div> : null}
+    {/* #37: on an ÄTA the sum is the whole quote's new amount, not an addition. */}
+    {ataSummary ? <p className="notice mb-3 max-w-xl text-sm" data-testid="quote-totals-ata">Summan gäller hela offerten efter ändringen och ersätter version {quote?.changeOfVersion}. Det som tillkommer står under Ändringar mot version {quote?.changeOfVersion}.</p> : null}
     {/* One aligned list (label left, amount right), not two columns that read zigzag (QA 2026-10-10). */}
     <dl className="grid max-w-xl gap-y-1.5 text-sm" data-testid="quote-totals">
       {QUOTE_LINE_KINDS.filter((kind) => totals.byKind[kind]).map((kind) => <div key={kind} className="flex justify-between gap-3"><dt className="text-muted-foreground">{QUOTE_LINE_KIND_LABELS[kind]}</dt><dd className="tabular-nums">{formatSek(totals.byKind[kind])} kr</dd></div>)}
@@ -728,7 +743,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           {quote.project ? <ListRow type="project" icon={FolderKanban} title={quote.project.name} subtitle="Projekt" href={`/?view=project&projectId=${encodeURIComponent(quote.project.id)}`} /> : null}
           {draft.description.trim() ? <ListFact label="Omfattning">{draft.description}</ListFact> : null}
         </ListGroup>
-        <NativeCustomerLink link={quote.customerLink} response={quote.customerResponse} testUrl={testUrl} busy={busy} demo={Boolean(quote.customerLink?.demo)} onDemoAnswer={(decision) => void demoAnswer(decision)} />
+        <NativeCustomerLink link={quote.customerLink} response={quote.customerResponse} testUrl={testUrl} busy={busy} demo={Boolean(quote.customerLink?.demo)} onDemoAnswer={(decision) => void demoAnswer(decision)} onLinkClosed={linkClosedHandler} />
         <NativeQuoteWorkOrders quote={quote} />
         {!editable && draft.terms.trim() ? <ListGroup title="Villkor"><ListFact label="Företagets villkor">{draft.terms}</ListFact></ListGroup> : null}
         <NativeActions title="Skicka" testId="native-quote-send-actions">
@@ -806,7 +821,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
     </p> : null}
     {datePassed ? <p className="notice flex items-start gap-2" role="status" data-testid="quote-date-passed"><CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{DATE_PASSED_TEXT}</p> : null}
     {quote ? <CustomerLinkPanel link={quote.customerLink} response={quote.customerResponse} testUrl={testUrl} busy={busy}
-      demo={Boolean(quote.customerLink?.demo)} onDemoAnswer={(decision) => void demoAnswer(decision)} /> : null}
+      demo={Boolean(quote.customerLink?.demo)} onDemoAnswer={(decision) => void demoAnswer(decision)} onLinkClosed={linkClosedHandler} /> : null}
     {quote ? <SendQuoteDialog open={sendOpen} onOpenChange={setSendOpen} busy={busy} validUntil={draft.validUntil}
       defaultEmail={customers.find((customer) => customer.id === draft.customerId)?.email ?? ""} defaultMessage={settings?.emailMessage ?? ""}
       draft={quote.storedStatus === "DRAFT"} resend={Boolean(quote.customerLink && quote.customerLink.state === "active")} onSend={(input) => void sendToCustomer(input)} /> : null}
@@ -845,7 +860,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       </div>
     </Panel>
 
-    {ataChange ? <Panel title={`Ändringar mot version ${quote?.changeOfVersion}`} description="ÄTA är ändringar och tillägg jämfört med den accepterade versionen. Beloppen är exklusive moms.">
+    {ataChange ? <Panel title={`Ändringar mot version ${quote?.changeOfVersion}`} description="ÄTA är ändringar och tillägg jämfört med den accepterade versionen. Beloppen på raderna är exklusive moms.">
       <div data-testid="quote-change">
         {!ataChange.lines.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Inga ändringar än. Ändra antal, lägg till eller ta bort rader.</p> : <ul className="divide-y rounded-lg border">
           {ataChange.lines.map((line) => <li key={`${line.kind}-${line.name}-${line.unit}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_10rem_8rem]">
@@ -855,7 +870,13 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
             <span className="text-right tabular-nums">{line.amountDelta > 0 ? "+" : ""}{formatSek(line.amountDelta)} kr</span>
           </li>)}
         </ul>}
-        <p className="mt-2 text-sm font-semibold" data-testid="quote-change-delta">Förändring exkl. moms: {ataChange.netDelta > 0 ? "+" : ""}{formatSek(ataChange.netDelta)} kr</p>
+        {/* #37: which amount is which – the ÄTA's sum replaces the accepted one, the change is what is added. */}
+        {ataSummary ? <>
+          <p className="mt-3 text-sm" data-testid="quote-change-explained">{ataSummary.text}</p>
+          <dl className="mt-2 grid max-w-xl gap-y-1.5 text-sm" data-testid="quote-change-delta">
+            {ataSummary.rows.map((row) => <div key={row.label} className={cn("flex justify-between gap-3", row.key && "font-semibold")}><dt className={row.key ? undefined : "text-muted-foreground"}>{row.label}</dt><dd className="tabular-nums">{row.value}</dd></div>)}
+          </dl>
+        </> : null}
       </div>
     </Panel> : null}
 

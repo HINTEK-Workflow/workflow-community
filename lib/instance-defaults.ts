@@ -14,7 +14,7 @@ export const INSTANCE_DEFAULTS = {
   /** A neutral icon (2026-11-10); the superadmin can upload the installation's own under Installation → Drift och säkerhet. */
   icons: {
     "32": "/icons/workflow-32.png?v=1", "192": "/icons/workflow-192.png?v=1", "512": "/icons/workflow-512.png?v=1",
-    maskable: "/icons/workflow-maskable-512.png?v=1",
+    maskable: "/icons/workflow-maskable-512.png?v=1", apple: "/icons/workflow-apple-180.png?v=1",
   },
   /** No loopback restriction: a self-hosted installation may try a production build on localhost. */
   loopbackTestDatabase: "",

@@ -1,5 +1,6 @@
 import type { MaterialRow } from "@/lib/workflow/expenses";
 import { DEMO_COMPANY } from "@/lib/demo";
+import { DEFAULT_REPORT_BRANDING } from "@/lib/kfid/report-branding";
 import { inheritFromWorkOrder } from "@/lib/workflow/work-order-link";
 import type { FacilityItem } from "@/lib/workflow/customer-facility";
 import { addSwedishDays, swedishDate, swedishDayKey, swedishMonday, swedishParts } from "@/lib/swedish-time";
@@ -623,7 +624,7 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
       { id: id("admin"), action: "company_save", detail: `Företagsuppgifterna för ${DEMO_COMPANY} uppdaterades.`, createdAt: rel(-42, 15) },
     ],
     preferences: {},
-    settings: { companyName: DEMO_COMPANY, contactEmail: "info@exempelel.invalid", logoPath: null, themePrimary: null, reportPrimary: "#0B65C2", reportAccent: "#113351", reportSoft: "#EEF5FA", suggestions: {}, maintenance: true },
+    settings: { companyName: DEMO_COMPANY, contactEmail: "info@exempelel.invalid", logoPath: null, themePrimary: null, reportPrimary: DEFAULT_REPORT_BRANDING.primary, reportAccent: DEFAULT_REPORT_BRANDING.accent, reportSoft: DEFAULT_REPORT_BRANDING.soft, suggestions: {}, maintenance: true },
     sequence,
   };
 }

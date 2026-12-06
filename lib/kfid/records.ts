@@ -11,6 +11,8 @@ export const recordQuery = z.object({
   kind: z.literal("customers").default("customers"),
   q: z.string().trim().max(200).default(""),
   trash: z.enum(["true", "false"]).default("false"),
+  // Arkiverade (ärende #37): the archived customers only; the ordinary list never shows them.
+  archived: z.enum(["true", "false"]).default("false"),
   sort: z
     .enum([
       "updated",
@@ -30,6 +32,17 @@ export const recordQuery = z.object({
   counts: z.enum(["1"]).optional(),
 });
 export type RecordQuery = z.infer<typeof recordQuery>;
+
+/**
+ * Ta bort kund (ärende #37, 2026-12-05): how many invoices each customer has in the company, so removing one that has
+ * invoices warns first and offers Arkivera instead. Invoices are kept for their years whatever happens to the customer.
+ */
+export async function customerInvoiceCounts(organizationId: string, ids: readonly string[]): Promise<Record<string, number>> {
+  const wanted = [...new Set(ids)].slice(0, 100);
+  if (!wanted.length) return {};
+  const rows = await prisma.customerInvoice.groupBy({ by: ["customerId"], where: { organizationId, customerId: { in: wanted } }, _count: { _all: true } });
+  return Object.fromEntries(wanted.map((id) => [id, rows.find((row) => row.customerId === id)?._count._all ?? 0]));
+}
 const pattern = (q: string) => `%${q.replace(/[\%_]/g, "\$&")}%`;
 export async function listRecords(ctx: Context, p: RecordQuery) {
   const parts: Prisma.Sql[] = [
@@ -37,6 +50,8 @@ export async function listRecords(ctx: Context, p: RecordQuery) {
     p.trash === "true"
       ? Prisma.sql`"deletedAt" IS NOT NULL`
       : Prisma.sql`"deletedAt" IS NULL`,
+    // An archived customer is in the papperskorg's list if removed, else only under Arkiverade (ärende #37).
+    ...(p.trash === "true" ? [] : [p.archived === "true" ? Prisma.sql`"archivedAt" IS NOT NULL` : Prisma.sql`"archivedAt" IS NULL`]),
     // Eget företag (2026-10-24): the company's own record is never one of the customers in the register.
     Prisma.sql`"ownCompany" = false`,
   ];

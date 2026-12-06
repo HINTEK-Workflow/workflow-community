@@ -31,11 +31,30 @@ export const sessionNeedsTouch = (lastSeenAt: Date, now = Date.now()) => now - l
  */
 export const SESSION_ABSOLUTE_SECONDS = 7 * 24 * 3600;
 export const SUPERADMIN_SESSION_ABSOLUTE_SECONDS = 12 * 3600;
-export function sessionTooOld(authAt: number | undefined, role: string | undefined, now = Date.now()) {
+/**
+ * Hålls inloggade (2026-12-05, "Bara testagenterna"): an address on the product administration's list stays signed in
+ * thirty days – both without use and at most – so a test agent used only after a release is not signed out between the
+ * releases. A superadmin never: the twelve hours stand.
+ */
+export const STAY_SIGNED_IN_SECONDS = 30 * 24 * 3600;
+export const staySignedInApplies = (stay: boolean, role: string | undefined) => stay && role !== "SUPERADMIN";
+export function sessionTooOld(authAt: number | undefined, role: string | undefined, now = Date.now(), stay = false) {
   if (!authAt) return false;
-  const limit = role === "SUPERADMIN" ? SUPERADMIN_SESSION_ABSOLUTE_SECONDS : SESSION_ABSOLUTE_SECONDS;
+  const limit = role === "SUPERADMIN" ? SUPERADMIN_SESSION_ABSOLUTE_SECONDS : staySignedInApplies(stay, role) ? STAY_SIGNED_IN_SECONDS : SESSION_ABSOLUTE_SECONDS;
   return now - authAt * 1000 > limit * 1000;
 }
+
+/** How long a sign-in may go unused: the installation's hours (SESSION_MAX_AGE_HOURS), or thirty days on the list. */
+export const idleLimitSeconds = (ordinaryHours: number, stay: boolean, role: string | undefined) =>
+  staySignedInApplies(stay, role) ? Math.max(STAY_SIGNED_IN_SECONDS, ordinaryHours * 3600) : ordinaryHours * 3600;
+
+/**
+ * The cookie now lives as long as the longest sign-in may go unused, so the list can work; every other token is held to the
+ * ordinary hours here instead. NextAuth writes the token anew (iat) each time it answers with it, so iat is when it was last
+ * used – what the cookie's own end measured before.
+ */
+export const tokenUnusedTooLong = (issuedAt: number | undefined, limitSeconds: number, now = Date.now()) =>
+  Boolean(issuedAt && now - issuedAt * 1000 > limitSeconds * 1000);
 
 /** A token signed in (authAt, seconds) before a password change or "Logga ut överallt" has ended. */
 export function tokenRevoked(authAt: number | undefined, ...cutoffs: (Date | null | undefined)[]) {

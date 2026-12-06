@@ -30,6 +30,13 @@ import { requireCustomersOrOwn } from "@/lib/kfid/own-company-server";
 import { requireWorkOrderMachine } from "@/lib/maintenance/work-order-machine-server";
 import { recordChange } from "@/lib/traceability/record-changes-server";
 import { recordAssignment } from "@/lib/workflow/task-assignment-notice";
+import { workGroupMemberIds } from "@/lib/workflow/work-groups-server";
+
+/** "Tilldelad dig" for a round's new work order (2026-12-04, the first gap): its person, or every member of its group. */
+async function tellRoundOrder(tx: Prisma.TransactionClient, organizationId: string, order: { id: string; assignedToUserId: string | null; assignedGroupId: string | null }, actorId: string) {
+  const members = order.assignedGroupId && !order.assignedToUserId ? await workGroupMemberIds(organizationId, order.assignedGroupId, tx) : [];
+  await recordAssignment(tx, { organizationId, taskId: order.id, previousUserId: null, nextUserId: order.assignedToUserId, actorId, nextGroupId: order.assignedGroupId, groupMemberIds: members });
+}
 
 export const ROUND_WINDOW_DAYS = 45;
 
@@ -83,7 +90,7 @@ async function loadReadableSchedules(ctx: RoundsContext, ids?: readonly string[]
       id: row.id, version: row.version, title: row.title, templateId: row.templateId,
       // A round whose form is removed cannot be started, so it counts as paused: never missed, never in the calendar or a reminder
       // (kundresa 2026-11-07, M31). Nothing is stored; with the form back it runs again.
-      assignedToUserId: row.assignedToUserId, assignedToName: row.assignedToName, active: row.active && Boolean(template), rule: rule.data, reminders: parseScheduleReminders(row.reminders),
+      assignedToUserId: row.assignedToUserId, assignedToName: row.assignedToName, assignedGroupId: row.assignedGroupId, active: row.active && Boolean(template), rule: rule.data, reminders: parseScheduleReminders(row.reminders),
       templateName: template ? template.displayName || template.name : "Formuläret är borttaget", templateMissing: !published(template), templateUnpublished: Boolean(template) && !published(template),
       // A round from before 2026-10-27 (kväll) keeps what it stored; it is only the suggestion for its work order now.
       legacyPlace: roundLegacyPlace(row),
@@ -181,7 +188,7 @@ export async function loadRoundPaper(ctx: RoundsContext, roundId: string) {
   const copy = await prisma.formTemplate.findFirst({ where: { organizationId: ctx.organizationId, baseTemplateId: schedule.templateId, status: "PUBLISHED", publishedVersion: { not: null } }, select: { id: true, publishedVersion: true } });
   const template = copy ?? await prisma.formTemplate.findFirst({ where: { id: schedule.templateId, status: "PUBLISHED", publishedVersion: { not: null }, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true, publishedVersion: true } });
   const version = template?.publishedVersion ? await prisma.formTemplateVersion.findUnique({ where: { templateId_version: { templateId: template.id, version: template.publishedVersion } }, select: { name: true, displayName: true, document: true } }) : null;
-  if (!version) throw new ApiError(409, "Rondens formulär är inte publicerat. Publicera eller byt formuläret under Driftronder, så går protokollet att skriva ut.");
+  if (!version) throw new ApiError(409, "Rondens formulär är inte publicerat. Publicera eller byt formuläret under Intervall › Driftronder, så går protokollet att skriva ut.");
   const parsed = formDocumentSchema.safeParse(version.document);
   if (!parsed.success) throw new ApiError(409, "Rondens formulär går inte att läsa. Öppna formuläret och publicera det igen.");
   const [organization, settings] = await Promise.all([
@@ -257,7 +264,7 @@ export async function startRound(ctx: Context, scheduleId: string, occurrence: s
   const round = (await loadScheduleViews(ctx, today, { deviations: false, places: false })).find((schedule) => schedule.id === scheduleId);
   if (!round) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
   const notice = roundFormNotice(round);
-  if (notice) throw new ApiError(409, `${notice}. Publicera eller byt formuläret under Driftronder.`);
+  if (notice) throw new ApiError(409, `${notice}. Publicera eller byt formuläret under Intervall › Driftronder.`);
   if (!round.active) throw new ApiError(409, "Ronden är pausad.");
   if (!scheduleOccurrences(round.rule, occurrence, occurrence, 1).length) throw new ApiError(400, "Ronden har inget tillfälle den dagen.");
   const orders = await loadRoundWorkOrders(ctx.organizationId, [round.id], occurrence, prisma, { places: false });
@@ -281,14 +288,19 @@ export async function startRound(ctx: Context, scheduleId: string, occurrence: s
   const task = workflowTaskInputSchema.parse({ ...draft, description: previous?.description ?? "", projectId: null });
   const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
   try {
-    const created = await prisma.workflowTask.create({
-      data: {
-        organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: round.id, machinePartId: previous?.machinePartId ?? null,
-        kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
-        assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: period.to, plannedStartDate: period.from,
-        data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot: json(task), createdBy: ctx.user.id } },
-      },
-      select: { id: true },
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.workflowTask.create({
+        data: {
+          organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: round.id, machinePartId: previous?.machinePartId ?? null,
+          kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
+          assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, assignedGroupId: task.assignedGroupId ?? null, dueDate: period.to, plannedStartDate: period.from,
+          data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot: json(task), createdBy: ctx.user.id } },
+        },
+        select: { id: true },
+      });
+      // "Tilldelad dig" (2026-12-04): a new period's work order tells the round's person or group, as any new work order does.
+      await tellRoundOrder(tx, ctx.organizationId, { id: row.id, assignedToUserId: task.assignedToUserId, assignedGroupId: task.assignedGroupId ?? null }, ctx.user.id);
+      return row;
     });
     return { workOrderId: created.id, created: true, href: roundHref(round, { date: occurrence, workOrderId: created.id }) };
   } catch (error) {
@@ -387,7 +399,7 @@ export async function roundPaperPdf(ctx: Context, roundId: string, points: reado
  * within the company and the Kunder module, the machine within the company and Underhåll, and the period. `round` is the
  * schedule's data as the route has checked it.
  */
-export async function createRoundWithHolder(ctx: Context, round: Prisma.FormScheduleUncheckedCreateInput & { title: string; assignedToUserId: string | null; assignedToName: string }, raw: RoundHolderInput) {
+export async function createRoundWithHolder(ctx: Context, round: Prisma.FormScheduleUncheckedCreateInput & { title: string; assignedToUserId: string | null; assignedToName: string; assignedGroupId?: string | null }, raw: RoundHolderInput) {
   requireWorkflowPermission(ctx, "work-order", "create");
   const period = { from: raw.from, to: raw.to };
   const periodError = roundPeriodError(period);
@@ -396,7 +408,7 @@ export async function createRoundWithHolder(ctx: Context, round: Prisma.FormSche
   // One place: a machine stands instead of a customer's place (the registers stay separate); the machine's owner is the customer.
   const customerId = machine ? machine.customerId : raw.customerId;
   const facilityId = machine ? null : raw.facilityId;
-  const draft = roundHolderDraft({ id: "pending", title: round.title, assignedToUserId: round.assignedToUserId, assignedToName: round.assignedToName }, period, { projectOpen: false, place: { customerId, facilityId } });
+  const draft = roundHolderDraft({ id: "pending", title: round.title, assignedToUserId: round.assignedToUserId, assignedToName: round.assignedToName, assignedGroupId: round.assignedGroupId ?? null }, period, { projectOpen: false, place: { customerId, facilityId } });
   const task = workflowTaskInputSchema.parse({ ...draft, projectId: null });
   if (task.customerId) await requireCustomersOrOwn(ctx, task.customerId);
   await verifyTaskReferences(ctx.organizationId, { ...task, roundScheduleId: undefined }, { canReadWorkOrders: true, userId: ctx.user.id, subject: "work-order" });
@@ -408,12 +420,12 @@ export async function createRoundWithHolder(ctx: Context, round: Prisma.FormSche
       data: {
         organizationId: ctx.organizationId, projectId: null, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: schedule.id, machinePartId: machine?.id ?? null,
         kind: "WORK_ORDER", title: task.title, description: task.description, status: "PLANNED", progress: workflowTaskProgress(task),
-        assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, dueDate: period.to, plannedStartDate: period.from,
+        assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, assignedGroupId: task.assignedGroupId ?? null, dueDate: period.to, plannedStartDate: period.from,
         data: json(task.data), createdBy: ctx.user.id, updatedBy: ctx.user.id, revisions: { create: { version: 1, snapshot, createdBy: ctx.user.id } },
       },
       select: { id: true },
     });
-    await recordAssignment(tx, { organizationId: ctx.organizationId, taskId: order.id, previousUserId: null, nextUserId: task.assignedToUserId, actorId: ctx.user.id });
+    await tellRoundOrder(tx, ctx.organizationId, { id: order.id, assignedToUserId: task.assignedToUserId, assignedGroupId: task.assignedGroupId ?? null }, ctx.user.id);
     await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: order.id, actorId: ctx.user.id, action: "CREATED" });
     return { id: schedule.id, workOrderId: order.id };
   });

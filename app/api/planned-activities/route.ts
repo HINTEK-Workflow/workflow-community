@@ -18,6 +18,7 @@ import { bookingNoticeChanges, recordTeamNotice } from "@/lib/workflow/team-noti
 import { bookingClashes, bookingWarningText } from "@/lib/workflow/booking-warning";
 import type { Absence, AbsenceType } from "@/lib/workflow/absence";
 import { swedishClock, swedishDayKey } from "@/lib/swedish-time";
+import { groupAssigneeName } from "@/lib/workflow/work-groups-server";
 
 const identifier = z.string().min(1).max(100);
 const json = (value: unknown) => value as Prisma.InputJsonValue;
@@ -92,11 +93,13 @@ async function verifyReferences(ctx: Awaited<ReturnType<typeof context>>, data: 
     throw new ApiError(400, "Den valda uppgiften tillhör ett annat projekt.");
   const assignmentInputs = plannedActivityAssignments(data);
   const assignedToUserIds = assignmentInputs.map((assignment) => assignment.userId);
+  // Grupper (2026-12-04): a group of the company; booking a group is booking others (a group never widens a right).
+  const groupName = data.assignedGroupId ? await groupAssigneeName(ctx.organizationId, data.assignedGroupId) : null;
   // Others' bookings (2026-10-09): only an admin, the project's responsible person or its stand-in; one's own
   // bookings are always one's own. Both the project before and after a move must allow it.
   await requireBookingRight(ctx, {
     before: previous ? bookedUserIds({ assignedToUserId: previous.assignedToUserId, assignments: previous.assignments.map((item) => ({ userId: item.member.userId })) }) : [],
-    after: assignedToUserIds,
+    after: [...assignedToUserIds, ...(data.assignedGroupId ? [`group:${data.assignedGroupId}`] : [])],
     projectIds: [frameProject?.id ?? null, ...(previous ? [previous.projectId ?? previous.workflowTask?.projectId ?? null] : [])],
   });
   const members = assignedToUserIds.length ? await prisma.organizationMember.findMany({
@@ -119,7 +122,7 @@ async function verifyReferences(ctx: Awaited<ReturnType<typeof context>>, data: 
   const assignments = assignedToUserIds.map((userId) => memberByUserId.get(userId)!);
   const assignedToName = assignments.length
     ? assignments.map((member) => member.user.name || member.user.email).join(", ")
-    : data.assignedToName;
+    : groupName ?? data.assignedToName;
   return { assignedToUserIds, assignedToName, assignments, assignmentInputs, workflowTask, frameException, frameProjectId: frameProject?.id ?? null };
 }
 
@@ -360,7 +363,7 @@ export async function POST(request: Request) {
         title: data.title, description: data.description, kind: data.kind, status: data.status,
         startsAt: new Date(data.startsAt), endsAt: new Date(data.endsAt), projectId: data.projectId,
         workflowTaskId: data.workflowTaskId, assignedToUserId: references.assignedToUserIds[0] ?? null,
-        assignedToName: references.assignedToName,
+        assignedToName: references.assignedToName, ...(data.assignedGroupId !== undefined ? { assignedGroupId: data.assignedGroupId } : {}),
       };
       const after = { ...values, assignedToUserIds: references.assignedToUserIds, assignments: references.assignmentInputs, version: current.version + 1, deletedAt: null };
       await prisma.$transaction(async (tx) => {
@@ -392,7 +395,7 @@ export async function POST(request: Request) {
           organizationId: ctx.organizationId, title: data.title, description: data.description, kind: data.kind, status: data.status,
           startsAt: new Date(data.startsAt), endsAt: new Date(data.endsAt), projectId: data.projectId,
           workflowTaskId: data.workflowTaskId, assignedToUserId: references.assignedToUserIds[0] ?? null,
-          assignedToName: references.assignedToName, createdBy: ctx.user.id, updatedBy: ctx.user.id,
+          assignedToName: references.assignedToName, assignedGroupId: data.assignedGroupId ?? null, createdBy: ctx.user.id, updatedBy: ctx.user.id,
         },
       });
       if (references.assignments.length) await tx.plannedActivityAssignment.createMany({

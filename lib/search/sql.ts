@@ -6,7 +6,8 @@ import { readableTaskSql } from "@/lib/workflow/task-access";
 import { tempPlaceLabel, tempPlaceOf } from "@/lib/workflow/temp-place";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { INCIDENT_TYPES } from "@/lib/self-inspection/incidents";
-import { customerCandidate, deviationCandidate, invoiceBasisCandidate, machineCandidate, personCandidate, placeCandidate, projectCandidate, quoteCandidate, reportCandidate, roundCandidate, taskCandidate } from "./candidates";
+import { customerCandidate, deviationCandidate, invoiceBasisCandidate, invoiceCandidate, machineCandidate, personCandidate, placeCandidate, projectCandidate, purchaseCandidate, quoteCandidate, reportCandidate, roundCandidate, taskCandidate } from "./candidates";
+import { catalogueAccess } from "@/lib/catalogue/access";
 import { typoAllowance } from "./normalize";
 import { trigramSql } from "./trgm-sql";
 import type { ParsedSearch, SearchAlternative, SearchStatusKey } from "./query";
@@ -265,7 +266,8 @@ export function searchSpecs(ctx: SearchSqlAccess, parsed: ParsedSearch): Spec[] 
     map: (row) => quoteCandidate({ id: text(row.id), number: Number(row.number) || 0, version: Number(row.version) || 1, title: text(row.title), description: text(row.description), status: text(row.status), validUntil: text(row.validUntil), customerName: text(row.customerName), projectName: text(row.projectName), placePath: text(row.placePath), createdBy: text(row.createdById), updatedAt: stamp(row.updatedAt), guaranteed: true }, me),
   });
   // Fakturaunderlag (2026-10-10, simulation 0.6.3): with the right Offerter (the basis's own rule, lib/invoice-basis/server.ts)
-  // and only where the job or the project it is made on may be read – like the basis itself.
+  // and only where the job or the project it is made on may be read – like the basis itself. A basis of its own, without job and
+  // project (Ny faktura, 2026-11-14), is found too, as the list Fakturaunderlag shows it (#35, 2026-12-05).
   if (wanted("invoice_basis") && can("quotes")) list.push({
     type: "invoice_basis", paths: false,
     select: Prisma.sql`b.id, b.number, b.title, b.status::text AS status, b."taskId", b."projectId", b."createdById", b."updatedAt", t.kind AS "taskKind", t.title AS "taskTitle", p.name AS "projectName", ${CUSTOMER_TITLE} AS "customerName"`,
@@ -277,7 +279,6 @@ export function searchSpecs(ctx: SearchSqlAccess, parsed: ParsedSearch): Spec[] 
     light: Prisma.sql`concat_ws(' ', b.title, 'F-' || lpad(b.number::text, 4, '0'), 'F' || lpad(b.number::text, 4, '0'), b.number::text, cu.name, cu.company, t.title, p.name, 'fakturaunderlag faktura')`,
     where: [
       Prisma.sql`b."organizationId" = ${organization}`,
-      Prisma.sql`(b."taskId" IS NOT NULL OR b."projectId" IS NOT NULL)`,
       Prisma.sql`(b."taskId" IS NULL OR (t.id IS NOT NULL AND ${readableTaskSql(can, "t")}))`,
       can("projects") ? Prisma.sql`true` : Prisma.sql`b."projectId" IS NULL`,
     ],
@@ -285,17 +286,57 @@ export function searchSpecs(ctx: SearchSqlAccess, parsed: ParsedSearch): Spec[] 
     customer: Prisma.sql`concat_ws(' ', cu.name, cu.company)`,
     map: (row) => invoiceBasisCandidate({ id: text(row.id), number: Number(row.number) || 0, title: text(row.title), status: text(row.status), taskId: text(row.taskId) || null, taskKind: text(row.taskKind) || null, taskTitle: text(row.taskTitle), projectId: text(row.projectId) || null, projectName: text(row.projectName), customerName: text(row.customerName), createdBy: text(row.createdById), updatedAt: stamp(row.updatedAt), guaranteed: true }, me),
   });
+  // Fakturor (#35, 2026-12-05): the page's own rule (lib/customer-invoice/server.ts) – Fakturera – läsa, and only while the company
+  // has invoicing on (a company that turned it off keeps its invoices, unread). The identity number is never read here.
+  if (wanted("invoice") && can("invoicing")) {
+    const credited = Prisma.sql`EXISTS (SELECT 1 FROM "CustomerInvoice" cr WHERE cr."organizationId" = i."organizationId" AND cr."creditOfId" = i.id)`;
+    const today = swedishDayKey(new Date());
+    list.push({
+      type: "invoice", paths: false,
+      select: Prisma.sql`i.id, i.kind::text AS kind, i.label, i.title, i."buyerName", i."issuedOn", i."dueOn", i."paidOn", i."createdById", i."createdAt", i.content->>'basisLabel' AS "basisLabel", ${CUSTOMER_TITLE} AS "customerName", ${credited} AS credited`,
+      from: Prisma.sql`"CustomerInvoice" i
+        LEFT JOIN "Customer" cu ON cu.id = i."customerId" AND cu."organizationId" = i."organizationId"`,
+      id: Prisma.sql`i.id`, title: Prisma.sql`i.title`, updated: Prisma.sql`i."createdAt"`,
+      light: Prisma.sql`concat_ws(' ', i.title, i.label, i."buyerName", cu.name, cu.company, i.content->>'basisLabel', CASE WHEN i.kind = 'CREDIT' THEN 'kreditfaktura faktura' ELSE 'faktura' END)`,
+      where: [
+        Prisma.sql`i."organizationId" = ${organization}`,
+        Prisma.sql`EXISTS (SELECT 1 FROM "CustomerInvoiceSeries" s WHERE s."organizationId" = i."organizationId" AND s.enabled = true)`,
+      ],
+      status: (key) => key === "open" ? Prisma.sql`(i.kind = 'INVOICE' AND i."paidOn" IS NULL AND NOT ${credited})` : key === "done" ? Prisma.sql`(i.kind = 'INVOICE' AND i."paidOn" IS NOT NULL AND NOT ${credited})`
+        : key === "archived" ? Prisma.sql`(i.kind = 'CREDIT' OR ${credited})` : FALSE,
+      customer: Prisma.sql`concat_ws(' ', i."buyerName", cu.name, cu.company)`,
+      map: (row) => invoiceCandidate({ id: text(row.id), kind: text(row.kind), label: text(row.label), title: text(row.title), buyerName: text(row.buyerName), customerName: text(row.customerName), issuedOn: text(row.issuedOn), dueOn: text(row.dueOn) || null, paidOn: text(row.paidOn) || null, credited: row.credited === true, basisLabel: text(row.basisLabel), createdBy: text(row.createdById), updatedAt: stamp(row.createdAt), guaranteed: true, today }, me),
+    });
+  }
+  // Inköp (#35, 2026-12-05): the list's own rule (lib/purchases/server.ts) – everyone who may put material on a work order or a
+  // quote, inside the company. The project, customer and work order are read for their names only, as the list shows them.
+  if (wanted("purchase") && catalogueAccess({ admin: ctx.admin, permissions: ctx.workflowPermissions }).pick) list.push({
+    type: "purchase", paths: false,
+    select: Prisma.sql`pu.id, pu.number, pu.title, left(pu.notes, 500) AS notes, pu.status::text AS status, pu."createdById", pu."updatedAt", p.name AS "projectName", ${CUSTOMER_TITLE} AS "customerName", wo.title AS "workOrderTitle"`,
+    from: Prisma.sql`"Purchase" pu
+      LEFT JOIN "Project" p ON p.id = pu."projectId" AND p."organizationId" = pu."organizationId"
+      LEFT JOIN "Customer" cu ON cu.id = pu."customerId" AND cu."organizationId" = pu."organizationId"
+      LEFT JOIN "WorkflowTask" wo ON wo.id = pu."workOrderId" AND wo."organizationId" = pu."organizationId"`,
+    id: Prisma.sql`pu.id`, title: Prisma.sql`pu.title`, updated: Prisma.sql`pu."updatedAt"`,
+    // I-0002 also without the dash ("i0002"), as an offert's O-0021.
+    light: Prisma.sql`concat_ws(' ', pu.title, 'I-' || lpad(pu.number::text, 4, '0'), 'I' || lpad(pu.number::text, 4, '0'), pu.number::text, p.name, cu.name, cu.company, wo.title, left(pu.notes, 500), 'inköp')`,
+    where: [Prisma.sql`pu."organizationId" = ${organization}`],
+    status: (key) => key === "open" ? Prisma.sql`pu.status IN ('DRAFT', 'ORDERED')` : key === "draft" ? Prisma.sql`pu.status = 'DRAFT'` : key === "done" ? Prisma.sql`pu.status = 'DELIVERED'` : key === "archived" || key === "cancelled" ? Prisma.sql`pu.status = 'CANCELLED'` : FALSE,
+    customer: Prisma.sql`concat_ws(' ', cu.name, cu.company)`,
+    map: (row) => purchaseCandidate({ id: text(row.id), number: Number(row.number) || 0, title: text(row.title), status: text(row.status), notes: text(row.notes), projectName: text(row.projectName), customerName: text(row.customerName), workOrderTitle: text(row.workOrderTitle), createdBy: text(row.createdById), updatedAt: stamp(row.updatedAt), guaranteed: true }, me),
+  });
   if (wanted("customer") && can("customers")) list.push({
     type: "customer", paths: false,
-    select: Prisma.sql`cu.id, cu.name, cu.company, cu."customerType", cu.address, cu."postalCode", cu.city, cu.email, cu.phone, cu.mobile, left(cu.notes, 500) AS notes, cu."updatedAt"`,
+    select: Prisma.sql`cu.id, cu.name, cu.company, cu."customerType", cu.address, cu."postalCode", cu.city, cu.email, cu.phone, cu.mobile, left(cu.notes, 500) AS notes, cu."updatedAt", cu."archivedAt"`,
     from: Prisma.sql`"Customer" cu`,
     id: Prisma.sql`cu.id`, title: CUSTOMER_TITLE, updated: Prisma.sql`cu."updatedAt"`,
     light: Prisma.sql`concat_ws(' ', cu.name, cu.company, cu.address, cu."postalCode", cu.city, cu.email, cu.phone, cu.mobile, regexp_replace(cu.phone || ' ' || cu.mobile, '[^0-9]', '', 'g'), cu.notes)`,
     // Eget företag (2026-10-24): the company's own record is no customer to find; its places are found as places.
     where: [Prisma.sql`cu."organizationId" = ${organization}`, Prisma.sql`cu."deletedAt" IS NULL`, Prisma.sql`cu."ownCompany" = false`],
-    status: (key) => (key === "open" ? TRUE : FALSE),
+    // An archived customer (ärende #37) is still found, last, as archived.
+    status: (key) => (key === "open" ? Prisma.sql`cu."archivedAt" IS NULL` : key === "archived" ? Prisma.sql`cu."archivedAt" IS NOT NULL` : FALSE),
     customer: Prisma.sql`concat_ws(' ', cu.name, cu.company)`,
-    map: (row) => customerCandidate({ id: text(row.id), name: text(row.name), company: text(row.company), customerType: text(row.customerType), address: text(row.address), postalCode: text(row.postalCode), city: text(row.city), email: text(row.email), phone: text(row.phone), mobile: text(row.mobile), notes: text(row.notes), updatedAt: stamp(row.updatedAt), guaranteed: true }),
+    map: (row) => customerCandidate({ id: text(row.id), name: text(row.name), company: text(row.company), customerType: text(row.customerType), address: text(row.address), postalCode: text(row.postalCode), city: text(row.city), email: text(row.email), phone: text(row.phone), mobile: text(row.mobile), notes: text(row.notes), updatedAt: stamp(row.updatedAt), archived: Boolean(row.archivedAt), guaranteed: true }),
   });
   if (wanted("place") && can("customers")) {
     const kindLabel = Prisma.sql`CASE f.kind ${Prisma.join(Object.entries(PLACE_KIND_LABELS).map(([kind, label]) => Prisma.sql`WHEN ${kind} THEN ${label}`), " ")} ELSE '' END`;

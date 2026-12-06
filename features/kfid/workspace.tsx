@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { api, action } from "./api";
 import { AdvisorLevelPicker, AdvisorSettingsProvider } from "@/features/workflow/flow-guide";
 import { sentenceAlreadyShown, toastIsStale, WORKSPACE_TOAST_EVENT, type WorkspaceToast, type WorkspaceToastAction } from "@/lib/workflow/toast";
-import { AdvancedFold, PLANNING_VIEWS, PRODUCT_VIEWS, SETTINGS_VIEWS, SectionTabs, SectionTabsReserve, SettingsGroup, SettingsPart, WORK_ORDER_VIEWS, planningTabs, productTabs, settingsTabs, timeTabs, maintenanceTabs, boardsTabs, webPostsTabs, WEB_POSTS_VIEWS, workOrderTabs, customerRegisterTabs, customerRegisterHref, selfInspectionTabs } from "@/features/workflow/section-tabs";
+import { AdvancedFold, PLANNING_VIEWS, PRODUCT_VIEWS, SETTINGS_VIEWS, SectionTabs, SectionTabsReserve, SettingsGroup, SettingsPart, WORK_ORDER_VIEWS, planningTabs, productTabs, settingsTabs, timeTabs, maintenanceTabs, intervalTabs, boardsTabs, webPostsTabs, WEB_POSTS_VIEWS, workOrderTabs, customerRegisterTabs, customerRegisterHref, selfInspectionTabs } from "@/features/workflow/section-tabs";
 import { selfInspectionHref, selfInspectionTabOf } from "@/lib/self-inspection/tabs";
 import { timeTabDenied, timeTabHref, timeTabOf, timeTabsFor, type TimeTab, type TimeTabRights } from "@/lib/workflow/time-tabs";
 import { TimePayrollTab } from "@/features/payroll/time-payroll-tab";
@@ -66,7 +66,8 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, MaintenancePlanList, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { intervalTabHref, intervalTabOf } from "@/lib/workflow/interval-tabs";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
 // The form builder is only for the superadmin; its code (and drag and drop) loads only when the view opens.
@@ -549,6 +550,8 @@ export function Workspace({
   // Företagets moduler (0.39.0): Tidplan needs Planering and Projekt, Projektstatistik needs Projekt.
   const projectPages = { planning: readsProjects && !localMode && moduleInList(user?.modules, "planning") && moduleInList(user?.modules, "projects"), summary: shownTeam && readsProjects && !localMode && !demo && moduleInList(user?.modules, "projects"),
     calendar: calendarAllowed({ memberRole: shownAdmin ? "ADMIN" : "MEMBER", workflowPermissions: normalizeWorkflowPermissionProfile(user?.workflowPermissions), modules: user?.modules }) };
+  // Intervall › Underhållsplaner (ärende #25): the tab by Underhåll's own rule – Cloud, the module and the right to read it.
+  const intervalPlansAllowed = !localMode && moduleInList(user?.modules, "upkeep") && (shownAdmin || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "maintenance", "read"));
   // Ställ in Workflow on Översikt: under the heading (see underHeadingNow below).
   const setupBanner = view === "stats" && !loading && !error && overview && !overview.legalRequired && !setupOpen && shownAdmin && !preferences.tours.setup ? <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border bg-secondary/40 p-4" data-testid="setup-banner">
     <span className="area-icon panel-icon" data-tone="solid" aria-hidden="true"><Rocket className="size-4" /></span>
@@ -1194,6 +1197,9 @@ export function Workspace({
   else if (view === "work_orders" && overview)
     content = <WorkOrderList personId={user?.id ?? ""} canCreate={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "create")}
       canReadArea={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "read")} />;
+  // Intervall › Underhållsplaner (ärende #25, 2026-12-04): every maintenance plan of the company; Underhåll's own rule.
+  else if (view === "rounds" && overview && intervalTabOf(searchParams.get("tab")) === "plans" && !localMode && intervalPlansAllowed)
+    content = <MaintenancePlanList />;
   // Driftronder (2026-09-28): recurring rounds; the server filters by the forms the member may read.
   else if (view === "rounds" && overview)
     content = <FormRounds personId={user?.id ?? ""} />;
@@ -1545,6 +1551,10 @@ export function Workspace({
             ? <SectionTabs label="Tid" current={timeTab} hrefOf={(key) => timeTabHref(key as TimeTab)} tabs={timeTabs(timeTabsFor(timeTabRights))} />
           // Underhåll · Förråd (2026-11-02): the shared tab row, not buttons in the head; not over an underhållspost's own page, and the
           // phone's level 1 has its segmented control.
+          // Intervall (ärende #25, 2026-12-04): Driftronder · Underhållsplaner, not over Ny driftrond's or Ändra rond's page; the
+          // phone's level 1 keeps the rounds' own list.
+          : view === "rounds" && user && overview && !native && intervalPlansAllowed && searchParams.get("new") !== "1" && searchParams.get("edit") !== "1"
+            ? <SectionTabs label="Intervall" current={intervalTabOf(searchParams.get("tab"))} hrefOf={intervalTabHref} tabs={intervalTabs({ plans: true })} />
           : view === "maintenance" && user && overview && !localMode && !native && !searchParams.get("item")
             ? <SectionTabs label="Underhåll" current={maintenanceViewOf(searchParams.get("tab"))} hrefOf={(key) => maintenanceViewHref(key, searchParams)} tabs={maintenanceTabs()} />
           // Tavlor · Tabeller · Skärmar · Länkar (2026-11-18): over the lists and, since 2026-11-19, a board's own page too (its
