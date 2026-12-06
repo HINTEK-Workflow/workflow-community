@@ -113,6 +113,7 @@ export function roundLegacyPlace(row: { customerId?: string | null; facilityId?:
 export type FormSchedule = FormScheduleInput & { id: string; version: number; templateName?: string; /** The form is removed or no longer published: the round cannot be started (KTR-03). */ templateMissing?: boolean;
   /** The form is there but not published (2026-10-24): templateMissing is then true too, and the warning says so. */ templateUnpublished?: boolean;
   /** A round from before 2026-10-27 (kväll): its stored customer, place and project – the suggestion for its work order only. */ legacyPlace?: RoundLegacyPlace | null;
+  /** Pausad (ärende #39, 2026-12-06): when the round was paused; its occurrences then are never missed. Kept by the server. */ pauses?: RoundPause[];
   createdAt?: string; updatedAt?: string };
 
 /** A round's stored temporary place, or null (none, empty or malformed) – the same reading as a task's. */
@@ -124,6 +125,45 @@ const DAY = 86_400_000;
 const toTime = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
 const toDate = (time: number) => new Date(time).toISOString().slice(0, 10);
 export const addDays = (value: string, days: number) => toDate(toTime(value) + days * DAY);
+
+// ---------- Pausad (ärende #39, 2026-12-06) ----------
+
+const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** A time the round was paused: from the day it was paused to the day before it was turned on again (`to` null: still paused). */
+export const roundPauseSchema = z.object({ from: dayKey, to: dayKey.nullable().default(null) });
+export type RoundPause = z.infer<typeof roundPauseSchema>;
+/** The pauses kept per round (the overview looks 30 days back; older ones only make the list longer). */
+export const ROUND_PAUSES_KEPT = 20;
+/** The stored pauses, read leniently: a malformed list counts as none. */
+export function roundPausesOf(value: unknown): RoundPause[] {
+  const parsed = z.array(roundPauseSchema).safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+}
+
+/**
+ * The pauses after a save (Pausad, ärende #39: a paused round counted the days of the pause as missed once it was turned on again).
+ * Turned off: a pause from today. Turned on: the open pause ends yesterday, so today's occurrence is the round's again (paused and
+ * turned on the same day leaves nothing). A round paused before the pauses were kept has no open pause; it is taken from `since`,
+ * the day it was last saved – the day it was paused, unless it was changed while paused. Nothing changes when `active` stays.
+ */
+export function roundPausesAfter(pauses: readonly RoundPause[], change: { wasActive: boolean; active: boolean; today: string; since?: string | null }): RoundPause[] {
+  const closed = pauses.filter((pause) => pause.to !== null);
+  if (change.wasActive === change.active) return pauses.map((pause) => ({ ...pause }));
+  if (!change.active) return [...closed, { from: change.today, to: null }].slice(-ROUND_PAUSES_KEPT);
+  const open = pauses.find((pause) => pause.to === null);
+  const from = open?.from ?? (change.since && change.since <= change.today ? change.since : change.today);
+  const to = addDays(change.today, -1);
+  return (from <= to ? [...closed, { from, to }] : closed).slice(-ROUND_PAUSES_KEPT);
+}
+
+/**
+ * Whether a round is paused on a day: the day lies in one of its pauses, or the round is off now (`active` false) and has no open
+ * pause recorded (paused before the pauses were kept, or its form is gone) – then no day of it is ever missed.
+ */
+export function roundPausedOn(day: string, pauses: readonly RoundPause[], active: boolean) {
+  if (pauses.some((pause) => pause.from <= day && (pause.to === null || day <= pause.to))) return true;
+  return !active && !pauses.some((pause) => pause.to === null);
+}
 const isoWeekday = (value: string) => ((new Date(toTime(value)).getUTCDay() + 6) % 7) + 1;
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 /** The Monday of a day's week. */
@@ -340,9 +380,15 @@ function dayProtocols(rounds: readonly ScheduleRound[]) {
  * occurrences. "Missed" is a past occurrence without a protocol; an occurrence with a protocol that is not completed is
  * "started" – unless the protocol was set to Utgår ("cancelled"; 2026-10-28 it wrongly showed as started). `notDone`: the
  * round's active Ej utfört (lib/workflow/round-outcome.ts), keyed by day – a changed rule keeps them in the data while the
- * overview shows the days of the rule now.
+ * overview shows the days of the rule now. Pausad (ärende #39, 2026-12-06): an occurrence while the round was paused (`pauses`,
+ * `active`; roundPausedOn) is never missed or late – it is left out unless it has a protocol or an Ej utfört of its own.
  */
-export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[], today: string, options: { pastDays?: number; upcoming?: number; /** Swedish "HH:MM": today's occurrence is missed once the round's klockslag has passed (2026-10-28). */ now?: string | null; notDone?: readonly RoundNotDone[] } = {}, orders: readonly Omit<RoundOrderRef, "scheduleId">[] = []) {
+export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[], today: string, options: { pastDays?: number; upcoming?: number; /** Swedish "HH:MM": today's occurrence is missed once the round's klockslag has passed (2026-10-28). */ now?: string | null; notDone?: readonly RoundNotDone[];
+  /** The round's pauses and whether it is on now (left out: on, never paused). */ pauses?: readonly RoundPause[]; active?: boolean } = {}, orders: readonly Omit<RoundOrderRef, "scheduleId">[] = []) {
+  const paused = (day: string) => roundPausedOn(day, options.pauses ?? [], options.active ?? true);
+  /** A paused day's occurrence: nothing to do, unless something was done or recorded on it. */
+  const unlessPaused = (item: ScheduleOccurrenceState): ScheduleOccurrenceState | null => !paused(item.date) ? item
+    : item.state === "missed" || item.state === "due" ? null : item.state === "cancelled" ? { ...item, late: false } : item;
   const byDay = dayProtocols(rounds);
   const notDone = new Map((options.notDone ?? []).map((item) => [item.occurrence, item]));
   // Today's occurrence: the day itself, or for "Någon dag under veckan" this week's from its first day on (issue #12).
@@ -363,7 +409,7 @@ export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[]
     return { date: day, state: fallback, ...withOrder };
   };
   // Today's occurrence is due until the round's klockslag has passed, then missed (försenad) like a past one (2026-10-28).
-  const todayState = todayKey ? state(todayKey, occurrenceLate(rule, todayKey, today, options.now) ? "missed" : "due") : null;
+  const todayState = todayKey ? unlessPaused(state(todayKey, occurrenceLate(rule, todayKey, today, options.now) ? "missed" : "due")) : null;
   // Far enough ahead that a long interval (a control repeated every 24 or 36 months) still has a next date.
   const horizon = 400 + (rule.frequency === "MONTHLY" ? rule.interval * 31 : rule.frequency === "WEEKLY" ? rule.interval * 7 : rule.interval);
   const shown = options.upcoming ?? 5;
@@ -373,7 +419,7 @@ export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[]
   const early = rounds.filter((round) => round.occurrence > today && round.status !== "CANCELLED").length;
   const coming = scheduleOccurrences(rule, addDays(today, 1), addDays(today, horizon), shown + early + 1).map((day) => state(day, "upcoming"));
   const upcoming = coming.slice(0, shown);
-  const history = past.map((day) => state(day, "missed")).reverse();
+  const history = past.flatMap((day) => { const item = unlessPaused(state(day, "missed")); return item ? [item] : []; }).reverse();
   // A coming occurrence started ahead stays the next one until its protocol is completed (2026-10-07: the card offered
   // Starta nu for the occurrence after it, and the started protocol was only reachable from a small date chip).
   const ahead = coming.find((item) => !occurrenceHandled(item)) ?? null;
@@ -499,10 +545,15 @@ export function applySchedulePreset(rule: FormScheduleRule, preset: Exclude<Sche
   return { ...base, frequency: "MONTHLY", interval: 12, weekdays: [] };
 }
 
-/** The round a protocol was started from, read from its answers (`values.round`). */
+/**
+ * The round a protocol was started from, read from its answers (`values.round`). Its brister without a work order count only once
+ * the protocol is färdigställt (2026-12-06: the counts must agree) – the same moment Avvikelser gets an entry for each
+ * (lib/self-inspection/protocol-deviations.ts), so "Brister utan arbetsorder" never shows a brist that Avvikelser does not have yet.
+ */
 export function taskRound(task: { id: string; status: string; data: unknown }): (ScheduleRound & { scheduleId: string }) | null {
   const round = (task.data as { details?: { values?: { round?: { scheduleId?: unknown; occurrence?: unknown } | null } } } | null)?.details?.values?.round;
   if (!round || typeof round.scheduleId !== "string" || typeof round.occurrence !== "string") return null;
+  if (task.status !== "COMPLETED") return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: 0 };
   const details = (task.data as { details?: { document?: unknown; values?: unknown } } | null)?.details;
   const document = formDocumentSchema.safeParse(details?.document);
   const values = formValuesSchema.safeParse(details?.values);
@@ -545,17 +596,21 @@ export function roundFormNotice(schedule: Pick<FormSchedule, "templateMissing" |
   return schedule.templateUnpublished ? ROUND_FORM_UNPUBLISHED : ROUND_FORM_REMOVED;
 }
 
-/** Every schedule with its overview for today, from the protocols that carry a round – the same in Cloud, Local and the demo. */
-export function scheduleViews(schedules: FormSchedule[], tasks: { id: string; status: string; data: unknown }[], today: string, orders: readonly RoundOrderRef[] = [], /** Swedish "HH:MM" now: a round with a klockslag is late today once it has passed. */ now?: string | null,
+/**
+ * Every schedule with its overview for today, from the protocols that carry a round – the same in Cloud, Local and the demo. A
+ * protocol may come already read down to its round (`{ round }`, taskRound's answer): Cloud reads the protocols in batches and keeps
+ * only that, so no batch of whole protocols stays in memory (Visa fler, 2026-12-06).
+ */
+export function scheduleViews(schedules: FormSchedule[], tasks: readonly ({ id: string; status: string; data: unknown } | { round: ScheduleRound & { scheduleId: string } })[], today: string, orders: readonly RoundOrderRef[] = [], /** Swedish "HH:MM" now: a round with a klockslag is late today once it has passed. */ now?: string | null,
   /** Ej utfört (2026-10-28, Cloud only): the rounds' active outcomes, each with its round. */ notDone: readonly (RoundNotDone & { scheduleId: string })[] = []): ScheduleView[] {
   const rounds = new Map<string, ScheduleRound[]>();
   for (const task of tasks) {
-    const round = taskRound(task);
+    const round = "round" in task ? task.round : taskRound(task);
     if (round) rounds.set(round.scheduleId, [...(rounds.get(round.scheduleId) ?? []), round]);
   }
   return schedules.map((schedule) => {
     const own = orders.filter((order) => order.scheduleId === schedule.id);
-    const overview = scheduleOverview(schedule.rule, rounds.get(schedule.id) ?? [], today, { now, notDone: notDone.filter((item) => item.scheduleId === schedule.id) }, own);
+    const overview = scheduleOverview(schedule.rule, rounds.get(schedule.id) ?? [], today, { now, notDone: notDone.filter((item) => item.scheduleId === schedule.id), pauses: schedule.pauses ?? [], active: schedule.active }, own);
     return { ...schedule, ruleText: scheduleRuleText(schedule.rule), overview, holder: roundHolderNow(own, schedule.id, overview, today) };
   })
     // Due today or missed first, then by the next occurrence.

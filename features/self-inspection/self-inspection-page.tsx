@@ -63,6 +63,8 @@ export type SelfInspectionBackend = {
   photos?: DeviationPhotosApi;
   /** Exportera på Avvikelser (2026-10-30): Cloud makes the file on the server; without one (Local) it is drawn in the browser. */
   deviationExporter?: (company: string) => DeviationExporter;
+  /** Visa fler (2026-12-05): the log's list is read a page at a time from the server (Cloud and the demo); Local pages what its file holds. */
+  deviationPages?: boolean;
 };
 
 function download(bytes: Uint8Array | Blob, filename: string) {
@@ -101,6 +103,7 @@ export function cloudSelfInspectionBackend(): SelfInspectionBackend {
     },
     photos: cloudDeviationPhotos(api),
     comments: true,
+    deviationPages: true,
     deviationExporter: (company) => cloudDeviationExporter(company, cloudDeviationPhotos(api)),
     pdf: async (version, company) => {
       // The demo answers /api from memory and has no PDF route; it draws the same PDF in the browser.
@@ -225,11 +228,12 @@ export function SelfInspectionPage({ backend, revision, mode = "programme" }: { 
     setBusy(true);
     try { await backend.pdf(version, view?.company ?? ""); } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
-  const openSelfInspection = useMemo(() => view ? view.deviations.filter((entry) => (entry.type ?? "SELF_INSPECTION") === "SELF_INSPECTION" && entry.status !== "DONE").length : 0, [view]);
+  // Cloud counts it in the database (the view holds the latest entries only, Visa fler 2026-12-06); Local and the demo hold the whole log.
+  const openSelfInspection = useMemo(() => !view ? 0 : view.openSelfInspection ?? view.deviations.filter((entry) => (entry.type ?? "SELF_INSPECTION") === "SELF_INSPECTION" && entry.status !== "DONE").length, [view]);
 
   // Avvikelser (2026-10-30): the log as a page of its own, with all types; neutral words, not Egenkontroll's.
   if (log) {
-    const tabProps = { view: view!, busy, run, reload, photos: backend.photos, comments: backend.comments, focusId, createWorkOrder, startNew, exporter: view && backend.deviationExporter ? backend.deviationExporter(view.company) : undefined };
+    const tabProps = { view: view!, busy, run, reload, photos: backend.photos, comments: backend.comments, focusId, createWorkOrder, startNew, exporter: view && backend.deviationExporter ? backend.deviationExporter(view.company) : undefined, pages: Boolean(backend.deviationPages) };
     // Where the entries come from stands at every display level (förenkling 0.77.0); the rest from level 2.
     const description = <span>{DEVIATION_SOURCES_SENTENCE}<span data-detail-min="2"> Avvikelser, riskobservationer, tillbud och olycksfall, med åtgärd och uppföljning.{backend.storageNote ? ` ${backend.storageNote}` : ""}</span></span>;
     if (native) return <section data-testid="deviations-page">

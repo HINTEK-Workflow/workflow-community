@@ -17,6 +17,8 @@ import { rowSourceKey } from "@/lib/invoice-basis/model";
 import { publishTaskChange } from "@/lib/workflow/live-bus";
 import type { MaterialRow } from "@/lib/workflow/expenses";
 import { rowsAfterReturn, storeReturnRow, storeWithdrawalRow, storeRowOf } from "@/lib/workflow/store-rows";
+import { STORE_FILTERS, STORE_LOG_PAGE, STORE_PAGE, STORE_SORTS, type StoreFilter, type StoreSort } from "./store-list";
+import { pageAnswer, pageRequest, type PageRequest } from "@/lib/paged-list";
 
 /**
  * Förrådet (2026-10-30): store locations (a store room or a service van), articles from the article register with a
@@ -49,32 +51,102 @@ export type StoreItemView = {
   balances: Record<string, number>; parts: number;
 };
 
-export async function getStore(caller: MaintenanceCaller, options: { q?: string; low?: boolean } = {}) {
+const storeItemSelect = { id: true, name: true, unit: true, ownNumber: true, homeStoreId: true, shelfText: true, articleNo: true, supplierName: true, articleRef: true, unitPrice: true, minQuantity: true,
+  balances: { select: { locationId: true, quantity: true } }, _count: { select: { parts: true } } } satisfies Prisma.StoreItemSelect;
+type StoreItemRecord = Prisma.StoreItemGetPayload<{ select: typeof storeItemSelect }>;
+function storeItemView(item: StoreItemRecord, prices: boolean): StoreItemView {
+  const balances = item.balances.map((row) => ({ locationId: row.locationId, quantity: decimal(row.quantity) ?? 0 }));
+  const total = itemTotal(balances);
+  const min = decimal(item.minQuantity);
+  return { id: item.id, name: item.name, unit: item.unit, ownNumber: item.ownNumber, homeStoreId: item.homeStoreId, shelfText: item.shelfText, articleNo: item.articleNo, supplierName: item.supplierName, fromRegister: Boolean(item.articleRef),
+    unitPrice: prices ? decimal(item.unitPrice) : null, minQuantity: min, total, low: isLow(total, min),
+    balances: Object.fromEntries(balances.map((row) => [row.locationId, row.quantity])), parts: item._count.parts };
+}
+const storeLocationView = (numbers: readonly (number | null)[]) => (row: { id: string; parentId: string | null; name: string; label: string; kind: string; isActive: boolean; seriesStart: number | null }): StoreLocationView => ({
+  ...row, label: storeOwnName(row), kind: (STORE_LOCATION_KINDS as readonly string[]).includes(row.kind) ? row.kind as StoreLocationKind : "STORE",
+  seriesStart: row.parentId ? null : row.seriesStart, nextNumber: !row.parentId && row.seriesStart !== null ? nextFreeNumber(row.seriesStart, numbers) : null,
+});
+const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
+
+/**
+ * An article (`s`, a StoreItem) lies at these places: a balance row there or below (also zero), or it is numbered from them and has
+ * no balance anywhere yet (itemsAtLocations). The one rule Förrådet's list and the card's Artiklar count by (ärende #39, 2026-12-06:
+ * the list said 1 article while Översikt said 0, because the card counted only articles with a balance row).
+ */
+const articleAtPlaces = (place: readonly string[]) => Prisma.sql`(EXISTS (SELECT 1 FROM "StoreBalance" b WHERE b."organizationId" = s."organizationId" AND b."itemId" = s.id AND b."locationId" IN (${Prisma.join(place)}))
+    OR (s."homeStoreId" IN (${Prisma.join(place)}) AND NOT EXISTS (SELECT 1 FROM "StoreBalance" b WHERE b."organizationId" = s."organizationId" AND b."itemId" = s.id)))`;
+
+/**
+ * How many articles the store has at a place and the places under it (`place` null: the whole company), by articleAtPlaces, and how
+ * many of them are under their minimum (the whole article's total) – the same numbers as the list's chips Alla and Lågt saldo.
+ */
+async function articleCounts(organizationId: string, place: readonly string[] | null) {
+  if (place && !place.length) return { articles: 0, low: 0 };
+  const [row] = await prisma.$queryRaw<{ articles: bigint; low: bigint }[]>`WITH listed AS (
+    SELECT s."minQuantity", COALESCE((SELECT SUM(b.quantity) FROM "StoreBalance" b WHERE b."organizationId" = s."organizationId" AND b."itemId" = s.id), 0) AS total
+    FROM "StoreItem" s WHERE s."organizationId" = ${organizationId} ${place ? Prisma.sql`AND ${articleAtPlaces(place)}` : Prisma.empty})
+    SELECT COUNT(*) AS articles, COUNT(*) FILTER (WHERE "minQuantity" IS NOT NULL AND "minQuantity" > 0 AND total < "minQuantity") AS low FROM listed`;
+  return { articles: Number(row?.articles ?? 0), low: Number(row?.low ?? 0) };
+}
+
+/**
+ * Förrådet's articles (Visa fler, 2026-12-05): a page at a time from the database – at a chosen place and the places under it
+ * (`store`), with the chip Alla | Lågt saldo | Slut, the search and the sort – and the chips' counts and the store's number of
+ * articles counted there, never by reading every article. The tree of places and the next free numbers come with the first page.
+ * Balances are summed in the database (StoreBalance), so Lågt saldo and Slut are chosen there as the page shows them (store-list.ts).
+ */
+export async function getStore(caller: MaintenanceCaller, options: { q?: string; low?: boolean; filter?: string | null; sort?: string | null; store?: string | null; page?: PageRequest } = {}) {
   const access = requireMaintenance(caller, "read");
+  const organizationId = caller.organizationId;
   const q = (options.q ?? "").trim().slice(0, 100);
   const number = /^\d{1,9}$/.test(q) ? Number(q) : null;
-  const [locations, items, numbers] = await Promise.all([
-    prisma.storeLocation.findMany({ where: { organizationId: caller.organizationId }, orderBy: [{ position: "asc" }, { name: "asc" }], take: STORE_LOCATION_LIMIT, select: { id: true, parentId: true, name: true, label: true, kind: true, isActive: true, seriesStart: true } }),
-    prisma.storeItem.findMany({
-      where: { organizationId: caller.organizationId, ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { articleNo: { contains: q, mode: "insensitive" } }, { supplierName: { contains: q, mode: "insensitive" } }, { shelfText: { contains: q, mode: "insensitive" } }, ...(number === null ? [] : [{ ownNumber: number }])] } : {}) },
-      orderBy: { name: "asc" }, take: 500,
-      select: { id: true, name: true, unit: true, ownNumber: true, homeStoreId: true, shelfText: true, articleNo: true, supplierName: true, articleRef: true, unitPrice: true, minQuantity: true, balances: { select: { locationId: true, quantity: true } }, _count: { select: { parts: true } } },
-    }),
-    usedNumbers(prisma, caller.organizationId),
+  const page = options.page ?? pageRequest(null, STORE_PAGE);
+  const filter: StoreFilter = options.low ? "low" : (STORE_FILTERS as readonly string[]).includes(options.filter ?? "") ? options.filter as StoreFilter : "all";
+  const sort: StoreSort = (STORE_SORTS as readonly string[]).includes(options.sort ?? "") ? options.sort as StoreSort : "name";
+  const first = page.skip === 0;
+  const locations = await prisma.storeLocation.findMany({ where: { organizationId }, orderBy: [{ position: "asc" }, { name: "asc" }], take: STORE_LOCATION_LIMIT, select: { id: true, parentId: true, name: true, label: true, kind: true, isActive: true, seriesStart: true } });
+  const place = options.store && locations.some((row) => row.id === options.store) ? subtreeIds(locations, options.store) : null;
+  const pattern = likePattern(q);
+  const search = q ? Prisma.sql`AND (s.name ILIKE ${pattern} OR s."articleNo" ILIKE ${pattern} OR s."supplierName" ILIKE ${pattern} OR s."shelfText" ILIKE ${pattern}${number === null ? Prisma.empty : Prisma.sql` OR s."ownNumber" = ${number}`})` : Prisma.empty;
+  const at = place ? Prisma.sql`AND ${articleAtPlaces(place)}` : Prisma.empty;
+  const listed = Prisma.sql`WITH listed AS (
+    SELECT s.id, s.name, s."ownNumber", s."articleNo", s."minQuantity",
+      COALESCE((SELECT SUM(b.quantity) FROM "StoreBalance" b WHERE b."organizationId" = s."organizationId" AND b."itemId" = s.id), 0) AS total
+    FROM "StoreItem" s WHERE s."organizationId" = ${organizationId} ${search} ${at})`;
+  const low = Prisma.sql`("minQuantity" IS NOT NULL AND "minQuantity" > 0 AND total < "minQuantity")`;
+  const chosen = filter === "low" ? Prisma.sql`WHERE ${low}` : filter === "out" ? Prisma.sql`WHERE total <= 0` : Prisma.empty;
+  const order = sort === "articleNo" ? Prisma.sql`ORDER BY "ownNumber" ASC NULLS LAST, NULLIF("articleNo", '') ASC NULLS LAST, name ASC, id ASC`
+    : sort === "balance" ? Prisma.sql`ORDER BY total ASC, name ASC, id ASC` : Prisma.sql`ORDER BY name ASC, id ASC`;
+  const [found, [counted], articles, numbers] = await Promise.all([
+    prisma.$queryRaw<{ id: string }[]>`${listed} SELECT id FROM listed ${chosen} ${order} OFFSET ${page.skip} LIMIT ${page.take}`,
+    prisma.$queryRaw<{ all: bigint; low: bigint; out: bigint }[]>`${listed} SELECT COUNT(*) AS "all", COUNT(*) FILTER (WHERE ${low}) AS low, COUNT(*) FILTER (WHERE total <= 0) AS out FROM listed`,
+    first ? prisma.storeItem.count({ where: { organizationId } }) : Promise.resolve(null),
+    first ? usedNumbers(prisma, organizationId) : Promise.resolve([] as number[]),
   ]);
-  const views = items.map((item): StoreItemView => {
-    const balances = item.balances.map((row) => ({ locationId: row.locationId, quantity: decimal(row.quantity) ?? 0 }));
-    const total = itemTotal(balances);
-    const min = decimal(item.minQuantity);
-    return { id: item.id, name: item.name, unit: item.unit, ownNumber: item.ownNumber, homeStoreId: item.homeStoreId, shelfText: item.shelfText, articleNo: item.articleNo, supplierName: item.supplierName, fromRegister: Boolean(item.articleRef),
-      unitPrice: access.prices ? decimal(item.unitPrice) : null, minQuantity: min, total, low: isLow(total, min),
-      balances: Object.fromEntries(balances.map((row) => [row.locationId, row.quantity])), parts: item._count.parts };
-  });
+  const counts: Record<StoreFilter, number> = { all: Number(counted?.all ?? 0), low: Number(counted?.low ?? 0), out: Number(counted?.out ?? 0) };
+  const ids = found.slice(0, page.size).map((row) => row.id);
+  const rows = ids.length ? await prisma.storeItem.findMany({ where: { organizationId, id: { in: ids } }, select: storeItemSelect }) : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
   return {
-    locations: locations.map((row): StoreLocationView => ({ ...row, label: storeOwnName(row), kind: (STORE_LOCATION_KINDS as readonly string[]).includes(row.kind) ? row.kind as StoreLocationKind : "STORE", seriesStart: row.parentId ? null : row.seriesStart, nextNumber: !row.parentId && row.seriesStart !== null ? nextFreeNumber(row.seriesStart, numbers) : null })),
-    items: options.low ? views.filter((item) => item.low) : views,
+    ...(first ? { locations: locations.map(storeLocationView(numbers)), articles: articles ?? 0 } : {}),
+    items: ids.flatMap((id) => { const row = byId.get(id); return row ? [storeItemView(row, access.prices)] : []; }),
+    next: found.length > page.size ? String(page.skip + page.size) : null, total: counts[filter], counts,
     canEdit: access.edit, canOrder: access.edit,
   };
+}
+
+/**
+ * The store's articles to choose from in a plan's Förrådsartiklar (a select, not a list): by name, at most STORE_CHOICE_LIMIT, with
+ * their balances per place and the places. A store with more articles than that is chosen by a search there (left as a select).
+ */
+export const STORE_CHOICE_LIMIT = 500;
+export async function storeChoices(caller: MaintenanceCaller) {
+  const access = requireMaintenance(caller, "read");
+  const [locations, items] = await Promise.all([
+    prisma.storeLocation.findMany({ where: { organizationId: caller.organizationId }, orderBy: [{ position: "asc" }, { name: "asc" }], take: STORE_LOCATION_LIMIT, select: { id: true, name: true, isActive: true } }),
+    prisma.storeItem.findMany({ where: { organizationId: caller.organizationId }, orderBy: { name: "asc" }, take: STORE_CHOICE_LIMIT, select: storeItemSelect }),
+  ]);
+  return { locations, items: items.map((item) => storeItemView(item, access.prices)) };
 }
 
 // ---------- locations ----------
@@ -565,21 +637,29 @@ export async function returnWithdrawal(caller: MaintenanceCaller, transactionId:
 }
 
 /** The log of one article (latest first, bounded). */
-export async function storeLog(caller: MaintenanceCaller, itemId: string) {
+/**
+ * Förrådsloggen (Uttag och händelser; Visa fler 2026-12-05): an article's moves (`itemId`), a store's or a place's with the places
+ * under it (`store`), or the whole store's – newest first, a page at a time, with the count from the database.
+ */
+export async function storeLog(caller: MaintenanceCaller, options: { itemId?: string | null; store?: string | null; page?: PageRequest }) {
   requireMaintenance(caller, "read");
-  const item = await prisma.storeItem.findFirst({ where: { id: itemId, organizationId: caller.organizationId }, select: { id: true, name: true, unit: true } });
-  if (!item) throw new ApiError(404, NOT_FOUND);
-  const rows = await prisma.storeTransaction.findMany({
-    where: { organizationId: caller.organizationId, itemId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-    select: { id: true, kind: true, change: true, balanceAfter: true, note: true, userId: true, createdAt: true, location: { select: { name: true } }, workOrder: { select: { id: true, title: true } } },
-  });
-  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.userId))] } }, select: { id: true, name: true, email: true } });
-  const who = new Map(users.map((user) => [user.id, user.name || user.email || ""]));
-  return {
-    item,
-    rows: rows.map((row) => ({ id: row.id, kind: row.kind, change: decimal(row.change) ?? 0, balanceAfter: decimal(row.balanceAfter) ?? 0, note: row.note.startsWith("ret:") ? "" : row.note,
-      locationName: row.location.name, workOrder: row.workOrder, byName: who.get(row.userId) ?? "", at: row.createdAt.toISOString() })),
-  };
+  const organizationId = caller.organizationId;
+  const page = options.page ?? pageRequest(null, STORE_LOG_PAGE);
+  let where: Prisma.StoreTransactionWhereInput = { organizationId };
+  if (options.itemId) {
+    const item = await prisma.storeItem.findFirst({ where: { id: options.itemId, organizationId }, select: { id: true } });
+    if (!item) throw new ApiError(404, NOT_FOUND);
+    where = { organizationId, itemId: item.id };
+  } else if (options.store) {
+    const rows = await locationRows(prisma, organizationId);
+    if (!rows.some((row) => row.id === options.store)) throw new ApiError(404, LOCATION_NOT_FOUND);
+    where = { organizationId, locationId: { in: subtreeIds(rows.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name })), options.store) } };
+  }
+  const [rows, total] = await Promise.all([
+    prisma.storeTransaction.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: page.skip, take: page.take, select: moveSelect }),
+    prisma.storeTransaction.count({ where }),
+  ]);
+  return pageAnswer(await eventRows(rows), page, total);
 }
 
 /**
@@ -657,20 +737,22 @@ export async function storePlaceCard(caller: MaintenanceCaller, locationId: stri
   if (locationId && !rows.some((row) => row.id === locationId)) throw new ApiError(404, LOCATION_NOT_FOUND);
   const shaped = rows.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name }));
   const ids = locationId ? subtreeIds(shaped, locationId) : rows.map((row) => row.id);
-  const [balances, moves] = await Promise.all([
+  const [balances, moves, counted] = await Promise.all([
     prisma.storeBalance.findMany({ where: { organizationId, locationId: { in: ids } }, take: 5000, select: { itemId: true, locationId: true, quantity: true, location: { select: { name: true } },
       item: { select: { id: true, name: true, unit: true, ownNumber: true, articleRef: true, unitPrice: true, minQuantity: true, balances: { select: { quantity: true } } } } } }),
     prisma.storeTransaction.findMany({ where: { organizationId, locationId: { in: ids } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: CARD_MOVES, select: moveSelect }),
+    // Artiklar and Lågt saldo as Förrådet's list counts them, an article without a balance yet included (ärende #39).
+    articleCounts(organizationId, locationId ? ids : null),
   ]);
   const items = new Map(balances.map((row) => [row.item.id, row.item]));
   const lowItems = new Set([...items.values()].filter((item) => isLow(itemTotal(item.balances.map((balance) => ({ quantity: decimal(balance.quantity) ?? 0 }))), decimal(item.minQuantity))).map((item) => item.id));
   const priced = access.prices ? await articlePrices(organizationId, [...items.values()].map((item) => ({ id: item.id, articleRef: item.articleRef, unitPrice: decimal(item.unitPrice) }))) : null;
-  const figures = storeFigures({ balances: balances.map((row) => ({ itemId: row.itemId, quantity: decimal(row.quantity) ?? 0 })), lowItems, prices: priced?.prices ?? null, moves: figureMoves(moves), now });
+  const figures = storeFigures({ balances: balances.map((row) => ({ itemId: row.itemId, quantity: decimal(row.quantity) ?? 0 })), lowItems, prices: priced?.prices ?? null, moves: figureMoves(moves), now, counted });
   return {
     figures, valueTruncated: priced?.truncated ?? false, pricesVisible: access.prices,
     balances: balances.map((row) => ({ itemId: row.itemId, itemName: row.item.name, unit: row.item.unit, ownNumber: row.item.ownNumber, locationId: row.locationId, locationName: row.location.name, quantity: decimal(row.quantity) ?? 0 }))
       .sort((a, b) => a.locationName.localeCompare(b.locationName, "sv") || a.itemName.localeCompare(b.itemName, "sv")),
-    events: await eventRows(moves.slice(0, 50)),
+    // Uttag och händelser is read on its own, a page at a time, when the tab is opened (storeLog, ?part=log&store=).
     costOrders: costPerOrder(moves, access.prices),
     movesTruncated: moves.length >= CARD_MOVES,
   };
@@ -698,7 +780,7 @@ export async function storeArticleCard(caller: MaintenanceCaller, itemId: string
       unitPrice: access.prices ? priced?.prices.get(item.id) ?? null : null, ownPrice: access.prices ? decimal(item.unitPrice) : null, minQuantity: min, total, low: isLow(total, min) },
     balances, figures, pricesVisible: access.prices,
     parts: item.parts.map((row) => ({ id: row.partId, name: row.part.name, path: partPath(all, row.partId).join(" › "), level: partDepth(all, row.partId), quantity: decimal(row.quantity) ?? 1 })),
-    events: await eventRows(moves.slice(0, 50)),
+    // Uttag och händelser is read on its own, a page at a time, when the tab is opened (storeLog, ?part=log&itemId=).
     costOrders: costPerOrder(moves, access.prices),
     canEdit: access.edit, canOrder: access.edit,
   };

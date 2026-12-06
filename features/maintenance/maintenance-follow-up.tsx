@@ -4,7 +4,8 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { CalendarCheck2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { FoldRow, RowsSkeleton } from "@/features/kfid/ui";
+import { FoldRow, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { shortDay } from "@/lib/workflow/schedule";
@@ -18,6 +19,7 @@ import { FigureBox } from "./maintenance-figures";
  * (its card; Alla platser is the whole company). Only what can be counted: the share done on or before its day over the last
  * year, the occurrences past their day that are still open (the oldest first) and what is due within two weeks. Says so when
  * there is nothing to count. The rule: lib/maintenance/plan-model.ts planFollowUp; the server: lib/maintenance/follow-up-server.ts.
+ * Visa fler (2026-12-05): the two lists are counted in the database and their rows read a page at a time when the row is opened.
  */
 const dayText = (day: string) => day ? `${shortDay(day)} ${day.slice(0, 4)}` : "–";
 const rowHref = (row: FollowUpRow) => row.kind === "item" ? `/?view=maintenance&item=${encodeURIComponent(row.id)}` : `/?view=workflow_task&taskType=WORK_ORDER&taskId=${encodeURIComponent(row.id)}`;
@@ -25,6 +27,8 @@ const rowHref = (row: FollowUpRow) => row.kind === "item" ? `/?view=maintenance&
 export function PlanFollowUpCard({ scope, id, compact = false }: { scope: "part" | "place"; id: string; /** On the tab Planer: the figures and the late ones, no heading. */ compact?: boolean }) {
   const [data, setData] = useState<FollowUp | null>(null);
   const [error, setError] = useState("");
+  const [lateOpen, setLateOpen] = useState(!compact);
+  const [soonOpen, setSoonOpen] = useState(false);
   const load = useCallback(async () => {
     try { setData(await maintenanceGet<FollowUp>(`part=follow_up&scope=${scope}&id=${encodeURIComponent(id)}`)); setError(""); } catch (cause) { setError((cause as Error).message); }
   }, [scope, id]);
@@ -42,26 +46,34 @@ export function PlanFollowUpCard({ scope, id, compact = false }: { scope: "part"
       <FigureBox label="Gjort sent" value={String(figures.doneLate)} hint="Klart efter sin dag" />
       <FigureBox label="Utgått" value={String(figures.cancelled)} hint="Hoppades över" />
     </dl> : <p className="text-sm text-muted-foreground" data-testid="maintenance-follow-up-empty">Inga underhållsplaner här än. Lägg till en plan på en maskin under fliken Planer.</p>}
-    {data.late.length ? <FoldRow open={!compact} testId="maintenance-follow-up-late"
-      summary={<span className="text-sm font-medium">Förfallet underhåll <span className="text-muted-foreground">({data.late.length}{data.late.length >= 50 ? "+" : ""})</span></span>}>
-      <FollowUpList rows={data.late} />
+    {data.lateCount ? <FoldRow open={!compact} testId="maintenance-follow-up-late" onToggle={(open) => { if (open) setLateOpen(true); }}
+      summary={<span className="text-sm font-medium">Förfallet underhåll <span className="text-muted-foreground">({data.lateCount})</span></span>}>
+      {lateOpen ? <FollowUpList scope={scope} id={id} list="late" /> : null}
     </FoldRow> : null}
-    {!compact && data.soon.length ? <FoldRow testId="maintenance-follow-up-soon" summary={<span className="text-sm font-medium">De närmaste två veckorna <span className="text-muted-foreground">({data.soon.length})</span></span>}>
-      <FollowUpList rows={data.soon} />
+    {!compact && data.soonCount ? <FoldRow testId="maintenance-follow-up-soon" onToggle={(open) => { if (open) setSoonOpen(true); }}
+      summary={<span className="text-sm font-medium">De närmaste två veckorna <span className="text-muted-foreground">({data.soonCount})</span></span>}>
+      {soonOpen ? <FollowUpList scope={scope} id={id} list="soon" /> : null}
     </FoldRow> : null}
     {figures.runHours && figures.counted ? <p className="text-xs text-muted-foreground">Planer på drifttimmar har ingen dag och räknas inte i andelen.</p> : null}
     {data.truncated ? <p className="text-xs text-muted-foreground">Väldigt många tillfällen: bara de första räknades.</p> : null}
   </section>;
 }
 
-function FollowUpList({ rows }: { rows: FollowUpRow[] }) {
-  return <ul className="divide-y rounded-lg border text-sm" data-testid="maintenance-follow-up-rows">{rows.map((row) => <li key={`${row.kind}:${row.id}`}>
-    <Link href={rowHref(row)} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 hover:bg-muted" data-testid="maintenance-follow-up-row">
-      <span className="min-w-0 flex-1 basis-48">
-        <span className="block font-medium [overflow-wrap:anywhere]">{row.planName} · {row.partName}</span>
-        <span className="block text-xs text-muted-foreground">{[dayText(row.due), row.daysLate ? `${row.daysLate} ${row.daysLate === 1 ? "dag" : "dagar"} sen` : "", row.kind === "item" ? "I driftronden" : "", row.assignedToName].filter(Boolean).join(" · ")}</span>
-      </span>
-      <Badge variant="outline" className={cn(indicatorBadge(PLAN_STATE_TONES[row.state]), row.state === "dormant" && "border-dashed")}>{PLAN_STATE_LABELS[row.state]}</Badge>
-    </Link>
-  </li>)}</ul>;
+/** Förfallet or De närmaste två veckorna: read when opened, a page at a time (?part=follow_up_rows). */
+function FollowUpList({ scope, id, list }: { scope: "part" | "place"; id: string; list: "late" | "soon" }) {
+  const rows = usePagedList<FollowUpRow>(`/api/maintenance?${new URLSearchParams({ part: "follow_up_rows", scope, id, list })}`, { keyOf: (row) => `${row.kind}:${row.id}` });
+  if (rows.error && !rows.items?.length) return <p role="alert" className="notice text-destructive">{rows.error}</p>;
+  if (!rows.items) return <RowsSkeleton rows={2} dense label="Hämtar tillfällena…" />;
+  return <div>
+    <ul className="divide-y rounded-lg border text-sm" aria-busy={rows.busy} data-testid="maintenance-follow-up-rows">{rows.items.map((row) => <li key={`${row.kind}:${row.id}`}>
+      <Link href={rowHref(row)} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 hover:bg-muted" data-testid="maintenance-follow-up-row">
+        <span className="min-w-0 flex-1 basis-48">
+          <span className="block font-medium [overflow-wrap:anywhere]">{row.planName} · {row.partName}</span>
+          <span className="block text-xs text-muted-foreground">{[dayText(row.due), row.daysLate ? `${row.daysLate} ${row.daysLate === 1 ? "dag" : "dagar"} sen` : "", row.kind === "item" ? "I driftronden" : "", row.assignedToName].filter(Boolean).join(" · ")}</span>
+        </span>
+        <Badge variant="outline" className={cn(indicatorBadge(PLAN_STATE_TONES[row.state]), row.state === "dormant" && "border-dashed")}>{PLAN_STATE_LABELS[row.state]}</Badge>
+      </Link>
+    </li>)}</ul>
+    <ShowMore shown={rows.items.length} total={rows.total} hasMore={rows.hasMore} busy={rows.busy} onMore={() => void rows.more()} testId={`maintenance-follow-up-${list}-more`} />
+  </div>;
 }

@@ -19,7 +19,7 @@ import { leaveWithoutAsking } from "@/lib/workflow/leave-guard";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { MAINTENANCE_PRIORITIES, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPE_LABELS, MAINTENANCE_TYPES } from "@/lib/workflow/maintenance";
-import { ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, ITEM_STATUSES, itemTimeProblem, itemTitle, PART_STATUS_LABELS, quantityText, type ItemFields, type ItemStatus } from "@/lib/maintenance/model";
+import { ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, ITEM_STATUSES, itemTimeProblem, itemTitle, PART_STATUS_LABELS, quantityText, spareQuantityTexts, type ItemFields, type ItemStatus } from "@/lib/maintenance/model";
 import type { JobPartCard } from "@/lib/maintenance/server";
 import { maintenanceGet, maintenancePost, type ItemRow, type ItemView, type Spare } from "./maintenance-api";
 import { MachinePartSelect } from "./part-picker";
@@ -139,7 +139,7 @@ export function MaintenanceItemEditor({ itemId, onClose }: { itemId: string; onC
           </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga uttag.</p>}
           {item.spares.length ? <div className="mt-3 flex flex-wrap gap-2">{item.spares.map((spare) => <Button key={spare.linkId} type="button" variant="outline" size="sm"
             disabledReason={!item.workOrderId ? "Koppla posten till en arbetsorder först." : !item.canWithdraw ? "Du får inte ändra arbetsordern." : spare.total > 0 ? null : `${spare.name} är slut i förrådet.`}
-            onClick={() => setTaking(spare)} data-testid="maintenance-item-take"><PackageMinus />{spare.name} ({quantityText(spare.total)} {spare.unit})</Button>)}</div>
+            onClick={() => setTaking(spare)} data-testid="maintenance-item-take"><PackageMinus />{spare.name} ({spareQuantityTexts(spare).inStore})</Button>)}</div>
             : <p className="mt-2 text-xs text-muted-foreground">Delen har inga reservdelar kopplade.</p>}
         </Panel>
       </div>
@@ -243,7 +243,7 @@ function JobMachineCard({ partId, onClose }: { partId: string; onClose: () => vo
         <section aria-labelledby="job-machine-spares"><h3 id="job-machine-spares" className="mb-1 text-sm font-semibold">Reservdelar</h3>
           {card.spares.length ? <ul className="divide-y rounded-lg border" data-testid="job-machine-spares">{card.spares.map((spare) => <li key={spare.itemId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
             <span className="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]">{spare.name}{spare.articleNo ? ` · ${spare.articleNo}` : ""}</span>
-            <span className="text-xs tabular-nums text-muted-foreground">{spare.total} {spare.unit} i förrådet</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{spareQuantityTexts(spare).perChange} · {spareQuantityTexts(spare).inStore}</span>
           </li>)}</ul> : <p className="text-muted-foreground">Inga kopplade reservdelar.</p>}
         </section>
       </> : null}

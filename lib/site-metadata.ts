@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import type { LandingSeo } from "@/lib/extensions/types";
 
 /**
- * The page title, description and link preview (Open Graph, X) of the installation (2026-11-07, före marknadsföringen):
- * they lead with what the product does now – editable controls, machine connection and alarms, the operator terminal and
- * AI – and then work orders. The picture is app/opengraph-image.tsx (the name in plain text, never the icon and wordmark).
+ * The page title, description and link preview (Open Graph, X) of the installation. Since 2026-12-06 they follow the word guide's
+ * core line (docs/regler/ordguide.md: "Workflow – drift, underhåll och service i ett program.") and its standard text, the
+ * same words as the public website. The picture is app/opengraph-image.tsx (the name in plain text, never the icon and wordmark).
  */
-export const SITE_TAGLINE = "kontroller, maskinlarm och arbetsorder";
-export const SITE_DESCRIPTION = "Egna kontroller och egenkontroller, maskinkoppling med larm, operatörsterminal och AI. Larm och avvikelser blir arbetsorder.";
+export const SITE_TAGLINE = "drift, underhåll och service i ett program";
+export const SITE_DESCRIPTION = "Drift, underhåll och service i ett program. Arbetsordrar, driftronder och underhållsplaner påminner när det är dags, och en brist eller ett larm blir en arbetsorder direkt.";
+/** The trades in the word guide's order, under the tagline on the share picture. */
+export const SITE_TRADES = "För el, VVS, ventilation, fastighet och industri";
 
 /** The generated share picture (app/opengraph-image.tsx). */
 const DEFAULT_IMAGE = { url: "/opengraph-image", width: 1200, height: 630 } as const;

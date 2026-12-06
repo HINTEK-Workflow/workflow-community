@@ -17,8 +17,10 @@ export type CommentParentType = (typeof COMMENT_PARENT_TYPES)[number];
 export type CommentParentRef = { type: CommentParentType; id: string };
 
 export const COMMENT_BODY_MAX = 4000;
-/** At most this many comments are read for one thread (bounded reads), the newest ones. */
+/** At most this many of a thread's comments are marked seen at once (bounded writes), the newest ones. */
 export const COMMENT_THREAD_LIMIT = 200;
+/** A thread is read this many comments at a time, the newest first; Visa äldre reads the ones before (Visa fler, 2026-12-05). */
+export const COMMENT_PAGE = 20;
 /** At most this many people are told about one comment (bounded writes). */
 export const COMMENT_NOTICE_MAX_RECIPIENTS = 100;
 /** At most this many of a person's comment notices are read for the bell. */

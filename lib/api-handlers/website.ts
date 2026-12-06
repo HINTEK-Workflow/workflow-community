@@ -6,7 +6,7 @@ import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { BLOCK_NAME } from "@/lib/website/frame";
 import { draftFromWebsite } from "@/lib/meta/server";
 import {
-  checkWebsite, connectionView, discardWebsiteDraft, listWebsitePages, openWebsitePage, publishWebsitePage, removeConnection, renderWebsiteBlock, restoreWebsiteBackup, saveConnection,
+  checkWebsite, connectionView, deleteWebsiteBackup, discardWebsiteDraft, listWebsitePages, openWebsitePage, publishWebsitePage, removeConnection, renderWebsiteBlock, restoreWebsiteBackup, saveConnection,
   saveWebsiteDraft, websiteExtras, websitePageModified, websiteThemeStyles, connectionConfig, importWebsiteImage, websiteMedia,
 } from "@/lib/website/server";
 import { refreshSiteLook, siteLookView } from "@/lib/website/look-server";
@@ -99,6 +99,8 @@ const requestSchema = z.discriminatedUnion("action", [
     heading: z.string().max(200), body: z.string().max(400), caption: z.string().max(2400), background: z.string().trim().max(2000).nullable().optional(),
   })]).optional() }),
   z.object({ action: z.literal("restore"), backupId: z.string().min(1).max(40), baseModified: modified }),
+  // Ta bort en äldre version under Tidigare versioner (2026-12-06): a change like the others (Origin, admin, write access, rate, module).
+  z.object({ action: z.literal("delete"), backupId: z.string().min(1).max(40) }),
   z.object({ action: z.literal("auto") }),
   z.object({ action: z.literal("import-image"), url: z.string().trim().min(8).max(2000) }),
   z.object({ action: z.literal("render"), pageId, name: z.string().max(120).regex(BLOCK_NAME), attributes }),
@@ -148,6 +150,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ ...published, post: post ? { id: post.id } : null }, { headers: noStore });
       }
       case "restore": return NextResponse.json(await restoreWebsiteBackup(actor, input.backupId, input), { headers: noStore });
+      case "delete": return NextResponse.json(await deleteWebsiteBackup(actor, input.backupId), { headers: noStore });
       case "auto": {
         const extras = await websiteExtras(organizationId);
         if (!extras) throw new ApiError(404, "Webbplatsen har inga automatiska block.");

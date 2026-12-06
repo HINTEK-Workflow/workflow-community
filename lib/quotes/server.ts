@@ -172,7 +172,7 @@ export async function getQuote(caller: QuoteCaller, id: string, today = todayInS
     ...toView(row, await versionsOf(caller.organizationId, row.number), caller, today, base?.lines ?? null, workOrders),
     customerLink: link ? {
       email: link.email, sentAt: link.sentAt.toISOString(), validUntil: link.validUntil, openedAt: link.openedAt?.toISOString() ?? null,
-      state: customerLinkSummaryState(link, { version: row.version, superseded: Boolean(row.supersededAt) }, today),
+      state: customerLinkSummaryState(link, { version: row.version, superseded: Boolean(row.supersededAt), status: row.status, validUntil: row.validUntil }, today),
       closedAt: link.closedAt?.toISOString() ?? null, ...(closer?.user.name ? { closedBy: closer.user.name } : {}),
     } : null,
     customerResponse: response ? {

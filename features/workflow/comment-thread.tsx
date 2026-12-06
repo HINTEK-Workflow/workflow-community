@@ -7,7 +7,7 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { Field, Panel } from "@/features/kfid/ui";
+import { Field, Panel, ShowMore } from "@/features/kfid/ui";
 import { COMMENT_BODY_MAX, type CommentParentType } from "@/lib/comments/model";
 import { formatSwedish } from "@/lib/swedish-time";
 import { announce } from "@/lib/workflow/toast";
@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils";
 
 type Comment = { id: string; authorName: string; body: string; inCustomerReport: boolean; createdAt: string; mine: boolean; canRemove: boolean };
 type Person = { id: string; name: string };
-type Thread = { comments: Comment[]; hasOlder: boolean; following: boolean; canChooseCustomer: boolean; people: Person[] };
+/** `next`: the oldest comment shown when there are older ones (Visa äldre, 2026-12-05); `total` counted on the server. */
+type Thread = { comments: Comment[]; hasOlder: boolean; next?: string | null; total?: number; following: boolean; canChooseCustomer: boolean; people: Person[] };
 
 const CUSTOMER_LABEL = "Med i kundrapporten";
 const when = (value: string) => formatSwedish(value, { dateStyle: "short", timeStyle: "short" });
@@ -71,9 +72,24 @@ export function CommentThread({ parentType, parentId, disabled = false }: { pare
     catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   };
+  // Visa äldre (Visa fler, 2026-12-05): the page written before the oldest shown, above it; a comment is never shown twice.
+  const [olderBusy, setOlderBusy] = useState(false);
+  const older = async () => {
+    if (!thread?.next) return;
+    setOlderBusy(true);
+    try {
+      const page = await api<Thread>(`/api/comments?${query}&before=${encodeURIComponent(thread.next)}`, { cache: "no-store" });
+      setThread((current) => {
+        if (!current) return current;
+        const seen = new Set(current.comments.map((item) => item.id));
+        return { ...current, comments: [...page.comments.filter((item) => !seen.has(item.id)), ...current.comments], next: page.next ?? null, hasOlder: page.hasOlder, total: page.total };
+      });
+      setError("");
+    } catch (cause) { setError((cause as Error).message); } finally { setOlderBusy(false); }
+  };
   const send = () => act(async () => {
     const answer = await post<{ comment: Comment; told: number }>({ action: "add", ...parent, body: text, inCustomerReport: customer });
-    setThread((current) => current ? { ...current, comments: [...current.comments, answer.comment] } : current);
+    setThread((current) => current ? { ...current, comments: [...current.comments, answer.comment], total: current.total === undefined ? undefined : current.total + 1 } : current);
     setText(""); setCustomer(false);
     if (answer.told) announce(answer.told === 1 ? "En person har fått en notis." : `${answer.told} personer har fått en notis.`);
   });
@@ -91,7 +107,7 @@ export function CommentThread({ parentType, parentId, disabled = false }: { pare
     if (!(await confirm({ title: "Ta bort kommentaren?", message: comment.inCustomerReport ? "Den tas också bort ur kundrapporten." : "Kommentaren tas bort från tråden.", confirmLabel: "Ta bort", tone: "danger" }))) return;
     await act(async () => {
       await post({ action: "remove", id: comment.id });
-      setThread((current) => current ? { ...current, comments: current.comments.filter((item) => item.id !== comment.id) } : current);
+      setThread((current) => current ? { ...current, comments: current.comments.filter((item) => item.id !== comment.id), total: current.total === undefined ? undefined : Math.max(0, current.total - 1) } : current);
     });
   };
 
@@ -102,7 +118,7 @@ export function CommentThread({ parentType, parentId, disabled = false }: { pare
     <div className="space-y-4" data-testid="comment-thread">
       {error ? <p role="alert" className="notice text-destructive">{error}</p> : null}
       {!thread && !error ? <p role="status" className="text-sm text-muted-foreground">Hämtar kommentarer…</p> : null}
-      {thread?.hasOlder ? <p className="text-xs text-muted-foreground">Visar de senaste kommentarerna.</p> : null}
+      {thread ? <ShowMore className="mt-0" shown={thread.comments.length} total={thread.total} hasMore={Boolean(thread.next)} busy={olderBusy} onMore={() => void older()} label="Visa äldre" testId="comments-older" /> : null}
       {thread?.comments.length ? <ul className="space-y-3" aria-label="Kommentarer">
         {thread.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-lg border bg-background p-3" data-testid="comment-row">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

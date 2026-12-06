@@ -2,10 +2,14 @@ import { countByFilter, sortListItems, type ListSortKey } from "@/lib/list-filte
 
 /**
  * Förrådets artiklar in the shared toppvisning (2026-10-31): chips Alla | Lågt saldo | Slut with counts instead of
- * the box "Bara lågt saldo", the standard search, the sort and Rader | Kort. The store's articles are read at once (at most
- * 500, the search on the server), so the chips and the sort work on what was read. Sedan 2026-10-31 visar listan det som ligger på
- * vald plats i förvaringen, och sorteringen Artikelnummer följer förrådets eget nummer.
+ * the box "Bara lågt saldo", the standard search, the sort and Rader | Kort. Sedan 2026-10-31 visar listan det som ligger på
+ * vald plats i förvaringen, och sorteringen Artikelnummer följer förrådets eget nummer. Visa fler (2026-12-05): the server
+ * reads a page at a time (STORE_PAGE) and chooses, sorts and counts in the database (store-server.ts getStore); the rules below
+ * are the same rules for the demo and the tests.
  */
+export const STORE_PAGE = 25;
+/** Förrådsloggen on an article's card: a page at a time, newest first. */
+export const STORE_LOG_PAGE = 25;
 export const STORE_FILTERS = ["all", "low", "out"] as const;
 export type StoreFilter = (typeof STORE_FILTERS)[number];
 export const STORE_FILTER_LABEL: Record<StoreFilter, string> = { all: "Alla", low: "Lågt saldo", out: "Slut" };

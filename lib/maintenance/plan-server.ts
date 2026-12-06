@@ -5,7 +5,9 @@ import { swedishDayKey } from "@/lib/swedish-time";
 import { moduleOnWhere, organizationModuleOn } from "@/lib/workflow/modules";
 import { addDays, daysBetween, isDayKey } from "@/lib/workflow/schedule";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
-import { itemInputSchema, maintenanceAccess, PART_LIMIT, partPath, rootOf, type MaintenanceCaller } from "./model";
+import { itemInputSchema, maintenanceAccess, PART_LIMIT, rootOf, type MaintenanceCaller } from "./model";
+import { PLAN_LIST_PAGE, planListFilter, planListQuery, type PlanListFilter, type PlanListRow } from "./plan-list";
+import { pageRequest, type PageRequest } from "@/lib/paged-list";
 import {
   checklistRows, dormantProblem, firstRunHours, holderForDay, intervalModeOf, intervalText, isDormant, itemOccurrenceState, itemPlanOrder, occurrenceState, PLAN_LIMIT_PER_PART, planFill, planInputSchema, planOrderTitle,
   readChecklistTexts, roundPlanStep, roundWaitingText, runHoursStep,
@@ -466,51 +468,86 @@ export async function listPlans(caller: MaintenanceCaller, partId: string) {
   };
 }
 
-export const ALL_PLANS_LIMIT = 500;
-export type PlanListRow = {
-  id: string; partId: string; name: string; partPath: string[]; intervalText: string; isActive: boolean; assignedToName: string;
-  /** The next job: its day (calendar time) or the hours (drifttimmar); null when nothing is coming. */
-  next: string | null; nextRunHours: number | null; round: string | null; articles: number;
-};
+/** A text searched with ILIKE: its own % and _ are letters, not patterns. */
+const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
+
+/** The machines' whole way from the top (their own name last), read upwards from the given parts only – never the whole tree. */
+export async function partPaths(organizationId: string, partIds: readonly string[]): Promise<Map<string, string[]>> {
+  const paths = new Map<string, string[]>();
+  if (!partIds.length) return paths;
+  const rows = await prisma.$queryRaw<{ start: string; name: string; depth: number }[]>`
+    WITH RECURSIVE up AS (
+      SELECT m.id, m."parentId", m.name, m.id AS start, 0 AS depth FROM "MachinePart" m WHERE m."organizationId" = ${organizationId} AND m.id IN (${Prisma.join([...new Set(partIds)])})
+      UNION ALL
+      SELECT m.id, m."parentId", m.name, up.start, up.depth + 1 FROM "MachinePart" m JOIN up ON m.id = up."parentId" WHERE m."organizationId" = ${organizationId} AND up.depth < 20
+    ) SELECT start, name, depth FROM up`;
+  for (const id of new Set(partIds)) paths.set(id, rows.filter((row) => row.start === id).sort((a, b) => Number(b.depth) - Number(a.depth)).map((row) => row.name).filter(Boolean));
+  return paths;
+}
 
 /**
- * Intervall › Underhållsplaner (ärende #25, 2026-12-04): every plan of the company on one list – the machine or part it is
- * for, how often, who has it and when the next job is – with a search over the plan, the machine and Ansvarig. For whoever reads
- * Underhåll; Ny underhållsplan for whoever edits it (the same rights as on the machine's card).
+ * Intervall › Underhållsplaner (ärende #25, 2026-12-04; Visa fler 2026-12-05): every plan of the company – the machine or
+ * part it is for, how often, who has it and when the next job is – a page at a time, nearest next job first (lib/maintenance/plan-list.ts).
+ * Alla / Aktiva / Pausade and the search (the plan, the machine and the part above it, Ansvarig, the round) are chosen in the
+ * database, and so are the chips' counts; only the page's plans are read in full. For whoever reads Underhåll; Ny underhållsplan
+ * for whoever edits it (the same rights as on the machine's card) – the form's choices come with the first page only.
  */
-export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string } = {}) {
+export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string; filter?: string | null; page?: PageRequest } = {}) {
   const access = requireMaintenance(caller, "read");
-  const [plans, parts] = await Promise.all([
-    prisma.maintenancePlan.findMany({ where: { organizationId: caller.organizationId }, orderBy: [{ isActive: "desc" }, { name: "asc" }], take: ALL_PLANS_LIMIT + 1,
-      select: { id: true, partId: true, name: true, unit: true, every: true, isActive: true, assignedToName: true, nextRunHours: true, roundSchedule: { select: { title: true, deletedAt: true } }, _count: { select: { articles: true } } } }),
-    prisma.machinePart.findMany({ where: { organizationId: caller.organizationId }, select: { id: true, parentId: true, name: true }, take: PART_LIMIT }),
+  const organizationId = caller.organizationId;
+  const page = options.page ?? pageRequest(null, PLAN_LIST_PAGE);
+  const filter = planListFilter(options.filter);
+  const q = planListQuery(options.q);
+  const from = Prisma.sql`FROM "MaintenancePlan" p
+    JOIN "MachinePart" m ON m.id = p."partId" AND m."organizationId" = p."organizationId"
+    LEFT JOIN "MachinePart" mp ON mp.id = m."parentId" AND mp."organizationId" = p."organizationId"
+    LEFT JOIN "FormSchedule" r ON r.id = p."roundScheduleId" AND r."organizationId" = p."organizationId" AND r."deletedAt" IS NULL
+    WHERE p."organizationId" = ${organizationId}`;
+  const pattern = likePattern(q);
+  const search = q ? Prisma.sql`AND (p.name ILIKE ${pattern} OR m.name ILIKE ${pattern} OR COALESCE(mp.name, '') ILIKE ${pattern} OR p."assignedToName" ILIKE ${pattern} OR COALESCE(r.title, '') ILIKE ${pattern})` : Prisma.empty;
+  const chosen = filter === "active" ? Prisma.sql`AND p."isActive"` : filter === "paused" ? Prisma.sql`AND NOT p."isActive"` : Prisma.empty;
+  const [found, [counted]] = await Promise.all([
+    prisma.$queryRaw<{ id: string }[]>`SELECT p.id ${from} ${search} ${chosen}
+      ORDER BY LEAST(
+        (SELECT MIN(t."maintenanceDue") FROM "WorkflowTask" t WHERE t."organizationId" = p."organizationId" AND t."maintenancePlanId" = p.id AND t.status NOT IN ('COMPLETED', 'CANCELLED')),
+        (SELECT MIN(i."planDue") FROM "MaintenanceItem" i WHERE i."organizationId" = p."organizationId" AND i."maintenancePlanId" = p.id AND i.status = 'OPEN')
+      ) ASC NULLS LAST, p.name ASC, p.id ASC
+      OFFSET ${page.skip} LIMIT ${page.take}`,
+    prisma.$queryRaw<{ all: bigint; active: bigint; paused: bigint }[]>`SELECT COUNT(*) AS "all", COUNT(*) FILTER (WHERE p."isActive") AS active, COUNT(*) FILTER (WHERE NOT p."isActive") AS paused ${from} ${search}`,
   ]);
-  const ids = plans.slice(0, ALL_PLANS_LIMIT).map((plan) => plan.id);
+  const counts: Record<PlanListFilter, number> = { all: Number(counted?.all ?? 0), active: Number(counted?.active ?? 0), paused: Number(counted?.paused ?? 0) };
+  const ids = found.slice(0, page.size).map((row) => row.id);
+  const plans = ids.length ? await prisma.maintenancePlan.findMany({ where: { organizationId, id: { in: ids } },
+    select: { id: true, partId: true, name: true, unit: true, every: true, isActive: true, assignedToName: true, nextRunHours: true, roundSchedule: { select: { title: true, deletedAt: true } }, _count: { select: { articles: true } } } }) : [];
   const open = { notIn: [...CLOSED] };
-  const [orders, items] = ids.length ? await Promise.all([
-    prisma.workflowTask.groupBy({ by: ["maintenancePlanId"], where: { organizationId: caller.organizationId, maintenancePlanId: { in: ids }, status: open }, _min: { maintenanceDue: true } }),
-    prisma.maintenanceItem.groupBy({ by: ["maintenancePlanId"], where: { organizationId: caller.organizationId, maintenancePlanId: { in: ids }, status: "OPEN" }, _min: { planDue: true } }),
-  ]) : [[], []];
+  const [orders, items, paths] = ids.length ? await Promise.all([
+    prisma.workflowTask.groupBy({ by: ["maintenancePlanId"], where: { organizationId, maintenancePlanId: { in: ids }, status: open }, _min: { maintenanceDue: true } }),
+    prisma.maintenanceItem.groupBy({ by: ["maintenancePlanId"], where: { organizationId, maintenancePlanId: { in: ids }, status: "OPEN" }, _min: { planDue: true } }),
+    partPaths(organizationId, plans.map((plan) => plan.partId)),
+  ]) : [[], [], new Map<string, string[]>()];
   const nextOf = new Map<string, string>();
   for (const row of orders) if (row.maintenancePlanId && row._min.maintenanceDue) nextOf.set(row.maintenancePlanId, row._min.maintenanceDue);
   for (const row of items) if (row.maintenancePlanId && row._min.planDue && (!nextOf.has(row.maintenancePlanId) || row._min.planDue < nextOf.get(row.maintenancePlanId)!)) nextOf.set(row.maintenancePlanId, row._min.planDue);
-  const byId = new Map(parts.map((part) => [part.id, part]));
-  const rows = plans.slice(0, ALL_PLANS_LIMIT).map((plan): PlanListRow => ({
-    id: plan.id, partId: plan.partId, name: plan.name, partPath: [...partPath(parts, plan.partId), byId.get(plan.partId)?.name ?? ""].filter(Boolean),
-    intervalText: intervalText(plan.unit as PlanUnit, plan.every), isActive: plan.isActive, assignedToName: plan.assignedToName,
-    next: nextOf.get(plan.id) ?? null, nextRunHours: (plan.unit as PlanUnit) === "RUN_HOURS" ? plan.nextRunHours : null,
-    round: plan.roundSchedule && !plan.roundSchedule.deletedAt ? plan.roundSchedule.title || "Driftrond" : null, articles: plan._count.articles,
-  }));
-  const needle = (options.q ?? "").trim().toLocaleLowerCase("sv-SE");
-  const shown = needle ? rows.filter((row) => [row.name, ...row.partPath, row.assignedToName, row.round ?? ""].some((text) => text.toLocaleLowerCase("sv-SE").includes(needle))) : rows;
-  // Ny underhållsplan from the list: the same choices as on the machine's card (Ansvarig, groups, Var görs det).
-  const [members, rounds, groups] = access.edit ? await Promise.all([
-    prisma.organizationMember.findMany({ where: { organizationId: caller.organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, take: 500, select: { userId: true, user: { select: { name: true, email: true } } } }),
-    roundChoices(caller.organizationId),
-    listWorkGroups(caller.organizationId),
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  const rows = ids.flatMap((id): PlanListRow[] => {
+    const plan = byId.get(id);
+    if (!plan) return [];
+    return [{
+      id: plan.id, partId: plan.partId, name: plan.name, partPath: paths.get(plan.partId) ?? [],
+      intervalText: intervalText(plan.unit as PlanUnit, plan.every), isActive: plan.isActive, assignedToName: plan.assignedToName,
+      next: nextOf.get(plan.id) ?? null, nextRunHours: (plan.unit as PlanUnit) === "RUN_HOURS" ? plan.nextRunHours : null,
+      round: plan.roundSchedule && !plan.roundSchedule.deletedAt ? plan.roundSchedule.title || "Driftrond" : null, articles: plan._count.articles,
+    }];
+  });
+  // Ny underhållsplan from the list: the same choices as on the machine's card (Ansvarig, groups, Var görs det) – with the first page.
+  const first = page.skip === 0;
+  const [members, rounds, groups] = access.edit && first ? await Promise.all([
+    prisma.organizationMember.findMany({ where: { organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, take: 500, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    roundChoices(organizationId),
+    listWorkGroups(organizationId),
   ]) : [[], [], []];
-  return { plans: shown, total: rows.length, truncated: plans.length > ALL_PLANS_LIMIT, canEdit: access.edit,
-    members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })), rounds, groups: groups.map((group) => ({ id: group.id, name: group.name })) };
+  return { items: rows, next: found.length > page.size ? String(page.skip + page.size) : null, total: counts[filter], counts, canEdit: access.edit,
+    ...(first ? { members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })), rounds, groups: groups.map((group) => ({ id: group.id, name: group.name })) } : {}) };
 }
 
 /** The round a plan names must be the company's own and not removed. */

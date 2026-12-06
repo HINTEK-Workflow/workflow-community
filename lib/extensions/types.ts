@@ -27,7 +27,7 @@ export type EeRouteKey =
   | "superadmin/accounting-export" | "superadmin/bank-payments" | "superadmin/invoice-replacements"
   | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "newsletter/subscribe"
   | "report" | "report/images" | "report/mine" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt"
-  | "superadmin/company-invites";
+  | "superadmin/company-invites" | "billing/trial" | "superadmin/trial";
 
 /**
  * Betaregler (0.98.0, Cloud only): what a beta company gets, each basic rule with its own switch under Installation ›
@@ -89,19 +89,24 @@ export type CloudWriteAccess = {
   hasActiveEntitlement: boolean;
   hasPaymentGrace: boolean;
   blockingInvoiceIds: string[];
-  reason: "AVAILABLE" | "PAYMENT_OVERDUE" | "NO_VALID_CLOUD_RIGHT";
+  /** TRIAL_ENDED (0.99.3, Cloud): the company's trial is over and it never ordered Cloud – read mode until it does. */
+  reason: "AVAILABLE" | "PAYMENT_OVERDUE" | "NO_VALID_CLOUD_RIGHT" | "TRIAL_ENDED";
+  trialEndsAt?: Date | null;
 };
 
 /**
  * Radering efter avslut (2026-10-10): where a company's Cloud agreement stands, as billing sees it. Only ENDED
  * starts the countdown to automatic erasure; NOT_BILLING (Local, Community, demo, no billing at all), ACTIVE and
- * UNSETTLED (a payment problem, an open subscription or an unpaid Cloud invoice) never lead to erasure.
+ * UNSETTLED (a payment problem, an open subscription or an unpaid Cloud invoice) never lead to erasure. TRIAL (0.99.3): the
+ * company is in its trial or in read mode after it, not yet due for the erasure warning; ENDED with `trial` is a trial that
+ * ended without a Cloud order and whose time in read mode is running out (the same erasure, other words in the notices).
  */
 export type CloudAgreementState =
   | { state: "NOT_BILLING" }
   | { state: "ACTIVE" }
+  | { state: "TRIAL" }
   | { state: "UNSETTLED"; reason: "PAYMENT_OVERDUE" | "OPEN_SUBSCRIPTION" | "UNPAID_INVOICE" }
-  | { state: "ENDED"; endedAt: Date };
+  | { state: "ENDED"; endedAt: Date; trial?: boolean };
 
 /**
  * The landing page's own search and share settings (Sökmotorer, 2026-11-10), edited in the landing editor. Empty texts
@@ -189,6 +194,14 @@ export type ServerOps = {
   oneClick: { updateAll: string; restart: Record<string, string>; install: string } | null;
 };
 
+/**
+ * Stegbyte med besked (2026-12-06): the notice before an invitation or a reactivation takes the company past its Cloud step.
+ * `upgrade`: the admin confirms, and `apply` goes back unchanged (to the invitation, or to /api/billing/tier); `quote`: it stops.
+ */
+export type CloudSeatChange =
+  | { kind: "upgrade"; title: string; message: string; confirmLabel: string; apply: { tier: string; prorationDate: number | null; expectedProrationOre: number | null; mode: string } }
+  | { kind: "quote"; message: string };
+
 export type ServerExtensions = {
   /** Loaded on first use, so ee/ routes never become part of the core's module graph at start. */
   routes: Partial<Record<EeRouteKey, () => Promise<RouteHandlers>>>;
@@ -207,6 +220,21 @@ export type ServerExtensions = {
    * (no block, only the line); null when nothing needs saying, and always without ee/.
    */
   cloudTierNotice(organizationId: string): Promise<string | null>;
+  /**
+   * Stegbyte med besked (2026-12-06): what one more person (an invitation or a reactivation) does to the company's Cloud
+   * step, before anything is sent: a move up (with the difference to pay now) that the admin confirms, or a quote that stops it.
+   * `preview: false` asks Stripe nothing (the server's own check). null when nothing changes; absent without ee/.
+   */
+  cloudSeatChange?(input: { organizationId: string; userId: string; email: string | null; reason: "invite" | "reactivate"; preview: boolean }): Promise<CloudSeatChange | null>;
+  /** The confirmed move up, made on the server (402 with a plain text when the payment fails; the company then stays). */
+  applyCloudSeatChange?(input: { organizationId: string; userId: string; email: string | null; reason: "invite" | "reactivate"; apply: unknown }): Promise<{ message: string }>;
+  /**
+   * Återaktivering på servern (2026-12-06): the server's own check before one more person counts (a paused person activated again).
+   * null when the step does not change; above the last step a 409 with the quote; a move up without the admin's confirmed
+   * `confirmation` (the notice's `apply`) a 409; with it the move is made and paid first (402 when the payment fails, and the
+   * person stays paused). Absent without ee/, so Community activates as before.
+   */
+  requireCloudSeat?(input: { organizationId: string; userId: string; email: string; reason: "invite" | "reactivate"; confirmation: unknown }): Promise<{ message: string } | null>;
   /**
    * Priset med egen AI-nyckel (2026-11-27): the company admin turned Använd företagets egen AI-nyckel on or off, so the Cloud
    * subscription moves to the matching price of its version. Never throws; absent without ee/ (no billing). `note`: a plain line for
@@ -288,6 +316,16 @@ export type ServerExtensions = {
    */
   myIssueNotices?(viewer: { userId: string; organizationId: string }, now: Date): Promise<import("@/lib/workflow/task-notifications").TaskNotification[]>;
   /**
+   * Provperiodens slut (0.99.3, Cloud): the end a company gets when it is created now, or when its beta ends now, from the trial
+   * length in force (a Cloud company only); null otherwise. Absent without ee/ (no trial, never locked).
+   */
+  newTrialEnd?(input: { storageMode: string; now: Date }): Promise<Date | null>;
+  /**
+   * The bell's reminders before the trial ends (7 days, 1 day and the last day; kind TRIAL_END) for the company's owners and
+   * admins. Absent without ee/.
+   */
+  trialNotices?(organizationId: string, now: Date): Promise<import("@/lib/workflow/task-notifications").TaskNotification[]>;
+  /**
    * Sök (#35, 2026-12-05): the issues the person may read on Ärenden (their own; a company admin the company's), found by their
    * number (#26) or the words of their title. `words` are folded query words; every word must be in the title or be the number.
    * Absent without ee/.
@@ -353,6 +391,14 @@ export type ClientExtensions = {
    * företaget" – its own last day (`endsAt`) and its own early functions. `ends` is when the beta ends in fact. null without ee/.
    */
   CompanyBetaEnd: ComponentType<{ organizationId: string; endsAt: string | null; onSaved: () => void; ends?: string | null; beta?: CompanyBetaFacts | null }> | null;
+  /**
+   * Provperiod (0.99.3, Cloud): on the Kundföretag page the trial length and how long a company is kept after it (`TrialSettings`);
+   * on a company's page its own trial end, which the superadmin can move or set (`CompanyTrial`). null without ee/.
+   */
+  TrialSettings?: ComponentType | null;
+  CompanyTrial?: ComponentType<{ organizationId: string; onSaved: () => void }> | null;
+  /** The line under the heading while the company is in read mode after its trial, with Beställ Cloud for an admin. null without ee/. */
+  TrialNotice?: ComponentType<{ admin: boolean; companyId: string }> | null;
   /** The landing page's inline editor. */
   LandingEditor: ComponentType | null;
   /** Min webbsida: the extension's automatic blocks for the editor, loaded when the server says they apply; null without ee/. */

@@ -3,7 +3,7 @@ import path from "node:path";
 import { ImageResponse } from "next/og";
 import { publicInstance } from "@/lib/instance";
 import { HINTEK_COLORS } from "@/lib/hintek-colors";
-import { SITE_TAGLINE } from "@/lib/site-metadata";
+import { SITE_TAGLINE, SITE_TRADES } from "@/lib/site-metadata";
 
 /**
  * The link preview picture (2026-11-07): the name in plain text on Workflow Blue, never the icon and wordmark logo. Manrope
@@ -23,7 +23,7 @@ export default async function OpenGraphImage() {
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "center", padding: "0 96px", background: HINTEK_COLORS.navy, color: HINTEK_COLORS.onNavy, fontFamily: "Manrope" }}>
         <div style={{ fontSize: 96, lineHeight: 1.1 }}>{name}</div>
         <div style={{ marginTop: 32, fontSize: 44, lineHeight: 1.3, color: HINTEK_COLORS.onNavyMuted }}>{tagline}</div>
-        <div style={{ marginTop: 56, fontSize: 30, color: HINTEK_COLORS.onNavyMuted }}>Operatörsterminal och AI på samma ställe</div>
+        <div style={{ marginTop: 56, fontSize: 30, color: HINTEK_COLORS.onNavyMuted }}>{SITE_TRADES}</div>
       </div>
     ),
     { ...size, fonts: [{ name: "Manrope", data: font, weight: 700, style: "normal" }] },

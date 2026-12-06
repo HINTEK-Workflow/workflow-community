@@ -229,7 +229,7 @@ export const sendQuoteLinkSchema = z.object({
 /** The company's view of the latest link: to whom, when, opened, and whether it still works. */
 export type QuoteCustomerLinkView = {
   email: string; sentAt: string; validUntil: string; openedAt: string | null;
-  state: "active" | "used" | "revoked" | "closed" | "expired" | "replaced";
+  state: "active" | "used" | "answered" | "revoked" | "closed" | "expired" | "replaced";
   /** Stängd av säljaren (2026-12-05): when, and by whom. */
   closedAt?: string | null;
   closedBy?: string;
@@ -240,16 +240,25 @@ export type QuoteCustomerLinkView = {
 };
 export type QuoteCustomerResponseView = { decision: QuoteDecision; name: string; reason: string; method: string; methodLabel: string; at: string };
 
-/** The latest link's state for the company. */
-export function customerLinkSummaryState(link: { usedAt?: DateLike; revokedAt?: DateLike; closedAt?: DateLike; validUntil: string; quoteVersion: number }, quote: { version: number; superseded: boolean }, today: string): QuoteCustomerLinkView["state"] {
+/**
+ * The latest link's state for the company – the one rule the quote's page (the panel and its Stäng länken) and the server's Stäng
+ * länken and Öppna länken igen read (ärende #42, 2026-12-06: an accepted quote showed "Länken fungerar" and Stäng länken, which the
+ * server refused). A link is "active" only while the quote is Skickad and can still be answered; a quote that is Accepterad or
+ * Avböjd – through the link or marked by the company – is "answered", as the customer's page says "Offerten är redan besvarad".
+ */
+export function customerLinkSummaryState(link: { usedAt?: DateLike; revokedAt?: DateLike; closedAt?: DateLike; validUntil: string; quoteVersion: number }, quote: { version: number; superseded: boolean; status: QuoteStatus; validUntil?: string }, today: string): QuoteCustomerLinkView["state"] {
   if (link.usedAt) return "used";
   if (link.revokedAt) return "revoked";
   if (quote.superseded || quote.version !== link.quoteVersion) return "replaced";
+  if (quote.status === "ACCEPTED" || quote.status === "DECLINED") return "answered";
+  // A quote that can no longer be answered: its link has gone out, closed or not, so neither Stäng nor Öppna igen is offered.
+  if (quote.status !== "SENT" || (link.validUntil && link.validUntil < today) || (quote.validUntil && quote.validUntil < today)) return "expired";
   if (link.closedAt) return "closed";
-  if (link.validUntil && link.validUntil < today) return "expired";
   return "active";
 }
-export const CUSTOMER_LINK_STATE_LABELS: Record<QuoteCustomerLinkView["state"], string> = { active: "Länken fungerar", used: "Besvarad via länken", revoked: "Ersatt av en nyare länk", closed: "Stängd", expired: "Länken har gått ut", replaced: "Ersatt av en nyare version" };
+export const CUSTOMER_LINK_STATE_LABELS: Record<QuoteCustomerLinkView["state"], string> = { active: "Länken fungerar", used: "Besvarad via länken", answered: "Offerten är besvarad", revoked: "Ersatt av en nyare länk", closed: "Stängd", expired: "Länken har gått ut", replaced: "Ersatt av en nyare version" };
+/** Stäng länken is offered, and allowed, only on a link that still works (customerLinkSummaryState). */
+export const canCloseQuoteLink = (state: QuoteCustomerLinkView["state"]) => state === "active";
 
 /**
  * Stäng länken and Öppna länken igen (2026-12-04): what the seller may do with the latest link now. Only a link that
@@ -259,12 +268,13 @@ export const CUSTOMER_LINK_STATE_LABELS: Record<QuoteCustomerLinkView["state"], 
 export function quoteLinkActionError(action: "close" | "reopen", link: { usedAt?: DateLike; revokedAt?: DateLike; closedAt?: DateLike; validUntil: string; quoteVersion: number } | null, quote: { status: QuoteStatus; version: number; validUntil: string; superseded: boolean }, today: string): string | null {
   if (!link) return "Offerten har ingen länk till kunden.";
   const state = customerLinkSummaryState(link, quote, today);
+  if (state === "answered") return action === "close" ? "Offerten är redan besvarad, så länken behöver inte stängas." : "Offerten är redan besvarad, så länken kan inte öppnas igen.";
   if (action === "close") {
     if (state === "closed") return "Länken är redan stängd.";
-    if (state !== "active" || quote.status !== "SENT") return "Länken fungerar inte längre, så den behöver inte stängas.";
+    if (!canCloseQuoteLink(state)) return "Länken fungerar inte längre, så den behöver inte stängas.";
     return null;
   }
+  if (state === "expired" && link.closedAt) return "Offerten kan inte längre besvaras, så länken kan inte öppnas igen.";
   if (state !== "closed") return "Länken är inte stängd.";
-  if (quote.status !== "SENT" || (quote.validUntil && quote.validUntil < today) || (link.validUntil && link.validUntil < today)) return "Offerten kan inte längre besvaras, så länken kan inte öppnas igen.";
   return null;
 }

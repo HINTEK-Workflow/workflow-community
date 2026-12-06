@@ -8,6 +8,7 @@ import { Panel } from "@/features/kfid/ui";
 import type { CustomerItem, ProjectItem } from "@/features/kfid/types";
 import { taskDueDateError } from "@/lib/workflow/project-frame";
 import { holderLine, workflowTaskHref } from "@/lib/workflow/work-order-link";
+import { assigneeGroupChoices, assigneeValue, groupOptionLabel, groupValue } from "@/lib/workflow/work-groups";
 import { CustomerField, type CustomerPlaceChange, type CustomerQuickLinks } from "./customer-field";
 import type { SavePlace } from "./place-picker";
 import { TaskScheduleFields } from "./task-schedule-fields";
@@ -23,7 +24,7 @@ import { TaskScheduleFields } from "./task-schedule-fields";
  */
 export type SharedBasicsValue = {
   title: string; description: string; projectId: string | null; customerId: string | null; facilityId?: string | null;
-  assignedToUserId: string | null; assignedToName: string; plannedStartDate?: string; dueDate: string; estimatedMinutes?: number | null; stage?: string; createdAt?: string;
+  assignedToUserId: string | null; assignedToName: string; /** Grupper (2026-12-04): the group the job is for. */ assignedGroupId?: string | null; plannedStartDate?: string; dueDate: string; estimatedMinutes?: number | null; stage?: string; createdAt?: string;
 };
 export type SharedBasicsMember = { id: string; name: string; canRead?: boolean };
 
@@ -54,7 +55,12 @@ export function SharedBasicsPanel({ holder, holderReadable, description, testId 
 }
 
 export function SharedBasicsFields({ value, customers, projects, members, disabled = false, idPrefix = "task", hideTitle = false, titleLabel = "Rubrik", projectSlot, afterProject, planningExtras, extras, afterGrid, afterCustomer,
-  onTitle, onDescription, onCustomer, onResponsible, onSchedule, onDueDate, memberNote, assigneeNote, customer, hideProject = false, hideDescription = false, schedule, title: titleOptions, assignee: assigneeOptions, description: descriptionOptions }: {
+  onTitle, onDescription, onCustomer, onResponsible, onSchedule, onDueDate, memberNote, assigneeNote, customer, hideProject = false, hideDescription = false, schedule, title: titleOptions, assignee: assigneeOptions, description: descriptionOptions, groups = [] }: {
+  /**
+   * Grupper (ärende #41, 2026-12-06): the company's groups, listed after the people in Ansvarig; a group's value has the prefix
+   * "group:" (lib/workflow/work-groups.ts) and comes to `onResponsible` as it is. The job's own group is always listed.
+   */
+  groups?: readonly { id: string; name: string }[];
   /** Right after the customer and place (Var, 2026-12-02): a work order's machine in Underhåll. */
   afterCustomer?: ReactNode;
   value: SharedBasicsValue;
@@ -103,6 +109,7 @@ export function SharedBasicsFields({ value, customers, projects, members, disabl
   const dueDateError = project ? taskDueDateError(value.dueDate, project) : null;
   const assignable = members.filter((member) => member.canRead !== false || member.id === value.assignedToUserId);
   const someoneLeftOut = members.some((member) => member.canRead === false);
+  const groupChoices = assigneeGroupChoices(groups, value);
   const id = (name: string) => `${idPrefix}-${name}`;
   const label = "space-y-2 text-xs font-medium text-muted-foreground";
   return <>
@@ -113,10 +120,11 @@ export function SharedBasicsFields({ value, customers, projects, members, disabl
       <CustomerField id={idPrefix} customers={customers} customerId={value.customerId} facilityId={value.facilityId ?? null} locked={customer.locked} lockedNote={customer.lockedNote}
         placeNote={customer.placeNote} disabled={disabled} savePlace={customer.savePlace} quick={customer.quick} search={customer.search} placeOpenRequest={customer.placeOpenRequest} autoPlace={customer.autoPlace} onChange={onCustomer} />
       {afterCustomer}
-      {members.length || assigneeOptions ? <label className={label}>{assigneeOptions?.label ?? "Ansvarig"}<select id={id("assignee")} className="form-select" value={value.assignedToUserId ?? ""} disabled={disabled} aria-describedby={someoneLeftOut ? id("assignee-hint") : undefined}
+      {members.length || assigneeOptions || groupChoices.length ? <label className={label}>{assigneeOptions?.label ?? "Ansvarig"}<select id={id("assignee")} className="form-select" value={assigneeValue(value)} disabled={disabled} aria-describedby={someoneLeftOut ? id("assignee-hint") : undefined}
         onChange={(event) => onResponsible(event.target.value)}>
         <option value="">{assigneeOptions?.empty ?? "Inte tilldelad"}</option>
         {assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : memberNote?.(member) ?? ""}</option>)}
+        {groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}
       </select>{assigneeNote}{someoneLeftOut ? <span id={id("assignee-hint")} className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
         : <label className={label}>Ansvarig<Input id={id("assignee")} value={value.assignedToName} disabled={disabled} onChange={(event) => onResponsible("", event.target.value)} /></label>}
       {/* Tidplan: Start, then Klart senast – the job's period. */}

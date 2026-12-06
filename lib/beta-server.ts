@@ -1,11 +1,20 @@
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { BETA_TRIAL_DAYS, betaModulePlan, newBetaId } from "@/lib/beta";
+import { betaModulePlan, newBetaId } from "@/lib/beta";
 import { moduleChangeDetail } from "@/lib/workflow/modules";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 import { serverExtensions } from "@/lib/extensions/server";
 import type { BetaRules, CompanyInviteMatch } from "@/lib/extensions/types";
+import { swedishDayKey } from "@/lib/swedish-time";
+
+/**
+ * Provperiodens slut (0.99.3): the trial end a company gets when it is created now, or when its beta ends now – from the trial
+ * length in the product administration, for a Cloud company only. Null without ee/ (no trial, never locked) and outside Cloud.
+ */
+export async function trialEndForNewCompany(storageMode: string, now: Date): Promise<Date | null> {
+  return serverExtensions.newTrialEnd ? serverExtensions.newTrialEnd({ storageMode, now }) : null;
+}
 
 // Betatestare (2026-12-02): the beta switch on a company and its betaid, for the product administration, Skapa konto and the
 // issue reports. Bjud in kundföretag (0.98.0): the invitations and the beta rules live in ee/ (Cloud only); the core asks them
@@ -138,20 +147,23 @@ export async function setCompanyBeta(input: { organizationId: string; on: boolea
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Organization" WHERE id=${input.organizationId} FOR UPDATE`;
     if (!rows.length) return null;
-    const current = await tx.organization.findUniqueOrThrow({ where: { id: input.organizationId }, select: { betaSince: true, betaId: true, betaEndsAt: true } });
+    const current = await tx.organization.findUniqueOrThrow({ where: { id: input.organizationId }, select: { betaSince: true, betaId: true, betaEndsAt: true, storageMode: true } });
     if (Boolean(current.betaSince) === input.on) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
     if (input.onlyIf && !input.onlyIf({ betaSince: current.betaSince, betaEndsAt: current.betaEndsAt })) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
     // The company's own end date (betaEndsAt, 0.98.0) and own early functions (2026-12-05) belong to the beta that ends: never
     // carried into a new one, so a new beta starts by following the beta rules.
     const own = { betaEndsAt: null, betaEarlyOwn: false, betaEarlyModules: [] };
+    // Provperiodens slut (2026-12-06, 0.99.3): when the beta ends the company gets a new trial from today, with the trial
+    // length in force and the same reminders; while it is a beta company the trial end never locks it.
+    const trialEndsAt = input.on ? undefined : await trialEndForNewCompany(current.storageMode, now);
     const updated = await tx.organization.updateMany({ where: { id: input.organizationId, betaSince: input.on ? null : { not: null } },
-      data: input.on ? { betaSince: now, betaEndedAt: null, ...own } : { betaSince: null, betaEndedAt: now, ...own } });
+      data: input.on ? { betaSince: now, betaEndedAt: null, ...own } : { betaSince: null, betaEndedAt: now, ...own, ...(trialEndsAt ? { trialEndsAt } : {}) } });
     if (!updated.count) return { changed: false, betaSince: current.betaSince, betaId: current.betaId };
     const betaId = input.on ? await ensureBetaId(tx, input.organizationId) : current.betaId;
-    const trialEnds = new Date(now.getTime() + BETA_TRIAL_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const trialLine = trialEndsAt ? `, med en provperiod till och med ${swedishDayKey(new Date(trialEndsAt.getTime() - 1))}` : "";
     await tx.administrationEvent.create({ data: { actorId: input.actorId, organizationId: input.organizationId, action: input.on ? "customer_beta_start" : "customer_beta_end",
       detail: `${input.reason ? `${input.reason} ` : ""}${input.on ? `Gjorde företaget till betaföretag (${betaId}). Betareglerna gäller.`
-        : `Avslutade betan. Vanliga villkor och priser gäller nu, med en provperiod till ${trialEnds}. Ingen data raderas.`}` } });
+        : `Avslutade betan. Vanliga villkor och priser gäller nu${trialLine}. Ingen data raderas.`}` } });
     await syncBetaModules(tx, { organizationId: input.organizationId, early, actorId: input.actorId });
     return { changed: true, betaSince: input.on ? now : null, betaId };
   });

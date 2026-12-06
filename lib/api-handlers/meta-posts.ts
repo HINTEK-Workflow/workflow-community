@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, failure, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
 import {
-  addPostImage, campaignHosts, cancelPublish, choosePostFilm, createPost, DELETE_MANY_MAX, deletePost, deletePosts, getPost, listPosts, logoAvailability, metaView, movePostImage, postExtraImage, postFilmChoices, postImage,
+  addPostImage, campaignHosts, cancelPublish, choosePostFilm, createPost, DELETE_MANY_MAX, deletePost, deletePosts, getPost, listPostsInPeriod, listUndatedPosts, logoAvailability, metaView, movePostImage, POST_DRAFT_PAGE, postExtraImage, postFilmChoices, postImage,
   postVideoFile, postVideoUploadState, publishPost, removePostImage, removePostVideo, renderImage, setPostBackground, startPublish, storePostVideoPiece, updatePost,
 } from "@/lib/meta/server";
 import { ApiError } from "@/lib/kfid/server";
@@ -16,6 +16,8 @@ import { linkedInView } from "@/lib/linkedin/server";
 import { newsletterMailSchema } from "@/lib/mail/post-newsletter-mail";
 import { actorOf, metaAdmin, metaRate, noStore } from "./meta";
 import { keyAutoPublishSchema } from "@/lib/content-assignments/auto-publish";
+import { pageRequest } from "@/lib/paged-list";
+import { postPeriod } from "@/lib/schedule/period";
 
 /**
  * Inlägg (2026-11-10): the company's posts for Facebook and Instagram – drafts, the picture, Testpublicering and Publicera.
@@ -100,9 +102,17 @@ export async function GET(request: Request) {
       const { getAutoPublish } = await import("@/lib/content-assignments/server");
       return NextResponse.json(await getAutoPublish(ctx.organizationId), { headers: noStore });
     }
-    const [posts, connection, linkedin, newsletter, logos] = await Promise.all([listPosts(ctx.organizationId), metaView(ctx.organizationId), linkedInView(ctx.organizationId), newsletterView(ctx.user.id), logoAvailability(ctx.organizationId)]);
+    // Visa fler (2026-12-06): further drafts without a time, a page at a time.
+    if (url.searchParams.get("drafts") === "1") return NextResponse.json(await listUndatedPosts(ctx.organizationId, pageRequest(url.searchParams, POST_DRAFT_PAGE)), { headers: noStore });
+    // The period the tree or the calendar shows (from–to, ISO; the current month when none is given), and the first drafts without a time.
+    const period = postPeriod(url.searchParams.get("from"), url.searchParams.get("to"));
+    const [dated, drafts, connection, linkedin, newsletter, logos] = await Promise.all([listPostsInPeriod(ctx.organizationId, period), listUndatedPosts(ctx.organizationId, pageRequest(null, POST_DRAFT_PAGE)),
+      metaView(ctx.organizationId), linkedInView(ctx.organizationId), newsletterView(ctx.user.id), logoAvailability(ctx.organizationId)]);
+    const seen = new Set(dated.map((post) => post.id));
+    const posts = [...dated, ...drafts.posts.filter((post) => !seen.has(post.id))];
     // Kampanjlänkar (2026-11-16): the installation's own hosts, so the preview shows the links exactly as each channel gets them.
-    return NextResponse.json({ posts, connection, linkedin, newsletter, logos, campaignHosts: campaignHosts() }, { headers: noStore });
+    return NextResponse.json({ posts, drafts: { next: drafts.next, total: drafts.total }, period: { from: period.from.toISOString(), to: period.to.toISOString() },
+      connection, linkedin, newsletter, logos, campaignHosts: campaignHosts() }, { headers: noStore });
   } catch (error) {
     return failure(error);
   }

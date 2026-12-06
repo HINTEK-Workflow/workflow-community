@@ -6,7 +6,7 @@ import { DEVIATION_PERSONAL_DATA_REFUSAL } from "@/lib/self-inspection/retention
 import { canViewTeam, hasWorkflowPermission, normalizeWorkflowPermissionProfile, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
 import { memberMayReadJob } from "@/lib/workflow/assignee-access";
-import { COMMENT_FOLLOW_CHANNEL, COMMENT_NOTICE_CHANNEL, COMMENT_NOTICE_LIMIT, COMMENT_READ_CHANNEL, COMMENT_READ_DAYS, COMMENT_REPORT_LIMIT, COMMENT_THREAD_LIMIT, commentFollowKey, commentNoticeKey, commentNoticeKeys, commentNotifications, commentParentOf, commentParentWhere, commentRecipients, mentionedPeople, parseCommentNoticeKey, type CommentAction, type CommentParentRef, type CustomerComment } from "./model";
+import { COMMENT_FOLLOW_CHANNEL, COMMENT_NOTICE_CHANNEL, COMMENT_NOTICE_LIMIT, COMMENT_READ_CHANNEL, COMMENT_READ_DAYS, COMMENT_PAGE, COMMENT_REPORT_LIMIT, COMMENT_THREAD_LIMIT, commentFollowKey, commentNoticeKey, commentNoticeKeys, commentNotifications, commentParentOf, commentParentWhere, commentRecipients, mentionedPeople, parseCommentNoticeKey, type CommentAction, type CommentParentRef, type CustomerComment } from "./model";
 
 /**
  * Kommentarer in Cloud (beslut 14, 2026-11-01). Every path comes here with a Context (session or key, membership, company) and
@@ -59,17 +59,30 @@ function commentView(ctx: Context, row: { id: string; authorUserId: string | nul
   return { id: row.id, authorName: row.authorName, body: row.body, inCustomerReport: row.inCustomerReport, createdAt: row.createdAt.toISOString(), mine: row.authorUserId === ctx.user.id, canRemove: ctx.admin || row.authorUserId === ctx.user.id };
 }
 
-/** A thread: the newest comments in the order they were written, whether the person follows, and whom they can point out. */
-export async function loadThread(ctx: Context, ref: CommentParentRef) {
+/**
+ * A thread: the newest comments in the order they were written, whether the person follows, and whom they can point out. Visa fler
+ * (2026-12-05): COMMENT_PAGE at a time; `before` (the oldest comment shown, the answer's `next`) reads the ones written before it,
+ * so a comment written meanwhile never moves the pages. `total` is counted in the database.
+ */
+export async function loadThread(ctx: Context, ref: CommentParentRef, options: { before?: string | null } = {}) {
   const parent = await resolveParent(ctx, ref);
-  const [rows, following, people] = await Promise.all([
-    prisma.comment.findMany({ where: { organizationId: ctx.organizationId, ...commentParentWhere(ref) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: COMMENT_THREAD_LIMIT + 1, select: commentSelect }),
+  const where = { organizationId: ctx.organizationId, ...commentParentWhere(ref) };
+  const anchor = options.before ? await prisma.comment.findFirst({ where: { ...where, id: options.before }, select: { id: true, createdAt: true } }) : null;
+  const older = anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {};
+  const [rows, total, following, people] = await Promise.all([
+    prisma.comment.findMany({ where: { ...where, ...older }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: COMMENT_PAGE + 1, select: commentSelect }),
+    prisma.comment.count({ where }),
     prisma.noticeDelivery.count({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: COMMENT_FOLLOW_CHANNEL, key: commentFollowKey(ref) } }),
     readersOf(ctx, parent),
   ]);
+  const page = rows.slice(0, COMMENT_PAGE);
+  const more = rows.length > COMMENT_PAGE;
   return {
-    comments: rows.slice(0, COMMENT_THREAD_LIMIT).reverse().map((row) => commentView(ctx, row)),
-    hasOlder: rows.length > COMMENT_THREAD_LIMIT,
+    comments: page.reverse().map((row) => commentView(ctx, row)),
+    hasOlder: more,
+    /** The oldest comment of this page: ask with `before=` for the ones before it. */
+    next: more ? page[0]?.id ?? null : null,
+    total,
     following: following > 0,
     canChooseCustomer: parent.canChooseCustomer,
     people: people.filter((person) => person.id !== ctx.user.id),

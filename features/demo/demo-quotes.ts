@@ -190,7 +190,7 @@ function view(ctx: DemoQuoteContext, store: Store, quote: DemoQuote): QuoteView 
     canEdit,
     customerLink: quote.link ? {
       email: quote.link.email, sentAt: quote.link.sentAt, validUntil: quote.link.validUntil, openedAt: null, demo: true, closedAt: quote.link.closedAt ?? null,
-      state: customerLinkSummaryState({ usedAt: quote.link.usedAt, revokedAt: null, closedAt: quote.link.closedAt, validUntil: quote.link.validUntil, quoteVersion: quote.link.version }, { version: quote.version, superseded: quote.superseded }, day),
+      state: customerLinkSummaryState({ usedAt: quote.link.usedAt, revokedAt: null, closedAt: quote.link.closedAt, validUntil: quote.link.validUntil, quoteVersion: quote.link.version }, { version: quote.version, superseded: quote.superseded, status: quote.status, validUntil: quote.validUntil }, day),
     } satisfies QuoteCustomerLinkView : null,
     customerResponse: quote.response ?? null,
   };

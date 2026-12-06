@@ -19,7 +19,7 @@ export function demoComments(user: { name?: string | null }, request: { method: 
     const query = commentParentQuery.parse({ parentType: request.url.searchParams.get("parentType"), parentId: request.url.searchParams.get("parentId") });
     return {
       comments: comments.filter((comment) => comment.parentType === query.parentType && comment.parentId === query.parentId).map(view),
-      hasOlder: false, following: following.has(`${query.parentType}:${query.parentId}`), canChooseCustomer, people: [],
+      hasOlder: false, next: null, following: following.has(`${query.parentType}:${query.parentId}`), canChooseCustomer, people: [],
     };
   }
   const input = commentActionSchema.parse(request.body);

@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
 import { listSortOptions } from "@/lib/list-filter";
-import { DEVIATION_SORTS, sortDeviations } from "@/lib/self-inspection/deviation-list";
+import { DEVIATION_SORTS } from "@/lib/self-inspection/deviation-list";
+import { DEVIATION_PAGE, deviationPageHref, deviationPageOf, type DeviationPage, type DeviationPageQuery } from "@/lib/self-inspection/deviation-page";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
-import { DialogActions, Empty, Field } from "@/features/kfid/ui";
+import { DialogActions, Empty, Field, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { CommentThread } from "@/features/workflow/comment-thread";
 import { ChangeHistoryPanel } from "@/features/traceability/change-history";
@@ -26,8 +28,8 @@ import { swedishDayKey } from "@/lib/swedish-time";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/workflow/toast";
 import {
-  DEVIATION_CATEGORIES, DEVIATION_FILTER_LABEL, DEVIATION_FILTERS, DEVIATION_KINDS, DEVIATION_STATUSES, DEVIATION_TYPE_FILTER_LABEL, DEVIATION_TYPE_FILTERS, DEVIATION_SCOPES, DEVIATION_STATUS_FILTERS, deviationInScope, deviationSearchMatches, type DeviationScope,
-  ELECTRICAL_ACCIDENT_REPORT_URL, SERIOUS_NOTICE, REPORTABLE_GUIDE_URL, REPORTABLE_HINT, REPORTABLE_LABEL, deviationSeverity, DEFAULT_DEVIATION_SEVERITY, DEVIATION_SEVERITIES, type DeviationSeverity, WORK_INJURY_REPORT_URL, awaitsAuthorityReport, deviationCloseRefusal, deviationMatches, deviationTypeMatches, isIncidentType,
+  DEVIATION_CATEGORIES, DEVIATION_FILTER_LABEL, DEVIATION_FILTERS, DEVIATION_KINDS, DEVIATION_STATUSES, DEVIATION_TYPE_FILTER_LABEL, DEVIATION_TYPE_FILTERS, DEVIATION_SCOPES, DEVIATION_STATUS_FILTERS, type DeviationScope,
+  ELECTRICAL_ACCIDENT_REPORT_URL, SERIOUS_NOTICE, REPORTABLE_GUIDE_URL, REPORTABLE_HINT, REPORTABLE_LABEL, deviationSeverity, DEFAULT_DEVIATION_SEVERITY, DEVIATION_SEVERITIES, type DeviationSeverity, WORK_INJURY_REPORT_URL, awaitsAuthorityReport, deviationCloseRefusal, isIncidentType,
   deviationTypeChoices, deviationTypeFilterChoices, deviationTypeLabel, normalizeOwnTypes, OWN_TYPE_NAME_MAX, OWN_TYPES_MAX, storedDeviationType,
   type DeviationFilter, type DeviationTypeFilter, type DeviationView, type SelfInspectionAction, type SelfInspectionView, type StoredDeviationType,
 } from "@/lib/self-inspection/model";
@@ -99,7 +101,8 @@ function deviationInput(draft: DeviationDraft) {
 /** `&new=` opens Rapportera avvikelse at once: `1` with no type chosen, `tillbud` as a near miss (Rapportera tillbud). */
 export const newDeviationType = (value: string | null): DeviationDraft["type"] | null => value === "1" ? "" : value === "tillbud" ? "NEAR_MISS" : null;
 
-export function DeviationsTab({ view, busy, run, reload, photos, comments = false, native = false, focusId = null, createWorkOrder, startNew = null, exporter, header }: { view: SelfInspectionView; busy: boolean; run: Run; reload: () => Promise<void>;
+export function DeviationsTab({ view, busy, run, reload, photos, comments = false, native = false, focusId = null, createWorkOrder, startNew = null, exporter, header, pages = false }: { view: SelfInspectionView; busy: boolean; run: Run; reload: () => Promise<void>;
+  /** Cloud (Visa fler, 2026-12-05): the list is read a page at a time from /api/self-inspection?part=deviations. */ pages?: boolean;
   /** Photos (Cloud): shown and taken only when the backend keeps them. */ photos?: DeviationPhotosApi;
   /** Kommentarer (Cloud): the entry's thread. Local has one user. */ comments?: boolean;
   /** Level 1 on a phone: rows instead of cards. */ native?: boolean;
@@ -111,9 +114,9 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
   const photoApi = view.photos ? photos : undefined;
   const exportFile = useMemo(() => exporter ?? browserDeviationExporter(view.company, photoApi), [exporter, view.company, photoApi]);
   const focusIndex = focusId ? view.deviations.findIndex((item) => item.id === focusId) : -1;
-  const focused = focusIndex >= 0 ? view.deviations[focusIndex] : null;
+  const kept = focusIndex >= 0 ? view.deviations[focusIndex] : null;
   // Öppna · Förfallna · Mina · Alla, and the type (`&filter=`, `&type=`); the entry a link points out is always in the list.
-  const [filter, setFilter] = useAddressEntryState<DeviationFilter>("deviations.filter", "filter", (raw) => allowedFilter(raw, DEVIATION_FILTERS), focused?.status === "DONE" ? "all" : "open");
+  const [filter, setFilter] = useAddressEntryState<DeviationFilter>("deviations.filter", "filter", (raw) => allowedFilter(raw, DEVIATION_FILTERS), kept?.status === "DONE" ? "all" : "open");
   const [typeFilter, setTypeFilter] = useAddressEntryState<DeviationTypeFilter>("deviations.type", "type", (raw) => allowedFilter(raw, DEVIATION_TYPE_FILTERS), "any");
   const [scopeChoice, setScopeChoice] = useAddressEntryState<DeviationScope>("deviations.scope", "scope", (raw) => allowedFilter(raw, DEVIATION_SCOPES), "all");
   const [query, setQuery] = useState("");
@@ -144,22 +147,35 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draft, router]);
-  const [shown, setShown] = useState(Math.max(20, focusIndex + 1));
+  const [shown, setShown] = useState(Math.max(DEVIATION_PAGE, focusIndex + 1));
   const today = swedishDayKey(new Date());
   const isLate = (item: DeviationView) => Boolean(item.dueDate) && item.status !== "DONE" && item.dueDate < today;
-  // The opened entry names itself in the trail: Översikt › Avvikelser › Tillbud 3.
-  usePageTrail(focused ? { deviation: entryLabel(focused) } : {}, focused ? { deviation: focused.id } : {});
-  // Antal per val i filterraden (as the work lists' chips): each count respects the other choice.
-  const matches = (item: DeviationView, choice: { status?: DeviationFilter; type?: DeviationTypeFilter }) => deviationInScope(item, scopeValue, view.me.id, view.myGroups)
-    && deviationMatches(item, choice.status ?? status, { meId: view.me.id, today, groupIds: view.myGroups }) && deviationTypeMatches(item, choice.type ?? typeFilter) && deviationSearchMatches(item, query);
-  const statusCounts = Object.fromEntries(DEVIATION_STATUS_FILTERS.map((key) => [key, view.deviations.filter((item) => matches(item, { status: key })).length])) as Record<DeviationFilter, number>;
-  const typeCounts = Object.fromEntries(DEVIATION_TYPE_FILTERS.map((key) => [key, view.deviations.filter((item) => matches(item, { type: key })).length])) as Record<DeviationTypeFilter, number>;
-  // The types the filter offers (2026-11-28): those the company may report and those its entries have, so no empty Elinstallation without a programme.
-  const typeFilters = deviationTypeFilterChoices({ hasProgram: view.hasProgram, ownTypes: view.ownDeviationTypes, entries: view.deviations, selected: typeFilter });
   const [editingTypes, setEditingTypes] = useState(false);
   // The sort (toppvisningen, 2026-10-31), remembered per person on the device; Nummer keeps the old order.
   const prefs = useListPrefs("deviations", view.me.id, { sorts: DEVIATION_SORTS });
-  const items = sortDeviations(view.deviations.filter((item) => item.id === focusId || matches(item, {})), prefs.sort);
+  // Visa fler (2026-12-05, lib/self-inspection/deviation-page.ts): in Cloud the server chooses, counts and sorts the log and
+  // answers a page at a time; Local and a log held whole use the same rules here. Each chip's count respects the other choices.
+  const pageQuery: DeviationPageQuery = { status, type: typeFilter, scope: scopeValue, q: query.trim(), sort: prefs.sort, focus: focusId };
+  const remote = usePagedList<DeviationView, DeviationPage>(pages ? deviationPageHref(pageQuery) : null, { delayMs: query ? 250 : 0 });
+  const listed: DeviationPage | undefined = pages ? remote.data
+    : deviationPageOf(view.deviations, pageQuery, { meId: view.me.id, groupIds: view.myGroups ?? [], today }, { skip: 0, take: shown + 1, size: shown });
+  const items = listed?.items ?? [];
+  const listLoading = pages && !remote.data;
+  const statusCounts: Partial<Record<DeviationFilter, number>> = listed?.statusCounts ?? {};
+  const typeCounts: Partial<Record<DeviationTypeFilter, number>> = listed?.typeCounts ?? {};
+  const countText = (count: number | undefined) => count === undefined ? "" : ` (${count})`;
+  const hasMore = pages ? remote.hasMore : Boolean(listed?.next);
+  const showMore = () => { if (pages) void remote.more(); else setShown((count) => count + DEVIATION_PAGE); };
+  // The view changed (a save, Markera klar, a photo): the list reads its first page again, keeping the pages Visa fler added.
+  const seenView = useRef(view);
+  const reloadList = remote.reload;
+  useEffect(() => { if (seenView.current === view) return; seenView.current = view; if (pages) void reloadList(); }, [view, pages, reloadList]);
+  // The entry a link points out: from the page's answer (an older one too), else from the latest the view holds.
+  const focused = focusId ? items.find((item) => item.id === focusId) ?? kept : null;
+  // The opened entry names itself in the trail: Översikt › Avvikelser › Tillbud 3.
+  usePageTrail(focused ? { deviation: entryLabel(focused) } : {}, focused ? { deviation: focused.id } : {});
+  // The types the filter offers (2026-11-28): those the company may report and those its entries have, so no empty Elinstallation without a programme.
+  const typeFilters = deviationTypeFilterChoices({ hasProgram: view.hasProgram, ownTypes: view.ownDeviationTypes, entries: listed?.types ?? view.deviations, selected: typeFilter });
   const scope = [scopeValue === "mine" ? "Mina" : "", DEVIATION_FILTER_LABEL[status], DEVIATION_TYPE_FILTER_LABEL[typeFilter], query.trim() && `"${query.trim()}"`].filter(Boolean).join(" · ");
   const listExport = <DeviationListExport entries={items} scope={scope} photos={Boolean(photoApi)} exporter={exportFile} disabled={busy} />;
   const entryExport = (item: DeviationView, size?: "sm") => <DeviationEntryExport entry={item} photos={Boolean(photoApi)} exporter={exportFile} size={size} />;
@@ -283,19 +299,19 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     </div>
     {/* Typ as the app's filter row (mobilresan 2026-11-18: a loose label and drop-down on the grey page), as Kunder's Filter. */}
     <ListGroup testId="native-deviations-type">
-      <NativePickerRow label="Typ" display={`${DEVIATION_TYPE_FILTER_LABEL[typeFilter]} (${typeCounts[typeFilter]})`}>
+      <NativePickerRow label="Typ" display={`${DEVIATION_TYPE_FILTER_LABEL[typeFilter]}${countText(typeCounts[typeFilter])}`}>
         <select id="deviations-type-native" aria-label="Typ" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as DeviationTypeFilter)}>
-          {typeFilters.map((key) => <option key={key} value={key}>{`${DEVIATION_TYPE_FILTER_LABEL[key]} (${typeCounts[key]})`}</option>)}
+          {typeFilters.map((key) => <option key={key} value={key}>{`${DEVIATION_TYPE_FILTER_LABEL[key]}${countText(typeCounts[key])}`}</option>)}
         </select>
       </NativePickerRow>
     </ListGroup>
     <ListGroup testId="self-inspection-deviations">
       {/* Level 1 (2026-10-30): the type's icon, the heading, severity as the pill and the row's tint, status and date in the line. */}
-      {items.length ? items.slice(0, shown).map((item) => { const severity = severityOf(item); const look = deviationLook(item); return <ListRow key={item.id} type={look.area} icon={look.icon} title={item.title} twoLines
+      {items.length ? items.map((item) => { const severity = severityOf(item); const look = deviationLook(item); return <ListRow key={item.id} type={look.area} icon={look.icon} title={item.title} twoLines
         subtitle={[entryLabel(item), DEVIATION_STATUSES[item.status], shortWhen(item.occurredAt ?? item.createdAt), isLate(item) ? "Förfallen" : ""].filter(Boolean).join(" · ")}
         iconClassName={severity ? ICON_ON_TINT : undefined} className={severity?.surface} pill={severity ? { label: severity.label, tone: "neutral", className: cn(PILL_FIXED_WIDTH, severity.badge) } : null} href={deviationHref(item.id)} />; })
-        : <ListEmpty>{emptyText}.</ListEmpty>}
-      {items.length > shown ? <ListRow title={<span className="text-primary">Visa fler</span>} chevron={false} onClick={() => setShown((count) => count + 20)} /> : null}
+        : listLoading ? <ListEmpty>Hämtar avvikelser…</ListEmpty> : <ListEmpty>{emptyText}.</ListEmpty>}
+      <ShowMore native="row" shown={items.length} total={listed?.total} hasMore={hasMore} busy={remote.busy} onMore={showMore} testId="deviations-more" />
     </ListGroup>
     <NativeActions testId="native-deviations-export">{listExport}</NativeActions>
     {dialogs}
@@ -361,10 +377,10 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
         then the search, Typ as the extra filter, the sort and Rader | Kort (Kort wherever possible). */}
     <ListFilterBar testId="deviations"
       scope={{ value: scopeValue, scopes: DEVIATION_SCOPES, onChange: chooseScope }}
-      chips={{ label: "Visa", chips: DEVIATION_STATUS_FILTERS.map((key) => ({ value: key, label: DEVIATION_FILTER_LABEL[key], count: statusCounts[key] })), value: status, onChange: chooseStatus, testId: "deviations-filter" }}
+      chips={{ label: "Visa", chips: DEVIATION_STATUS_FILTERS.map((key) => ({ value: key, label: DEVIATION_FILTER_LABEL[key], count: statusCounts[key] ?? null })), value: status, onChange: chooseStatus, testId: "deviations-filter" }}
       search={{ label: "Sök avvikelse", placeholder: "Rubrik, nummer, text eller ansvarig", value: query, onChange: setQuery, testId: "deviations-search" }}
       extras={[{ key: "type", label: "Typ", testId: "deviations-type", className: "sm:w-56 sm:flex-none", value: typeFilter, onChange: (value) => setTypeFilter(value as DeviationTypeFilter),
-        options: typeFilters.map((key) => ({ value: key, label: `${DEVIATION_TYPE_FILTER_LABEL[key]} (${typeCounts[key]})` })) }]}
+        options: typeFilters.map((key) => ({ value: key, label: `${DEVIATION_TYPE_FILTER_LABEL[key]}${countText(typeCounts[key])}` })) }]}
       sort={{ value: prefs.sort, options: DEVIATION_SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {header ? null : <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -374,7 +390,8 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
         whole card opens the entry, where its text, photos and actions are. The card's faint tint is the severity. */}
     {/* Kort: the shared register card (ListCard) – type icon, heading, number and date, severity, status and Anmälningspliktig
         as marks, the responsible and the date as facts; the whole card opens the entry, as a row does. */}
-    {items.length && prefs.view === "cards" ? <ListCardGrid testId="self-inspection-deviations">{items.slice(0, shown).map((item) => {
+    {listLoading ? <RowsSkeleton rows={5} label="Hämtar avvikelser…" />
+    : items.length && prefs.view === "cards" ? <ListCardGrid testId="self-inspection-deviations">{items.map((item) => {
       const severity = severityOf(item);
       const late = isLate(item);
       return <ListCard key={item.id} testId="deviation-card" href={deviationHref(item.id)} urgent={late || awaitsAuthorityReport(item)}
@@ -389,7 +406,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
           item.dueDate ? { icon: CalendarClock, label: "Klart senast", value: <>Klart senast {date(item.dueDate)}{late ? <span className="font-medium text-danger"> · Förfallen</span> : null}</> } : null,
         ]} />;
     })}</ListCardGrid>
-    : items.length ? <ul className="space-y-2" data-testid="self-inspection-deviations">{items.slice(0, shown).map((item) => {
+    : items.length ? <ul className="space-y-2" aria-busy={remote.busy} data-testid="self-inspection-deviations">{items.map((item) => {
       const severity = severityOf(item);
       const late = isLate(item);
       const line = [item.responsibleName && `Ansvarig ${item.responsibleName}`, item.dueDate && `klart senast ${date(item.dueDate)}`].filter(Boolean).join(" · ");
@@ -415,7 +432,8 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
         </Link>
       </li>;
     })}</ul> : <Empty title={emptyText} description={`Rapporterade avvikelser, tillbud och olycksfall visas här. ${DEVIATION_SOURCES_SENTENCE}`} />}
-    {items.length > shown && <div className="flex justify-center"><Button variant="outline" onClick={() => setShown((count) => count + 20)}>Visa fler</Button></div>}
+    {remote.error && pages ? <p role="alert" className="notice text-destructive">{remote.error}</p> : null}
+    <ShowMore shown={items.length} total={listed?.total} hasMore={hasMore} busy={remote.busy} onMore={showMore} testId="deviations-more" />
     {dialogs}
   </div></>;
 }

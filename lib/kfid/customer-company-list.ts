@@ -4,14 +4,28 @@ import { formatSek } from "@/lib/workflow/expenses";
 
 /**
  * Kundföretag (superadmin) i den gemensamma toppvisningen (2026-10-31; SA12): the chips Alla | Aktiva | Pausade with
- * counts, the search, the sort and Rader | Kort. The list is read at once (at most 500 companies, the server's limit), so
- * the chips, the search and the sort work on what was read and always agree with the list.
+ * counts, the search, the sort and Rader | Kort. Since Visa fler (2026-12-06) the server reads a page at a time with the chip, the
+ * search and the sort in the database (app/api/superadmin/customer-companies/route.ts, companyPage) and counts the chips there;
+ * listCustomerCompanies below is the same rule over companies held in memory.
  */
 export const COMPANY_FILTERS = ["all", "active", "paused"] as const;
 export type CompanyFilter = (typeof COMPANY_FILTERS)[number];
 export const COMPANY_FILTER_LABEL: Record<CompanyFilter, string> = { all: "Alla", active: "Aktiva", paused: "Pausade" };
 export const COMPANY_SORTS = ["title", "updated"] as const satisfies readonly ListSortKey[];
 export type CompanySort = (typeof COMPANY_SORTS)[number];
+
+/** Kundföretag per page (Visa fler, 2026-12-06). */
+export const COMPANY_PAGE = 20;
+export type CompanyListQuery = { filter: CompanyFilter; sort: CompanySort; q: string };
+/** The list's choices from the address the page asks with; anything unknown is Alla by name. */
+export const companyListQuery = (params: { get(name: string): string | null }): CompanyListQuery => ({
+  filter: (COMPANY_FILTERS as readonly string[]).includes(params.get("filter") ?? "") ? params.get("filter") as CompanyFilter : "all",
+  sort: params.get("sort") === "updated" ? "updated" : "title",
+  q: (params.get("q") ?? "").trim().slice(0, 200),
+});
+/** The address of the list's first page. */
+export const companyListHref = (query: CompanyListQuery) =>
+  `/api/superadmin/customer-companies?${new URLSearchParams({ filter: query.filter, sort: query.sort, ...(query.q.trim() ? { q: query.q.trim() } : {}) })}`;
 
 /** Betalningen i listan och på företagets sida (beslut 11, 2026-11-01); the data comes from ee/, so without it there is no column. */
 export const COMPANY_PAYMENT_LABEL: Record<CompanyPayment["status"], string> = { PAID: "Betald", FAILED: "Misslyckad", OVERDUE: "Förfallen", TRIAL: "Prov", TEST: "Test", ENDED: "Avslutad", NONE: "Ingen betalning" };

@@ -9,7 +9,7 @@ import { mailConfig } from "@/lib/mail/settings-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 import {
-  closureDateText, closureDueAt, closureExclusion, closureMailSubject, closureNoticeText, closureStep, DAY_0, ERASE_LIMIT_PER_RUN,
+  closureDateText, closureDueAt, closureExclusion, closureMailSubject, closureNoticeText, closureStep, closureTitle, DAY_0, ERASE_LIMIT_PER_RUN,
   postponeProblem, type ClosureCompany, type ClosureStep, type ReminderStage,
 } from "./rule";
 
@@ -112,13 +112,14 @@ async function recipientsOf(organizationId: string) {
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Bell and e-mail together: the bell shows the notice from the row; the e-mail goes to every owner and admin. */
-async function mailNotice(organizationId: string, kind: "start" | ReminderStage, dueAt: Date, send: NonNullable<ClosureDeps["send"]>) {
+async function mailNotice(organizationId: string, kind: "start" | ReminderStage, dueAt: Date, send: NonNullable<ClosureDeps["send"]>, trial = false) {
   const to = await recipientsOf(organizationId);
   const link = absoluteUrl("/?view=company&section=billing");
-  const lines = [closureNoticeText(dueAt), "Ett nytt Cloud-avtal före dess avbryter raderingen. Bokföringsunderlag och personalliggaren sparas så länge lagen kräver."];
+  const renew = trial ? "Beställer ni Cloud före dess avbryts raderingen, och ni fortsätter direkt där ni slutade." : "Ett nytt Cloud-avtal före dess avbryter raderingen.";
+  const lines = [closureNoticeText(dueAt, undefined, trial), `${renew} Bokföringsunderlag och personalliggaren sparas så länge lagen kräver.`];
   const text = `${lines.join("\n\n")}\n\nLadda ned en Cloud-kopia under Abonnemang:\n${link}`;
   const html = `${lines.map((line) => `<p>${escape(line)}</p>`).join("")}<p>Ladda ned en Cloud-kopia under <a href="${link}">Abonnemang</a>.</p>`;
-  const subject = `[${publicInstance().name}] ${closureMailSubject(kind)}`;
+  const subject = `[${publicInstance().name}] ${closureMailSubject(kind, trial)}`;
   let sent = 0;
   let skipped: string | null = null;
   for (const address of to) {
@@ -210,22 +211,22 @@ export async function runCompanyClosures(options: { now?: Date; dryRun?: boolean
       report.started.push(company.id);
       if (dryRun) continue;
       try {
-        await prisma.companyClosure.create({ data: { organizationId: company.id, endedAt: step.endedAt, exportUntil: step.exportUntil, noticesSent: [DAY_0], firstNoticeAt: now } });
+        await prisma.companyClosure.create({ data: { organizationId: company.id, endedAt: step.endedAt, exportUntil: step.exportUntil, noticesSent: [DAY_0], firstNoticeAt: now, trial: step.trial } });
       } catch (error) {
         // Another run created it in the meantime: that run sends the notice.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { report.started.pop(); continue; }
         throw error;
       }
-      const mail = await mailNotice(company.id, "start", step.exportUntil, send);
+      const mail = await mailNotice(company.id, "start", step.exportUntil, send, step.trial);
       await prisma.administrationEvent.create({ data: { actorId: CLOSURE_ACTOR, organizationId: company.id, action: CLOSURE_ACTIONS.notice,
-        detail: `Besked om radering efter avslut (dag 0): Cloud-avtalet upphörde ${swedishDayKey(step.endedAt)}; export fram till ${swedishDayKey(step.exportUntil)}, därefter raderas företagets data. ${mailLine(mail)}` } });
+        detail: `Besked om radering efter avslut (dag 0): ${step.trial ? "provperioden slutade" : "Cloud-avtalet upphörde"} ${swedishDayKey(step.endedAt)}; export fram till ${swedishDayKey(step.exportUntil)}, därefter raderas företagets data. ${mailLine(mail)}` } });
     } else if (step.kind === "remind" && row) {
       report.reminded.push(company.id);
       if (dryRun) continue;
       // Claimed in the row first, so a notice is never sent twice even if two runs overlap.
       const claimed = await prisma.companyClosure.updateMany({ where: { organizationId: company.id, NOT: { noticesSent: { has: step.key } } }, data: { noticesSent: { push: step.key } } });
       if (!claimed.count) { report.reminded.pop(); continue; }
-      const mail = await mailNotice(company.id, step.stage, step.dueAt, send);
+      const mail = await mailNotice(company.id, step.stage, step.dueAt, send, row.trial);
       await prisma.administrationEvent.create({ data: { actorId: CLOSURE_ACTOR, organizationId: company.id, action: CLOSURE_ACTIONS.notice,
         detail: `Påminnelse om radering efter avslut (${step.stage === "REMINDER_7" ? "en vecka kvar" : "dagen före"}): raderas efter ${swedishDayKey(step.dueAt)}. ${mailLine(mail)}` } });
     } else if (step.kind === "due" && row) {
@@ -248,12 +249,12 @@ export async function runCompanyClosures(options: { now?: Date; dryRun?: boolean
     const fresh = closureExclusion(company) ? null : await agreement(organizationId, now);
     const step = closureStep({ company, agreement: fresh, row, now });
     if (step.kind !== "due") continue;
-    const summary = `Cloud-avtalet upphörde ${swedishDayKey(row.endedAt)}, besked ${row.firstNoticeAt ? swedishDayKey(row.firstNoticeAt) : "–"}, påminnelser ${Math.max(0, row.noticesSent.length - 1)}, raderingsdatum ${swedishDayKey(closureDueAt(row))}${row.postponedUntil ? " (uppskjutet)" : ""}.`;
+    const summary = `${row.trial ? "Provperioden slutade" : "Cloud-avtalet upphörde"} ${swedishDayKey(row.endedAt)}, besked ${row.firstNoticeAt ? swedishDayKey(row.firstNoticeAt) : "–"}, påminnelser ${Math.max(0, row.noticesSent.length - 1)}, raderingsdatum ${swedishDayKey(closureDueAt(row))}${row.postponedUntil ? " (uppskjutet)" : ""}.`;
     try {
       const result = await erase(organizationId, CLOSURE_ACTOR);
       report.erased.push(organizationId);
       await prisma.administrationEvent.create({ data: { actorId: CLOSURE_ACTOR, organizationId, action: CLOSURE_ACTIONS.erased,
-        detail: `Raderat automatiskt efter avslutat Cloud-avtal: ${result.records} poster, ${result.files} filer, ${result.people} personer anonymiserade. ${summary}` } });
+        detail: `Raderat automatiskt efter ${row.trial ? "provperiod utan beställning" : "avslutat Cloud-avtal"}: ${result.records} poster, ${result.files} filer, ${result.people} personer anonymiserade. ${summary}` } });
     } catch (error) {
       report.failed.push(organizationId);
       await prisma.administrationEvent.create({ data: { actorId: CLOSURE_ACTOR, organizationId, action: CLOSURE_ACTIONS.failed,
@@ -331,8 +332,8 @@ export async function closureNotification(organizationId: string, now = new Date
   if (!row || !row.noticesSent.includes(DAY_0)) return null;
   const dueAt = closureDueAt(row);
   return {
-    id: `CLOSURE:${organizationId}`, title: "Ert Cloud-avtal har upphört", kind: "CLOSURE",
-    detail: closureNoticeText(dueAt, now), href: "/?view=company&section=billing",
+    id: `CLOSURE:${organizationId}`, title: closureTitle(row.trial), kind: "CLOSURE",
+    detail: closureNoticeText(dueAt, now, row.trial), href: "/?view=company&section=billing",
     dueDate: swedishDayKey(dueAt), deadline: now >= dueAt ? "OVERDUE" : "DUE_SOON", needsAction: true,
   };
 }

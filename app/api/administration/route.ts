@@ -22,6 +22,10 @@ import { noWorkflowPermissionProfile, workflowPermissionProfileSchema } from "@/
 import { nextWorkViewSetting, readWorkView, withWorkView, WORK_VIEWS } from "@/lib/workflow/work-view";
 import { currentWorkProfile, keepWorkAreas, nextWorkProfileSetting, readWorkProfile, withWorkProfile, WORK_PROFILES } from "@/lib/workflow/work-profile";
 import { NEW_COMPANY_DISABLED_MODULES } from "@/lib/workflow/modules";
+import { trialEndForNewCompany } from "@/lib/beta-server";
+import { pageRequest } from "@/lib/paged-list";
+import { USER_PAGE, userListQuery } from "@/lib/workflow/users-list";
+import { activePeople, INVITATION_SELECT, MEMBER_SELECT, userListPage } from "@/lib/workflow/users-list-server";
 const id = z.string().min(1).max(100);
 // Arbetsvy (2026-10-08): undefined = unchanged, null = no default view.
 const workViewInput = z.enum(WORK_VIEWS).nullable().optional();
@@ -71,6 +75,25 @@ export async function GET(request: Request) {
       });
       return NextResponse.json({ events: older });
     }
+    // Användare a page at a time (Visa fler, 2026-12-06; was: every member and invitation with the company): the list, one
+    // person's or one invitation's own page, and the active people Grupper chooses among – each read on its own, within the
+    // company the person administers (access() as for the history above).
+    const part = params.get("part");
+    if (part === "users" || part === "person" || part === "invitation" || part === "people") {
+      const organizationId = user.activeOrganizationId ?? "";
+      await access(user.id, organizationId, true);
+      if (part === "users") return NextResponse.json(await userListPage(organizationId, userListQuery(params), pageRequest(params, USER_PAGE)));
+      if (part === "people") return NextResponse.json({ people: await activePeople(organizationId) });
+      const wanted = id.parse(params.get("id") ?? "");
+      if (part === "person") {
+        const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId: wanted } }, select: MEMBER_SELECT });
+        if (!member) throw new ApiError(404, "Personen finns inte här.");
+        return NextResponse.json({ member });
+      }
+      const invitation = await prisma.organizationInvitation.findFirst({ where: { id: wanted, organizationId, status: { in: ["PREPARED", "PENDING"] } }, select: INVITATION_SELECT });
+      if (!invitation) throw new ApiError(404, "Inbjudan finns inte här.");
+      return NextResponse.json({ invitation });
+    }
     const organizations = await prisma.organization.findMany({
       where: {
         id: user.activeOrganizationId ?? "",
@@ -83,43 +106,10 @@ export async function GET(request: Request) {
         },
       },
       orderBy: { name: "asc" },
+      // The members and the invitations are read a page at a time (?part=users, Visa fler 2026-12-06); here only how many there are.
       include: {
-        members: {
-          select: {
-            id: true,
-            role: true,
-            canDeleteControls: true,
-            workflowPermissions: true,
-            isActive: true,
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                isActive: true,
-                lastLoginAt: true,
-              },
-            },
-          },
-        },
-        invitations: {
-          where: { status: { in: ["PREPARED", "PENDING"] } },
-          orderBy: { createdAt: "desc" },
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            role: true,
-            canDeleteControls: true,
-            workflowPermissions: true,
-            status: true,
-            expiresAt: true,
-            sentAt: true,
-            createdAt: true,
-          },
-        },
         wallet: { select: { balance: true, testMode: true } },
-        _count: { select: { customers: { where: { deletedAt: null } }, workflowTasks: true } },
+        _count: { select: { customers: { where: { deletedAt: null } }, workflowTasks: true, members: true, invitations: { where: { status: { in: ["PREPARED", "PENDING"] } } } } },
       },
       take: 500,
     });
@@ -165,6 +155,7 @@ export async function POST(request: Request) {
         "invitation_create",
         "invitation_send",
         "invitation_revoke",
+        "invitation_preview",
         "switch",
       ])
       .parse(input.action);
@@ -258,6 +249,8 @@ export async function POST(request: Request) {
                 // Webb och inlägg is off from the start (2026-11-20).
                 disabledModules: [...NEW_COMPANY_DISABLED_MODULES],
                 wallet: { create: {} },
+                // Provperiodens slut (0.99.3): its own trial end from the length in force now (Cloud only; null without ee/).
+                trialEndsAt: await trialEndForNewCompany(storageMode, new Date()),
               },
             });
         if (!isActive) {
@@ -316,6 +309,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ id: result.id });
     }
     if (!organizationId) throw new ApiError(400, "Välj företag.");
+    // Stegbyte med besked (2026-12-06): before an invitation (or a reactivation) is sent, what it does to the company's
+    // Cloud step: a move up to confirm, or a quote that stops it. Nothing without ee/ or when nothing changes.
+    if (action === "invitation_preview") {
+      const email = input.email ? z.email().max(254).parse(input.email).toLowerCase() : null;
+      const reason = input.reactivate === true ? "reactivate" as const : "invite" as const;
+      const tierChange = (await serverExtensions.cloudSeatChange?.({ organizationId, userId: user.id, email, reason, preview: true })) ?? null;
+      return NextResponse.json({ tierChange });
+    }
+    // The server's own check: an invitation over the last step stops, and one that moves the company up needs the admin's yes.
+    let seatApply: unknown = null;
+    if (action === "invitation_create" && serverExtensions.cloudSeatChange) {
+      const email = z.email().max(254).parse(input.email).toLowerCase();
+      const seat = await serverExtensions.cloudSeatChange({ organizationId, userId: user.id, email, reason: "invite", preview: false });
+      if (seat?.kind === "quote") throw new ApiError(409, seat.message);
+      if (seat?.kind === "upgrade") {
+        if (!input.tierChange || typeof input.tierChange !== "object")
+          throw new ApiError(409, "Inbjudan flyttar företaget till ett större steg. Bekräfta stegbytet i dialogen först.");
+        seatApply = input.tierChange;
+      }
+    }
     if (
       ["invitation_create", "invitation_send", "invitation_revoke"].includes(
         action,
@@ -408,7 +421,7 @@ export async function POST(request: Request) {
               detail: `Förberedde inbjudan: ${email} (${role})`,
             },
           });
-          return { invitationId: invitation.id, send: true };
+          return { invitationId: invitation.id, send: true, created: !current, email };
         }
 
         const invitationId = id.parse(input.invitationId);
@@ -450,6 +463,21 @@ export async function POST(request: Request) {
         if (!loginRuleAllows(invitation.email)) throw new ApiError(400, LOGIN_RULE_REFUSAL);
         return { invitationId: invitation.id, send: true };
       });
+      // The confirmed move up is made before anything is sent. When it fails (the payment, or the step changed meanwhile) the
+      // company stays, a new invitation is withdrawn again, and the admin reads why.
+      let tierChanged = "";
+      if (seatApply && action === "invitation_create") {
+        try {
+          tierChanged = (await serverExtensions.applyCloudSeatChange!({ organizationId, userId: user.id, email: result.email ?? null, reason: "invite", apply: seatApply })).message;
+        } catch (error) {
+          if (result.created === true)
+            await prisma.organizationInvitation.updateMany({
+              where: { id: result.invitationId, organizationId, status: "PREPARED" },
+              data: { status: "REVOKED", activeKey: null, tokenHash: null, expiresAt: null, revokedAt: new Date() },
+            });
+          throw error;
+        }
+      }
       if (result.send) {
         if (!(await invitationDeliveryEnabled())) {
           if (action === "invitation_send")
@@ -470,14 +498,29 @@ export async function POST(request: Request) {
         }
       }
       // Prissteg (2026-11-20): when the invitation takes the company past its price step, one clear line; never a block.
-      const tierNotice = action === "invitation_create"
+      const tierNotice = tierChanged || (action === "invitation_create"
         ? await serverExtensions.cloudTierNotice(organizationId).catch(() => null)
-        : null;
+        : null);
       return NextResponse.json({
         ok: true,
         status: (await invitationDeliveryEnabled()) ? "PENDING" : "PREPARED",
         ...(tierNotice ? { tierNotice } : {}),
       });
+    }
+    // Återaktivering på servern (2026-12-06): a paused person who counts again may take the company past its Cloud step. The
+    // server checks it itself (never the page): above the last step it stops, a move up needs the admin's confirmed notice and is
+    // made and paid before the person is activated; a failed payment leaves the person paused. Only when the activation would
+    // really add an active person, and not when the activation is refused below anyway. Nothing without ee/.
+    let tierChanged = "";
+    if (action === "member_status" && input.isActive === true && serverExtensions.requireCloudSeat) {
+      const email = z.email().max(254).parse(input.email).toLowerCase();
+      const target = await prisma.user.findUnique({ where: { email }, select: { id: true, role: true, isActive: true } });
+      const paused = target ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId: target.id } }, select: { role: true, isActive: true } }) : null;
+      const actor = paused?.role === "OWNER" ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId: user.id } }, select: { role: true, isActive: true } }) : null;
+      const counts = Boolean(target && target.id !== user.id && target.role !== "SUPERADMIN" && target.isActive && paused && !paused.isActive &&
+        (paused.role !== "OWNER" || (actor?.role === "OWNER" && actor.isActive)));
+      if (counts)
+        tierChanged = (await serverExtensions.requireCloudSeat({ organizationId, userId: user.id, email, reason: "reactivate", confirmation: input.tierChange ?? null }))?.message ?? "";
     }
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${organizationId} FOR UPDATE`;
@@ -641,7 +684,7 @@ export async function POST(request: Request) {
       actorId: user.id,
       reason: action,
     });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...(tierChanged ? { tierNotice: tierChanged } : {}) });
   } catch (e) {
     return failure(e);
   }

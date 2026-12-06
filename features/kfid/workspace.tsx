@@ -194,7 +194,7 @@ export function ViewRequirement({ text, cloudLink = false }: { text: string; clo
 export const NoPermissionBox = NoPermission;
 // Workflow's commercial views live in ee/ (Fas 2); without it they are null.
 const { CustomerInvoices, CustomerInvoiceSettings } = clientExtensions;
-const { AccountingExport, AiUsageAdministration, BillingRead, ImportPage, IntegrationKeys, IssueReportSettings, IssuesPage, LandingEditor, PricingAdministration, ProviderAdministration, ServerKeysAdministration, SharingPolicyPanel } = clientExtensions;
+const { AccountingExport, AiUsageAdministration, BillingRead, ImportPage, IntegrationKeys, IssueReportSettings, IssuesPage, LandingEditor, PricingAdministration, ProviderAdministration, ServerKeysAdministration, SharingPolicyPanel, TrialNotice } = clientExtensions;
 
 /** The popups of Mina inställningar beside Anpassa menyn (2026-10-24). */
 type SettingsPopup = "display" | "ai";
@@ -1532,7 +1532,9 @@ export function Workspace({
   const usersSubPage = view === "administration" && Boolean(searchParams.get("person") || searchParams.get("invitation") || searchParams.get("page"));
   const releaseLine = releaseNotice && view === "stats" && !nativeHomeShown ? <ReleaseNotice version={releaseNotice} onSeen={markReleaseSeen} /> : null;
   const serverLine = serverUpdates ? <ServerUpdatesNotice notice={serverUpdates} /> : null;
-  const underHeadingNow = underHeading || setupBanner || reviewBanner || releaseLine || serverLine ? <>{serverLine}{underHeading}{setupBanner}{reviewBanner}{releaseLine}</> : null;
+  // Provperiodens slut (0.99.3, Cloud): on every page while the company is in read mode after its trial (ee/ only).
+  const trialLine = TrialNotice && user && overview && !overview.legalRequired && !localMode && !demo && !user.viewAs ? <TrialNotice admin={shownAdmin} companyId={overview.organization.id} /> : null;
+  const underHeadingNow = underHeading || setupBanner || reviewBanner || releaseLine || serverLine || trialLine ? <>{serverLine}{trialLine}{underHeading}{setupBanner}{reviewBanner}{releaseLine}</> : null;
   const sectionTabs = usersSubPage ? null : view === "administration" && !overview && user && tabRow ? <SectionTabsReserve />
     : (SETTINGS_VIEWS as readonly string[]).includes(view) && !overview?.legalRequired && user && tabRow
     ? <SectionTabs label="Inställningar" current={view} tabs={settingsTabs({ admin: shownAdmin, credits: instance.features.billing || instance.features.credits, cloud: !localMode, ai: Boolean(SharingPolicyPanel) && instance.features.ai, integrations: Boolean(IntegrationKeys) && instance.features.integrations })} />

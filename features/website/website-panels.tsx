@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, CornerLeftUp, ExternalLink, Globe, ImagePlus, Maximize2, Plus, RotateCcw, Trash2, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -187,16 +188,25 @@ export function BlockPanel({ block, panel }: { block: BlockNode; panel: BlockPan
   </div>;
 }
 
-/** The backups of the page: Återställ writes one back to WordPress (the page as it is now is saved first). */
-export function BackupList({ backups, busy, onRestore }: { backups: { id: string; reason: string; createdAt: string }[]; busy: boolean; onRestore: (id: string) => void }) {
+/**
+ * The backups of the page: Återställ writes one back to WordPress (the page as it is now is saved first), and the bin removes an
+ * older version from Workflow (2026-12-06; the editor asks first with the shared confirmation, never the browser's own).
+ */
+export function BackupList({ backups, busy, onRestore, onDelete }: { backups: { id: string; reason: string; createdAt: string }[]; busy: boolean; onRestore: (id: string) => void; onDelete: (id: string) => void }) {
   const reason: Record<string, string> = { publish: "Före publicering", restore: "Före återställning" };
   if (!backups.length) return <p className="px-4 pb-4 text-xs text-muted-foreground">Inga tidigare versioner ännu. En sparas varje gång Workflow skriver sidan.</p>;
   return <ul className="divide-y border-t" data-testid="site-backups">
-    {backups.slice(0, 10).map((backup) => <li key={backup.id} className="flex items-center justify-between gap-2 px-4 py-2 text-xs">
-      <span className="min-w-0"><span className="block font-medium text-foreground">{formatSwedish(backup.createdAt, { dateStyle: "medium", timeStyle: "short" })}</span>
-        <span className="text-muted-foreground">{reason[backup.reason] ?? "Före automatisk uppdatering"}</span></span>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRestore(backup.id)}><RotateCcw />Återställ</Button>
-    </li>)}
+    {backups.slice(0, 10).map((backup) => {
+      const when = formatSwedish(backup.createdAt, { dateStyle: "medium", timeStyle: "short" });
+      return <li key={backup.id} className="flex items-center justify-between gap-2 px-4 py-2 text-xs">
+        <span className="min-w-0"><span className="block font-medium text-foreground">{when}</span>
+          <span className="text-muted-foreground">{reason[backup.reason] ?? "Före automatisk uppdatering"}</span></span>
+        <span className="flex shrink-0 items-center gap-1">
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onRestore(backup.id)}><RotateCcw />Återställ</Button>
+          <IconButton label={`Ta bort versionen från ${when}`} title="Ta bort versionen" size="icon-sm" disabled={busy} className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive" onClick={() => onDelete(backup.id)} data-testid="site-backup-delete"><Trash2 aria-hidden="true" /></IconButton>
+        </span>
+      </li>;
+    })}
   </ul>;
 }
 

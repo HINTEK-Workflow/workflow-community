@@ -68,7 +68,7 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   LocalWorkspaceBinding: excluded("Bookkeeping of earlier Cloud copies."), CloudImport: excluded("Bookkeeping of earlier re-imports."),
   LegalDocument: excluded(shared), LegalAcceptance: excluded("Workflow's evidence of the terms the company accepted."),
   CompanyClosure: excluded("The closure countdown of the platform."),
-  AnalyticsCounter: excluded(shared), SystemSettings: excluded(shared), PdfTemplateOverride: excluded(shared), PlcDeviceDesign: excluded(shared), ServerJob: excluded(shared),
+  AnalyticsCounter: excluded(shared), SystemSettings: excluded(shared), PdfTemplateOverride: excluded(shared), PlcDeviceDesign: excluded(shared), ServerJob: excluded(shared), DataFill: excluded(shared),
   // Min webbsida (2026-11-10): the company's own website. The connection holds the sealed application password (made again in
   // WordPress, never exported); the drafts and the backups of the company's pages are its own content and go in the archive.
   WebsiteConnection: excluded("The connection to the company's WordPress holds the sealed application password; it is made again in WordPress, never exported."),
@@ -121,6 +121,7 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   BillingOrder: excluded(billing), BillingOrderItem: excluded(billing), BillingInvoice: excluded(billing), BillingNotice: excluded(billing), BankPayment: excluded(billing),
   BankPaymentAllocation: excluded(billing), CloudEntitlement: excluded(billing), BillingAuditEvent: excluded(billing), PaymentEvent: excluded(billing),
   OrganizationBillingPolicy: excluded(billing), PriceVersion: excluded(billing), PriceChangeNotice: excluded(billing),
+  TrialNotice: excluded("The platform's reminders before the trial ends (billing); no business content."),
   AiRun: excluded("AI usage and its credit cost (billing)."), AiRunEvent: excluded("AI usage log of the platform, with cost details."), AiRunCreditRelease: excluded(billing),
   AiConversation: excluded("A person's own AI chat; erased with the person. Owner to decide if chats should be exported."), AiMessage: excluded("Part of a person's AI chat."),
   AiProposal: excluded("Part of a person's AI chat."), AiMemory: excluded("AI memory (company and personal); not business records."),

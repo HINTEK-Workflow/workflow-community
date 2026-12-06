@@ -47,12 +47,20 @@ type ItemRow = Prisma.ScheduledPublishGetPayload<{ select: typeof itemSelect }>;
 
 const KEEP_DONE_MS = 30 * 86_400_000;
 
-export async function listScheduled(organizationId: string, filter: { kind?: ScheduleKind; targetId?: string } = {}): Promise<ScheduledView[]> {
-  const rows = await prisma.scheduledPublish.findMany({
-    where: { organizationId, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { targetId: filter.targetId } : {}),
-      OR: [{ status: { in: [...ACTIVE_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - KEEP_DONE_MS) } }] },
-    orderBy: { runAt: "asc" }, take: 200, select: itemSelect,
-  });
+export async function listScheduled(organizationId: string, filter: { kind?: ScheduleKind; targetId?: string; /** Inlägg's period (Visa fler, 2026-12-06): its publications too, also older ones. */ period?: { from: Date; to: Date } } = {}): Promise<ScheduledView[]> {
+  const own = { organizationId, ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { targetId: filter.targetId } : {}) };
+  const [current, inPeriod] = await Promise.all([
+    prisma.scheduledPublish.findMany({
+      where: { ...own, OR: [{ status: { in: [...ACTIVE_STATUSES] } }, { updatedAt: { gte: new Date(Date.now() - KEEP_DONE_MS) } }] },
+      orderBy: { runAt: "asc" }, take: 200, select: itemSelect,
+    }),
+    filter.period ? prisma.scheduledPublish.findMany({
+      where: { ...own, status: { not: "cancelled" }, OR: [{ publishedAt: { gte: filter.period.from, lt: filter.period.to } }, { runAt: { gte: filter.period.from, lt: filter.period.to } }] },
+      orderBy: { runAt: "asc" }, select: itemSelect,
+    }) : Promise.resolve([]),
+  ]);
+  const known = new Set(current.map((row) => row.id));
+  const rows = [...current, ...inPeriod.filter((row) => !known.has(row.id))].sort((left, right) => left.runAt.getTime() - right.runAt.getTime());
   const people = await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.scheduledById))] } }, select: { id: true, name: true, email: true } });
   const nameOf = new Map(people.map((person) => [person.id, person.name || person.email]));
   // A failed post whose newsletter alone is left can be sent again from the list (Skicka nyhetsbrevet).

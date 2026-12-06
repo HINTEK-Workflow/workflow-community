@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import { useSearchParams } from "next/navigation";
 import { Boxes, ChevronsDownUp, ChevronsUpDown, Layers, ListTree, Pencil, Plus, Trash2, Truck, Warehouse, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -11,20 +12,19 @@ import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/component
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { listSortOptions } from "@/lib/list-filter";
-import { itemsAtLocations, listStoreItems, STORE_FILTER_LABEL, STORE_FILTERS, STORE_SORTS, type StoreFilter } from "@/lib/maintenance/store-list";
+import { STORE_FILTER_LABEL, STORE_FILTERS, STORE_SORTS, type StoreFilter } from "@/lib/maintenance/store-list";
 import { allowedFilter } from "@/lib/url-filters";
 import { ListGroup, ListRow, NativeActions } from "@/components/native/list";
 import { useNativeTopBar } from "@/components/native/top-bar";
-import { Empty, Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { Empty, Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { placeParentIds, PlaceTreeView, type PlaceTreeDrag } from "@/features/workflow/place-tree";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { announce } from "@/lib/workflow/toast";
-import { useLoadEffect } from "@/lib/use-load-effect";
-import { partDepth, quantityText, storeLevelName, storeLocationProblem, subtreeIds } from "@/lib/maintenance/model";
+import { partDepth, quantityText, storeLevelName, storeLocationProblem } from "@/lib/maintenance/model";
 import { pauseRemovalStep } from "@/lib/maintenance/removal";
-import { maintenanceGet, maintenancePost, removalOf, type Store, type StoreItemRow, type StoreLocationRow } from "./maintenance-api";
+import { maintenancePost, removalOf, type Store, type StoreItemRow, type StoreLocationRow } from "./maintenance-api";
 import { MaintenanceHeader, NEW_BUTTON_WIDTH } from "./maintenance-header";
 import { StoreArticlePane, StorePlacePane, STORE_TAB_ARTICLES, type StoreTab } from "./store-cards";
 import { AddItemDialog, LocationDialog } from "./store-dialogs";
@@ -50,8 +50,6 @@ export function StoreView() {
   const setQuery = useSetQuery();
   const storeParam = search.get("store");
   const articleParam = search.get("article");
-  const [store, setStore] = useState<Store | null>(null);
-  const [error, setError] = useState("");
   const [q, setQ] = useEntryState("store.q", "");
   const [filter, setFilter] = useAddressEntryState<StoreFilter>("store.filter", "filter", (raw) => allowedFilter(raw, STORE_FILTERS), "all");
   const prefs = useListPrefs("store", "", { sorts: STORE_SORTS });
@@ -62,10 +60,13 @@ export function StoreView() {
   const [cardKey, setCardKey] = useState(0);
   const [confirm, confirmElement] = useConfirm();
   const draggedRow = useRef<TreeItem | null>(null);
-  const load = useCallback(async () => {
-    try { setStore(await maintenanceGet<Store>(`part=store&q=${encodeURIComponent(q)}`)); setError(""); } catch (cause) { setError((cause as Error).message); }
-  }, [q]);
-  useLoadEffect(load);
+  // Visa fler (2026-12-05): the articles at the chosen place, the chip, the search and the sort are chosen on the server, a page
+  // at a time with the chips' counts (lib/maintenance/store-server.ts getStore); the tree of places comes with the first page.
+  const list = usePagedList<StoreItemRow, Store>(`/api/maintenance?${new URLSearchParams({ part: "store", filter, sort: prefs.sort, ...(storeParam ? { store: storeParam } : {}), ...(q.trim() ? { q: q.trim() } : {}) })}`,
+    { delayMs: q ? 250 : 0 });
+  const store = list.data ?? null;
+  const error = list.error;
+  const load = list.reload;
   const reload = useCallback(async () => { await load(); setCardKey((key) => key + 1); }, [load]);
   useNativeTopBar(native ? { title: "Underhåll", save: store?.canEdit ? { label: "Ny artikel", onClick: () => setAdding(true) } : null } : null);
   const locations = useMemo(() => store?.locations ?? [], [store]);
@@ -74,9 +75,7 @@ export function StoreView() {
   const chosenRow = locations.find((row) => row.id === chosen) ?? null;
   const shaped = useMemo(() => locations.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name })), [locations]);
   const depth = chosen ? partDepth(shaped, chosen) : -1;
-  const ids = useMemo(() => chosen ? subtreeIds(shaped, chosen) : null, [chosen, shaped]);
-  const atPlace = useMemo(() => itemsAtLocations(store?.items ?? [], ids), [store, ids]);
-  const listed = useMemo(() => listStoreItems(atPlace, { filter, sort: prefs.sort }), [atPlace, filter, prefs.sort]);
+  const listed = { items: list.items ?? [], counts: store?.counts ?? { all: 0, low: 0, out: 0 } };
   const parents = useMemo(() => placeParentIds(items), [items]);
   const treeOpen: ReadonlySet<string> = open ?? new Set(parents);
   const toggle = (id: string) => setOpen((current) => { const next = new Set(current ?? parents); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -119,7 +118,7 @@ export function StoreView() {
       sort={native ? undefined : { value: prefs.sort, options: STORE_SORT_OPTIONS, onChange: prefs.setSort }}
       view={native ? undefined : { value: prefs.view, onChange: prefs.setView }} />
   </>;
-  if (error) return <div className={rootClass}>{top}<p role="alert" className="notice text-destructive">{error}</p></div>;
+  if (error && !store) return <div className={rootClass}>{top}<p role="alert" className="notice text-destructive">{error}</p></div>;
   if (!store) return <div className={rootClass}>{top}<RowsSkeleton rows={4} label="Hämtar förrådet…" /></div>;
 
   const selectedLine = chosenRow ? chosenRow.name : "Alla förråd";
@@ -169,7 +168,7 @@ export function StoreView() {
   } : undefined;
   const icon = (item: TreeItem): LucideIcon => item.id === "all" ? Boxes : item.kind === "VEHICLE" && !item.parentId ? Truck : item.parentId ? Layers : Warehouse;
   const line = (item: TreeItem, level: number) => {
-    if (item.id === "all") return `${store.items.length} ${store.items.length === 1 ? "artikel" : "artiklar"}`;
+    if (item.id === "all") { const articles = store.articles ?? 0; return `${articles} ${articles === 1 ? "artikel" : "artiklar"}`; }
     return [storeLevelName(level, item.kind), level === 0 && item.nextNumber ? `Nästa nr ${item.nextNumber}` : ""].filter(Boolean).join(" · ");
   };
   const tree = <>
@@ -177,8 +176,8 @@ export function StoreView() {
     {items.length ? <PlaceTreeView places={items} open={treeOpen} onToggle={toggle} selected={chosen} icon={icon} line={line} label="Förvaring" testId="store-tree" onOpen={(item) => selectPlace(item.id)} drag={treeDrag} />
       : <Empty compact title="Inga förråd än" description="Börja med Nytt förråd. Ett litet företag kan stanna där och skriva hyllan på artikeln." />}
   </>;
-  const articles = !listed.items.length ? <p className="text-sm text-muted-foreground">{q || filter !== "all" ? "Inget matchar." : "Inga artiklar här än."}</p>
-    : native ? <ListGroup>{listed.items.map((item) => <ListRow key={item.id} title={item.name} subtitle={[item.ownNumber ? `Nr ${item.ownNumber}` : "", `${quantityText(item.total)} ${item.unit}`, item.low ? "Lågt" : ""].filter(Boolean).join(" · ")} onClick={() => openArticle(item.id)} testId="store-item" />)}</ListGroup>
+  const rows =!listed.items.length ? <p className="text-sm text-muted-foreground">{q || filter !== "all" ? "Inget matchar." : "Inga artiklar här än."}</p>
+    : native ? <ListGroup>{listed.items.map((item) => <ListRow key={item.id} title={item.name} subtitle={[item.ownNumber ? `Nr ${item.ownNumber}` : "", `${quantityText(item.total)} ${item.unit}`, item.low ? "Lågt" : ""].filter(Boolean).join(" · ")} onClick={() => openArticle(item.id)} testId="store-item" />)}{list.hasMore ? <ShowMore shown={listed.items.length} total={store.total} hasMore busy={list.busy} onMore={() => void list.more()} native="row" label="Visa fler artiklar" testId="store-items-more" /> : null}</ListGroup>
     : prefs.view === "cards" ? <ListCardGrid testId="store-cards">{listed.items.map((item) => <ListCard key={item.id} testId="store-item" onOpen={() => openArticle(item.id)}
       icon={<AreaIcon area="maintenance" icon={Boxes} />} title={item.name} subtitle={item.ownNumber ? `Nr ${item.ownNumber}` : "Inget eget nummer"}
       badges={<ItemBadges item={item} />}
@@ -194,6 +193,10 @@ export function StoreView() {
         <span className="flex flex-wrap items-center gap-2"><ItemBadges item={item} /></span>
       </button>
     </li>)}</ul>;
+  // On a phone Visa fler is the list group's last row; on a larger screen the shared footer under the rows or cards.
+  const failed = error ? <p role="alert" className="notice mb-3 text-destructive">{error}</p> : null;
+  const articles = native || !listed.items.length ? <>{failed}{rows}</> : <div aria-busy={list.busy}>{failed}{rows}
+    <ShowMore shown={listed.items.length} total={store.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} label="Visa fler artiklar" testId="store-items-more" /></div>;
   const pane = articleParam
     ? <StoreArticlePane key={articleParam} id={articleParam} locations={locations} native={native} onBack={() => setQuery({ article: null })} onChanged={load} onGone={() => { setQuery({ article: null }); void load(); }} />
     : <StorePlacePane key={`${chosen ?? "all"}-${cardKey}`} id={chosen} name={chosenRow?.label ?? "Alla förråd"} row={chosenRow} level={depth} native={native} tab={tab} onTab={setTab} articles={articles} onOpenArticle={openArticle} />;

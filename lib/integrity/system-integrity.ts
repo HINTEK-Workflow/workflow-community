@@ -50,6 +50,7 @@ const tenantReferenceChecks: Record<string, string> = {
   billingLinks: `SELECT ((SELECT count(*) FROM "BillingOrder" o JOIN "BillingOrder" a ON a."id" = o."amendsOrderId" WHERE a."organizationId" <> o."organizationId")
     + (SELECT count(*) FROM "BillingInvoice" i JOIN "CloudSubscription" s ON s."id" = i."subscriptionId" WHERE s."organizationId" <> i."organizationId")
     + (SELECT count(*) FROM "BillingInvoice" i JOIN "BillingOrder" o ON o."id" = i."orderId" WHERE o."organizationId" <> i."organizationId")
+    + (SELECT count(*) FROM "BillingInvoice" i JOIN "BillingOrder" o ON o."id" = i."billedOrderId" WHERE o."organizationId" <> i."organizationId")
     + (SELECT count(*) FROM "BillingInvoice" i JOIN "BillingInvoice" r ON r."id" = i."replacesInvoiceId" WHERE r."organizationId" <> i."organizationId")
     + (SELECT count(*) FROM "BillingNotice" n JOIN "BillingInvoice" i ON i."id" = n."invoiceId" WHERE i."organizationId" <> n."organizationId")
     + (SELECT count(*) FROM "CloudEntitlement" e JOIN "BillingInvoice" i ON i."id" = e."invoiceId" WHERE i."organizationId" <> e."organizationId")

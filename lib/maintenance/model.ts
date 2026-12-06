@@ -203,6 +203,15 @@ export function parseQuantity(text: string | number, options: { allowZero?: bool
 /** "1,5" – a quantity as a person reads it. */
 export const quantityText = (value: number) => roundQuantity(value).toLocaleString("sv-SE", { maximumFractionDigits: 4 });
 
+/**
+ * A spare part's two numbers, each with its own words (ärende #39, 2026-12-06: "0 st" beside a spare part read as how many go in,
+ * while it was the store's balance): how many one replacement takes, and how many the store has.
+ */
+export function spareQuantityTexts(spare: { quantity: number; total: number; unit: string }) {
+  const unit = spare.unit || "st";
+  return { perChange: `${quantityText(spare.quantity)} ${unit} per byte`, inStore: `${quantityText(spare.total)} ${unit} i förrådet` };
+}
+
 /** A withdrawal from one location: the balance after, or why it cannot be done. Never below zero (decision: draw directly). */
 export function withdrawal(balance: number, quantity: number): { ok: true; after: number } | { ok: false; problem: string } {
   if (!(quantity > 0)) return { ok: false, problem: "Ange ett antal större än noll." };
@@ -297,9 +306,10 @@ export type StoreFigureMove = { itemId: string; kind: string; change: number; un
 /**
  * The figure boxes of a store's card or an article's: how many articles there are, how many are under their minimum (the whole
  * article's total, not this place's), the store's value at the given prices (null when the reader may not see prices, or none
- * is known) and what was drawn in the last 90 days, net of what came back.
+ * is known) and what was drawn in the last 90 days, net of what came back. `counted`: Artiklar and Lågt saldo as Förrådet's list
+ * counts them (an article without a balance row yet included, ärende #39); left out, they are counted from the balances.
  */
-export function storeFigures(input: { balances: readonly StoreFigureBalance[]; lowItems: ReadonlySet<string>; prices: ReadonlyMap<string, number | null> | null; moves: readonly StoreFigureMove[]; now: Date }) {
+export function storeFigures(input: { balances: readonly StoreFigureBalance[]; lowItems: ReadonlySet<string>; prices: ReadonlyMap<string, number | null> | null; moves: readonly StoreFigureMove[]; now: Date; counted?: { articles: number; low: number } }) {
   const items = new Set(input.balances.map((row) => row.itemId));
   let value: number | null = null;
   if (input.prices) for (const row of input.balances) {
@@ -311,8 +321,8 @@ export function storeFigures(input: { balances: readonly StoreFigureBalance[]; l
   const recent = input.moves.filter((move) => move.at.getTime() >= since && (move.kind === "WITHDRAWAL" || move.kind === "RETURN"));
   const costOf = (rows: readonly StoreFigureMove[]) => roundOre(rows.reduce((sum, move) => sum + (move.unitPrice === null ? 0 : -move.change * move.unitPrice), 0));
   return {
-    articles: items.size,
-    low: [...items].filter((item) => input.lowItems.has(item)).length,
+    articles: input.counted?.articles ?? items.size,
+    low: input.counted?.low ?? [...items].filter((item) => input.lowItems.has(item)).length,
     value,
     withdrawals90: recent.filter((move) => move.kind === "WITHDRAWAL").length - recent.filter((move) => move.kind === "RETURN").length,
     withdrawalCost90: input.prices ? costOf(recent) : null,

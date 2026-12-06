@@ -28,27 +28,8 @@ type Company = {
   storageMode: "LOCAL" | "HINTEK_CLOUD";
   profile: Partial<typeof blankProfile>;
   wallet: { balance: number } | null;
-  _count: { customers: number; workflowTasks: number };
-  members: {
-    id: string;
-    role: string;
-    canDeleteControls: boolean;
-    workflowPermissions: unknown;
-    isActive: boolean;
-    user: { id: string; name: string | null; email: string; isActive: boolean };
-  }[];
-  invitations: {
-    id: string;
-    email: string;
-    name: string;
-    role: string;
-    canDeleteControls: boolean;
-    workflowPermissions: unknown;
-    status: "PREPARED" | "PENDING";
-    expiresAt: string | null;
-    sentAt: string | null;
-    createdAt: string;
-  }[];
+  /** How many members and open invitations (Visa fler, 2026-12-06: counted in the database; Användare reads them a page at a time). */
+  _count: { customers: number; workflowTasks: number; members?: number; invitations?: number };
 };
 type Data = {
   organizations: Company[];
@@ -405,7 +386,7 @@ export function Administration({
               <>
                 <span className="block break-words text-sm font-medium">{c.name}</span>
                 <span className="mt-1 block break-words text-xs text-muted-foreground">
-                  {c.profile.organizationNumber || "Org.nr saknas"} · {c.members.length} användare
+                  {c.profile.organizationNumber || "Org.nr saknas"} · {c._count.members ?? 0} användare
                   {c.id === data.activeOrganizationId ? " · Din arbetsyta" : ""}
                 </span>
               </>
@@ -416,7 +397,7 @@ export function Administration({
                   <div><dt className="text-xs text-muted-foreground">Status och lagring</dt><dd className="mt-1">{c.isActive ? "Aktivt" : "Pausat"} · {c.storageMode === "LOCAL" ? "Lokal lagring" : "serverlagring"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Kontakt</dt><dd className="mt-1 break-all">{c.profile.email || "—"}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Innehåll</dt><dd className="mt-1">{contentCounts(c)}</dd></div>
-                  <div><dt className="text-xs text-muted-foreground">Konto</dt><dd className="mt-1">{features.credits ? `${c.wallet?.balance ?? 0} krediter` : "—"}{c.invitations.length ? ` · ${c.invitations.length} väntande` : ""}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Konto</dt><dd className="mt-1">{features.credits ? `${c.wallet?.balance ?? 0} krediter` : "—"}{c._count.invitations ? ` · ${c._count.invitations} väntande` : ""}</dd></div>
                 </dl>
                 <CompanyGapsNote gaps={companyDocumentGaps(c.profile)} testId="company-gaps" className="mt-3" />
                 {/* Users are managed on Användare for the company you work in (2026-10-07); another company is opened first. */}
@@ -465,9 +446,9 @@ export function Administration({
                     </div>
                   </div>
                   <p className="mt-4 text-sm text-muted-foreground">
-                    {c.members.length} användare
-                    {c.invitations.length
-                      ? ` · ${c.invitations.length} väntande`
+                    {c._count.members ?? 0} användare
+                    {c._count.invitations
+                      ? ` · ${c._count.invitations} väntande`
                       : ""}{" "}
                     · {contentCounts(c)}
                     {features.credits ? ` · ${c.wallet?.balance ?? 0} krediter` : ""}

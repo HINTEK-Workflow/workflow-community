@@ -24,6 +24,7 @@ import { PageActionsReset, StandardPage, usePageActionsSlot } from "@/components
 import { useRegisterEditorActions } from "@/components/workspace-actions";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { NativeLeadPanel } from "@/components/native/screen";
+import { ListGroup, ListRow } from "@/components/native/list";
 import { AreaIcon, areaIconOf } from "@/components/area-icon";
 import { panelAreaColor, type PanelArea } from "@/lib/workflow/panel-area";
 import { NativeBar, NativeBarSlotProvider } from "@/components/native/top-bar";
@@ -1114,8 +1115,10 @@ export function CollapsibleSection({ title, summary, open, onOpenChange, childre
  * it, indented to nothing, without a box of its own (no card in a card). For rows whose details are read or changed in place
  * (Agenter: the built-in agents' choices, a run's report); a row that leads to another page is a link with `RowChevron`.
  */
-export function FoldRow({ summary, children, open, testId, className }: { summary: React.ReactNode; children: React.ReactNode; open?: boolean; testId?: string; className?: string }) {
-  return <details open={open || undefined} className={cn("group", className)} data-testid={testId}>
+export function FoldRow({ summary, children, open, testId, className, onToggle }: { summary: React.ReactNode; children: React.ReactNode; open?: boolean; testId?: string; className?: string;
+  /** Told when the row is opened or closed (a list under it that is read only when it is opened, Visa fler 2026-12-05). */
+  onToggle?: (open: boolean) => void }) {
+  return <details open={open || undefined} className={cn("group", className)} data-testid={testId} onToggle={onToggle ? (event) => onToggle(event.currentTarget.open) : undefined}>
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
       <div className="min-w-0 flex-1">{summary}</div>
       <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform -rotate-90 group-open:rotate-0" />
@@ -1159,14 +1162,40 @@ export function Empty({
     </div>
   );
 }
-/** Shared footer for paged history and log lists: "Visar X av N" with a button that loads the next page. */
-export function ShowMore({ shown, total, busy = false, onMore, testId }: { shown: number; total: number; busy?: boolean; onMore: () => void; testId?: string }) {
-  if (shown >= total) return null;
+/**
+ * Visa fler (2026-09-26, igen 2026-12-05: "detta gäller överallt på Workflow där det finns risk för långa listor"): the one
+ * footer under a long list – "Visar X av N" and a button that reads the next page (features/kfid/use-paged-list.ts). Shown while
+ * there is more: `hasMore` from the server's `next`, else `shown < total`. Without a total it says "Visar X". `native` draws it as
+ * the app's row in the primary colour (in its own group; `"row"` inside a group the list already has). `label` names what more
+ * ("Visa fler inköp").
+ */
+export function ShowMore({ shown, total, hasMore, busy = false, onMore, testId, native = false, label = "Visa fler", className }: {
+  shown: number;
+  total?: number | null;
+  /** The server has a further page (its `next`); without it, more is `shown < total`. */
+  hasMore?: boolean;
+  busy?: boolean;
+  onMore: () => void;
+  testId?: string;
+  /** The app's look: a row in the primary colour, in a group of its own (true) or inside the list's group ("row"). */
+  native?: boolean | "row";
+  label?: string;
+  className?: string;
+}) {
+  const known = typeof total === "number";
+  const more = hasMore ?? (known && shown < total);
+  if (!more) return null;
+  const text = busy ? "Hämtar…" : label;
+  if (native) {
+    const row = <ListRow title={<span className="text-primary">{text}</span>} subtitle={known ? `Visar ${shown} av ${total}` : undefined} chevron={false}
+      onClick={busy ? undefined : onMore} testId={testId} />;
+    return native === "row" ? row : <ListGroup className={className}>{row}</ListGroup>;
+  }
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
-      <span>Visar {shown} av {total}</span>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onMore} data-testid={testId}>
-        {busy ? "Hämtar…" : "Visa fler"}
+    <div className={cn("mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground", className)} data-show-more-footer="">
+      <span>{known ? `Visar ${shown} av ${total}` : `Visar ${shown}`}</span>
+      <Button type="button" variant="outline" size="sm" disabled={busy} aria-busy={busy || undefined} onClick={onMore} data-testid={testId}>
+        {text}
       </Button>
     </div>
   );

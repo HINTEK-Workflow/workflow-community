@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { formatDowntime, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPE_LABELS, type MaintenancePriority, type MaintenanceType } from "@/lib/workflow/maintenance";
 import {
-  ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, PART_STATUS_LABELS, PART_STATUS_TONES, PART_STATUSES, partIsActive, partPath, quantityText, rootOf, rootsOf, subtreeIds, type PartListItem, type PartStatus,
+  ITEM_SOURCE_LABELS, ITEM_STATUS_LABELS, PART_STATUS_LABELS, PART_STATUS_TONES, PART_STATUSES, partIsActive, partPath, quantityText, rootOf, spareQuantityTexts, rootsOf, subtreeIds, type PartListItem, type PartStatus,
 } from "@/lib/maintenance/model";
 import {
   childLevelName, machinesAt, nextPlaceLevel, partLevelName, partRollups, PLACE_ALL, placeChoice, PLACE_LEVEL_LABELS, PLACE_NONE, placeLevelsUnder, placePath, placeProblem, placeRollups, placeSubtree, rollupBadges,
@@ -863,10 +863,11 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
     {confirmElement}
     {detail.spares.length ? <ul className="-mx-4 divide-y border-y text-sm" data-testid="maintenance-spares">{detail.spares.map((spare) => <li key={spare.linkId} className="grid gap-2 px-5 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="maintenance-spare">
       <span className="min-w-0"><span className="font-semibold">{spare.name}</span>
-        <span className="block text-xs text-muted-foreground">{[spare.ownNumber ? `Nr ${spare.ownNumber}` : "", ...spare.balances.map((row) => `${row.locationName}: ${quantityText(row.quantity)}`)].filter(Boolean).join(" · ")}</span>
+        {/* Ärende #39 (2026-12-06): how many one replacement takes and how many the store has, each with its own words. */}
+        <span className="block text-xs text-muted-foreground"><span data-testid="maintenance-spare-per-change">{spareQuantityTexts(spare).perChange}</span>{[spare.ownNumber ? `Nr ${spare.ownNumber}` : "", ...spare.balances.map((row) => `${row.locationName}: ${quantityText(row.quantity)}`)].filter(Boolean).map((text) => ` · ${text}`).join("")}</span>
         {spare.articleNo || spare.supplierName ? <span className="block text-xs text-muted-foreground" data-testid="maintenance-spare-order-as">Beställs som {[spare.supplierName, spare.articleNo].filter(Boolean).join(" ")}</span> : null}</span>
       <span className="flex flex-wrap items-center gap-2">
-        <span className="tabular-nums" data-testid="maintenance-spare-total">{quantityText(spare.total)} {spare.unit}</span>
+        <span className="tabular-nums" data-testid="maintenance-spare-total">{spareQuantityTexts(spare).inStore}</span>
         {spare.low ? <Badge variant="outline" className={indicatorBadge("warning")}>Lågt</Badge> : null}
         <Button type="button" size="sm" variant="outline" disabledReason={!detail.canWithdraw ? "Du får inte ändra arbetsordrar." : detail.workOrders.length ? null : "Ingen öppen arbetsorder på delen."} onClick={() => setTaking(spare)} data-testid="maintenance-take-out"><PackageMinus />Lägg på arbetsorder</Button>
         {spare.low && canOrder ? <Button type="button" size="sm" onClick={() => void order(spare)} data-testid="maintenance-order"><Boxes />Beställ</Button> : null}

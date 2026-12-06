@@ -7,6 +7,9 @@ import { createWorkOrderFromDeviation } from "@/lib/self-inspection/deviation-li
 import { alarmDeviationActionSchema } from "@/lib/machine/alarm-deviation";
 import { createDeviationFromAlarmOrder } from "@/lib/machine/alarm-deviation-server";
 import { applyCloudSelfInspectionAction, cloudCardHistory, cloudInstrumentProtocols, cloudInstrumentsView, cloudSelfInspectionView } from "@/lib/self-inspection/server";
+import { cloudDeviationPage } from "@/lib/self-inspection/deviation-page-server";
+import { DEVIATION_PAGE, deviationPageQuery } from "@/lib/self-inspection/deviation-page";
+import { pageRequest } from "@/lib/paged-list";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +30,9 @@ export async function GET(request: Request) {
     if (!selfInspectionAccess({ active: true, admin: ctx.admin }).read) throw new SelfInspectionError(403, "Du saknar åtkomst till egenkontrollprogrammet.");
     // The instrument register has a page of its own (2026-10-07): the same right to read it, one query.
     const params = new URL(request.url).searchParams;
+    // Avvikelser a page at a time (Visa fler, 2026-12-05): &status= &type= &scope= &q= &sort= &focus= &cursor=, the read rule in the query.
+    if (params.get("part") === "deviations")
+      return NextResponse.json(await cloudDeviationPage(ctx, deviationPageQuery(params), pageRequest(params, DEVIATION_PAGE)), { headers: { "Cache-Control": "private, no-store" } });
     if (params.get("part") === "instruments")
       return NextResponse.json(await cloudInstrumentsView(ctx), { headers: { "Cache-Control": "private, no-store" } });
     // Instrumentkoppling (2026-10-11): the protocols that chose one instrument, for those who may read protocols.

@@ -9,6 +9,7 @@ import { META_KEY_IDS } from "@/lib/integrations/company-key-ids";
 import { ApiError } from "@/lib/kfid/errors";
 import { read } from "@/lib/kfid/storage";
 import { assignmentsFor } from "@/lib/content-assignments/store";
+import type { PageRequest } from "@/lib/paged-list";
 import type { AssignmentView } from "@/lib/content-assignments/model";
 import { workflowReportFont } from "@/lib/workflow/report-server";
 import {
@@ -337,6 +338,52 @@ export async function listPosts(organizationId: string) {
   const posts = [...latest, ...older];
   const assignments = await assignmentsFor(organizationId, posts.filter((post) => post.source === "api").map((post) => post.id));
   return posts.map((post) => ({ ...postOut(post), assignment: assignments.get(post.id) ?? null }));
+}
+
+/** Drafts without a time per page on Inlägg (Visa fler, 2026-12-06). */
+export const POST_DRAFT_PAGE = 20;
+
+/** The posts as the page shows them, the newest first, each with its assignment, and the other posts of their groups (so a group folds out whole). */
+async function postsWithGroups(organizationId: string, ids: readonly string[]) {
+  const found = ids.length ? await prisma.socialPost.findMany({ where: { organizationId, id: { in: [...ids] } }, select: postSelect }) : [];
+  const groupIds = [...new Set(found.flatMap((post) => (post.groupId ? [post.groupId] : [])))];
+  const groupPosts = groupIds.length ? await prisma.socialPost.findMany({ where: { organizationId, groupId: { in: groupIds }, id: { notIn: found.map((post) => post.id) } }, select: postSelect }) : [];
+  const posts = [...found, ...groupPosts].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id));
+  const assignments = await assignmentsFor(organizationId, posts.filter((post) => post.source === "api").map((post) => post.id));
+  return posts.map((post) => ({ ...postOut(post), assignment: assignments.get(post.id) ?? null }));
+}
+
+/** When a post's publication is in the calendar: when it went out, else its next attempt when it is tried again, else its time (summary.ts dueAt). */
+const publicationTime = Prisma.sql`COALESCE(s."publishedAt", CASE WHEN s.status = 'scheduled' AND s.attempts > 0 THEN s."nextAttemptAt" ELSE s."runAt" END)`;
+
+/**
+ * Inlägg per period (Visa fler, 2026-12-06; was: the latest 100 posts whatever the period): the posts with a time in the period
+ * the tree or the calendar shows – a publication of theirs (planned, waiting, running, failed or done; not a cancelled one) or the
+ * time they were published – with the other posts of their groups.
+ */
+export async function listPostsInPeriod(organizationId: string, period: { from: Date; to: Date }) {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT p.id FROM "SocialPost" p WHERE p."organizationId" = ${organizationId} AND (
+      (p.status IN ('published', 'partial') AND p."publishedAt" >= ${period.from} AND p."publishedAt" < ${period.to})
+      OR EXISTS (SELECT 1 FROM "ScheduledPublish" s WHERE s."organizationId" = p."organizationId" AND s.kind = 'post' AND s."targetId" = p.id AND s.status <> 'cancelled'
+        AND ${publicationTime} >= ${period.from} AND ${publicationTime} < ${period.to}))`;
+  return postsWithGroups(organizationId, rows.map((row) => row.id));
+}
+
+/**
+ * The posts without a time, a page at a time, the newest first (Visa fler, 2026-12-06): drafts, and posts that failed or run without
+ * a publication of their own – no publication but cancelled ones, and not published with a time. With the other posts of their groups.
+ */
+export async function listUndatedPosts(organizationId: string, page: PageRequest) {
+  const undated = Prisma.sql`FROM "SocialPost" p WHERE p."organizationId" = ${organizationId}
+    AND NOT (p.status IN ('published', 'partial') AND p."publishedAt" IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM "ScheduledPublish" s WHERE s."organizationId" = p."organizationId" AND s.kind = 'post' AND s."targetId" = p.id AND s.status <> 'cancelled')`;
+  const [rows, [counted]] = await Promise.all([
+    prisma.$queryRaw<{ id: string }[]>`SELECT p.id ${undated} ORDER BY p."createdAt" DESC, p.id DESC OFFSET ${page.skip} LIMIT ${page.take}`,
+    prisma.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS "count" ${undated}`,
+  ]);
+  const ids = rows.slice(0, page.size).map((row) => row.id);
+  return { posts: await postsWithGroups(organizationId, ids), next: rows.length > page.size ? String(page.skip + page.size) : null, total: Number(counted?.count ?? 0) };
 }
 
 async function postOf(organizationId: string, id: string) {

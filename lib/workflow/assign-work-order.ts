@@ -1,5 +1,6 @@
 import { MACHINE_ORDER_CREATORS, OPERATOR_FAULT_CREATOR } from "@/lib/machine/alarm-rules";
 import { bookJobHref } from "@/lib/workflow/bookings";
+import { parseAssigneeValue } from "@/lib/workflow/work-groups";
 
 /**
  * Tilldela på larmets arbetsorder (2026-11-07): the pure rules behind the button and its dialog. The responsible person is
@@ -26,10 +27,13 @@ export function assignRefusal(input: { canEdit: boolean; projectFrozen: boolean 
 
 /**
  * What the dialog sends: the responsible person when among the people offered, and the others to book – known, not the responsible
- * person, each once, and none at all where booking is not offered.
+ * person, each once, and none at all where booking is not offered. Grupper (ärende #41, 2026-12-06): a group offered (its value
+ * "group:<id>", `groupIds`) can be chosen too; a group's job books nobody besides – its members see it under Mina until one takes it.
  */
-export function assignChoice(input: { responsibleId: string; more: readonly string[]; memberIds: readonly string[]; canBookMore: boolean }) {
+export function assignChoice(input: { responsibleId: string; more: readonly string[]; memberIds: readonly string[]; canBookMore: boolean; groupIds?: readonly string[] }) {
   const known = new Set(input.memberIds);
+  const group = parseAssigneeValue(input.responsibleId).groupId;
+  if (group) return { responsibleId: (input.groupIds ?? []).includes(group) ? input.responsibleId : "", more: [] as string[] };
   const responsibleId = known.has(input.responsibleId) ? input.responsibleId : "";
   const more = input.canBookMore && responsibleId ? [...new Set(input.more)].filter((id) => known.has(id) && id !== responsibleId) : [];
   return { responsibleId, more };

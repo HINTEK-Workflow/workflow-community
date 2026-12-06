@@ -49,13 +49,14 @@ async function withPlaces(organizationId: string, rows: OrderRow[], db: Db): Pro
 
 /**
  * The work orders of some rounds that touch the window from `since`: those holding a period that ends on or after it, and
- * 0.24.0's for an occurrence on or after it. For the round views, the planning and the bell.
+ * 0.24.0's for an occurrence on or after it. For the round views, the planning and the bell. Bounded by the rounds and the
+ * window, never by a count that would hide some (Visa fler, 2026-12-06).
  */
 export async function loadRoundWorkOrders(organizationId: string, scheduleIds: string[], since: string, db: Db = prisma, options: { until?: string; places?: boolean } = {}): Promise<RoundOrderRef[]> {
   if (!scheduleIds.length) return [];
   const rows = await db.workflowTask.findMany({
     where: { organizationId, kind: "WORK_ORDER", roundScheduleId: { in: scheduleIds }, OR: [{ roundOccurrence: null, dueDate: { gte: since }, ...(options.until ? { plannedStartDate: { lte: options.until } } : {}) }, { roundOccurrence: { gte: since, ...(options.until ? { lte: options.until } : {}) } }] },
-    select: orderSelect, take: 5000,
+    select: orderSelect,
   });
   // The lists show where each occurrence is done (2026-10-27 kväll): the work orders' places, unless only the ids are wanted.
   return options.places === false ? refs(rows) : withPlaces(organizationId, rows, db);

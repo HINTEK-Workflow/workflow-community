@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { swedishDayKey } from "@/lib/swedish-time";
-import { formScheduleInputSchema } from "@/lib/workflow/form-schedule";
+import { formScheduleInputSchema, roundPausesAfter, roundPausesOf } from "@/lib/workflow/form-schedule";
 import { createRoundWithHolder, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadRoundScan, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
 import { roundHolderInputSchema } from "@/lib/workflow/round-work-orders";
 import { canReadRounds } from "@/lib/workflow/permissions";
@@ -15,6 +15,8 @@ import { requireAssignLevels } from "@/lib/self-inspection/levels-server";
 import { markNotDoneSchema, revokeNotDoneSchema } from "@/lib/workflow/round-outcome";
 import { markNotDoneNoticesSeen, markRoundNotDone, revokeRoundNotDone } from "@/lib/kfid/round-outcome-server";
 import { groupAssigneeName, listWorkGroups, myWorkGroupIds } from "@/lib/workflow/work-groups-server";
+import { ROUND_PAGE, roundListPage, roundListQuery } from "@/lib/workflow/round-list";
+import { pageRequest } from "@/lib/paged-list";
 
 /** Grupper (2026-12-04): a group's round counts as planned for someone else in the planning rule (a group never widens a right). */
 const asPlanned = (round: { assignedToUserId: string | null; assignedGroupId?: string | null }) => round.assignedToUserId ?? (round.assignedGroupId ? `group:${round.assignedGroupId}` : null);
@@ -70,22 +72,38 @@ export async function GET(request: Request) {
     }
     // The page's right is the menu's (canReadRounds; webbplatskartan 2026-10-25): without it the page is the permission box
     // and nothing is read; with it the page opens, also when none of the company's rounds is one the person may read.
-    if (!canReadRounds(ctx.admin, ctx.workflowPermissions)) return NextResponse.json({ canRead: false, canPlan: false, canPlanOthers: false, today, schedules: [] });
-    const views = await loadScheduleViews(ctx, today);
+    // Visa fler (2026-12-06): `list=1` is the page Driftronder shows, a page at a time; `round=<id>` one round for its own page.
+    const list = params.get("list") === "1";
+    const one = params.get("round") ? identifier.parse(params.get("round")) : null;
+    if (!canReadRounds(ctx.admin, ctx.workflowPermissions)) return NextResponse.json({ canRead: false, canPlan: false, canPlanOthers: false, today, ...(list ? { items: [], next: null, total: 0 } : one ? { schedule: null } : { schedules: [] }) });
+    const views = await loadScheduleViews(ctx, today, one ? { ids: [one] } : {});
     // Ej utfört (2026-10-28): opening Driftronder reads the person's notices about occurrences recorded as not done.
-    await markNotDoneNoticesSeen(ctx);
+    if (!one && !params.get("cursor")) await markNotDoneNoticesSeen(ctx);
     // A member who reads none of the rounds is told so, not that none are planned (2026-10-07); only whether any exist.
-    const hidden = !views.length && !ctx.admin && (await prisma.formSchedule.count({ where: { organizationId: ctx.organizationId, deletedAt: null } })) > 0;
-    // Each round says whether this person may change it, so the page offers Ändra and Ta bort only there.
+    const hidden = !one && !views.length && !ctx.admin && (await prisma.formSchedule.count({ where: { organizationId: ctx.organizationId, deletedAt: null } })) > 0;
+    // Each round says whether this person may change it, so the page offers Ändra and Ta bort only there – asked only for the rounds sent.
     // A round from before 2026-10-27 (kväll) may still have a project stored; it decides who may change the round, as before.
-    const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, views.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: asPlanned(view) })));
-    const schedules = views.map((view, index) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, states![index]) }));
+    const editable = async <T extends (typeof views)[number]>(shown: readonly T[]) => {
+      const states = ctx.admin ? null : await roundPlanStates(ctx.organizationId, shown.map((view) => ({ templateId: view.templateId, projectId: view.legacyPlace?.projectId ?? null, assignedToUserId: asPlanned(view) })));
+      return shown.map((view, index) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, states![index]) }));
+    };
     // Grupper (2026-12-04): the groups Ansvarig can be, and the person's own (their group's rounds are under Mina).
     const [groups, myGroups] = await Promise.all([listWorkGroups(ctx.organizationId), myWorkGroupIds(ctx.organizationId, ctx.user.id)]);
-    return NextResponse.json({ canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true,
+    const meta = { canRead: true, canPlan: canPlanRounds(ctx.admin, ctx.workflowPermissions), canPlanOthers: ctx.admin, canMarkNotDone: true, canStartRound: true,
       groups: groups.map((group) => ({ id: group.id, name: group.name })), myGroups,
       // Ny driftrond i ett steg (2026-12-02): Var (a customer's place or a machine in Underhåll) and Gäller make the work order with it.
-      oneStep: { machines: true }, today, schedules, ...(hidden ? { hidden: true } : {}) });
+      oneStep: { machines: true }, today, ...(hidden ? { hidden: true } : {}) };
+    if (one) {
+      const [schedule] = await editable(views.filter((view) => view.id === one));
+      if (!schedule) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
+      return NextResponse.json({ ...meta, schedule });
+    }
+    // The page's rounds only: the chips, the search, the order, the page's numbers and the map's pins over every readable round.
+    if (list) {
+      const page = roundListPage(views, roundListQuery(params), pageRequest(params, ROUND_PAGE), { personId: ctx.user.id, groupIds: myGroups });
+      return NextResponse.json({ ...meta, ...page, items: await editable(page.items) }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    return NextResponse.json({ ...meta, schedules: await editable(views) });
   } catch (error) {
     return failure(error);
   }
@@ -150,14 +168,22 @@ export async function POST(request: Request) {
       title: schedule.title, templateId: schedule.templateId,
       assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, assignedGroupId: schedule.assignedGroupId ?? null, active: schedule.active, rule: schedule.rule as Prisma.InputJsonValue, reminders: schedule.reminders as Prisma.InputJsonValue, updatedBy: ctx.user.id,
     };
+    // Pausad (ärende #39, 2026-12-06): the days the round is paused are kept, so they are never counted as missed afterwards.
+    const today = swedishDayKey(new Date());
     if (schedule.id) {
-      const updated = await prisma.formSchedule.updateMany({ where: { id: schedule.id, organizationId: ctx.organizationId, deletedAt: null, ...(schedule.version !== undefined ? { version: schedule.version } : {}) }, data: { ...data, version: { increment: 1 } } });
+      const before = await prisma.formSchedule.findFirst({ where: { id: schedule.id, organizationId: ctx.organizationId, deletedAt: null }, select: { active: true, pauses: true, updatedAt: true, version: true } });
+      if (!before) throw new ApiError(404, "Ronden hittades inte.");
+      const switched = before.active !== schedule.active;
+      const pauses = switched ? { pauses: roundPausesAfter(roundPausesOf(before.pauses), { wasActive: before.active, active: schedule.active, today, since: swedishDayKey(before.updatedAt) }) as Prisma.InputJsonValue } : {};
+      const version = schedule.version !== undefined ? { version: schedule.version } : switched ? { version: before.version } : {};
+      const updated = await prisma.formSchedule.updateMany({ where: { id: schedule.id, organizationId: ctx.organizationId, deletedAt: null, ...version }, data: { ...data, ...pauses, version: { increment: 1 } } });
       if (!updated.count) throw new ApiError(409, "Ronden har ändrats eller tagits bort. Läs in sidan på nytt.");
       return NextResponse.json({ id: schedule.id });
     }
     // Ny driftrond i ett steg (2026-12-02): the round and its work order in one transaction, with the work order's own checks.
-    if (input.holder) return NextResponse.json(await createRoundWithHolder(ctx, { ...data, organizationId: ctx.organizationId, createdBy: ctx.user.id }, input.holder));
-    const created = await prisma.formSchedule.create({ data: { ...data, organizationId: ctx.organizationId, createdBy: ctx.user.id } });
+    const paused = schedule.active ? {} : { pauses: roundPausesAfter([], { wasActive: true, active: false, today }) as Prisma.InputJsonValue };
+    if (input.holder) return NextResponse.json(await createRoundWithHolder(ctx, { ...data, ...paused, organizationId: ctx.organizationId, createdBy: ctx.user.id }, input.holder));
+    const created = await prisma.formSchedule.create({ data: { ...data, ...paused, organizationId: ctx.organizationId, createdBy: ctx.user.id } });
     return NextResponse.json({ id: created.id });
   } catch (error) {
     return failure(error);

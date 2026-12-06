@@ -18,7 +18,9 @@ export async function GET(request: Request) {
     requireCloudStorage(ctx);
     const params = new URL(request.url).searchParams;
     const query = commentParentQuery.parse({ parentType: params.get("parentType"), parentId: params.get("parentId") });
-    return NextResponse.json(await loadThread(ctx, { type: query.parentType, id: query.parentId }), noStore);
+    // Visa äldre (Visa fler, 2026-12-05): &before=<the oldest comment shown> reads the page before it.
+    const before = params.get("before");
+    return NextResponse.json(await loadThread(ctx, { type: query.parentType, id: query.parentId }, { before: before && before.length <= 100 ? before : null }), noStore);
   } catch (error) {
     return failure(error);
   }

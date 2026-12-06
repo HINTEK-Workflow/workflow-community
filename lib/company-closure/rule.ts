@@ -78,8 +78,8 @@ export type ClosureStep =
   | { kind: "none" }
   /** A countdown that no longer applies (a valid agreement again, a payment problem, Local, excluded): the row goes. */
   | { kind: "cancel"; reason: string }
-  /** The agreement has ended and no countdown runs yet: start it and send the day-0 notice. */
-  | { kind: "start"; endedAt: Date; exportUntil: Date }
+  /** The agreement has ended and no countdown runs yet: start it and send the day-0 notice. `trial`: it was a trial (0.99.3). */
+  | { kind: "start"; endedAt: Date; exportUntil: Date; trial: boolean }
   | { kind: "remind"; stage: ReminderStage; key: string; dueAt: Date }
   | { kind: "wait"; dueAt: Date }
   /** The date has passed: erased when the instance switch is on, otherwise only listed. */
@@ -88,7 +88,8 @@ export type ClosureStep =
 const cancelReason = (agreement: CloudAgreementState) =>
   agreement.state === "ACTIVE" ? "Företaget har ett giltigt Cloud-avtal igen."
     : agreement.state === "UNSETTLED" ? "Avtalet har en öppen betalning eller ett öppet abonnemang."
-      : "Företaget har inte längre ett Cloud-avtal hos faktureringen.";
+      : agreement.state === "TRIAL" ? "Provperioden pågår, eller tiden efter den har förlängts."
+        : "Företaget har inte längre ett Cloud-avtal hos faktureringen.";
 
 /** What the job should do with one company now. */
 export function closureStep(input: { company: ClosureCompany; agreement: CloudAgreementState | null; row: ClosureRow | null; now: Date }): ClosureStep {
@@ -98,7 +99,7 @@ export function closureStep(input: { company: ClosureCompany; agreement: CloudAg
     if (!row) return { kind: "none" };
     return { kind: "cancel", reason: excluded ? `Undantaget: ${excluded}.` : agreement ? cancelReason(agreement) : "Okänt avtalsläge." };
   }
-  if (!row) return { kind: "start", endedAt: agreement.endedAt, exportUntil: exportUntilFrom(now) };
+  if (!row) return { kind: "start", endedAt: agreement.endedAt, exportUntil: exportUntilFrom(now), trial: agreement.trial === true };
   const dueAt = closureDueAt(row);
   // Never due before the day-0 notice is recorded and the full export time from it has passed.
   const toldLongEnough = row.firstNoticeAt && row.noticesSent.includes(DAY_0) && now.getTime() >= row.firstNoticeAt.getTime() + EXPORT_DAYS * DAY_MS;
@@ -116,15 +117,22 @@ export function closureStep(input: { company: ClosureCompany; agreement: CloudAg
 /** The date in the notices, e.g. "9 november 2026" (Swedish time). */
 export const closureDateText = (value: Date) => formatSwedish(value, { day: "numeric", month: "long", year: "numeric" });
 
-/** The notice the owners and admins get (bell and e-mail), the product owner's wording. */
-export function closureNoticeText(dueAt: Date, now?: Date) {
+/**
+ * The notice the owners and admins get (bell and e-mail), the product owner's wording. `trial` (0.99.3): the countdown began
+ * because the trial ended without a Cloud order, so the words say that instead of an ended agreement.
+ */
+export function closureNoticeText(dueAt: Date, now?: Date, trial = false) {
+  const why = trial ? "Provperioden är slut och Cloud är inte beställt" : "Ert Cloud-avtal har upphört";
   // Past the date while automatic erasure is still off (the superadmin has not turned it on yet): say so plainly.
-  if (now && now >= dueAt) return `Ert Cloud-avtal har upphört och exporttiden gick ut ${closureDateText(dueAt)}. Företagets data kan raderas när som helst. Exportera det ni vill spara nu.`;
-  return `Ert Cloud-avtal har upphört. Exportera det ni vill spara före ${closureDateText(dueAt)}. Därefter raderas företagets data.`;
+  if (now && now >= dueAt) return `${why} och exporttiden gick ut ${closureDateText(dueAt)}. Företagets data kan raderas när som helst. Exportera det ni vill spara nu.`;
+  return `${why}. Exportera det ni vill spara före ${closureDateText(dueAt)}. Därefter raderas företagets data.`;
 }
 
-export function closureMailSubject(kind: "start" | ReminderStage) {
-  return kind === "start" ? "Ert Cloud-avtal har upphört" : kind === "REMINDER_7" ? "Påminnelse: företagets data raderas om en vecka" : "Påminnelse: företagets data raderas i morgon";
+/** The bell's title of the notice. */
+export const closureTitle = (trial = false) => trial ? "Företagets data raderas snart" : "Ert Cloud-avtal har upphört";
+
+export function closureMailSubject(kind: "start" | ReminderStage, trial = false) {
+  return kind === "start" ? (trial ? `Företagets data raderas om ${EXPORT_DAYS} dagar` : "Ert Cloud-avtal har upphört") : kind === "REMINDER_7" ? "Påminnelse: företagets data raderas om en vecka" : "Påminnelse: företagets data raderas i morgon";
 }
 
 /** A postponement must move the date later, with a reason, and not further than a year ahead. Returns an error text or null. */

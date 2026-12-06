@@ -134,7 +134,7 @@ export async function loadTeamTab(ctx: Context, now: Date): Promise<TeamTabData>
     loadDeviations(ctx, today, access.deviationsCompany),
     access.quotes ? loadAcceptedQuotes(ctx, access.prices) : null,
     access.projects ? loadProjects(ctx, now, can) : null,
-    access.rounds ? loadScheduleViews(ctx, today, { deviations: false, places: false }).then((views) => views.filter((view) => view.active)).then((views) => ({ notDone: views.reduce((sum, view) => sum + view.overview.notDone, 0), late: views.reduce((sum, view) => sum + view.overview.missed, 0), href: listHref("rounds", { attention: true }) })) : null,
+    access.rounds ? loadScheduleViews(ctx, today, { deviations: false, places: false, active: true }).then((views) => views.filter((view) => view.active)).then((views) => ({ notDone: views.reduce((sum, view) => sum + view.overview.notDone, 0), late: views.reduce((sum, view) => sum + view.overview.missed, 0), href: listHref("rounds", { attention: true }) })) : null,
     on("rounds") ? loadSafety(ctx, now, can) : null,
     on("time") ? loadPendingTime(ctx) : null,
     on("upkeep") && ctx.organization.storageMode === "HINTEK_CLOUD" && can("work-order") ? loadFaultReportNotifications(ctx, now) : null,

@@ -1,11 +1,13 @@
 import { countByFilter, listSearchMatches, sortListItems, type ListSortKey } from "@/lib/list-filter";
-import { occurrenceHandled, type ScheduleOccurrenceState } from "./form-schedule";
+import { pageOf, type PageRequest } from "@/lib/paged-list";
+import { occurrenceHandled, roundPosition, roundWhereLabel, type ScheduleOccurrenceState, type ScheduleView } from "./form-schedule";
+import { roundStartAction } from "./round-work-orders";
 import type { WorkListScope } from "./work-list";
 
 /**
  * Driftronder in the shared toppvisning (2026-10-31): Mina | Alla (a round has a responsible), chips with counts,
- * a search, the sort and Rader | Kort. The rounds are all read at once (the company's rounds, bounded by the server), so the
- * page filters, counts and sorts them here with these rules.
+ * a search, the sort and Rader | Kort. Visa fler (2026-12-06): the server applies these rules to the company's readable rounds and
+ * answers a page at a time (roundListPage below, app/api/form-schedules/route.ts ?list=1); Local applies the same to its file.
  */
 // Alla last (Lika är rätt, 2026-11-13), as on Arbetsordrar and Inköp: right after Mina | Alla the word stood twice.
 export const ROUND_FILTERS = ["attention", "today", "missed", "paused", "all"] as const;
@@ -58,4 +60,62 @@ export function listRounds<T extends RoundListEntry>(rounds: readonly T[], input
   const items = sortListItems(base.filter((round) => roundMatches(round, input.filter)),
     input.sort === "title" ? [byName] : input.sort === "updated" ? [{ value: (round: T) => round.updatedAt ?? "", direction: "desc" as const }, byName] : [{ value: roundDueDay }, byName]);
   return { items, counts };
+}
+
+// ---- Visa fler (2026-12-06) -----------------------------------------------------------------------------------------------
+
+/** Ronder per page: a round is a tall card, so fewer than a list of rows (the decision "Ronder (10)", 2026-11-02). */
+export const ROUND_PAGE = 10;
+export type RoundListQuery = { scope: WorkListScope | null; filter: RoundFilter; q: string; sort: RoundSort };
+/** The list's choices from the address the page asks with; anything unknown is Alla, nearest date first. */
+export const roundListQuery = (params: { get(name: string): string | null }): RoundListQuery => {
+  const scope = params.get("scope");
+  return {
+    scope: scope === "mine" || scope === "all" ? scope : null,
+    filter: (ROUND_FILTERS as readonly string[]).includes(params.get("filter") ?? "") ? params.get("filter") as RoundFilter : "all",
+    q: (params.get("q") ?? "").trim().slice(0, 200),
+    sort: (ROUND_SORTS as readonly string[]).includes(params.get("sort") ?? "") ? params.get("sort") as RoundSort : "due",
+  };
+};
+/** The address of the list's first page. */
+export const roundListHref = (query: RoundListQuery) =>
+  `/api/form-schedules?${new URLSearchParams({ list: "1", filter: query.filter, sort: query.sort, ...(query.scope ? { scope: query.scope } : {}), ...(query.q.trim() ? { q: query.q.trim() } : {}) })}`;
+
+/** Where a round is, as the search reads it: the place of the work order that holds it, its customer and project. */
+export const roundWhereText = (round: Pick<ScheduleView, "holder">) => [roundWhereLabel(round.holder), round.holder?.customerName, round.holder?.projectName].filter(Boolean).join(" ");
+
+/** The page's numbers, over every round the person may read: today's, the missed ones, Ej utfört, faults without a work order. */
+export type RoundStats = { rounds: number; active: number; dueToday: number; missed: number; missedRounds: number; notDone: number; openFaults: number };
+export function roundStats(rounds: readonly RoundListEntry[]): RoundStats {
+  const active = rounds.filter((item) => item.active);
+  return {
+    rounds: rounds.length, active: active.length,
+    dueToday: active.filter((item) => item.overview.today && !occurrenceHandled(item.overview.today)).length,
+    missed: active.reduce((sum, item) => sum + item.overview.missed, 0),
+    missedRounds: active.filter((item) => item.overview.missed > 0).length,
+    // Ej utfört in the last 30 days (2026-10-28): followed up under Behöver åtgärd, never counted as missed.
+    notDone: active.reduce((sum, item) => sum + (item.overview.notDone ?? 0), 0),
+    openFaults: rounds.reduce((sum, item) => sum + (item.overview.openDeviations ?? 0), 0),
+  };
+}
+
+/** A round on the map: where its work order is, its name, and Starta when there is an occasion to do now. */
+export type RoundPin = NonNullable<ReturnType<typeof roundPosition>> & { id: string; label: string; href?: string };
+export function roundPins(rounds: readonly ScheduleView[]): RoundPin[] {
+  return rounds.flatMap((item) => {
+    const position = roundPosition(item.holder);
+    if (!position) return [];
+    const action = item.overview.current ? roundStartAction(item) : null;
+    return [{ id: item.id, ...position, label: `${item.title} · ${roundWhereLabel(item.holder)}`, ...(action ? { href: action.href } : {}) }];
+  });
+}
+
+/**
+ * One page of the list as the page shows it: the rounds of the page in the chosen order, the next page, the chips' counts (within
+ * the scope and the search), the page's numbers over every readable round, and the pins of every round that matches (the map
+ * shows the whole choice, not only the page). The same for the server, the demo and Local.
+ */
+export function roundListPage<T extends ScheduleView & { assignedGroupId?: string | null }>(rounds: readonly T[], query: RoundListQuery, page: PageRequest, who: { personId: string; groupIds: readonly string[] }) {
+  const listed = listRounds(rounds, { ...query, personId: who.personId, groupIds: who.groupIds, where: roundWhereText });
+  return { ...pageOf(listed.items, page), counts: listed.counts, stats: roundStats(rounds), pins: roundPins(listed.items) };
 }

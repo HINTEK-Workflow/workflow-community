@@ -977,6 +977,14 @@ export const mayReadCompetence = (viewer: { id: string; admin: boolean }, person
 export type DeviationOrderView = { id: string; title: string; status: string; readable: boolean };
 /** `canHandle`: the reader may mark it done, open it again, investigate it and mark it reported (./incidents.ts). */
 export type DeviationView = ProgramDeviation & { mine: boolean; workOrder?: DeviationOrderView | null; canHandle?: boolean };
+/**
+ * A log entry as its reader sees it: the names by the people's own (the kept name when the person is gone), whether the reader
+ * reported it and may handle it. The view and the page Avvikelser read a page at a time (Visa fler, 2026-12-05) share it.
+ */
+export const deviationForReader = (item: ProgramDeviation, viewer: DeviationViewer, nameOf: (personId: string | null, fallback?: string) => string): DeviationView => ({
+  ...item, responsibleName: nameOf(item.responsibleId, item.responsibleName), reportedByName: nameOf(item.reportedById, item.reportedByName), mine: item.reportedById === viewer.id,
+  ...(item.reportedToAuthorityById ? { reportedToAuthorityByName: nameOf(item.reportedToAuthorityById, item.reportedToAuthorityByName) } : {}), canHandle: mayHandleDeviation(viewer, item),
+});
 export type SelfInspectionView = {
   canEdit: boolean;
   canApprove: boolean;
@@ -1002,6 +1010,11 @@ export type SelfInspectionView = {
   review: ReviewState;
   reviews: ProgramReview[];
   deviations: DeviationView[];
+  /**
+   * Öppna avvikelser i egenkontrollen (Cloud, Visa fler 2026-12-06): the open entries of the type Egenkontroll the reader may read,
+   * counted in the database – `deviations` holds the latest entries only. Absent (Local, the demo): counted from `deviations`.
+   */
+  openSelfInspection?: number;
   /** Avvikelse ↔ arbetsorder (2026-10-10): the reader may make a work order from an entry (the right to create work orders). */
   canCreateWorkOrder?: boolean;
   /** The entry a report just made (so its photos can be sent); only in the answer to that report. */
@@ -1109,8 +1122,7 @@ export async function selfInspectionView(doc: SelfInspectionDocument, viewer: { 
   const ownAreas = new Set((doc.competenceCards ?? []).find((card) => card.personId === viewer.me.id && !card.leftAt)?.areaIds ?? []);
   const deviationViewer: DeviationViewer = { id: viewer.me.id, admin: viewer.admin, team: viewer.admin || Boolean(viewer.team) };
   const deviations = doc.deviations.filter((item) => mayReadDeviation(deviationViewer, item)).sort((a, b) => b.number - a.number)
-    .map((item) => ({ ...item, responsibleName: nameOf(item.responsibleId, item.responsibleName), reportedByName: nameOf(item.reportedById, item.reportedByName), mine: item.reportedById === viewer.me.id,
-      ...(item.reportedToAuthorityById ? { reportedToAuthorityByName: nameOf(item.reportedToAuthorityById, item.reportedToAuthorityByName) } : {}), canHandle: mayHandleDeviation(deviationViewer, item) }));
+    .map((item) => deviationForReader(item, deviationViewer, nameOf));
   return {
     canEdit: viewer.admin, canApprove: viewer.admin, me: viewer.me, company: viewer.company,
     people: viewer.admin ? viewer.activePeople ?? viewer.people : [],

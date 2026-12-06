@@ -393,7 +393,7 @@ model Organization {
   /// Betaföretag (2026-12-02): since when the company tests Workflow for free under the beta terms; null = not a beta company.
   /// While set the company needs no payment and has no trial end, and the beta terms replace TERMS (lib/beta).
   betaSince                      DateTime?
-  /// When HINTEK ended the beta; the ordinary 30-day trial counts from here instead of from createdAt.
+  /// When HINTEK ended the beta; the ordinary trial counts from here instead of from createdAt (its end: trialEndsAt).
   betaEndedAt                    DateTime?
   /// Betaid (2026-12-02): a stable pseudonymous id (BETA- and six characters) given when the company becomes a beta company; it marks
   /// the company's issue reports and stays after the beta so old reports can still be traced by the product administration.
@@ -408,6 +408,11 @@ model Organization {
   /// beta rules' common ones; false follows the rules. Belongs to the beta: cleared when a beta starts or ends.
   betaEarlyOwn                   Boolean                         @default(false)
   betaEarlyModules               String[]                        @default([])
+  /// Provperiodens slut (0.99.3, Cloud): the instant the company's trial ends, set when a Cloud company is created (or its beta
+  /// ends) from the trial length in force then (SystemSettings.trial), and moved by the superadmin. After it, without a Cloud
+  /// subscription, the company may read and export but not write (ee/billing/cloud-write-access.ts). Null = never locked:
+  /// every company that existed before 0.99.3, and companies outside Cloud.
+  trialEndsAt                    DateTime?
   createdAt                      DateTime                        @default(now())
   updatedAt                      DateTime                        @updatedAt
   activeUsers                    User[]                          @relation("ActiveOrganization")
@@ -431,6 +436,7 @@ model Organization {
   billingInvoices                BillingInvoice[]
   billingNotices                 BillingNotice[]
   creditExpiryNotices            CreditExpiryNotice[]
+  trialNotices                   TrialNotice[]
   creditPurchases                CreditPurchase[]
   paymentEvents                  PaymentEvent[]
   billingPolicy                  OrganizationBillingPolicy?
@@ -1634,6 +1640,34 @@ model CreditExpiryNotice {
   @@index([emailStatus, createdAt])
 }
 
+/// Påminnelser före provperiodens slut (0.99.3, Cloud, ee/billing/trial.ts): 7 days and 1 day before and on the last day, to the
+/// company's owners and admins, as a notice in the bell and an e-mail through the billing e-mail queue (billing:email). One row
+/// per company, stage and trial end (unique), so each reminder is made once; a moved end gives new rows and closes the old ones.
+model TrialNotice {
+  id                 String                   @id @default(cuid())
+  organizationId     String
+  /// DAY_7, DAY_1 or DAY_0 (the last day).
+  stage              String
+  /// The trial end this reminder is about (Organization.trialEndsAt when it was made).
+  endsAt             DateTime
+  title              String
+  message            String
+  emailStatus        BillingNoticeEmailStatus @default(QUEUED)
+  emailSentAt        DateTime?
+  emailLastAttemptAt DateTime?
+  emailAttemptCount  Int                      @default(0)
+  emailFailure       String?
+  /// Closed: the trial was moved, a subscription or a beta began, or a later reminder replaced it.
+  resolvedAt         DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, stage, endsAt])
+  @@index([organizationId, resolvedAt])
+  @@index([emailStatus, createdAt])
+}
+
 model CreditEntry {
   id             String             @id @default(cuid())
   walletId       String
@@ -2111,12 +2145,19 @@ model BillingOrder {
   providerPromotionCodeId String?
   /// A subscription change (price version move or seat change) is recorded as a new order that amends the previous one.
   amendsOrderId           String?
+  /// Mellanskillnad (2026-12-06): a change upwards is paid at once. Stripe's preview of that invoice (excl. VAT, its VAT) and the
+  /// moment it was calculated for; the invoice Stripe then makes is checked against them. Null for every other order.
+  prorationSubtotalOre    Int?
+  prorationTaxOre         Int?
+  prorationDate           DateTime?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
   organization            Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   items                   BillingOrderItem[]
-  invoice                 BillingInvoice?
-  amendsOrder             BillingOrder?      @relation("BillingOrderAmendment", fields: [amendsOrderId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  invoice                 BillingInvoice?    @relation("BillingOrderInvoice")
+  /// Varje periods faktura (2026-12-06): every invoice that was verified against this order (its first one and each later period's).
+  billedInvoices          BillingInvoice[]   @relation("BillingInvoiceBilledOrder")
+  amendsOrder            BillingOrder?      @relation("BillingOrderAmendment", fields: [amendsOrderId, organizationId], references: [id, organizationId], onDelete: Restrict)
   amendments              BillingOrder[]     @relation("BillingOrderAmendment")
 
   @@unique([id, organizationId])
@@ -2150,6 +2191,10 @@ model BillingInvoice {
   organizationId          String
   subscriptionId          String?
   orderId                 String?                 @unique
+  /// Varje periods faktura (2026-12-06): the order the invoice was verified against (the subscription's order when Stripe made it).
+  /// `orderId` stays on the order's first invoice only (unique); a later period's invoice is linked here, so no invoice is moved.
+  /// Null for an invoice without an order (a proration invoice, a replacement) and for invoices recorded before the column.
+  billedOrderId           String?
   providerInvoiceId       String?                 @unique
   providerPaidEventId     String?                 @unique
   paidOutOfBandRequestKey String?                 @unique
@@ -2181,7 +2226,8 @@ model BillingInvoice {
   updatedAt               DateTime                @updatedAt
   organization            Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   subscription            CloudSubscription?      @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
-  order                   BillingOrder?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  order                   BillingOrder?           @relation("BillingOrderInvoice", fields: [orderId], references: [id], onDelete: SetNull)
+  billedOrder             BillingOrder?           @relation("BillingInvoiceBilledOrder", fields: [billedOrderId, organizationId], references: [id, organizationId], onDelete: Restrict)
   paymentAllocations      BankPaymentAllocation[]
   entitlements            CloudEntitlement[]
   adjustments             BillingAdjustment[]
@@ -2193,6 +2239,7 @@ model BillingInvoice {
   @@unique([replacesInvoiceId, organizationId])
   @@index([organizationId, status, createdAt])
   @@index([subscriptionId])
+  @@index([billedOrderId])
 }
 
 model BillingNotice {
@@ -3310,6 +3357,10 @@ model SystemSettings {
   centralSecrets             Json    @default("{}")
   /// Operatörssidan (2026-10-30, lib/operator): the product owner's switches, { aiTroubleshooting }; empty = all off.
   operatorPage               Json    @default("{}")
+  /// Provperiod (0.99.3, Cloud, ee/billing/trial-domain.ts): { days, retentionDays } – the trial length a new Cloud company gets
+  /// (30 as standard) and how long a company that never ordered Cloud is kept in read mode after the trial (60 as standard)
+  /// before the erasure after an ended agreement; empty = the defaults. A change reaches only companies created after it.
+  trial                      Json    @default("{}")
 }
 
 /// Beteendeanalys (2026-10-07): anonymous daily counters, never tied to a person, a company, an address or a
@@ -3490,6 +3541,8 @@ model FormSchedule {
   // Tillfällig plats (2026-10-08): { address, postalCode, city, latitude, longitude } or null; follows into the protocols.
   tempPlace          Json?
   active             Boolean                  @default(true)
+  /// Pausad (ärende #39, 2026-12-06): [{ from, to }] the days the round was paused (to null: paused now); never counted as missed.
+  pauses             Json                     @default("[]")
   version            Int                      @default(1)
   deletedAt          DateTime?
   createdBy          String
@@ -5219,6 +5272,9 @@ model CompanyClosure {
   /// The notices sent, each once: "DAY_0", and "REMINDER_7|<date>" / "REMINDER_1|<date>" per erasure date.
   noticesSent    String[]  @default([])
   firstNoticeAt  DateTime?
+  /// The countdown started because the trial ended without a Cloud order (0.99.3), not because an agreement ended; only the
+  /// words of the notices differ.
+  trial          Boolean   @default(false)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -6552,6 +6608,15 @@ model ServerJob {
   lastDurationMs   Int?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
+}
+
+/// Engångspåfyllnad (2026-12-06): one row per data fill that has run to the end, so it never runs again – e.g. the log entries
+/// of brister in protocols färdigställda before Avvikelser got them (lib/self-inspection/protocol-deviation-fill.ts). An entry the
+/// company removed afterwards is therefore never made again. Only the installation's own state: a key, when, and counts.
+model DataFill {
+  key     String   @id
+  doneAt  DateTime @default(now())
+  summary String   @default("")
 }
 
 /// Tavlor och skärmar, etapp 1 (2026-11-18, docs/beslut/tavlor-och-skarmar.md, lib/boards/): a company's dashboard. `draft` is the

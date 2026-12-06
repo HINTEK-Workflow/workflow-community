@@ -15,7 +15,7 @@ import { Empty, DialogActions, FormPage, FormPanel, NoPermission, Panel, ShowMor
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { cn } from "@/lib/utils";
 import { formatSwedish, swedishDayKey } from "@/lib/swedish-time";
-import { defaultScheduleReminders, formScheduleInputSchema, occurrenceHandled, occurrenceOverdue, roundPosition, ruleAnyDay, roundWhereLabel, type FormScheduleInput, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
+import { defaultScheduleReminders, formScheduleInputSchema, occurrenceHandled, occurrenceOverdue, ruleAnyDay, roundWhereLabel, type FormScheduleInput, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
 import { indicatorBadge, indicatorText } from "./indicator-tone";
 import { PlaceMap, useMapStatus } from "./map-view";
 import { occurrenceChipDate, roundFormNotice, roundHref } from "@/lib/workflow/form-schedule";
@@ -30,7 +30,9 @@ import { PageHeader } from "@/components/page-shell";
 import { ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { listSortOptions } from "@/lib/list-filter";
-import { listRounds, ROUND_FILTER_LABEL, ROUND_FILTERS, ROUND_SORTS, roundMatches, type RoundFilter } from "@/lib/workflow/round-list";
+import { ROUND_FILTER_LABEL, ROUND_FILTERS, ROUND_PAGE, ROUND_SORTS, roundListHref, roundListPage, type RoundFilter, type RoundListQuery, type RoundPin, type RoundStats } from "@/lib/workflow/round-list";
+import type { PagedList } from "@/lib/paged-list";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import type { WorkListScope } from "@/lib/workflow/work-list";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAddressEntryState } from "@/components/use-address-filter";
@@ -66,10 +68,23 @@ type RoundsData = { schedules: (ScheduleView & { canEdit?: boolean })[]; canPlan
   oneStep?: { machines: boolean };
   /** Grupper (2026-12-04, Cloud): the person's groups – their rounds are under Mina. */
   myGroups?: string[] };
-const mayEdit = (data: RoundsData, schedule: ScheduleView & { canEdit?: boolean }) => schedule.canEdit ?? data.canPlan;
+/** What the page knows besides its rounds (who may plan, the groups, today). */
+type RoundsMeta = Omit<RoundsData, "schedules">;
+type RoundView = ScheduleView & { canEdit?: boolean };
+/**
+ * A page of the list (Visa fler, 2026-12-06): the page's rounds, the next page, the chips' counts, the page's numbers over every
+ * readable round and the map's pins of the whole choice – from the server in Cloud and the demo, from the file in Local.
+ */
+type RoundsPage = RoundsMeta & PagedList<RoundView> & { total?: number; counts?: Record<RoundFilter, number>; stats?: RoundStats; pins?: RoundPin[] };
+const mayEdit = (data: RoundsMeta, schedule: ScheduleView & { canEdit?: boolean }) => schedule.canEdit ?? data.canPlan;
 /** The same view in Cloud (API) and Local (the open file). */
 export type RoundsBackend = {
   load: () => Promise<RoundsData>;
+  /**
+   * Visa fler (2026-12-06): the server answers the list a page at a time (`/api/form-schedules?list=1`) and one round on its own
+   * (`?round=`); Cloud and the demo. Without it (Local) the file's rounds are paged here with the same rules.
+   */
+  pages?: boolean;
   /** `holder` (Ny driftrond i ett steg, 2026-12-02): the new round's work order – its period and place – made with it. */
   save: (input: FormScheduleInput, templateName: string, holder?: RoundHolderInput) => Promise<void>;
   remove: (id: string) => Promise<void>;
@@ -91,6 +106,7 @@ export type RoundsBackend = {
 
 export const cloudRoundsBackend: RoundsBackend = {
   load: () => api("/api/form-schedules"),
+  pages: true,
   save: async (schedule, _templateName, holder) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "save", schedule, ...(holder ? { holder } : {}) }) }); },
   remove: async (id) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "delete", id }) }); },
   markNotDone: async (scheduleId, occurrence, reason) => { await api("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "mark_not_done", scheduleId, occurrence, reason }) }); },
@@ -112,8 +128,6 @@ const notDoneTarget = (schedule: ScheduleView) => {
   return schedule.active && current && current.state !== "started" && !occurrenceHandled(current) ? current : null;
 };
 const day = (value: string) => formatSwedish(`${value}T12:00:00`, { dateStyle: "medium" });
-/** Where a round is on the map: the place of the work order that holds it (2026-10-27 kväll), else the pin of its temporary place. */
-const roundPin = (schedule: ScheduleView) => roundPosition(schedule.holder);
 
 
 /**
@@ -128,14 +142,11 @@ const roundPin = (schedule: ScheduleView) => roundPosition(schedule.holder);
 const ROUND_SCOPES: readonly WorkListScope[] = ["mine", "all"];
 const NO_SCOPES: readonly WorkListScope[] = [];
 const ROUND_SORT_OPTIONS = listSortOptions(ROUND_SORTS);
-/** Ronder shown at a time on the list (levels 2–3). */
-const ROUND_PAGE = 10;
-
 export function FormRounds({ backend = cloudRoundsBackend, revision, personId = "" }: { backend?: RoundsBackend; /** Local: the file's revision, so the view reads the file again after a change. */ revision?: string;
   /** The signed-in person, for Mina and the remembered choices; Local has none (no Mina | Alla). */ personId?: string }) {
   const [confirm, confirmCard] = useConfirm();
-  const [data, setData] = useState<RoundsData | null>(null);
-  const [error, setError] = useState("");
+  const [localData, setLocalData] = useState<RoundsData | null>(null);
+  const [localError, setError] = useState("");
   // `&attention=1` opens the rounds that need attention (dashboard etapp 3, 2026-10-28; lib/url-filters.ts).
   const [filter, setFilter] = useAddressEntryState<RoundFilter>("rounds.filter", "attention", (raw) => raw === "1" ? "attention" : null, "all");
   const prefs = useListPrefs("rounds", personId, { sorts: ROUND_SORTS, scopes: personId ? ROUND_SCOPES : NO_SCOPES, scope: "all" });
@@ -143,29 +154,41 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   // Planning rounds on Lantmäteriet's map (2026-10-04), when the installation has it.
   const mapStatus = useMapStatus();
   const [showMap, setShowMap] = useState(false);
+  const native = useNativeMode();
+  // Visa fler (2026-12-06): Cloud and the demo page the list on the server; Local pages the file's rounds here with the same rules.
+  const paged = Boolean(backend.pages);
+  // Level 1 keeps its own Alla | Behöver åtgärd by date; the computer's list has scope, search, the chips and the sort.
+  const nativeFilter: "all" | "attention" = filter === "attention" ? "attention" : "all";
+  const listQuery: RoundListQuery = native ? { scope: null, filter: nativeFilter, q: "", sort: "due" } : { scope: prefs.scope ?? null, filter, q: query, sort: prefs.sort };
+  const remote = usePagedList<RoundView, RoundsPage>(paged ? roundListHref(listQuery) : null, { delayMs: query && !native ? 250 : 0 });
   // Local builds a new backend on every render of the open file, so it is read through a ref, not as a dependency.
   const source = useRef(backend);
   useEffect(() => { source.current = backend; });
-  const reload = useCallback(async () => { try { setData(await source.current.load()); setError(""); } catch (issue) { setError((issue as Error).message); } }, []);
-  useEffect(() => { void reload(); }, [reload, revision]);
-  const schedules = data?.schedules ?? [];
-  const active = schedules.filter((item) => item.active);
-  const dueToday = active.filter((item) => item.overview.today && !occurrenceHandled(item.overview.today)).length;
-  const missed = active.reduce((sum, item) => sum + item.overview.missed, 0);
-  const missedRounds = active.filter((item) => item.overview.missed > 0).length;
-  // Ej utfört in the last 30 days (2026-10-28): followed up under Behöver åtgärd, never counted as missed.
-  const notDone = active.reduce((sum, item) => sum + (item.overview.notDone ?? 0), 0);
-  const openFaults = schedules.reduce((sum, item) => sum + (item.overview.openDeviations ?? 0), 0);
-  // Level 1 keeps its own Alla | Behöver åtgärd; the computer's list has scope, search, the chips and the sort.
-  const nativeFilter: "all" | "attention" = filter === "attention" ? "attention" : "all";
-  const nativeShown = schedules.filter((item) => roundMatches(item, nativeFilter));
-  const listed = listRounds(schedules, { scope: prefs.scope ?? null, personId, groupIds: data?.myGroups ?? [], filter, q: query, sort: prefs.sort, where: (item) => [roundWhereLabel(item.holder), item.holder?.customerName, item.holder?.projectName].filter(Boolean).join(" ") });
-  const shown = listed.items;
-  // A few rounds at a time with Visa fler (the fold rule, 2026-11-02); a new choice starts from the top again.
+  // A change (a save, Ta bort, Ej utfört) reads the list's first page again, and the open round.
+  const [oneRevision, setOneRevision] = useState(0);
+  const reloadRemote = remote.reload;
+  const reload = useCallback(async () => {
+    if (source.current.pages) { setOneRevision((value) => value + 1); await reloadRemote(); return; }
+    try { setLocalData(await source.current.load()); setError(""); } catch (issue) { setError((issue as Error).message); }
+  }, [reloadRemote]);
+  useEffect(() => { if (!source.current.pages) void reload(); }, [reload, revision]);
+  // A few rounds at a time with Visa fler (the fold rule, 2026-11-02); in Local a new choice starts from the top again.
   const [rows, setRows] = useState(ROUND_PAGE);
-  const listChoice = `${filter}|${query}|${prefs.scope ?? ""}|${prefs.sort}`;
+  const listChoice = `${listQuery.filter}|${listQuery.q}|${listQuery.scope ?? ""}|${listQuery.sort}`;
   const [seenChoice, setSeenChoice] = useState(listChoice);
   if (seenChoice !== listChoice) { setSeenChoice(listChoice); setRows(ROUND_PAGE); }
+  const localPage: RoundsPage | null = !paged && localData ? { ...localData, ...roundListPage(localData.schedules, listQuery, { skip: 0, take: rows + 1, size: rows }, { personId, groupIds: localData.myGroups ?? [] }) } : null;
+  const listing: RoundsPage | null = paged ? remote.data ?? null : localPage;
+  const data: RoundsMeta | null = listing;
+  const error = paged ? remote.error : localError;
+  const shown = listing?.items ?? [];
+  const stats = listing?.stats;
+  const roundCount = stats?.rounds ?? 0;
+  const pins = listing?.pins ?? [];
+  const hasMore = paged ? remote.hasMore : Boolean(localPage?.next);
+  const showMore = () => { if (paged) void remote.more(); else setRows((value) => value + ROUND_PAGE); };
+  const dueToday = stats?.dueToday ?? 0, missed = stats?.missed ?? 0, missedRounds = stats?.missedRounds ?? 0, notDone = stats?.notDone ?? 0, openFaults = stats?.openFaults ?? 0;
+  const nativeShown = shown;
   // Ej utfört (2026-10-28): the occurrence being marked, and the way to record or revoke it (Cloud only).
   const [notDoneFor, setNotDoneFor] = useState<{ schedule: ScheduleView; date: string } | null>(null);
   const canMarkNotDone = Boolean(backend.markNotDone && backend.revokeNotDone && data?.canMarkNotDone);
@@ -180,19 +203,32 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
       if (!notDoneFor) return null;
       try { await source.current.markNotDone?.(notDoneFor.schedule.id, notDoneFor.date, reason); await reload(); announce("Tillfället är markerat Ej utfört"); return null; } catch (issue) { return (issue as Error).message; }
     }} />;
-  const native = useNativeMode();
   // Nivå 1 på mobil: Ny rond and Ändra rond are a screen of their own (`&step=ny`, `&step=rond&round=…`), with Avbryt and
   // Spara in the top bar, instead of a view over the list; Bakåt and the browser's back close it.
   const router = useRouter();
   const params = useSearchParams();
+  // The round a page opens (Ändra rond, the round's own screen): from the rows shown, else read on its own (Cloud, the demo).
+  const wantedRound = native ? (params.get("step") === "rond" ? params.get("round") : null) : params.get("edit") === "1" ? params.get("roundId") : null;
+  const [oneRound, setOneRound] = useState<{ id: string; schedule: RoundView | null } | null>(null);
+  useEffect(() => {
+    if (!paged || !wantedRound) return;
+    let active = true;
+    api<{ schedule: RoundView | null }>(`/api/form-schedules?round=${encodeURIComponent(wantedRound)}`, { cache: "no-store" }).then(
+      (answer) => { if (active) setOneRound({ id: wantedRound, schedule: answer.schedule }); },
+      (cause: unknown) => { if (!active) return; if ((cause as { status?: number }).status === 404) setOneRound({ id: wantedRound, schedule: null }); else setError((cause as Error).message); },
+    );
+    return () => { active = false; };
+  }, [paged, wantedRound, oneRevision]);
+  const roundById = (id: string | null): RoundView | null => !id ? null : paged ? (oneRound?.id === id ? oneRound.schedule : shown.find((item) => item.id === id) ?? null)
+    : localData?.schedules.find((item) => item.id === id) ?? null;
   // Ny rond and Ändra rond are pages of their own on levels 2–3 (plan 1O, 2026-10-11): `&new=1` and
   // `&roundId=…&edit=1`; Avbryt goes back where the person came from, Spara to the list. Level 1 keeps its screens above.
   const roundsHref = "/?view=rounds";
   const formRequested = !native && (params.get("new") === "1" || params.get("edit") === "1");
-  const editing: ScheduleView | "new" | null = !native && params.get("new") === "1" ? "new" : !native && params.get("edit") === "1" ? schedules.find((item) => item.id === params.get("roundId")) ?? null : null;
+  const editing: ScheduleView | "new" | null = !native && params.get("new") === "1" ? "new" : !native && params.get("edit") === "1" ? roundById(params.get("roundId")) : null;
   const setEditing = (target: ScheduleView | "new") => router.push(target === "new" ? `${roundsHref}&new=1` : `${roundsHref}&roundId=${encodeURIComponent(target.id)}&edit=1`);
   const roundUrl = (step: "ny" | "rond" | null, id?: string) => { const next = new URLSearchParams(withScreen(params.toString(), step).slice(2)); if (id) next.set("round", id); else next.delete("round"); next.delete("new"); next.delete("edit"); next.delete("roundId"); return `/?${next.toString()}`; };
-  const nativeEditing: ScheduleView | "new" | null = !native ? null : params.get("step") === "ny" || params.get("new") === "1" ? "new" : params.get("step") === "rond" ? schedules.find((item) => item.id === params.get("round")) ?? null : null;
+  const nativeEditing: ScheduleView | "new" | null = !native ? null : params.get("step") === "ny" || params.get("new") === "1" ? "new" : params.get("step") === "rond" ? roundById(params.get("round")) : null;
   // M1: the list has the top bar (‹ Hem, Driftronder); Ny rond and Ändra rond (ScheduleDialog) set their own with Avbryt/Spara.
   useNativeTopBar(native && !nativeEditing ? { title: "Driftronder", back: { label: "Hem" }, save: data?.canPlan ? { label: "Ny", onClick: () => edit("new") } : null } : null);
   const edit = (target: ScheduleView | "new") => native ? router.push(target === "new" ? roundUrl("ny") : roundUrl("rond", target.id)) : setEditing(target);
@@ -248,17 +284,18 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
     <NativeSegmented label="Urval" value={nativeFilter} onChange={setFilter} options={[["all", "Alla"], ["attention", "Behöver åtgärd"]]} testId="round-filter" />
     {error ? <p role="alert" className="notice mt-3 text-destructive">{error}</p> : null}
     {!data ? <p role="status" className="px-4 py-6 text-sm text-muted-foreground">Hämtar ronder…</p>
-      : !nativeShown.length ? <ListGroup><ListEmpty>{schedules.length ? "Inget behöver åtgärdas." : data.hidden ? (data.canPlan ? "Inga ronder som du får se. Planera en med plusknappen." : "Inga ronder som du får se.") : data.canPlan ? "Inga ronder ännu. Planera en med plusknappen." : "Inga ronder ännu. Du har inte behörighet att planera ronder."}</ListEmpty></ListGroup>
+      : !nativeShown.length ? <ListGroup><ListEmpty>{roundCount ? "Inget behöver åtgärdas." : data.hidden ? (data.canPlan ? "Inga ronder som du får se. Planera en med plusknappen." : "Inga ronder som du får se.") : data.canPlan ? "Inga ronder ännu. Planera en med plusknappen." : "Inga ronder ännu. Du har inte behörighet att planera ronder."}</ListEmpty></ListGroup>
       : <div data-testid="round-list">{groupByDate(nativeShown, (item) => item.active ? item.overview.current?.date ?? item.overview.next ?? null : null, data.today, (item) => item.active && item.overview.current?.state !== "done").map((group) => <ListGroup key={group.key} title={group.label} testId={`native-group-${group.key}`} alignPills>
         {group.items.map((schedule) => { const status = roundStatus(schedule);
           // The pill says the state in one word; its day goes first in the line under the title.
           const [word, ...when] = status.label.split(" "); const short = ["Missad", "Nästa", "Påbörjad"].includes(word) && when.length ? { label: word, tone: status.tone, when: when.join(" ") } : { ...status, when: "" };
           return <ListRow key={schedule.id} type="round" title={schedule.title} href={roundUrl("rond", schedule.id)} testId="round-card"
             subtitle={[short.when, roundFormNotice(schedule) ?? (roundWhereLabel(schedule.holder) || schedule.templateName), schedule.ruleText].filter(Boolean).join(" · ")} pill={{ label: short.label, tone: short.tone }} />; })}
-      </ListGroup>)}</div>}
-    {mapStatus && schedules.some((item) => roundPin(item)) ? <div className="space-y-3 pt-4">
+      </ListGroup>)}
+        <ShowMore native shown={nativeShown.length} total={listing?.total} hasMore={hasMore} busy={paged && remote.busy} onMore={showMore} testId="round-more" /></div>}
+    {mapStatus && pins.length ? <div className="space-y-3 pt-4">
       <Button type="button" variant="outline" aria-pressed={showMap} onClick={() => setShowMap((current) => !current)} data-testid="rounds-show-map"><MapPin />{showMap ? "Dölj kartan" : "Ronderna på karta"}</Button>
-      {showMap ? <PlaceMap status={mapStatus} label="Ronderna på karta" points={nativeShown.filter((item) => roundPin(item)).map((item) => ({ id: item.id, ...roundPin(item)!, label: `${item.title} · ${roundWhereLabel(item.holder)}`, ...(item.overview.current && roundAction(item) ? { href: roundAction(item)!.href } : {}) }))} /> : null}
+      {showMap ? <PlaceMap status={mapStatus} label="Ronderna på karta" points={pins} /> : null}
     </div> : null}
   </NativePage>;
   // Ny driftrond is a page on displays 2 and 3 (plan 1Q): the form is larger than a popup the size of "Lägg till instrument"
@@ -266,44 +303,44 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   if (formRequested) return <FormPage title={editing === "new" ? "Ny driftrond" : "Ändra rond"} size="page" back={roundsHref} testId="round-form-page"
     description={editing === "new" && data?.oneStep ? "Välj formulär, ansvarig, hur ofta, var och hur länge ronden gäller. Spara skapar ronden och dess arbetsorder." : "Välj formulär, ansvarig och hur ofta ronden ska göras. Kund och plats följer arbetsordern."}>
     {(form) => editing === "new" && data && !data.canPlan ? <p role="status" className="text-sm text-muted-foreground" data-testid="round-no-permission">Du saknar behörighet att planera ronder.</p> : editing ? <ScheduleDialog page schedule={editing === "new" ? null : editing} backend={backend} planOthers={data?.canPlanOthers} oneStep={editing === "new" ? data?.oneStep : undefined} onClose={form.cancel} onSaved={() => { void reload(); form.done(roundsHref); }} />
-      : <p role="status" className="text-sm text-muted-foreground">{data ? "Ronden hittades inte." : "Hämtar ronden…"}</p>}
+      : <p role="status" className="text-sm text-muted-foreground">{(paged ? oneRound?.id === params.get("roundId") : data) ? "Ronden hittades inte." : "Hämtar ronden…"}</p>}
   </FormPage>;
   return <div className="space-y-6" data-testid="form-rounds" data-view={prefs.view} data-scope={prefs.scope}>
     {confirmCard}
     {notDoneDialog}
     <PageHeader title={INTERVAL_TITLE} description={startRound ? "Driftronder är återkommande tillsyn. Varje rond görs i en arbetsorder, som skapas när du startar ronden om den inte redan finns." : "Driftronder är återkommande tillsyn. En arbetsorder samlar ronden under en period. Här startar du dagens rond."}
       actions={<>
-        {mapStatus && schedules.some((item) => roundPin(item)) ? <Button type="button" variant="outline" aria-pressed={showMap} onClick={() => setShowMap((current) => !current)} data-testid="rounds-show-map"><MapPin />{showMap ? "Dölj kartan" : "Ronderna på karta"}</Button> : null}
+        {mapStatus && pins.length ? <Button type="button" variant="outline" aria-pressed={showMap} onClick={() => setShowMap((current) => !current)} data-testid="rounds-show-map"><MapPin />{showMap ? "Dölj kartan" : "Ronderna på karta"}</Button> : null}
         {data?.canPlan ? <Button onClick={() => setEditing("new")} data-testid="round-new"><CalendarPlus />Ny driftrond</Button> : null}
       </>} />
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : null}
     <ListFilterBar testId="rounds"
       scope={prefs.scope ? { value: prefs.scope, scopes: ROUND_SCOPES, onChange: prefs.setScope } : undefined}
-      chips={{ label: "Urval", chips: ROUND_FILTERS.map((value) => ({ value, label: ROUND_FILTER_LABEL[value], count: data ? listed.counts[value] : null })), value: filter, onChange: setFilter, testId: "round-filter" }}
+      chips={{ label: "Urval", chips: ROUND_FILTERS.map((value) => ({ value, label: ROUND_FILTER_LABEL[value], count: listing?.counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "round-filter" }}
       search={{ label: "Sök rond", placeholder: "Rond, formulär, plats eller ansvarig…", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: ROUND_SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     <Panel title="Ronder" description={data ? `I dag ${day(data.today)}.` : "Hämtar ronder…"} icon={Repeat}>
       {!data ? <p role="status" className="text-sm text-muted-foreground">Hämtar ronder…</p> : !shown.length
-        ? schedules.length && (filter !== "attention" || query.trim() || prefs.scope === "mine") ? <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>
-        : <Empty title={schedules.length ? "Inget behöver åtgärdas" : data.hidden ? "Inga ronder att visa" : "Inga ronder ännu"} description={schedules.length ? "Alla dagens ronder är hanterade, inga är missade och alla brister har en arbetsorder." : data.hidden ? (data.canPlan ? "Du får inte se någon av företagets ronder. Du kan planera en egen." : "Du får inte se någon av företagets ronder.") : data.canPlan ? "Planera en återkommande rond: välj formulär och hur ofta den görs." : "Du har inte behörighet att planera ronder."}>
-          {!schedules.length && data.canPlan ? <Button onClick={() => setEditing("new")}><CalendarPlus />Ny driftrond</Button> : null}
+        ? roundCount && (filter !== "attention" || query.trim() || prefs.scope === "mine") ? <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>
+        : <Empty title={roundCount ? "Inget behöver åtgärdas" : data.hidden ? "Inga ronder att visa" : "Inga ronder ännu"} description={roundCount ?"Alla dagens ronder är hanterade, inga är missade och alla brister har en arbetsorder." : data.hidden ? (data.canPlan ? "Du får inte se någon av företagets ronder. Du kan planera en egen." : "Du får inte se någon av företagets ronder.") : data.canPlan ? "Planera en återkommande rond: välj formulär och hur ofta den görs." : "Du har inte behörighet att planera ronder."}>
+          {!roundCount && data.canPlan ? <Button onClick={() => setEditing("new")}><CalendarPlus />Ny driftrond</Button> : null}
         </Empty>
         // Rader: one round per row across the list; Kort: the same round cards side by side, as many as the list's width holds.
-        : <div className="@container"><ul className={cn("grid gap-3", prefs.view === "cards" && "@3xl:grid-cols-2 @7xl:grid-cols-3")} data-testid="round-list">{shown.slice(0, rows).map((schedule) => <RoundCard key={schedule.id} schedule={schedule} canPlan={mayEdit(data, schedule)} todayKey={data.today} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)} onRemove={() => void remove(schedule)}
+        : <div className="@container"><ul className={cn("grid gap-3", prefs.view === "cards" && "@3xl:grid-cols-2 @7xl:grid-cols-3")} data-testid="round-list">{shown.map((schedule) => <RoundCard key={schedule.id} schedule={schedule} canPlan={mayEdit(data, schedule)} todayKey={data.today} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)} onRemove={() => void remove(schedule)}
           onNotDone={canMarkNotDone ? (date) => markNotDone(schedule, date) : undefined} onRevokeNotDone={canMarkNotDone ? (id) => void revokeNotDone(id) : undefined}
           labels={backend === cloudRoundsBackend ? roundLabelsHref(schedule.id) : null}
-          paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />)}</ul><ShowMore shown={Math.min(rows, shown.length)} total={shown.length} onMore={() => setRows((value) => value + ROUND_PAGE)} testId="round-more" /></div>}
+          paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />)}</ul><ShowMore shown={shown.length} total={listing?.total} hasMore={hasMore} busy={paged && remote.busy} onMore={showMore} testId="round-more" /></div>}
     </Panel>
     {/* Lika är rätt (2026-11-13): nothing between the heading and the toolbar, so the list starts where every other list's
         does – the map (its button is in the header) and the numbers stand under the list. */}
-    {mapStatus && showMap && schedules.some((item) => roundPin(item)) ? <PlaceMap status={mapStatus} label="Ronderna på karta" points={shown.filter((item) => roundPin(item)).map((item) => ({ id: item.id, ...roundPin(item)!, label: `${item.title} · ${roundWhereLabel(item.holder)}`, ...(item.overview.current && roundAction(item) ? { href: roundAction(item)!.href } : {}) }))} /> : null}
+    {mapStatus && showMap && pins.length ? <PlaceMap status={mapStatus} label="Ronderna på karta" points={pins} /> : null}
     {/* No numbers for someone who reads none of the rounds (KTR-13): they would count nothing. */}
-    {data?.hidden && !schedules.length ? null : <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    {data?.hidden && !roundCount ? null : <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Att göra i dag</p><p className="mt-1 text-2xl font-semibold tabular-nums">{dueToday}</p></div>
       <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Missade senaste 30 dagarna</p><p className={cn("mt-1 text-2xl font-semibold tabular-nums", missed && "text-destructive")}>{missed}</p>{notDone ? <p className="mt-1 text-xs text-muted-foreground" data-testid="round-not-done-count">{notDone} ej utförda</p> : null}</div>
       <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Brister utan arbetsorder</p><p className={cn("mt-1 text-2xl font-semibold tabular-nums", openFaults && "text-destructive")} data-testid="round-open-faults">{openFaults}</p></div>
-      <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Aktiva ronder</p><p className="mt-1 text-2xl font-semibold tabular-nums">{active.length}</p></div>
+      <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Aktiva ronder</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats?.active ?? 0}</p></div>
     </div>}
   </div>;
 }

@@ -18,6 +18,7 @@ import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { cn } from "@/lib/utils";
+import { formatSwedish } from "@/lib/swedish-time";
 import { clientExtensions } from "@ee/client";
 import type { WebsiteAutoClient } from "@/lib/extensions/types";
 import {
@@ -400,6 +401,19 @@ export function WebsiteEditor() {
       setMessage({ text: "Den tidigare versionen är återställd på webbplatsen." });
     } catch (cause) { failed(cause); } finally { setBusy(false); }
   };
+  // Ta bort en äldre version (2026-12-06): only Workflow's copy goes; the page and what is being edited stay as they are.
+  const removeBackup = async (backupId: string) => {
+    if (!loaded) return;
+    const backup = loaded.backups.find((item) => item.id === backupId);
+    const when = backup ? ` från ${formatSwedish(backup.createdAt, { dateStyle: "medium", timeStyle: "short" })}` : "";
+    if (!(await confirm({ title: "Ta bort versionen?", message: `Versionen${when} tas bort från Workflow och kan inte återställas längre. Sidan på webbplatsen ändras inte.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
+    setBusy(true);
+    try {
+      const result = await api<{ backups: Backup[] }>("/api/website", { method: "POST", body: JSON.stringify({ action: "delete", backupId }) });
+      setLoaded((current) => (current ? { ...current, backups: result.backups } : current));
+      setMessage({ text: "Versionen är borttagen." });
+    } catch (cause) { failed(cause); } finally { setBusy(false); }
+  };
   const discardDraft = async () => {
     if (pageId === null) return;
     if (!(await confirm({ title: "Kasta utkastet?", message: "Utkastet i Workflow tas bort och sidan öppnas som den är på webbplatsen.", confirmLabel: "Kasta utkastet", tone: "danger" }))) return;
@@ -537,8 +551,8 @@ export function WebsiteEditor() {
         {settings ? <div className="p-4">{settings}</div> : <>
           <EditorPanelEmpty>Klicka på ett block på sidan för att se och ändra dess inställningar här. Texter ändrar du direkt på sidan, HTML-kod i panelen.</EditorPanelEmpty>
           <p className="px-4 pb-2 pt-2 text-xs font-medium text-foreground">Tidigare versioner</p>
-          <BackupList backups={loaded?.backups ?? []} busy={busy} onRestore={(id) => void restore(id)} />
-        </>}
+          <BackupList backups={loaded?.backups ?? []} busy={busy} onRestore={(id) => void restore(id)} onDelete={(id) => void removeBackup(id)} />
+</>}
       </aside> : null}
       <div className={cn("landing-canvas min-w-0 overflow-hidden rounded-xl border bg-white shadow-sm", mode === "edit" && "landing-canvas-edit")} data-testid="site-canvas"
         onClickCapture={(event) => { const link = (event.target as HTMLElement).closest("a"); if (link) event.preventDefault(); }}
@@ -548,7 +562,7 @@ export function WebsiteEditor() {
     </div>}
     {mode === "edit" && !inLarge ? <EditorRibbonSheet groups={ribbonGroups} label="Verktyg" icon={Wrench} description="Lägg till block eller ändra det markerade." testId="site-tools-sheet" /> : null}
     <SidePanel side="start" open={panelOpen && Boolean(settings) && mode === "edit" && !inLarge} onOpenChange={setPanelOpen} title={settingsTitle || "Inställningar"}>{settings}</SidePanel>
-    {mode === "edit" && !inLarge ? <div className="xl:hidden"><AdvancedFold summary="Tidigare versioner av sidan"><BackupList backups={loaded?.backups ?? []} busy={busy} onRestore={(id) => void restore(id)} /></AdvancedFold></div> : null}
+    {mode === "edit" && !inLarge ? <div className="xl:hidden"><AdvancedFold summary="Tidigare versioner av sidan"><BackupList backups={loaded?.backups ?? []} busy={busy} onRestore={(id) => void restore(id)} onDelete={(id) => void removeBackup(id)} /></AdvancedFold></div> : null}
     <p className="text-xs text-muted-foreground" data-testid="site-connection-link">Kopplingen till webbplatsen ändras under <Link href={WEB_CONNECTIONS_HREF} className="font-medium text-primary underline underline-offset-2">Kopplingar</Link>.</p>
   </div>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CalendarDays, Film, Globe, Layers, Megaphone, type LucideIcon } from "lucide-react";
 import { Segmented } from "@/components/list-filter-bar";
@@ -31,7 +31,10 @@ const KIND_WORD: Record<CalendarEntry["kind"], string> = { post: "Inlägg", webs
 const DAY_NAMES = ["Mån", "Tis", "Ons", "Tors", "Fre", "Lör", "Sön"];
 const clock = (at: string) => formatSwedish(at, { hour: "2-digit", minute: "2-digit" });
 
-export function PostsCalendar({ entries, undated, busy = false, onOpen, onMove }: {
+/** The calendar's first period: a month, a week under 640 px. */
+export const initialCalendarMode = (): CalendarMode => (typeof window !== "undefined" && window.innerWidth < 640 ? "week" : "month");
+
+export function PostsCalendar({ entries, undated, busy = false, onOpen, onMove, anchor, mode, onAnchor, onMode, more = null }: {
   entries: readonly CalendarEntry[];
   /** Drafts and groups without a time. */
   undated: readonly UndatedRow[];
@@ -39,9 +42,19 @@ export function PostsCalendar({ entries, undated, busy = false, onOpen, onMove }
   onOpen: (entry: CalendarEntry) => void;
   /** Ändra tid by dropping on another day ("YYYY-MM-DD"). */
   onMove: (entry: CalendarEntry, day: string) => void;
+  /**
+   * The shown period (Visa fler, 2026-12-06): the page holds it, so it reads the posts of exactly the days shown – a day of the
+   * period and Månad | Vecka.
+   */
+  anchor: Date;
+  mode: CalendarMode;
+  onAnchor: (anchor: Date) => void;
+  onMode: (mode: CalendarMode) => void;
+  /** Visa fler under the drafts without a time, read a page at a time. */
+  more?: ReactNode;
 }) {
-  const [mode, setMode] = useState<CalendarMode>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "week" : "month"));
-  const [anchor, setAnchor] = useState(() => new Date());
+  const setMode = onMode;
+  const setAnchor = (next: Date | ((current: Date) => Date)) => onAnchor(typeof next === "function" ? next(anchor) : next);
   const [dragging, setDragging] = useState<CalendarEntry | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const days = useMemo(() => planningCalendarDays(anchor, mode), [anchor, mode]);
@@ -113,6 +126,7 @@ export function PostsCalendar({ entries, undated, busy = false, onOpen, onMove }
           </Link>
         </li>;
       })}</ul> : <p className="text-sm text-muted-foreground" data-testid="posts-calendar-undated-empty">Allt har en tid.</p>}
+      {more}
     </Panel>
   </div>;
 }

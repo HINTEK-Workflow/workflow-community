@@ -9,7 +9,8 @@
 import { MODULE_KEYS, MODULE_REQUIRES, isModuleKey, type ModuleKey } from "@/lib/workflow/modules";
 import { formatSwedish, swedishDate, swedishDayKey } from "@/lib/swedish-time";
 
-export const BETA_TRIAL_DAYS = 30;
+// The trial's length is a setting since 0.99.3 (Installation › Kundföretag › Provperiod, ee/billing/trial-domain.ts); the
+// company's own end is stored when it is created or its beta ends (Organization.trialEndsAt, lib/beta-server.ts setCompanyBeta).
 
 export const BETA_TERMS_MISSING = "Betavillkoren är inte publicerade ännu. Försök igen senare, eller hör av dig till servern.";
 /** An invited beta tester who accepted the ordinary terms (for example with Google before typing the address). */
@@ -21,7 +22,8 @@ export const INVITE_GONE = "Inbjudan gäller inte längre. Hör av dig till den 
 
 /**
  * Where the ordinary trial starts: the end of the beta when the company was one, otherwise when the company was created.
- * While the company is a beta company there is no trial at all (null).
+ * While the company is a beta company there is no trial at all (null). Since 0.99.3 the end itself is stored on the company
+ * (Organization.trialEndsAt) from this same start, so a changed trial length never moves a running trial.
  */
 export function trialAnchor(organization: { createdAt: Date; betaSince?: Date | null; betaEndedAt?: Date | null }): Date | null {
   if (organization.betaSince) return null;

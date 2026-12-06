@@ -11,7 +11,7 @@ import { formatOrgNumber, looksLikePersonalNumber, maskPersonalNumber, normalize
 import { NEW_COMPANY_DISABLED_MODULES } from "@/lib/workflow/modules";
 import { DEFAULT_REPORT_BRANDING } from "@/lib/kfid/report-branding";
 import { BETA_TERMS_MISSING, INVITE_GONE, betaAcceptanceRefusal } from "@/lib/beta";
-import { betaRulesNow, companyInvite, companyInviteSignInEmails, ensureBetaId, useCompanyInvite } from "@/lib/beta-server";
+import { betaRulesNow, companyInvite, companyInviteSignInEmails, ensureBetaId, trialEndForNewCompany, useCompanyInvite } from "@/lib/beta-server";
 
 // A new company starts in Cloud (2026-11-20, docs/beslut/local-cloud-och-hwf.md): with the trial where the
 // installation sells Cloud, and on the installation's own server in the community edition (2026-10-03). The Local
@@ -240,7 +240,10 @@ export async function registerAccount(input: CompanyInput, person: { email: stri
     // Webb och inlägg is off from the start (2026-11-20); the admin turns it on under Arbetssätt.
     // An invited beta tester's company (2026-12-02; 0.98.0) is a beta company with the beta rules, until the beta ends.
     const companyName = input.companyName || invite?.companyName || person.name;
-    const organization = await tx.organization.create({ data: { name: companyName, slug: `company-${randomUUID()}`, storageMode: mode, disabledModules: [...NEW_COMPANY_DISABLED_MODULES], wallet: { create: {} }, betaSince: beta ? now : null } });
+    // Provperiodens slut (0.99.3): a new Cloud company's own trial end from the length in force now; a beta company gets its trial
+    // when the beta ends (lib/beta-server.ts setCompanyBeta). Null without ee/ and outside Cloud.
+    const trialEndsAt = beta ? null : await trialEndForNewCompany(mode, now);
+    const organization = await tx.organization.create({ data: { name: companyName, slug: `company-${randomUUID()}`, storageMode: mode, disabledModules: [...NEW_COMPANY_DISABLED_MODULES], wallet: { create: {} }, betaSince: beta ? now : null, trialEndsAt } });
     const user = await tx.user.create({ data: {
       email, name: person.name, passwordHash: person.passwordHash ?? null, role: "STAFF", isActive: true,
       emailVerifiedAt: person.emailVerified ? now : null, activeOrganizationId: organization.id,

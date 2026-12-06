@@ -7,6 +7,7 @@
 //
 // The bases: KFID_TEST_BASE_URL (the owner, 3001), KFID_TEST_WORKER_URL (3002), KFID_TEST_SUPERADMIN_URL (3004) – the same
 // overrides as tests/customer-journey.browser.cjs, so a dev server can stand in (see docs/resor.md).
+const { findMember } = require("./admin-members.cjs");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -91,7 +92,7 @@ async function memberApi(owner) {
     const response = await owner.context.request.get(`${owner.base}/api/administration`);
     assert.equal(response.status(), 200, "the owner reads Användare");
     const organization = (await response.json()).organizations[0];
-    const member = organization.members.find((item) => item.user.email === WORKER_EMAIL);
+    const member = await findMember(owner.context.request, owner.base, WORKER_EMAIL);
     assert.ok(member, "the QA member exists");
     return { organization, member };
   };

@@ -14,7 +14,7 @@ import { announce } from "@/lib/workflow/toast";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { shortDay } from "@/lib/workflow/schedule";
 import { cn } from "@/lib/utils";
-import { INTERVAL_MODE_HINTS, INTERVAL_MODE_LABELS, INTERVAL_MODES, PLAN_CHECKLIST_MAX, PLAN_ROUND_LEAD_DAYS, PLAN_STATE_LABELS, PLAN_STATE_TONES, PLAN_UNIT_LABELS, PLAN_UNITS, type IntervalMode, type PlanOccurrenceState, type PlanUnit } from "@/lib/maintenance/plan-model";
+import { INTERVAL_MODE_HINTS, INTERVAL_MODE_LABELS, INTERVAL_MODES, PLAN_CHECKLIST_MAX, PLAN_ROUND_LEAD_DAYS, PLAN_STATE_LABELS, PLAN_STATE_TONES, PLAN_UNIT_LABELS, PLAN_UNITS, planFormNumber, planNumberProblems, type IntervalMode, type PlanOccurrenceState, type PlanUnit } from "@/lib/maintenance/plan-model";
 import { pauseRemovalStep } from "@/lib/maintenance/removal";
 import { maintenanceGet, maintenancePost, removalOf } from "./maintenance-api";
 import { PlanFollowUpCard } from "./maintenance-follow-up";
@@ -167,17 +167,21 @@ export function PlanDialog({ partId, plan, choices, onClose, onSaved }: { partId
   });
   const [articles, setArticles] = useState<ArticleRow[]>(() => (plan?.articles ?? []).map((row) => ({ itemId: row.itemId, quantity: String(row.quantity).replace(".", ","), locationId: row.locationId ?? "" })));
   const [busy, setBusy] = useState(false);
+  // Ärende #39 (2026-12-06): what is wrong is said in the dialog, under its field – never in a message behind the dialog.
+  const [tried, setTried] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const hours = draft.unit === "RUN_HOURS";
   const inRound = Boolean(draft.roundScheduleId);
   const points = checklistLines(draft.checklist);
-  const number = (text: string) => text.trim() === "" ? null : Number(text.replace(",", ".").replace(/\s/g, ""));
+  const problems = planNumberProblems(draft);
+  const shown = tried ? problems : {};
   // A round that is no longer there stays choosable on its plan until it is changed, so a save never drops it in silence.
   const roundOptions = plan?.round && !rounds.some((round) => round.id === plan.round!.id) ? [...rounds, { id: plan.round.id, title: plan.round.title, ruleText: "", active: true }] : rounds;
   const save = async () => {
-    const every = number(draft.every), first = number(draft.firstRunHours), minutes = number(draft.estimatedMinutes);
-    if (every === null || !Number.isInteger(every) || every < 1) { announce("Intervallet ska vara ett heltal, minst 1.", true); return; }
-    if ((first !== null && !(first >= 0)) || (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0))) { announce("Skriv ett tal.", true); return; }
-    if (!chosenPart) { announce("Välj maskin eller maskindel först.", true); return; }
+    setTried(true);
+    setSaveError("");
+    if (Object.keys(problems).length || !chosenPart) return;
+    const every = planFormNumber(draft.every)!, first = planFormNumber(draft.firstRunHours), minutes = planFormNumber(draft.estimatedMinutes);
     setBusy(true);
     try {
       const assignee = parseAssigneeValue(draft.assignee);
@@ -191,7 +195,7 @@ export function PlanDialog({ partId, plan, choices, onClose, onSaved }: { partId
           : hours ? "Planen är skapad." : `Planen är skapad med ${made.created} vilande arbetsordrar.`);
       }
       await onSaved(chosenPart);
-    } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
+    } catch (cause) { setSaveError((cause as Error).message); } finally { setBusy(false); }
   };
   const assigneeChoice = assigneeChoices(members, groups, plan && draft.assignee && plan.assignedToName ? { value: draft.assignee, name: plan.assignedToName } : null);
   const counted = draft.intervalMode === "FIXED" ? "Dagarna ligger fast från första gången." : "Nästa räknas från när arbetet gjordes.";
@@ -199,7 +203,7 @@ export function PlanDialog({ partId, plan, choices, onClose, onSaved }: { partId
     ? `Tillfället läggs som en underhållspost i rondens arbetsorder ${PLAN_ROUND_LEAD_DAYS} dagar före, och teknikern bockar av det i ronden.${hours ? " Nästa räknas från när det gjordes." : ` ${counted}`}`
     : hours ? "En arbetsorder skapas när delen når drifttimmarna. Nästa räknas från när den gjordes." : `Arbetsordrarna skapas ett år framåt och vilar tills det är dags. ${counted}`;
   return <Modal open onOpenChange={(next) => { if (!next) onClose(); }} title={plan ? `Ändra ${plan.name}` : "Ny plan"} size="form">
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-plan-form">
+    <form className="grid gap-4" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-plan-form">
       {partId === null ? <MachinePartSelect id="plan-part" label="Maskin eller maskindel" value={chosenPart} onChange={setChosenPart} emptyLabel="Välj maskin eller maskindel" disabled={Boolean(plan)} testId="maintenance-plan-part" /> : null}
       <Field id="plan-name" label="Vad ska göras" required value={draft.name} placeholder="Till exempel Byt lager" onChange={(name) => setDraft({ ...draft, name })} />
       <Field id="plan-description" label="Instruktion" multiline value={draft.description} placeholder="Hur det görs, vad man behöver ha med sig" onChange={(description) => setDraft({ ...draft, description })} />
@@ -207,13 +211,13 @@ export function PlanDialog({ partId, plan, choices, onClose, onSaved }: { partId
         help={points.length > PLAN_CHECKLIST_MAX ? `Högst ${PLAN_CHECKLIST_MAX} punkter.` : points.length ? `${points.length} ${points.length === 1 ? "punkt" : "punkter"}. Följer med till varje tillfälle.` : "Valfritt. Följer med till varje tillfälle."}
         onChange={(checklist) => setDraft({ ...draft, checklist })} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="plan-every" label="Intervall" value={draft.every} onChange={(every) => setDraft({ ...draft, every })} />
+        <Field id="plan-every" label="Intervall" value={draft.every} error={shown.every} onChange={(every) => setDraft({ ...draft, every })} />
         <Field id="plan-unit" label="Enhet" value={draft.unit} options={[...PLAN_UNITS]} optionLabels={PLAN_UNIT_LABELS} onChange={(unit) => setDraft({ ...draft, unit: unit as PlanUnit })} />
-        {hours ? <Field id="plan-first-hours" label="Första vid (h)" value={draft.firstRunHours} placeholder={plan?.nextRunHours !== null && plan?.nextRunHours !== undefined ? String(plan.nextRunHours) : "Drifttimmar nu + intervall"} onChange={(firstRunHours) => setDraft({ ...draft, firstRunHours })} />
+        {hours ? <Field id="plan-first-hours" label="Första vid (h)" value={draft.firstRunHours} placeholder={plan?.nextRunHours !== null && plan?.nextRunHours !== undefined ? String(plan.nextRunHours) : "Drifttimmar nu + intervall"} error={shown.firstRunHours} onChange={(firstRunHours) => setDraft({ ...draft, firstRunHours })} />
           : <Field id="plan-start" label="Första gången" type="date" value={draft.startDate} onChange={(startDate) => setDraft({ ...draft, startDate })} />}
         {hours ? null : <Field id="plan-interval-mode" label="Nästa gång räknas" value={draft.intervalMode} options={[...INTERVAL_MODES]} optionLabels={INTERVAL_MODE_LABELS}
           help={INTERVAL_MODE_HINTS[draft.intervalMode]} onChange={(intervalMode) => setDraft({ ...draft, intervalMode: intervalMode as IntervalMode })} />}
-        <Field id="plan-minutes" label="Beräknad tid (min)" value={draft.estimatedMinutes} placeholder="Valfritt" onChange={(estimatedMinutes) => setDraft({ ...draft, estimatedMinutes })} />
+        <Field id="plan-minutes" label="Beräknad tid (min)" value={draft.estimatedMinutes} placeholder="Valfritt" error={shown.estimatedMinutes} onChange={(estimatedMinutes) => setDraft({ ...draft, estimatedMinutes })} />
         {/* Grupper (2026-12-04): a person or a group; the group's members see each work order under Mina until one takes it. */}
         <Field id="plan-assignee" label="Ansvarig" value={draft.assignee} options={assigneeChoice.options} optionLabels={assigneeChoice.labels}
           onChange={(assignee) => setDraft({ ...draft, assignee })} help={inRound ? "I ronden gör rondens ansvarige arbetet." : parseAssigneeValue(draft.assignee).groupId ? "Gruppens medlemmar ser arbetsordern under Mina tills någon tar den." : undefined} />
@@ -224,6 +228,7 @@ export function PlanDialog({ partId, plan, choices, onClose, onSaved }: { partId
       <p className="text-xs text-muted-foreground" data-testid="maintenance-plan-help">{help}</p>
       {inRound ? null : <PlanArticlesField rows={articles} onChange={setArticles} />}
       {plan ? <CheckField id="plan-paused" label="Pausad" description="Inga nya tillfällen skapas. Historiken ligger kvar." checked={!draft.isActive} onChange={(paused) => setDraft({ ...draft, isActive: !paused })} testId="maintenance-plan-paused" /> : null}
+      {saveError ? <p role="alert" className="text-sm text-destructive" data-testid="maintenance-plan-error">{saveError}</p> : null}
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: plan ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…",
         disabledReason: !chosenPart ? "Välj maskin eller maskindel först." : !draft.name.trim() ? "Skriv vad som ska göras först." : points.length > PLAN_CHECKLIST_MAX ? `Checklistan kan ha högst ${PLAN_CHECKLIST_MAX} punkter.` : null, testId: "maintenance-plan-save" }} />
     </form>
@@ -261,7 +266,7 @@ function PlanArticlesField({ rows, onChange }: { rows: ArticleRow[]; onChange: (
   const [store, setStore] = useState<StoreChoices | null>(null);
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
-    try { setStore(await maintenanceGet<StoreChoices>("part=store")); setFailed(false); } catch { setFailed(true); }
+    try { setStore(await maintenanceGet<StoreChoices>("part=store_choices")); setFailed(false); } catch { setFailed(true); }
   }, []);
   useLoadEffect(load);
   const set = (index: number, change: Partial<ArticleRow>) => onChange(rows.map((row, at) => at === index ? { ...row, ...change } : row));

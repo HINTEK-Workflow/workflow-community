@@ -11,14 +11,17 @@ import { maintenanceAccess } from "@/lib/maintenance/model";
 import { machineAlarmsOverview } from "@/lib/maintenance/machine-alarms-server";
 import { activateOrder, createPlan, deletePlan, listAllPlans, listPlans, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
 import { answerArticles, workOrderArticles } from "@/lib/maintenance/plan-articles-server";
-import { partHistory, planFollowUpOf } from "@/lib/maintenance/follow-up-server";
+import { FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_PAGE } from "@/lib/maintenance/plan-list";
+import { pageRequest } from "@/lib/paged-list";
+import { followUpRows, partHistory, planFollowUpOf } from "@/lib/maintenance/follow-up-server";
 import { deleteImageMap, imageMapOf, imageMapOwnerOf, imageMapOwnerSchema, saveImageMap } from "@/lib/maintenance/image-map-server";
 import {
   callerOf, createItem, createPart, createPartFromTemplate, deleteItem, deletePart, getItem, getPart, itemsOfWorkOrder, jobPartCard, listParts, ownerChoices, partRemovalCheck, removeImage, reportFault, setMainImage, updateItem, updatePart,
 } from "@/lib/maintenance/server";
 import {
-  addStoreItem, assignStoreNumber, count, createLocation, deleteLocation, deleteStoreItem, getStore, linkSparePart, orderItem, receive, returnWithdrawal, storeArticleCard, storeLog, storeRemovalCheck, storePlaceCard, unlinkSparePart, updateLocation, updateStoreItem, withdraw,
+  addStoreItem, assignStoreNumber, count, createLocation, deleteLocation, deleteStoreItem, getStore, linkSparePart, orderItem, receive, returnWithdrawal, storeArticleCard, storeChoices, storeLog, storeRemovalCheck, storePlaceCard, unlinkSparePart, updateLocation, updateStoreItem, withdraw,
 } from "@/lib/maintenance/store-server";
+import { STORE_LOG_PAGE, STORE_PAGE } from "@/lib/maintenance/store-list";
 
 export const dynamic = "force-dynamic";
 
@@ -51,20 +54,29 @@ export async function GET(request: Request) {
       case "place_cost": return json(await placeCost(caller, param("id")));
       case "store_place": { const place = url.searchParams.get("id"); return json(await storePlaceCard(caller, place ? param("id") : null)); }
       case "store_article": return json(await storeArticleCard(caller, param("id")));
-      case "store": return json(await getStore(caller, { q: url.searchParams.get("q") ?? "", low: url.searchParams.get("low") === "1" }));
-      case "log": return json(await storeLog(caller, param("itemId")));
+      // Visa fler (2026-12-05): &store= (a place and below) &filter=all|low|out &sort= &q= &cursor= – a page at a time with the counts.
+      case "store": return json(await getStore(caller, { q: url.searchParams.get("q") ?? "", low: url.searchParams.get("low") === "1", filter: url.searchParams.get("filter"),
+        sort: url.searchParams.get("sort"), store: url.searchParams.get("store") ? param("store") : null, page: pageRequest(url.searchParams, STORE_PAGE) }));
+      // The articles to choose from in a plan's Förrådsartiklar (a select).
+      case "store_choices": return json(await storeChoices(caller));
+      // Uttag och händelser: &itemId= (an article) or &store= (a place and below) or neither (the whole store); &cursor=.
+      case "log": return json(await storeLog(caller, { itemId: url.searchParams.get("itemId") ? param("itemId") : null, store: url.searchParams.get("store") ? param("store") : null, page: pageRequest(url.searchParams, STORE_LOG_PAGE) }));
       case "item": return json({ item: await getItem(caller, param("id")) });
       case "work_order": return json(await itemsOfWorkOrder(caller, param("id")));
       case "plans": return json(await listPlans(caller, param("id")));
       // Intervall › Underhållsplaner (ärende #25): every plan of the company with its next job, searchable.
-      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "" }));
+      // Visa fler (2026-12-05): &filter=all|active|paused &q= &cursor= – a page at a time with the chips' counts (lib/paged-list.ts).
+      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter"), page: pageRequest(url.searchParams, PLAN_LIST_PAGE) }));
       // Förrådsartiklar (ärende #25): the plan's suggested articles on a work order and the answers so far.
       case "order_articles": return json(await workOrderArticles(caller, param("id")));
       case "planning": return json(await planningMaintenance(caller, url.searchParams.get("from") ?? "", url.searchParams.get("to") ?? ""));
       // Förfallet och i tid (2026-11-27): &scope=place&id= (a place, all or none) or &scope=part&id= (a part and below).
       case "follow_up": return json(await planFollowUpOf(caller, url.searchParams.get("scope") === "part" ? { partId: param("id") } : { placeChoice: param("id") }));
-      // Historik (2026-11-27): everything that happened on the part and below, newest first.
-      case "history": return json(await partHistory(caller, param("id")));
+      // Visa fler (2026-12-05): Förfallet (&list=late) or De närmaste två veckorna (&list=soon), a page at a time (&cursor=).
+      case "follow_up_rows": return json(await followUpRows(caller, url.searchParams.get("scope") === "part" ? { partId: param("id") } : { placeChoice: param("id") },
+        url.searchParams.get("list") === "soon" ? "soon" : "late", pageRequest(url.searchParams, FOLLOW_UP_PAGE)));
+      // Historik (2026-11-27): everything that happened on the part and below, newest first; a page at a time (&cursor=, 2026-12-05).
+      case "history": return json(await partHistory(caller, param("id"), new Date(), pageRequest(url.searchParams, HISTORY_PAGE)));
       // Ta bort säger det före (2026-12-01): &kind=part|plan|location|store_item&id= gives null, blocked with the reason, or history (Avveckla/Pausa instead).
       case "removal": {
         const kind = url.searchParams.get("kind");

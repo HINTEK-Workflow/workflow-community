@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import { roundPlanRefusal } from "@/lib/workflow/round-planning";
-import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleViews, type FormSchedule } from "@/lib/workflow/form-schedule";
+import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleViews, taskRound, type FormSchedule } from "@/lib/workflow/form-schedule";
 import type { ScanRound } from "@/lib/workflow/place-scan";
 import { roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
@@ -11,7 +11,7 @@ import { planningRounds } from "@/lib/workflow/planning-rounds";
 import { placeName, placePath, placeSubtree, placeTree } from "@/lib/workflow/customer-facility";
 import { formPermissionArea, hasWorkflowPermission } from "@/lib/workflow/permissions";
 import type { RoundPlanState } from "@/lib/workflow/round-planning";
-import { addDays } from "@/lib/workflow/form-schedule";
+import { addDays, roundPausesAfter, roundPausesOf } from "@/lib/workflow/form-schedule";
 import { loadRoundWorkOrders, registeredOccurrences } from "@/lib/kfid/round-work-orders-server";
 import { roundHolderOf, roundOrderSummary } from "@/lib/workflow/round-work-orders";
 import { swedishClock, swedishDayKey } from "@/lib/swedish-time";
@@ -57,22 +57,27 @@ type RoundsContext = Pick<Context, "organizationId" | "admin" | "workflowPermiss
 
 /**
  * Ej utfört (2026-10-28): the active (not revoked) outcomes of some rounds of the company with their day from `from`
- * (to `to`), bounded. Revoked rows stay in the table as history but are not read for the views.
+ * (to `to`). Bounded by the rounds and the days asked for, never by a count that would hide some (Visa fler, 2026-12-06). Revoked rows
+ * stay in the table as history but are not read for the views.
  */
 export async function loadActiveNotDone(organizationId: string, scheduleIds: string[], from: string, to?: string) {
   if (!scheduleIds.length) return [];
   const rows = await prisma.roundOccurrenceOutcome.findMany({
     where: { organizationId, scheduleId: { in: scheduleIds }, outcome: "NOT_DONE", revokedAt: null, occurrence: { gte: from, ...(to ? { lte: to } : {}) } },
-    orderBy: { occurrence: "desc" }, take: 3000,
+    orderBy: { occurrence: "desc" },
     select: { id: true, scheduleId: true, occurrence: true, reason: true, userId: true, userName: true, recordedAt: true, workOrderId: true },
   });
   return rows.map((row) => ({ ...roundNotDoneOf(row), scheduleId: row.scheduleId }));
 }
 
-/** The company's schedules of forms the person may read, with names for the lists (at most 300); `ids`: only those rounds. */
-async function loadReadableSchedules(ctx: RoundsContext, ids?: readonly string[]): Promise<FormSchedule[]> {
+/**
+ * The company's schedules of forms the person may read, with names for the lists; `ids`: only those rounds; `active`: only the
+ * active ones (the bell and Planering show nothing of a paused round). No count limit (Visa fler, 2026-12-06: the list showed at
+ * most 300 rounds without saying so): the rounds are the company's settings, and the list sends them a page at a time.
+ */
+async function loadReadableSchedules(ctx: RoundsContext, ids?: readonly string[], options: { active?: boolean } = {}): Promise<FormSchedule[]> {
   const rows = await prisma.formSchedule.findMany({
-    where: { organizationId: ctx.organizationId, deletedAt: null, ...(ids ? { id: { in: [...ids] } } : {}) }, orderBy: { title: "asc" }, take: 300,
+    where: { organizationId: ctx.organizationId, deletedAt: null, ...(ids ? { id: { in: [...ids] } } : {}), ...(options.active ? { active: true } : {}) }, orderBy: { title: "asc" },
   });
   const templates = rows.length ? await prisma.formTemplate.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.templateId))] }, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true, name: true, displayName: true, permissionArea: true, publishedVersion: true, status: true } }) : [];
   // A Workflow original the company has published its own version of starts from that version (as /api/forms does).
@@ -91,6 +96,8 @@ async function loadReadableSchedules(ctx: RoundsContext, ids?: readonly string[]
       // A round whose form is removed cannot be started, so it counts as paused: never missed, never in the calendar or a reminder
       // (kundresa 2026-11-07, M31). Nothing is stored; with the form back it runs again.
       assignedToUserId: row.assignedToUserId, assignedToName: row.assignedToName, assignedGroupId: row.assignedGroupId, active: row.active && Boolean(template), rule: rule.data, reminders: parseScheduleReminders(row.reminders),
+      // Pausad (ärende #39): the days it was paused are never missed.
+      pauses: roundPausesOf(row.pauses),
       templateName: template ? template.displayName || template.name : "Formuläret är borttaget", templateMissing: !published(template), templateUnpublished: Boolean(template) && !published(template),
       // A round from before 2026-10-27 (kväll) keeps what it stored; it is only the suggestion for its work order now.
       legacyPlace: roundLegacyPlace(row),
@@ -209,28 +216,38 @@ export async function loadRoundPaper(ctx: RoundsContext, roundId: string) {
  * The company's rounds as the person may see them (2026-09-28): schedules of forms they may read, each with what is due,
  * missed and coming from the protocols of the last 45 days. Shared by Driftronder and the bell (2026-09-30).
  */
-export async function loadScheduleViews(ctx: RoundsContext, today: string, options: { deviations?: boolean; /** false: the work orders' places are not needed (the bell). */ places?: boolean; /** Only these rounds (a round's QR label). */ ids?: readonly string[] } = {}) {
+export async function loadScheduleViews(ctx: RoundsContext, today: string, options: { deviations?: boolean; /** false: the work orders' places are not needed (the bell). */ places?: boolean; /** Only these rounds (a round's QR label). */ ids?: readonly string[];
+  /** Only the active rounds (the bell and the views that show nothing of a paused round). */ active?: boolean } = {}) {
   // Driftrond i arbetsordern (2026-10-27): only read – the round's work orders are made by a person, never by this page.
-  const schedules = await loadReadableSchedules(ctx, options.ids);
+  const schedules = await loadReadableSchedules(ctx, options.ids, { active: options.active });
   const orders = await loadRoundWorkOrders(ctx.organizationId, schedules.map((schedule) => schedule.id), addDays(today, -ROUND_WINDOW_DAYS), prisma, { places: options.places });
   const notDone = await loadActiveNotDone(ctx.organizationId, schedules.map((schedule) => schedule.id), addDays(today, -ROUND_WINDOW_DAYS), today);
-  // Only the protocols of these schedules, and only from the window the overview shows.
+  // Only the protocols of these schedules, and only from the window the overview shows – all of them (Visa fler, 2026-12-06: a count
+  // limit here hid the latest protocols of a company with many rounds, so a done round could show as missed).
   const since = new Date(Date.now() - ROUND_WINDOW_DAYS * 86_400_000);
+  if (!schedules.length) return scheduleViews(schedules, [], today, orders, swedishClock(), notDone);
+  const ofRounds = Prisma.sql`t."organizationId" = ${ctx.organizationId} and t.kind = 'FORM' and t."updatedAt" >= ${since}
+    and t.data #>> '{details,values,round,scheduleId}' in (${Prisma.join(schedules.map((schedule) => schedule.id))})`;
   // Without deviations (the bell) only the round marker is read, never the whole protocol (quality check 2026-10-05, F3).
   if (options.deviations === false) {
-    const marked = schedules.length ? await prisma.$queryRaw<{ id: string; status: string; round: unknown }[]>`
-      select t.id, t.status, t.data #> '{details,values,round}' as round from "WorkflowTask" t
-      where t."organizationId" = ${ctx.organizationId} and t.kind = 'FORM' and t."updatedAt" >= ${since}
-        and t.data #>> '{details,values,round,scheduleId}' in (${Prisma.join(schedules.map((schedule) => schedule.id))})
-      limit 3000` : [];
+    const marked = await prisma.$queryRaw<{ id: string; status: string; round: unknown }[]>`
+      select t.id, t.status, t.data #> '{details,values,round}' as round from "WorkflowTask" t where ${ofRounds}`;
     return scheduleViews(schedules, marked.map((task) => ({ id: task.id, status: task.status, data: { details: { values: { round: task.round } } } })), today, orders, swedishClock(), notDone);
   }
-  const tasks = schedules.length ? await prisma.workflowTask.findMany({
-    where: { organizationId: ctx.organizationId, kind: "FORM", updatedAt: { gte: since }, OR: schedules.map((schedule) => ({ data: { path: ["details", "values", "round", "scheduleId"], equals: schedule.id } })) },
-    select: { id: true, status: true, data: true }, take: 3000,
-  }) : [];
-  return scheduleViews(schedules, tasks, today, orders, swedishClock(), notDone);
+  // The whole protocols, for the faults without a work order: read in batches and kept only as their round (taskRound).
+  const rounds: { round: NonNullable<ReturnType<typeof taskRound>> }[] = [];
+  let after = "";
+  for (;;) {
+    const batch = await prisma.$queryRaw<{ id: string; status: string; data: unknown }[]>`
+      select t.id, t.status, t.data from "WorkflowTask" t where ${ofRounds} and t.id > ${after} order by t.id limit ${PROTOCOL_BATCH}`;
+    for (const task of batch) { const round = taskRound(task); if (round) rounds.push({ round }); }
+    if (batch.length < PROTOCOL_BATCH) break;
+    after = batch[batch.length - 1].id;
+  }
+  return scheduleViews(schedules, rounds, today, orders, swedishClock(), notDone);
 }
+/** Protocols read at a time for the rounds' views. */
+const PROTOCOL_BATCH = 500;
 
 /**
  * Driftronder i Planeringen (2026-10-06): the occurrences of the readable, active schedules inside the shown period,
@@ -238,13 +255,13 @@ export async function loadScheduleViews(ctx: RoundsContext, today: string, optio
  * round marker of the protocols whose occurrence lies in the period is read.
  */
 export async function loadPlanningRounds(ctx: RoundsContext, period: { from: string; to: string }, today: string) {
-  const schedules = (await loadReadableSchedules(ctx)).filter((schedule) => schedule.active);
+  // Only the active rounds, chosen in the database; the period bounds what is read, never a count (Visa fler, 2026-12-06).
+  const schedules = (await loadReadableSchedules(ctx, undefined, { active: true })).filter((schedule) => schedule.active);
   const marked = schedules.length ? await prisma.$queryRaw<{ id: string; status: string; round: unknown }[]>`
     select t.id, t.status, t.data #> '{details,values,round}' as round from "WorkflowTask" t
     where t."organizationId" = ${ctx.organizationId} and t.kind = 'FORM'
       and t.data #>> '{details,values,round,scheduleId}' in (${Prisma.join(schedules.map((schedule) => schedule.id))})
-      and t.data #>> '{details,values,round,occurrence}' between ${period.from} and ${period.to}
-    limit 5000` : [];
+      and t.data #>> '{details,values,round,occurrence}' between ${period.from} and ${period.to}` : [];
   const orders = await loadRoundWorkOrders(ctx.organizationId, schedules.map((schedule) => schedule.id), period.from, prisma, { until: period.to });
   const notDone = await loadActiveNotDone(ctx.organizationId, schedules.map((schedule) => schedule.id), period.from, period.to);
   return planningRounds(schedules, marked.map((task) => ({ id: task.id, status: task.status, data: { details: { values: { round: task.round } } } })), period, today, undefined, orders, swedishClock(), notDone);
@@ -365,10 +382,13 @@ export async function roundEndOnSave(ctx: Context, current: { id: string; kind: 
 /**
  * The round stops when its work order is ended (Avsluta driftronden): the existing pause – `active` off – which every view
  * already respects (no Starta, no reminders, not in the calendar, a scan says "pausad"), keeps its history and can be turned
- * on again under Ändra rond. Run in the work order's save transaction.
+ * on again under Ändra rond. Run in the work order's save transaction. The pause is kept from today (ärende #39).
  */
 export async function stopRound(tx: Prisma.TransactionClient, organizationId: string, scheduleId: string, userId: string) {
-  await tx.formSchedule.updateMany({ where: { id: scheduleId, organizationId, deletedAt: null }, data: { active: false, updatedBy: userId, version: { increment: 1 } } });
+  const row = await tx.formSchedule.findFirst({ where: { id: scheduleId, organizationId, deletedAt: null }, select: { active: true, pauses: true } });
+  if (!row) return;
+  const pauses = roundPausesAfter(roundPausesOf(row.pauses), { wasActive: row.active, active: false, today: swedishDayKey(new Date()) });
+  await tx.formSchedule.updateMany({ where: { id: scheduleId, organizationId, deletedAt: null }, data: { active: false, pauses, updatedBy: userId, version: { increment: 1 } } });
 }
 
 /**

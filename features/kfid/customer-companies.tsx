@@ -18,7 +18,9 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
-import { COMPANY_FILTER_LABEL, COMPANY_FILTERS, COMPANY_PAYMENT_LABEL, COMPANY_PAYMENT_TONE, COMPANY_SORTS, listCustomerCompanies, paymentSumText, type CompanyFilter } from "@/lib/kfid/customer-company-list";
+import { COMPANY_FILTER_LABEL, COMPANY_FILTERS, COMPANY_PAYMENT_LABEL, COMPANY_PAYMENT_TONE, COMPANY_SORTS, companyListHref, paymentSumText, type CompanyFilter } from "@/lib/kfid/customer-company-list";
+import type { PagedList } from "@/lib/paged-list";
+import { usePagedList } from "./use-paged-list";
 import type { CompanyBetaFacts, CompanyPayment } from "@/lib/extensions/types";
 import { listSortOptions } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
@@ -37,7 +39,7 @@ import { AdvancedFold } from "@/features/workflow/section-tabs";
 import { PageActionsSlotProvider, PageHeader, usePageTrail } from "@/components/page-shell";
 import { useInstance } from "@/components/instance-provider";
 // Workflow's commercial views live in ee/ (Fas 2); without it they are null.
-const { BillingRead, CustomerInvoiceDisclosure, CompanyInvitations, CompanyBetaEnd } = clientExtensions;
+const { BillingRead, CustomerInvoiceDisclosure, CompanyInvitations, CompanyBetaEnd, TrialSettings, CompanyTrial } = clientExtensions;
 
 type CustomerCompany = {
   id: string;
@@ -115,8 +117,8 @@ function PaymentPanel({ payment }: { payment: CompanyPayment }) {
   </Panel>;
 }
 
-/** Kundföretag shown at a time on the list. */
-const COMPANY_PAGE = 20;
+/** A page of Kundföretag (Visa fler, 2026-12-06): the companies, the next page and the chips' counts from the server. */
+type CompanyListAnswer = PagedList<CustomerCompany> & { organizations?: CustomerCompany[]; total: number; counts: Record<CompanyFilter, number>; invitationDelivery?: boolean };
 
 /**
  * Händelser on a company's page: a card that folds with the arrow (2026-11-02), read when it is opened and shown once it is here
@@ -150,7 +152,6 @@ function CompanyEvents({ companyId, revision }: { companyId: string; revision: n
 }
 
 export function CustomerCompanies() {
-  const [items, setItems] = useState<CustomerCompany[] | null>(null);
   const { features, operator } = useInstance();
   // Off until the server says it is on: the button never promises a mail that cannot go out.
   const [invitationDelivery, setInvitationDelivery] = useState(false);
@@ -163,12 +164,18 @@ export function CustomerCompanies() {
   const prefs = useListPrefs("customer-companies", "", { sorts: COMPANY_SORTS });
   const [statusFilter, setStatusFilter] = useAddressEntryState<CompanyFilter>("customer-companies.filter", "filter", (raw) => allowedFilter(raw, COMPANY_FILTERS), "all");
   const [query, setQuery] = useEntryState("customer-companies.q", "");
-  // A few at a time with Visa fler (the fold rule, 2026-11-02); the search finds the rest, and a new choice starts from the top.
-  const [rows, setRows] = useState(COMPANY_PAGE);
-  const listChoice = `${statusFilter}|${query}|${prefs.sort}`;
-  const [seenChoice, setSeenChoice] = useState(listChoice);
-  if (seenChoice !== listChoice) { setSeenChoice(listChoice); setRows(COMPANY_PAGE); }
   const [revision, setRevision] = useState(0);
+  // Visa fler (2026-12-06): the server reads a page at a time with the chip, the search and the sort (a new choice is a new list
+  // from its first page); the company's own page reads that company alone.
+  const list = usePagedList<CustomerCompany, CompanyListAnswer>(companyId ? null : companyListHref({ filter: statusFilter, sort: prefs.sort, q: query }), { delayMs: query ? 250 : 0,
+    // The server names the page's rows `organizations` (as before); the shared list reads them as its items.
+    fetcher: async (url, signal) => {
+      const answer = await api<Omit<CompanyListAnswer, "items"> & { organizations: CustomerCompany[] }>(url, { cache: "no-store", signal }, { change: false });
+      return { ...answer, items: answer.organizations, organizations: undefined };
+    } });
+  const reloadList = list.reload;
+  useEffect(() => { if (revision) void reloadList(); }, [revision, reloadList]);
+  const [own, setOwn] = useState<{ id: string; company: CustomerCompany | null } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   // Bjud in kundföretag (0.98.0, Cloud): the header's button opens the invitations' dialog.
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -190,22 +197,23 @@ export function CustomerCompanies() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmCard, confirmElement] = useConfirm();
-  const companyName = companyId ? items?.find((company) => company.id === companyId)?.name : undefined;
-  const [notice, setNotice] = useState("");
-  usePageTrail(companyName ? { company: companyName } : {}, companyId ? { companyId } : {});
+  // The company's own page: the company read on its own (?id=), again after a change; a company that is gone says so.
   useEffect(() => {
+    if (!companyId) return;
     let active = true;
-    void api<{ organizations: CustomerCompany[]; invitationDelivery?: boolean }>(
-      "/api/superadmin/customer-companies",
-    ).then(
-      (response) => { if (active) { setItems(response.organizations); setInvitationDelivery(Boolean(response.invitationDelivery)); } },
-      (cause: unknown) => { if (active) setError((cause as Error).message); },
+    void api<{ organization: CustomerCompany; invitationDelivery?: boolean }>(`/api/superadmin/customer-companies?id=${encodeURIComponent(companyId)}`, { cache: "no-store" }).then(
+      (response) => { if (active) { setOwn({ id: companyId, company: response.organization }); setInvitationDelivery(Boolean(response.invitationDelivery)); setError(""); } },
+      (cause: unknown) => { if (!active) return; if ((cause as { status?: number }).status === 404) setOwn({ id: companyId, company: null }); else setError((cause as Error).message); },
     );
     return () => { active = false; };
-  }, [revision]);
-
-  const listed = items ? listCustomerCompanies(items, { filter: statusFilter, sort: prefs.sort, q: query }) : null;
-  const item = companyId ? items?.find((company) => company.id === companyId) ?? null : null;
+  }, [companyId, revision]);
+  const item = companyId && own?.id === companyId ? own.company : null;
+  const companyRead = Boolean(companyId && own?.id === companyId);
+  const companyName = item?.name;
+  const [notice, setNotice] = useState("");
+  usePageTrail(companyName ? { company: companyName } : {}, companyId ? { companyId } : {});
+  const listed = list.items ? { items: list.items, counts: list.data?.counts } : null;
+  const listError = list.error;
   const openHref = (id: string) => `/?view=customer_companies&companyId=${encodeURIComponent(id)}`;
   const setCompanyActive = async (company: CustomerCompany, isActive: boolean) => {
     if (!isActive && !(await confirmCard({ title: "Pausa företaget?", message: `${company.name} kan läsa och exportera men inte ändra något. API-nycklar och maskinkopplingar stoppas.`, confirmLabel: "Pausa" }))) return;
@@ -276,9 +284,9 @@ export function CustomerCompanies() {
           <Button onClick={() => setCreateOpen(true)}><Plus /> Förbered företag</Button>
         </>} />}
       {notice ? <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p> : null}
-      {error ? <p role="alert" className="notice text-destructive">{error}</p> : null}
-      {!items && !error ? <p className="page-description">Hämtar kundföretag…</p> : null}
-      {companyId && items && !item ? <Empty title="Företaget finns inte" description="Det kan vara raderat. Gå tillbaka till listan." /> : null}
+      {error || (!companyId && listError) ? <p role="alert" className="notice text-destructive">{error || listError}</p> : null}
+      {(companyId ? !companyRead : !listed) && !error && !listError ? <p className="page-description">Hämtar kundföretag…</p> : null}
+      {companyId && companyRead && !item ? <Empty title="Företaget finns inte" description="Det kan vara raderat. Gå tillbaka till listan." /> : null}
       {/* The company's own page (the plan's SA12): administrative cards, never its work; Radera last, in its danger zone. */}
       {item ? <>
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 [&>*]:min-w-0" data-testid="company-page">
@@ -320,6 +328,8 @@ export function CustomerCompanies() {
               {item.betaSince && CompanyBetaEnd ? <CompanyBetaEnd key={`beta-end-${item.id}-${item.betaEndsAt ?? ""}`} organizationId={item.id} endsAt={item.betaEndsAt ?? null} ends={item.betaEnds ?? null} beta={item.beta ?? null} onSaved={() => setRevision((value) => value + 1)} /> : null}
             </div>
           </Panel>
+          {/* Provperiodens slut (0.99.3, Cloud): the company's own trial end, which the superadmin can move or set. */}
+          {CompanyTrial && item.storageMode === "HINTEK_CLOUD" ? <CompanyTrial key={`trial-${item.id}-${revision}`} organizationId={item.id} onSaved={() => setRevision((value) => value + 1)} /> : null}
           <CompanyEvents key={item.id} companyId={item.id} revision={revision} />
           {/* Supportläsning (K2.3): the company's data only with its admin's grant, read only and logged for the company. */}
           {item.storageMode !== "LOCAL" ? <SupportAccessPanel key={`support-${item.id}`} companyId={item.id} /> : null}
@@ -353,23 +363,23 @@ export function CustomerCompanies() {
           <p>{CompanyInvitations ? "Bjud in ett nytt kundföretag med e-post, eller förbered ett företag och dess första administratör. Inget skickas förrän du väljer det." : "Förbered ett företag och dess första administratör. Inbjudan skickas först när du väljer det."}</p>
         </div>
         <ListFilterBar testId="customer-companies" label="Sök och filtrera kundföretag"
-          chips={{ label: "Status", chips: COMPANY_FILTERS.map((value) => ({ value, label: COMPANY_FILTER_LABEL[value], count: listed?.counts[value] ?? null })), value: statusFilter, onChange: setStatusFilter, testId: "customer-companies-filter" }}
+          chips={{ label: "Status", chips: COMPANY_FILTERS.map((value) => ({ value, label: COMPANY_FILTER_LABEL[value], count: listed?.counts?.[value] ?? null })), value: statusFilter, onChange: setStatusFilter, testId: "customer-companies-filter" }}
           search={{ label: "Sök kundföretag", placeholder: "Namn, org.nr eller kontakt", value: query, onChange: setQuery, testId: "customer-companies-search" }}
           sort={native ? undefined : { value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
           view={native ? undefined : { value: prefs.view, onChange: prefs.setView }} />
         {listed && !listed.items.length ? <Empty title="Inga kundföretag" description={query || statusFilter !== "all" ? "Inga företag matchar urvalet." : "Inga företag ännu."} /> : null}
         {listed?.items.length ? native
-          ? <ListGroup testId="customer-companies-list">{listed.items.slice(0, rows).map((company) => <ListRow key={company.id} type="neutral" icon={Building2} title={company.name} twoLines href={openHref(company.id)} testId="customer-company-row"
+          ? <ListGroup testId="customer-companies-list">{listed.items.map((company) => <ListRow key={company.id} type="neutral" icon={Building2} title={company.name} twoLines href={openHref(company.id)} testId="customer-company-row"
             subtitle={[subline(company), usersText(company), ...(company.payment ? [COMPANY_PAYMENT_LABEL[company.payment.status]] : [])].join(" · ")} pill={{ label: company.isActive ? "Aktivt" : "Pausat", tone: company.isActive ? "success" : "neutral" }} />)}</ListGroup>
           : prefs.view === "cards"
-            ? <ListCardGrid testId="customer-companies-list">{listed.items.slice(0, rows).map((company) => <ListCard key={company.id} testId="customer-company-row" href={openHref(company.id)}
+            ? <ListCardGrid testId="customer-companies-list">{listed.items.map((company) => <ListCard key={company.id} testId="customer-company-row" href={openHref(company.id)}
               icon={<AreaIcon area="admin" icon={Building2} />} title={company.name} subtitle={subline(company)} badges={<><CompanyStatus active={company.isActive} /><PaymentStatus payment={company.payment} /></>}
               facts={[
                 { icon: Users, label: "Användare", value: usersText(company) },
                 features.credits ? { icon: Coins, label: "Krediter", value: `${company.creditBalance} krediter` } : null,
                 company.storageMode === "LOCAL" ? null : { icon: ClipboardList, label: "Kunder och uppgifter", value: `${company.customerCount} kunder · ${company.controlCount} uppgifter` },
               ]} />)}</ListCardGrid>
-            : <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="customer-companies-list">{listed.items.slice(0, rows).map((company) => <li key={company.id} data-testid="customer-company-row"><Link href={openHref(company.id)} className="tap-card flex min-h-14 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            : <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="customer-companies-list">{listed.items.map((company) => <li key={company.id} data-testid="customer-company-row"><Link href={openHref(company.id)} className="tap-card flex min-h-14 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               <AreaIcon area="admin" icon={Building2} />
               <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-sm font-semibold">{company.name}</span><span className="block truncate text-xs text-muted-foreground">{subline(company)}</span></span>
               <CompanyStatus active={company.isActive} />
@@ -378,9 +388,11 @@ export function CustomerCompanies() {
               {features.credits ? <span className="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground max-md:w-auto">{company.creditBalance} krediter</span> : null}
               <RowChevron />
             </Link></li>)}</ul> : null}
-      {listed ? <ShowMore shown={Math.min(rows, listed.items.length)} total={listed.items.length} onMore={() => setRows((value) => value + COMPANY_PAGE)} testId="customer-companies-more" /> : null}
+      {listed ? <ShowMore native={native} shown={listed.items.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="customer-companies-more" /> : null}
       {/* Bjud in kundföretag (0.98.0, Cloud): the invitations with their status, and the beta rules. */}
       {CompanyInvitations ? <CompanyInvitations inviteOpen={inviteOpen} onInviteOpenChange={setInviteOpen} /> : null}
+      {/* Provperiod (0.99.3, Cloud): the trial length and how long a company is kept after it. */}
+      {TrialSettings ? <TrialSettings /> : null}
       {/* C6 (2026-10-21): the rarely used parts under Avancerat at the foot of the page. */}
       <AdvancedFold summary="Radering efter avslut och personalliggare på begäran." testId="customer-companies-advanced">
         <CompanyClosurePanel />

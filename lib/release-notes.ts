@@ -27,6 +27,26 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.3",
+    date: "2026-12-06",
+    summary: "Snabbare långa listor, grupper överallt där du väljer ansvarig och tydligare ronder, offerter och förråd.",
+    items: [
+      "Långa listor visar de första raderna och Visa fler, bland annat Avvikelser, Förråd, Underhållsplaner, Användare, Ärenden, Driftronder och Inlägg. Sidorna öppnas snabbare, och inget faller bort när listan växer.",
+      "Där du väljer ansvarig för en arbetsorder kan du nu välja en grupp, även i Ny arbetsorder och Tilldela. En arbetsorder som tillhör en grupp visar gruppen i fältet Ansvarig.",
+      "Dagar då en driftrond var pausad räknas inte längre som missade. Brister utan arbetsorder räknar bara färdigställda protokoll, och brister i äldre protokoll finns nu också under Avvikelser.",
+      "En offert som är accepterad eller avböjd visar att den är besvarad, och knappen Stäng länken visas inte längre.",
+      "Förrådets översikt räknar artiklarna på samma sätt som listan. Reservdelarna visar både hur många som går åt per byte och hur många som finns i förrådet. I Ny plan syns ett felaktigt intervall direkt under fältet.",
+      "I Kapacitet tar knappen I dag dig tillbaka till innevarande vecka. Under Min webbsida kan du ta bort äldre versioner, och datauttaget tar med alla avvikelser.",
+      "I Cloud har provperioden ett eget slutdatum för varje företag. En vecka före, dagen före och på sista dagen får administratörerna en påminnelse, och efter provperioden kan ni läsa och exportera allt och fortsätta direkt med Beställ Cloud.",
+      "När en inbjudan tar företaget till ett större prissteg med serverlagring ser du det nya priset och mellanskillnaden för resten av perioden innan du skickar den.",
+    ],
+    highlights: [
+      "Visa fler i långa listor",
+      "Grupper i Ny arbetsorder",
+      "Provperiod med påminnelser",
+    ],
+  },
+  {
     version: "0.99.2",
     date: "2026-12-05",
     summary: "Bildkarta i Underhåll, Intervall med underhållsplaner, grupper som delar på jobben och en ny ikon för Workflow.",

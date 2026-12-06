@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Clock, HardHat, History, LayoutGrid, Mail, MailPlus, PauseCircle, Pencil, PlayCircle, RotateCw, Save, ShieldCheck, Trash2, UserCog, UserPlus, UserRound, UserX } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
@@ -17,8 +17,11 @@ import { OPERATOR_ADMIN_HREF } from "@/lib/operator/admin-notice";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { formatSwedish } from "@/lib/swedish-time";
 import { clientExtensions } from "@ee/client";
+import type { CloudSeatChange } from "@/lib/extensions/types";
 import { applyWorkflowPermissionToggle, noWorkflowPermissionProfile, normalizeWorkflowPermissionProfile, workflowPermissionMatrix, workflowPermissionPresets, type WorkflowPermissionGrant, type WorkflowPermissionProfile, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
-import { invitationStatus, memberStatus, shownUsers, USER_FILTER_LABEL, USER_FILTERS, USER_SORT_OPTIONS, USER_SORTS, USER_STATUS_LABEL, USERS_HREF, userFilterCounts, userListItems, userRoleLabel, type UserFilter, type UserListItem, type UserStatus } from "@/lib/workflow/users-list";
+import { invitationStatus, memberStatus, USER_FILTER_LABEL, USER_FILTERS, USER_SORT_OPTIONS, USER_SORTS, USER_STATUS_LABEL, USERS_HREF, userListHref, userRoleLabel, type UserFilter, type UserListItem, type UserStatus } from "@/lib/workflow/users-list";
+import type { PagedList } from "@/lib/paged-list";
+import { usePagedList } from "./use-paged-list";
 import { readWorkView, WORK_VIEW_DESCRIPTION, WORK_VIEW_LABEL, WORK_VIEWS, type WorkView } from "@/lib/workflow/work-view";
 import { normalizeWorkAreas, profileRightsStep, readWorkProfile, suggestedRights, WORK_PROFILE, type WorkProfile } from "@/lib/workflow/work-profile";
 import { workProfileHint, WorkProfileOptions, WorkProfileTitleSearch } from "./work-profile-options";
@@ -55,7 +58,14 @@ type Invitation = {
   sentAt: string | null;
   createdAt: string;
 };
-type Company = { id: string; name: string; members: Member[]; invitations: Invitation[]; profile?: { workAreas?: unknown } | null };
+/**
+ * The company the person administers. Visa fler (2026-12-06): the members and the invitations are not part of it any more – the list
+ * reads them a page at a time (`part=users`), a person's or an invitation's page reads that one (`part=person`, `part=invitation`)
+ * and Grupper the active people (`part=people`).
+ */
+type Company = { id: string; name: string; profile?: { workAreas?: unknown } | null };
+/** A page of the list: the rows, the next page, the count the list goes towards and the chips' counts, all from the server. */
+type UsersAnswer = PagedList<UserListItem> & { total: number; counts: Record<UserFilter, number> };
 type Data = {
   organizations: Company[];
   activeOrganizationId: string | null;
@@ -168,8 +178,9 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
     [member, setMember] = useState(blankMember);
   const [query, setQuery] = useEntryState("users.q", "");
   const [filter, setFilter] = useEntryState<UserFilter>("users.filter", "all");
-  const [shown, setShown] = useState(50);
   const prefs = useListPrefs("users", personId, { sorts: USER_SORTS });
+  // Moves when something was changed here: the list, the open page and Grupper read again.
+  const [revision, setRevision] = useState(0);
   const load = useCallback(async () => {
     try {
       setData(await api<Data>("/api/administration"));
@@ -179,12 +190,41 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
     }
   }, []);
   useLoadEffect(load);
+  const refresh = useCallback(async () => { setRevision((value) => value + 1); await load(); }, [load]);
   // Administrationshistorik from an address (?section=log): the page rolls there, as on the tabs' pages.
   useRollToPart(pageOpen ? null : params.get("section"), "administration");
   // Användare shows the company the person works in.
   const members = data?.organizations.find((o) => o.id === data.activeOrganizationId) ?? null;
-  const openMember = personParam ? members?.members.find((m) => m.user.id === personParam) ?? null : null;
-  const openInvitation = invitationParam ? members?.invitations.find((i) => i.id === invitationParam) ?? null : null;
+  // Visa fler (2026-12-06): the list a page at a time from the server, with the chip, the search and the sort; a new choice is a
+  // new list from its first page. Nothing is read while a person's or an invitation's page is open.
+  const list = usePagedList<UserListItem, UsersAnswer>(pageOpen ? null : userListHref({ filter, q: query, sort: prefs.sort }), { keyOf: (item) => `${item.kind}-${item.id}`, delayMs: query ? 250 : 0 });
+  const reloadList = list.reload;
+  useEffect(() => { if (revision) void reloadList(); }, [revision, reloadList]);
+  // The person's or the invitation's own page reads that one alone (404: it is not in this company, or it is gone).
+  const openKey = personParam ? `person:${personParam}` : invitationParam ? `invitation:${invitationParam}` : "";
+  const [opened, setOpened] = useState<{ key: string; member: Member | null; invitation: Invitation | null } | null>(null);
+  useEffect(() => {
+    if (!openKey) return;
+    let active = true;
+    const [part, id] = [personParam ? "person" : "invitation", personParam ?? invitationParam ?? ""];
+    api<{ member?: Member; invitation?: Invitation }>(`/api/administration?part=${part}&id=${encodeURIComponent(id)}`, { cache: "no-store" }).then(
+      (answer) => { if (active) setOpened({ key: openKey, member: answer.member ?? null, invitation: answer.invitation ?? null }); },
+      (cause: unknown) => { if (!active) return; if ((cause as { status?: number }).status === 404) setOpened({ key: openKey, member: null, invitation: null }); else setError((cause as Error).message); },
+    );
+    return () => { active = false; };
+  }, [openKey, personParam, invitationParam, revision]);
+  const openRead = Boolean(openKey && opened?.key === openKey);
+  const openMember = openRead ? opened!.member : null;
+  const openInvitation = openRead ? opened!.invitation : null;
+  // Grupper (2026-12-04) chooses among the active people, read on their own.
+  const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null);
+  const companyId = members?.id ?? null;
+  useEffect(() => {
+    if (!companyId || local || pageOpen) return;
+    let active = true;
+    api<{ people: { id: string; name: string }[] }>("/api/administration?part=people", { cache: "no-store" }).then((answer) => { if (active) setPeople(answer.people); }, () => { if (active) setPeople([]); });
+    return () => { active = false; };
+  }, [companyId, local, pageOpen, revision]);
   const openName = openMember ? openMember.user.name || openMember.user.email : openInvitation ? openInvitation.name || openInvitation.email : "";
   usePageTrail(openName ? { heading: openName } : {});
 
@@ -194,7 +234,7 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
       const result = await api<{ tierNotice?: string } | null>("/api/administration", { method: "POST", body: JSON.stringify(input) });
       // Prissteg (2026-11-20): an invitation that takes the company past its price step adds one line; nothing is blocked.
       notify(result?.tierNotice ? `${message} ${result.tierNotice}` : message);
-      await load();
+      await refresh();
       return true;
     } catch (e) {
       notify((e as Error).message, true);
@@ -202,6 +242,40 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
     } finally {
       setBusy(false);
     }
+  }
+  /**
+   * Stegbyte med besked (2026-12-06): before an invitation or a reactivation, what it does to the company's Cloud step. A move
+   * up is shown in the shared confirmation card and made only on yes; above the last step it stops with the reason. Without ee/
+   * (Community) the answer is always null and nothing is asked.
+   */
+  async function seatCheck(email: string, reactivate = false): Promise<{ go: boolean; apply: Extract<CloudSeatChange, { kind: "upgrade" }>["apply"] | null }> {
+    setBusy(true);
+    let change: CloudSeatChange | null;
+    try {
+      change = (await api<{ tierChange: CloudSeatChange | null }>("/api/administration", { method: "POST", body: JSON.stringify({ action: "invitation_preview", organizationId: members?.id, email, reactivate }) })).tierChange;
+    } catch (e) {
+      notify((e as Error).message, true);
+      return { go: false, apply: null };
+    } finally {
+      setBusy(false);
+    }
+    if (!change) return { go: true, apply: null };
+    if (change.kind === "quote") {
+      notify(change.message, true);
+      return { go: false, apply: null };
+    }
+    const yes = await confirmCard({ title: change.title, message: change.message, confirmLabel: change.confirmLabel });
+    return yes ? { go: true, apply: change.apply } : { go: false, apply: null };
+  }
+  /**
+   * Aktivera: a move up (confirmed in seatCheck) goes with the activation, and the server checks it again and makes it before the
+   * person is activated (as an invitation does); without the yes the server refuses.
+   */
+  async function reactivate(m: Member) {
+    if (!members) return;
+    const check = m.user.isActive ? await seatCheck(m.user.email, true) : { go: true, apply: null };
+    if (!check.go) return;
+    await perform({ action: "member_status", organizationId: members.id, email: m.user.email, isActive: true, ...(check.apply ? { tierChange: check.apply } : {}) }, "Medlemskapet är aktiverat.");
   }
   /** An action that ends the open page: back to the list when it is done, and no "finns inte" on the way. */
   async function performAndLeave(input: unknown, message: string) {
@@ -217,7 +291,7 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
     try {
       const result = await api<{ anonymised: boolean }>("/api/erasure", { method: "POST", body: JSON.stringify({ action: "member", userId: m.user.id, organizationId: members.id }) });
       notify(result.anonymised ? "Personuppgifterna är raderade." : "Personen är borttagen ur företaget. Kontot finns kvar i ett annat företag.");
-      await load();
+      await refresh();
       router.replace(USERS_HREF);
     } catch (cause) { notify((cause as Error).message, true); } finally { setBusy(false); setLeaving(false); }
   }
@@ -288,12 +362,16 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
         id="member-form"
         onSubmit={async (e) => {
           e.preventDefault();
+          // Stegbyte med besked (2026-12-06): asked before the invitation is sent; the confirmed move is made on the server.
+          const check = editingMember ? { go: true, apply: null } : await seatCheck(member.email.trim());
+          if (!check.go) return;
           if (
             await perform(
               {
                 action: editingMember ? "member_save" : "invitation_create",
                 organizationId: members?.id,
                 ...member,
+                ...(check.apply ? { tierChange: check.apply } : {}),
               },
               editingMember
                 ? "Medlemsrollen är sparad."
@@ -406,10 +484,10 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
   </DialogPage> : null;
 
   // The person's or the invitation's own page. A name read in the list is there at once; a direct address shows the page's
-  // shape until the company is read, so nothing moves when it comes.
+  // shape until the company and the person are read, so nothing moves when they come.
   if (pageOpen) {
     const back = <PageBackButton href={USERS_HREF} testId="user-back" />;
-    if (!data || leaving) return <div className="min-w-0" data-testid="user-page">
+    if (!data || !openRead || leaving) return <div className="min-w-0" data-testid="user-page">
       {confirmElement}
       <PageHeader title={openName || "Användare"} actions={back} />
       <DelayedSkeleton testId="user-page-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={5} label="Hämtar personen…" /></div></DelayedSkeleton>
@@ -440,7 +518,7 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
             <Fact label="Status" testId="user-status-text">{!openMember.user.isActive ? "Kontot är inaktivt" : !openMember.isActive ? "Medlemskapet är pausat" : "Aktivt medlemskap"}</Fact>
           </dl>
           {!openMember.isActive ? <Button type="button" variant="outline" className="mt-4" disabled={busy} data-testid="user-activate"
-            onClick={() => void perform({ action: "member_status", organizationId: members!.id, email: openMember.user.email, isActive: true }, "Medlemskapet är aktiverat.")}><PlayCircle />Aktivera</Button> : null}
+            onClick={() => void reactivate(openMember)}><PlayCircle />Aktivera</Button> : null}
         </Panel>
         <Panel className="min-w-0" icon={ShieldCheck} title="Behörigheter" actions={<Button type="button" size="sm" variant="ghost" onClick={() => editMembership(openMember)} data-testid="user-edit-rights"><Pencil />Anpassa</Button>}>
           <RightsSummary role={openMember.role} permissions={openMember.workflowPermissions} canDeleteControls={openMember.canDeleteControls} />
@@ -503,11 +581,10 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
     </div>;
   }
 
-  // The list. The toolbar and the frame stand from the start; only the rows and the counts come when the company is read.
-  const items = members ? userListItems(members.members, members.invitations) : [];
-  const counts = data ? userFilterCounts(items) : null;
-  const rows = shownUsers(items, filter, query, prefs.sort);
-  const visible = rows.slice(0, shown);
+  // The list. The toolbar and the frame stand from the start; only the rows and the counts come when the page is read.
+  const counts = list.data?.counts ?? null;
+  const visible = list.items ?? [];
+  const rowsRead = Boolean(data && list.items);
   const empty = filter === "all" && !query.trim();
   return (
     <div className="min-w-0 space-y-6" data-testid="users-page">
@@ -517,18 +594,19 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
           actions={<>{operatorAccounts ? <Button asChild variant="outline"><Link href={OPERATOR_ADMIN_HREF} data-testid="users-operator-accounts"><HardHat />Operatörskonton</Link></Button> : null}
             {!data || members ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
         <ListFilterBar testId="users"
-          chips={{ label: "Visa", chips: USER_FILTERS.map((value) => ({ value, label: USER_FILTER_LABEL[value], count: counts?.[value] ?? null })), value: filter, onChange: (value) => { setFilter(value); setShown(50); }, testId: "users-filter" }}
-          search={{ label: "Sök användare", placeholder: "Namn, e-post eller roll…", value: query, onChange: (value) => { setQuery(value); setShown(50); }, testId: "users-search" }}
+          chips={{ label: "Visa", chips: USER_FILTERS.map((value) => ({ value, label: USER_FILTER_LABEL[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "users-filter" }}
+          search={{ label: "Sök användare", placeholder: "Namn, e-post eller roll…", value: query, onChange: setQuery, testId: "users-search" }}
           sort={{ value: prefs.sort, options: USER_SORT_OPTIONS, onChange: prefs.setSort }}
           view={{ value: prefs.view, onChange: prefs.setView }} />
         <div className="mt-4" data-testid="users-list" data-view={prefs.view}>
-          {!data ? <DelayedSkeleton testId="users-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar användare…" /></div></DelayedSkeleton>
-            : !members ? <Empty title="Inget företag att administrera" description="Användare hanteras av företagets administratör." />
-            : !rows.length ? (empty ? <Empty title="Inga användare" description="Bjud in den första medarbetaren." /> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
+          {data && !members ? <Empty title="Inget företag att administrera" description="Användare hanteras av företagets administratör." />
+            : list.error && !list.items?.length ? <p role="alert" className="notice text-destructive">{list.error}</p>
+            : !rowsRead ? <DelayedSkeleton testId="users-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar användare…" /></div></DelayedSkeleton>
+            : !visible.length ? (empty ? <Empty title="Inga användare" description="Bjud in den första medarbetaren." /> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
             : prefs.view === "cards" ? <ListCardGrid>{visible.map((item) => <ListCard key={`${item.kind}-${item.id}`} testId="users-row" href={item.href} icon={<UserIcon kind={item.kind} />}
               title={item.name} subtitle={item.email !== item.name ? item.email : undefined} badges={<StatusBadge status={item.status} />}
               facts={[{ icon: ShieldCheck, label: "Roll", value: userRoleLabel(item.role) }]} />)}</ListCardGrid>
-            : <section aria-label={`Användare, ${rows.length}`} className="overflow-hidden rounded-xl border bg-card shadow-xs">
+            : <section aria-label={`Användare, ${list.total ?? visible.length}`} className="overflow-hidden rounded-xl border bg-card shadow-xs">
               <ul className="divide-y">{visible.map((item) => <li key={`${item.kind}-${item.id}`}><Link href={item.href} className="tap-card flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5 outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" data-testid="users-row">
                 <UserIcon kind={item.kind} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{item.name}</span>
@@ -536,13 +614,12 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
                 <span className="shrink-0"><StatusBadge status={item.status} /></span>
               </Link></li>)}</ul>
             </section>}
-          <ShowMore shown={visible.length} total={rows.length} onMore={() => setShown((count) => count + 50)} />
+          {rowsRead ? <ShowMore shown={visible.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="users-more" /> : null}
         </div>
         {form}
       </div>
       {/* Grupper (2026-12-04): who gets a job – Snickare, Elektriker – with an optional Gruppansvarig; Cloud only. */}
-      {members && !local ? <WorkGroupsPanel people={members.members.filter((item) => item.isActive && item.user.isActive).map((item) => ({ id: item.user.id, name: item.user.name || item.user.email }))
-        .sort((a, b) => a.name.localeCompare(b.name, "sv"))} /> : null}
+      {members && !local ? <WorkGroupsPanel people={people ?? []} /> : null}
       {children}
       {/* Administrationshistorik (one page per tab, 2026-10-15): folded at the end, open when the address asks for it. */}
       {log && data ? <SettingsPart id="log">

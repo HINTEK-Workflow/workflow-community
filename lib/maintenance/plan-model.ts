@@ -133,6 +133,27 @@ export const planInputSchema = z.object({
 });
 export type PlanInput = z.output<typeof planInputSchema>;
 
+/** A number as typed in the plan form ("6", "1,5", "1 000"); empty is null, anything else not a number is NaN. */
+export const planFormNumber = (text: string) => text.trim() === "" ? null : Number(text.replace(",", ".").replace(/\s/g, ""));
+
+/**
+ * Ny plan and Ändra plan (ärende #39, 2026-12-06: Intervall 0 gave an error behind the dialog): the numbers as typed, checked in the
+ * dialog before anything is sent, each problem in words under its own field. The same limits as planInputSchema on the server.
+ */
+export function planNumberProblems(input: { unit: PlanUnit; every: string; firstRunHours: string; estimatedMinutes: string }) {
+  const problems: { every?: string; firstRunHours?: string; estimatedMinutes?: string } = {};
+  const every = planFormNumber(input.every);
+  if (every === null) problems.every = "Skriv hur ofta, till exempel 6.";
+  else if (!Number.isInteger(every)) problems.every = "Intervallet ska vara ett heltal.";
+  else if (every < 1) problems.every = "Intervallet ska vara minst 1.";
+  else if (every > MAX_EVERY[input.unit]) problems.every = `Intervallet kan vara högst ${MAX_EVERY[input.unit]} ${PLAN_UNIT_LABELS[input.unit].toLowerCase()}.`;
+  const first = input.unit === "RUN_HOURS" ? planFormNumber(input.firstRunHours) : null;
+  if (first !== null && !(first >= 0 && first <= 10_000_000)) problems.firstRunHours = "Skriv drifttimmarna som ett tal, eller lämna tomt.";
+  const minutes = planFormNumber(input.estimatedMinutes);
+  if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 0 && minutes <= 100_000)) problems.estimatedMinutes = "Skriv minuterna som ett heltal, eller lämna tomt.";
+  return problems;
+}
+
 // ---------- vilande ----------
 
 export type OrderDormancy = { maintenancePlanId: string | null; maintenanceDue: string | null; maintenanceActivatedAt: Date | string | null; status: string };

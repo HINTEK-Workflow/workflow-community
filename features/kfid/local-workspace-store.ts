@@ -12,7 +12,7 @@ import { customerFacilityBaseSchema, customerFacilityInputSchema, DUPLICATE_PLAC
 import { addSwedishDays, swedishDayKey } from "@/lib/swedish-time";
 import { formLimitProfileInputSchema, limitProfileValueSchema, type FormLimitProfileInput } from "@/lib/workflow/form-limits";
 import { mergeCompanyValues, storedCompanyValueSchema, type CompanyValueInput } from "@/lib/workflow/company-values";
-import { defaultScheduleReminders, formScheduleInputSchema, formScheduleRemindersSchema, formScheduleRuleSchema, type FormScheduleInput } from "@/lib/workflow/form-schedule";
+import { defaultScheduleReminders, formScheduleInputSchema, formScheduleRemindersSchema, formScheduleRuleSchema, ROUND_PAUSES_KEPT, roundPauseSchema, roundPausesAfter, type FormScheduleInput } from "@/lib/workflow/form-schedule";
 import { tempPlaceSchema } from "@/lib/workflow/temp-place";
 import { MIN_TIME_ENTRY_SECONDS, type StoppedTimer } from "@/lib/workflow/running-timer";
 import { withoutStaleWaiting } from "@/lib/workflow/maintenance";
@@ -203,6 +203,8 @@ const localFormScheduleSchema = z.object({ id: z.string().min(1).max(100), versi
   reminders: formScheduleRemindersSchema.default(defaultScheduleReminders),
   // The round's temporary place (2026-10-08), additive: older files have none; a malformed one is read as none.
   tempPlace: tempPlaceSchema.nullish().catch(null),
+  // Pausad (ärende #39, 2026-12-06), additive: the days the round was paused; older files have none, a malformed list is none.
+  pauses: z.array(roundPauseSchema).max(ROUND_PAUSES_KEPT).optional().catch(undefined),
   templateName: z.string().max(200).default(""), deletedAt: timestamp.nullable().default(null), createdAt: timestamp, updatedAt: timestamp,
   // The Cloud schedule and version it was exported from (additive, 2026-10-06), so a re-import never overwrites silently.
   cloudOrigin: cloudOriginSchema.optional() });
@@ -1670,7 +1672,9 @@ export function saveLocalFormSchedule(workspace: LocalWorkspaceDocument, input: 
   if (schedule.id && !current) throw new Error("Ronden hittades inte.");
   if (current && schedule.version !== undefined && current.version !== schedule.version) throw new Error("Ronden har ändrats i en annan flik. Läs in den på nytt.");
   const kept = { customerId: current?.customerId ?? null, facilityId: current?.facilityId ?? null, projectId: current?.projectId ?? null, tempPlace: current?.tempPlace ?? null };
-  const next = { ...schedule, ...kept, id: current?.id ?? crypto.randomUUID(), version: (current?.version ?? 0) + 1, templateName, deletedAt: null, createdAt: current?.createdAt ?? now, updatedAt: now, cloudOrigin: current?.cloudOrigin };
+  // Pausad (ärende #39): the days the round is paused are kept, as in Cloud, so they are never counted as missed afterwards.
+  const pauses = roundPausesAfter(current?.pauses ?? [], { wasActive: current?.active ?? true, active: schedule.active, today: swedishDayKey(new Date()), since: current ? swedishDayKey(new Date(current.updatedAt)) : null });
+  const next = { ...schedule, ...kept, pauses, id: current?.id ?? crypto.randomUUID(), version: (current?.version ?? 0) + 1, templateName, deletedAt: null, createdAt: current?.createdAt ?? now, updatedAt: now, cloudOrigin: current?.cloudOrigin };
   return { workspace: { ...workspace, formSchedules: current ? workspace.formSchedules.map((item) => item.id === current.id ? next : item) : [...workspace.formSchedules, next] }, id: next.id };
 }
 

@@ -4,7 +4,7 @@ import { ACTIVITY_TYPES, cardContentSchema, type SelfInspectionDocument } from "
 import { deviationSeverity, incidentFields, isIncidentType } from "./incidents";
 import { isRiskClassKey } from "./levels";
 import { riskClassKeyExists } from "./levels-server";
-import { companyPeople, loadSelfInspectionDocument } from "./server";
+import { companyPeople, loadSelfInspectionDocument, loadWholeDeviationLog } from "./server";
 
 /**
  * Egenkontroll in Cloud export and re-import (etapp 2, 2026-10-06). The export writes the programme into the
@@ -27,8 +27,10 @@ function replaceId<T>(value: T, from: string, to: string): T {
 
 export async function selfInspectionForExport(input: { organizationId: string; user: { id: string; email: string }; ids: Ids }): Promise<SelfInspectionDocument> {
   const { organizationId } = input;
-  const [doc, people, assignments, cardVersions] = await Promise.all([
+  // The document holds the latest log entries only; the export takes the whole log, read in batches (Visa fler, 2026-12-06).
+  const [doc, wholeLog, people, assignments, cardVersions] = await Promise.all([
     loadSelfInspectionDocument(organizationId, { id: input.user.id, admin: true }),
+    loadWholeDeviationLog(organizationId),
     companyPeople(organizationId),
     prisma.selfInspectionAssignment.findMany({ where: { organizationId }, take: 5000 }),
     // Kompetenskort v2: the cards' versions travel with the cards (the latest ones), so the history is in the file too.
@@ -47,7 +49,8 @@ export async function selfInspectionForExport(input: { organizationId: string; u
     versions: doc.versions.map((version) => ({ ...version, approvedByName: version.approvedByName || name(version.approvedById) })),
     confirmations: doc.confirmations.map((item) => ({ ...item, name: name(item.personId, item.name) })),
     reviews: doc.reviews.map((item) => ({ ...item, reviewedByName: name(item.reviewedById, item.reviewedByName) })),
-    deviations: doc.deviations.map((item) => ({ ...item, responsibleName: name(item.responsibleId, item.responsibleName), reportedByName: name(item.reportedById, item.reportedByName),
+    // Newest first, as the document lists them.
+    deviations: [...wholeLog].reverse().map((item) => ({ ...item, responsibleName: name(item.responsibleId, item.responsibleName), reportedByName: name(item.reportedById, item.reportedByName),
       source: item.source ? { ...item.source, taskId: input.ids.tasks.get(item.source.taskId) ?? item.source.taskId } : null,
       // Avvikelse ↔ arbetsorder (2026-10-10): the link travels only with a work order that is in the same file.
       workOrderId: item.workOrderId ? input.ids.tasks.get(item.workOrderId) ?? null : null,

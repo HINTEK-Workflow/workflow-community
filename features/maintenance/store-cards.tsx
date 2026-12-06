@@ -9,7 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ListGroup, NativePickerRow } from "@/components/native/list";
 import { PageHeader } from "@/components/page-shell";
-import { Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { usePagedList } from "@/features/kfid/use-paged-list";
+import { invalidateWorkspaceCache } from "@/lib/workflow/workspace-cache";
 import { useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -57,14 +59,26 @@ function Figures({ figures, prices, valueTruncated = false, first }: { figures: 
   </dl></div>;
 }
 
-function Events({ events }: { events: StoreEvent[] }) {
-  if (!events.length) return <p className="text-sm text-muted-foreground">Inga uttag eller händelser än.</p>;
-  return <ul className="-mx-4 divide-y border-y text-sm" data-testid="store-log-view">{events.map((row) => <li key={row.id} className="grid gap-1 px-5 py-2 @xl:grid-cols-[7.5rem_minmax(0,1fr)_6rem] @xl:items-center" data-testid="store-log-row">
-    <span className="text-xs tabular-nums text-muted-foreground">{when(row.at)}</span>
-    <span className="min-w-0"><span className="font-medium">{STORE_TRANSACTION_LABELS[row.kind]}</span> · {row.itemName}
-      <span className="block truncate text-xs text-muted-foreground">{[row.locationName, row.workOrder?.title, row.byName, row.note].filter(Boolean).join(" · ")}</span></span>
-    <span className="tabular-nums @xl:text-right">{row.change > 0 ? "+" : ""}{quantityText(row.change)} → {quantityText(row.balanceAfter)}</span>
-  </li>)}</ul>;
+/**
+ * Uttag och händelser (Visa fler 2026-12-05): read when the tab is opened, newest first, a page at a time (?part=log): an article's
+ * (`itemId`), a place's and the places under it (`store`), or the whole store's.
+ */
+const STORE_LOG_KEY = "/api/maintenance?part=log";
+function Events({ itemId, store }: { itemId?: string; store?: string | null }) {
+  const params = new URLSearchParams(itemId ? { itemId } : store ? { store } : {});
+  const list = usePagedList<StoreEvent>(`${STORE_LOG_KEY}${params.size ? `&${params}` : ""}`);
+  if (list.error && !list.items?.length) return <p role="alert" className="notice text-destructive">{list.error}</p>;
+  if (!list.items) return <RowsSkeleton rows={3} label="Hämtar uttag och händelser…" />;
+  if (!list.items.length) return <p className="text-sm text-muted-foreground">Inga uttag eller händelser än.</p>;
+  return <>
+    <ul className="-mx-4 divide-y border-y text-sm" aria-busy={list.busy} data-testid="store-log-view">{list.items.map((row) => <li key={row.id} className="grid gap-1 px-5 py-2 @xl:grid-cols-[7.5rem_minmax(0,1fr)_6rem] @xl:items-center" data-testid="store-log-row">
+      <span className="text-xs tabular-nums text-muted-foreground">{when(row.at)}</span>
+      <span className="min-w-0"><span className="font-medium">{STORE_TRANSACTION_LABELS[row.kind]}</span> · {row.itemName}
+        <span className="block truncate text-xs text-muted-foreground">{[row.locationName, row.workOrder?.title, row.byName, row.note].filter(Boolean).join(" · ")}</span></span>
+      <span className="tabular-nums @xl:text-right">{row.change > 0 ? "+" : ""}{quantityText(row.change)} → {quantityText(row.balanceAfter)}</span>
+    </li>)}</ul>
+    <ShowMore shown={list.items.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="store-log-more" />
+  </>;
 }
 
 function CostOrders({ figures, orders, prices }: { figures: StoreFigures; orders: StoreCostOrder[]; prices: boolean }) {
@@ -109,7 +123,7 @@ export function StorePlacePane({ id, name, row, level, native, tab, onTab, artic
       <p className="text-xs text-muted-foreground">{id ? "Platsen och allt under den." : "Hela förrådet."}</p>
     </div>
     : tab === "Saldo per plats" ? <BalanceRows card={card} onOpenArticle={onOpenArticle} />
-    : tab === "Uttag och händelser" ? <div className="@container"><Events events={card.events} /></div>
+    : tab === "Uttag och händelser" ? <div className="@container"><Events store={id} /></div>
     : <CostOrders figures={card.figures} orders={card.costOrders} prices={card.pricesVisible} />;
   if (native) return <div className="space-y-2" data-testid="store-place">
     {row ? <div className="px-1">{facts}</div> : null}
@@ -145,7 +159,8 @@ export function StoreArticlePane({ id, locations, native, onBack, onChanged, onG
   const [move, setMove] = useState<"receive" | "count" | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirm, confirmElement] = useConfirm();
-  const changed = async () => { await Promise.all([reload(), onChanged()]); };
+  // Uttag och händelser reads its first page again too (it keeps its own pages, Visa fler).
+  const changed = async () => { invalidateWorkspaceCache(STORE_LOG_KEY); await Promise.all([reload(), onChanged()]); };
   if (error) return <Panel icon={Boxes} title="Artikeln"><p role="alert" className="notice text-destructive">{error}</p><Button type="button" variant="outline" className="mt-3" onClick={onBack}><ArrowLeft />Tillbaka</Button></Panel>;
   if (!card) return <Panel icon={Boxes} title="Hämtar artikeln…"><RowsSkeleton rows={4} label="Hämtar artikeln…" /></Panel>;
   const { item } = card;
@@ -209,7 +224,7 @@ export function StoreArticlePane({ id, locations, native, onBack, onChanged, onG
         <li className="flex items-center justify-between gap-2 px-5 py-2 font-semibold"><span>Totalt</span><span className="tabular-nums" data-testid="store-article-balance-total">{quantityText(item.total)} {item.unit}</span></li>
       </ul> : <p className="text-sm text-muted-foreground">Inget saldo än. Lägg in det med Inleverans.</p>}
     </div>
-    : tab === "Uttag och händelser" ? <div className="@container"><Events events={card.events} /></div>
+    : tab === "Uttag och händelser" ? <div className="@container"><Events itemId={item.id} /></div>
     : <CostOrders figures={card.figures} orders={card.costOrders} prices={card.pricesVisible} />;
   const dialogs = <>
     {move ? <MoveDialog kind={move} item={item} balances={card.balances} locations={active} onClose={() => setMove(null)} onSaved={async () => { setMove(null); await changed(); }} /> : null}

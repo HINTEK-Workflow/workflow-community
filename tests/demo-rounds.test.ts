@@ -21,6 +21,16 @@ test("the demo plans rounds like Cloud: the admin saves, changes and removes; a 
   assert.ok(seeded.length >= 2, "the demo's invented rounds are still there");
   assert.ok(seeded.every((round) => round.canEdit), "the admin may change every round");
   assert.equal((await call("GET", "/api/form-schedules?canPlan=1")).json.canPlan, true);
+  // Visa fler (2026-12-06): the demo pages the list and reads one round on its own with the server's rules.
+  const listed = await call("GET", "/api/form-schedules?list=1&filter=all&sort=title");
+  assert.equal(listed.status, 200);
+  const page = listed.json as { items: Round[]; total: number; next: string | null; stats: { rounds: number }; counts: Record<string, number> };
+  assert.equal(page.total, seeded.length);
+  assert.equal(page.stats.rounds, seeded.length);
+  assert.equal(page.items.length, Math.min(10, seeded.length));
+  assert.deepEqual(page.items.map((round) => round.title), [...seeded].map((round) => round.title).sort((x, y) => x.localeCompare(y, "sv-SE", { sensitivity: "base", numeric: true })).slice(0, 10));
+  assert.equal(((await call("GET", `/api/form-schedules?round=${page.items[0].id}`)).json.schedule as Round).id, page.items[0].id);
+  assert.equal((await call("GET", "/api/form-schedules?round=no-such-round")).status, 404);
 
   const forms = (await call("GET", "/api/forms")).json.forms as { id: string; name: string }[];
   // The round is the time rules (2026-10-27 kväll): a place an older client sends is not stored – the work order brings it.

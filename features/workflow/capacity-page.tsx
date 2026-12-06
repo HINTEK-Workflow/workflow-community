@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, CalendarX, CheckCircle2, Gauge } from "lucide-react";
 import { PageHeader } from "@/components/page-shell";
 import { RowsSkeleton } from "@/components/skeleton";
-import { PeriodStepper } from "@/components/ui/period-stepper";
+import { PERIOD_TODAY_LABEL, PeriodStepper } from "@/components/ui/period-stepper";
 import { Panel } from "@/features/kfid/ui";
 import { useSubPageHref } from "@/features/kfid/use-return-to";
 import { Pill } from "@/features/overview/viz";
@@ -63,10 +63,16 @@ function useCapacityWeek(read: CapacityRead) {
 
 type CapacityWeekState = ReturnType<typeof useCapacityWeek>;
 
+/**
+ * ‹ I dag › as every other period stepper (Planeringskalendern, Tid, Översikt; ärende #39, 2026-12-06: "Denna vecka" read as the
+ * week's name): I dag goes back to the week with today, and is grey while that week is shown.
+ */
 function WeekStepper({ state }: { state: CapacityWeekState }) {
+  const now = new Date();
+  const onThisWeek = state.week.startsAt <= now && now < state.week.endsAt;
   return <PeriodStepper previousLabel="Föregående vecka" nextLabel="Nästa vecka" testId="capacity"
     onPrevious={() => state.setAnchor(addSwedishDays(state.week.startsAt, -7))} onNext={() => state.setAnchor(addSwedishDays(state.week.startsAt, 7))}
-    today={{ label: "Denna vecka", onClick: () => state.setAnchor(new Date()), testId: "capacity-today" }} />;
+    today={{ label: PERIOD_TODAY_LABEL, onClick: () => state.setAnchor(new Date()), disabled: onThisWeek, testId: "capacity-today" }} />;
 }
 
 /**

@@ -59,7 +59,8 @@ test("the demo has invented rounds that Planning shows, and Cloud reads them by 
   assert.ok(rounds.every((round) => db.forms.some((form) => form.id === db.schedules.find((item) => item.id === round.scheduleId)?.templateId)));
   const server = readFileSync("lib/kfid/rounds-server.ts", "utf8");
   const planning = server.slice(server.indexOf("export async function loadPlanningRounds"));
-  assert.match(planning, /loadReadableSchedules\(ctx\)/);
+  // Visa fler (2026-12-06): only the active rounds, chosen in the database.
+  assert.match(planning, /loadReadableSchedules\(ctx, undefined, \{ active: true \}\)/);
   assert.match(planning, /"organizationId" = \$\{ctx\.organizationId\}/);
   assert.match(server, /where: \{ organizationId: ctx\.organizationId, deletedAt: null[,} ]/);
   // Rounds are never written as planned activities.

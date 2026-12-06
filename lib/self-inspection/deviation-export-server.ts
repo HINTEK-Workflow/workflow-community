@@ -6,7 +6,8 @@ import { customerComments } from "@/lib/comments/server";
 import { workflowReportFont, workflowReportIdentity } from "@/lib/workflow/report-server";
 import { createDeviationsPdf, DEVIATION_EXPORT_FORMATS, DEVIATION_EXPORT_MAX, deviationExportFilename, deviationsCsv, exportableDeviations, exportPhotoIds } from "./deviation-export";
 import { SelfInspectionError } from "./model";
-import { cloudSelfInspectionView, deviationViewerOf } from "./server";
+import { deviationViewerOf } from "./server";
+import { cloudDeviationsById } from "./deviation-page-server";
 
 /**
  * Exportera på Avvikelser in Cloud (2026-10-30): the entries are read exactly as the log's page reads them
@@ -23,8 +24,8 @@ export const deviationExportRequestSchema = z.object({
 export type DeviationExportRequest = z.infer<typeof deviationExportRequestSchema>;
 
 export async function cloudDeviationExport(ctx: Context, input: DeviationExportRequest) {
-  const view = await cloudSelfInspectionView(ctx);
-  const entries = exportableDeviations(view.deviations, input.ids, deviationViewerOf(ctx));
+  // The ids asked for, read with the read rule in the query (Visa fler 2026-12-05: an entry on a later page is exported too).
+  const entries = exportableDeviations(await cloudDeviationsById(ctx, input.ids), input.ids, deviationViewerOf(ctx));
   if (!entries.length) throw new SelfInspectionError(404, "Det finns inget att exportera.");
   const filename = deviationExportFilename(entries, input.format);
   if (input.format === "csv") return { bytes: new TextEncoder().encode(deviationsCsv(entries, input.sections)), filename, mimeType: "text/csv; charset=utf-8", count: entries.length };

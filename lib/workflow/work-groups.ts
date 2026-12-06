@@ -71,6 +71,17 @@ export function parseAssigneeValue(value: string | null | undefined): { userId: 
 export const groupOptionLabel = (group: Pick<WorkGroupView, "name">) => `${group.name} (grupp)`;
 
 /**
+ * The groups a job's Ansvarig offers (ärende #41, 2026-12-06: every place where Ansvarig is chosen has them): the company's groups,
+ * and the job's own group when it is not among them – a group removed since, or the list not read yet – under the name the job
+ * stores, so the field always shows the group the job has and a save never drops it in silence.
+ */
+export function assigneeGroupChoices(groups: readonly Pick<WorkGroupView, "id" | "name">[], job: { assignedToUserId?: string | null; assignedGroupId?: string | null; assignedToName?: string }) {
+  const own = job.assignedGroupId;
+  if (!own || groups.some((group) => group.id === own)) return [...groups];
+  return [...groups, { id: own, name: job.assignedToUserId ? "Gruppen" : job.assignedToName?.trim() || "Gruppen" }];
+}
+
+/**
  * One list for Ansvarig: "Ingen vald", the people, then the groups. `keep` keeps a value that is no longer listed (a person who
  * left, a group that was removed) choosable under its stored name, so a save never drops it in silence.
  */

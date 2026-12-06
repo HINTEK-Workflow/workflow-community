@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useState } from "react";
 import Link from "next/link";
 import { ClipboardList, Route, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ListGroup, ListRow } from "@/components/native/list";
-import { RowsSkeleton } from "@/features/kfid/ui";
+import { RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import { ChangeHistorySection } from "@/features/traceability/change-history";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { formatSwedish } from "@/lib/swedish-time";
-import { useLoadEffect } from "@/lib/use-load-effect";
-import { maintenanceGet, type HistoryEntry, type PartHistory } from "./maintenance-api";
+import type { HistoryEntry, PartHistory } from "./maintenance-api";
 
 /**
  * Historik (2026-11-27): the part's whole story in one list, newest first – work orders on it (with the kind of
@@ -44,25 +43,24 @@ function FindingExtra({ entry }: { entry: HistoryEntry }) {
 
 export function PartHistoryTab({ partId }: { partId: string }) {
   const native = useNativeMode();
-  const [data, setData] = useState<PartHistory | null>(null);
-  const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try { setData(await maintenanceGet<PartHistory>(`part=history&id=${encodeURIComponent(partId)}`)); setError(""); } catch (cause) { setError((cause as Error).message); }
-  }, [partId]);
-  useLoadEffect(load);
+  // Visa fler (2026-12-05): newest first, a page at a time (lib/maintenance/follow-up-server.ts partHistory).
+  const list = usePagedList<HistoryEntry, PartHistory>(`/api/maintenance?${new URLSearchParams({ part: "history", id: partId })}`, { keyOf: (entry) => `${entry.kind}:${entry.id}` });
+  const entries = list.items;
   // Ändringshistorik (K3.2, 2026-11-27): the machine's own changes – name, status, place, hours – under its story, read on request.
   const changes = <div className="border-t pt-3"><ChangeHistorySection type="MACHINE" id={partId} /></div>;
-  if (error) return <p role="alert" className="notice text-destructive">{error}</p>;
-  if (!data) return <RowsSkeleton rows={4} label="Hämtar historiken…" />;
-  if (!data.entries.length) return <div className="space-y-3"><p className="text-sm text-muted-foreground" data-testid="maintenance-history-empty">Ingen historik än. Arbetsordrar, underhållsposter, avvikelser och brister från ronden på delen hamnar här.</p>{native ? null : changes}</div>;
-  const foot = <p className="text-xs text-muted-foreground">{data.truncated ? "De senaste 100 visas. " : ""}Delen och allt under den. Bilder och filer finns i arbetsordrarna och under Bilder.</p>;
+  if (list.error && !entries?.length) return <p role="alert" className="notice text-destructive">{list.error}</p>;
+  if (!entries) return <RowsSkeleton rows={4} label="Hämtar historiken…" />;
+  if (!entries.length) return <div className="space-y-3"><p className="text-sm text-muted-foreground" data-testid="maintenance-history-empty">Ingen historik än. Arbetsordrar, underhållsposter, avvikelser och brister från ronden på delen hamnar här.</p>{native ? null : changes}</div>;
+  const foot = <p className="text-xs text-muted-foreground">Delen och allt under den. Bilder och filer finns i arbetsordrarna och under Bilder.</p>;
+  const more = <ShowMore shown={entries.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} native={native} testId="maintenance-history-more" />;
   if (native) return <div className="space-y-3" data-testid="maintenance-history">
-    <ListGroup>{data.entries.map((entry) => <ListRow key={`${entry.kind}:${entry.id}`} type="maintenance" icon={ICONS[entry.kind]} title={entry.title}
+    <ListGroup>{entries.map((entry) => <ListRow key={`${entry.kind}:${entry.id}`} type="maintenance" icon={ICONS[entry.kind]} title={entry.title}
       subtitle={[day(entry.at), entry.status, entry.line, entry.kind === "finding" ? entry.comment : ""].filter(Boolean).join(" · ")} href={href(entry)} testId="maintenance-history-row" />)}</ListGroup>
+    {more}
     {foot}
   </div>;
   return <div className="space-y-3" data-testid="maintenance-history">
-    <ul className="-mx-4 divide-y border-y text-sm">{data.entries.map((entry) => {
+    <ul className="-mx-4 divide-y border-y text-sm" aria-busy={list.busy}>{entries.map((entry) => {
       const Icon = ICONS[entry.kind];
       return <li key={`${entry.kind}:${entry.id}`}>
         <Link href={href(entry)} className="grid w-full gap-1 px-5 py-2 hover:bg-muted sm:grid-cols-[6rem_minmax(0,1fr)_auto] sm:items-center" data-testid="maintenance-history-row" data-kind={entry.kind}>
@@ -74,6 +72,7 @@ export function PartHistoryTab({ partId }: { partId: string }) {
         <FindingExtra entry={entry} />
       </li>;
     })}</ul>
+    {more}
     {foot}
     {changes}
   </div>;

@@ -7,7 +7,7 @@ import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
 import { ListFact, ListGroup, NativeActions } from "@/components/native";
 import { formatSwedish } from "@/lib/swedish-time";
 import { CompanyGapsWarning } from "@/features/kfid/company-gaps-warning";
-import { CUSTOMER_LINK_STATE_LABELS, type QuoteCustomerLinkView, type QuoteCustomerResponseView } from "@/lib/quotes/customer-link";
+import { canCloseQuoteLink, CUSTOMER_LINK_STATE_LABELS, type QuoteCustomerLinkView, type QuoteCustomerResponseView } from "@/lib/quotes/customer-link";
 
 /**
  * Offert per e-post, steg E (2026-10-09): "Skicka till kund" in the quote's editor. A small dialog with the
@@ -83,16 +83,19 @@ const when = (iso: string) => formatSwedish(new Date(iso), { dateStyle: "short",
 /** Länken: its state, the last day while it works, and who closed it and when (Stäng länken, 2026-12-04). */
 function linkStateText(link: QuoteCustomerLinkView) {
   if (link.state === "closed") return `${CUSTOMER_LINK_STATE_LABELS.closed}${link.closedAt ? ` ${when(link.closedAt)}` : ""}${link.closedBy ? ` av ${link.closedBy}` : ""}. Kunden ser att länken inte längre gäller.`;
+  // Ärende #42 (2026-12-06): an accepted or declined quote says so, and its link is not offered to be closed.
+  if (link.state === "answered") return `${CUSTOMER_LINK_STATE_LABELS.answered}. Länken går inte längre att svara med.`;
   return `${CUSTOMER_LINK_STATE_LABELS[link.state]}${link.state === "active" && link.validUntil ? `, till och med ${link.validUntil}` : ""}`;
 }
 
 /**
  * Stäng länken and Öppna länken igen (2026-12-04): shown to the one who may edit quotes, on a link that works or is
  * closed. Closing asks first; the customer then sees a calm message and nothing of the quote. Skicka igen sends a new link.
+ * The state is the server's (customerLinkSummaryState), the same rule its Stäng länken and Öppna länken igen check.
  */
 function linkToggle(link: QuoteCustomerLinkView | null | undefined, response: QuoteCustomerResponseView | null | undefined, onLinkClosed: ((closed: boolean) => void) | undefined) {
   if (!link || response || !onLinkClosed) return null;
-  if (link.state === "active") return { closed: true, label: "Stäng länken", icon: Link2Off, testId: "quote-link-close" };
+  if (canCloseQuoteLink(link.state)) return { closed: true, label: "Stäng länken", icon: Link2Off, testId: "quote-link-close" };
   if (link.state === "closed") return { closed: false, label: "Öppna länken igen", icon: Link2, testId: "quote-link-reopen" };
   return null;
 }

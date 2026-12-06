@@ -206,9 +206,10 @@ export async function roundFollowUpsOf(ctx: Context, workOrderId: string): Promi
 /**
  * The brister of the round protocols on a machine and everything under it (the row's machine, or the protocol's), newest first,
  * for Historik: Åtgärdad direkt with its comment and photo, and those that became a work order. Only protocols the person may
- * read; bounded.
+ * read; bounded (`depth`: Historik reads as deep as the page it shows, Visa fler 2026-12-05).
  */
-export async function partFindings(caller: { organizationId: string; admin: boolean; permissions: Parameters<typeof hasWorkflowPermission>[0] }, partId: string): Promise<RoundFindingEntry[]> {
+export async function partFindings(caller: { organizationId: string; admin: boolean; permissions: Parameters<typeof hasWorkflowPermission>[0] }, partId: string, depth = 60): Promise<RoundFindingEntry[]> {
+  const limit = Math.min(Math.max(Math.trunc(depth), 1), 2000);
   const check = (subject: WorkflowPermissionSubject) => caller.admin || hasWorkflowPermission(caller.permissions, subject, "read");
   if (!readableTaskScope(check).any) return [];
   const all = await prisma.machinePart.findMany({ where: { organizationId: caller.organizationId }, select: { id: true, parentId: true, name: true }, take: PART_LIMIT });
@@ -221,7 +222,7 @@ export async function partFindings(caller: { organizationId: string; admin: bool
       and (t."machinePartId" = any(${ids}::text[]) or exists (
         select 1 from jsonb_each(coalesce(t.data #> '{details,values,tables}', '{}'::jsonb)) tb, jsonb_array_elements(case when jsonb_typeof(tb.value) = 'array' then tb.value else '[]'::jsonb end) r
         where r->>'partId' = any(${ids}::text[])))
-    order by t."updatedAt" desc limit 60`;
+    order by t."updatedAt" desc limit ${limit}`;
   if (!candidates.length) return [];
   const protocols = await prisma.workflowTask.findMany({
     where: { organizationId: caller.organizationId, id: { in: candidates.map((row) => row.id) }, AND: [readableTaskWhere(check)] },
@@ -236,5 +237,5 @@ export async function partFindings(caller: { organizationId: string; admin: bool
       entries.push({ ...finding, protocolId: protocol.id, protocolTitle: protocol.title, partName: names.get(part) ?? "", day: round?.occurrence ?? protocol.updatedAt.toISOString().slice(0, 10), at: protocol.updatedAt.toISOString() });
     }
   }
-  return entries.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60);
+  return entries.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }

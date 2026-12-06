@@ -80,11 +80,12 @@ test("link states: open, expired, replaced by a version or changed contents, rev
 test("the customer's decision moves Skickad to Accepterad or Avböjd", () => {
   assert.equal(decisionStatus("ACCEPTED"), "ACCEPTED");
   assert.equal(decisionStatus("DECLINED"), "DECLINED");
-  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false }, "2026-10-09"), "active");
-  assert.equal(customerLinkSummaryState({ usedAt: new Date(), revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false }, "2026-10-09"), "used");
-  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: new Date(), validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false }, "2026-10-09"), "revoked");
-  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-10-08", quoteVersion: 1 }, { version: 1, superseded: false }, "2026-10-09"), "expired");
-  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: true }, "2026-10-09"), "replaced");
+  const sent = { status: "SENT" as const };
+  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false, ...sent }, "2026-10-09"), "active");
+  assert.equal(customerLinkSummaryState({ usedAt: new Date(), revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false, status: "ACCEPTED" }, "2026-10-09"), "used");
+  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: new Date(), validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: false, ...sent }, "2026-10-09"), "revoked");
+  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-10-08", quoteVersion: 1 }, { version: 1, superseded: false, ...sent }, "2026-10-09"), "expired");
+  assert.equal(customerLinkSummaryState({ usedAt: null, revokedAt: null, validUntil: "2026-11-08", quoteVersion: 1 }, { version: 1, superseded: true, ...sent }, "2026-10-09"), "replaced");
 });
 
 /** Every key anywhere in a value. */

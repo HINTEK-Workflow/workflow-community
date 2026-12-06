@@ -8,6 +8,7 @@ import { GROUP_POSTS_MAX } from "@/lib/schedule/groups";
 import { HASHTAG_STORE_MAX, LINK_MAX } from "@/lib/meta/text";
 import { approveScheduled, cancelItem, listScheduled, publishItemNow, removeItem, rescheduleItem, scheduleCheck, schedulePost, scheduleVideo, scheduleWebsite } from "@/lib/schedule/server";
 import { actorOf, metaAdmin, noStore, type MetaContext } from "./meta";
+import { postPeriod } from "@/lib/schedule/period";
 
 /**
  * Schemalägg och grupper (2026-11-11; grupper 2026-12-01): the same people and checks as Publicera today – the signed-in person
@@ -36,7 +37,9 @@ export async function GET(request: Request) {
     // Grupper (2026-12-01): the company's groups with Inlägg's whole list (not with one page's or one film's).
     const { listGroups } = await import("@/lib/schedule/groups-server");
     // Schemalagt i korthet (ärende #14): when the schedule was last checked, for the summary at the top of Inlägg's list.
-    const [items, rhythm, groups, check] = await Promise.all([listScheduled(ctx.organizationId, { kind, targetId: target }), getRhythm(ctx.organizationId),
+    // Inlägg per period (Visa fler, 2026-12-06): the shown period's publications come too, also those done long ago.
+    const period = url.searchParams.get("from") || url.searchParams.get("to") ? postPeriod(url.searchParams.get("from"), url.searchParams.get("to")) : undefined;
+    const [items, rhythm, groups, check] = await Promise.all([listScheduled(ctx.organizationId, { kind, targetId: target, period }), getRhythm(ctx.organizationId),
       kind || target ? Promise.resolve(undefined) : listGroups(ctx.organizationId), kind || target ? Promise.resolve(undefined) : scheduleCheck()]);
     return NextResponse.json({ items, rhythm, ...(groups ? { groups } : {}), ...(check ? { check } : {}) }, { headers: noStore });
   } catch (error) {

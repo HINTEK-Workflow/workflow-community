@@ -134,7 +134,7 @@ import { customerTitle } from "@/lib/kfid/customer-name";
 function localScheduleItems(workspace: LocalWorkspaceDocument): FormSchedule[] {
   return workspace.formSchedules.filter((item) => !item.deletedAt).map((item) => ({
     id: item.id, version: item.version, title: item.title, templateId: item.templateId, assignedToUserId: item.assignedToUserId, assignedToName: item.assignedToName, active: item.active,
-    rule: item.rule, reminders: item.reminders, templateName: item.templateName || "Formulär", legacyPlace: roundLegacyPlace(item), createdAt: item.createdAt, updatedAt: item.updatedAt,
+    rule: item.rule, reminders: item.reminders, templateName: item.templateName || "Formulär", legacyPlace: roundLegacyPlace(item), pauses: item.pauses ?? [], createdAt: item.createdAt, updatedAt: item.updatedAt,
   }));
 }
 

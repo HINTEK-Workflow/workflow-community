@@ -12,6 +12,10 @@ import { SEARCH_TYPES, type SearchType } from "@/lib/search/types";
 import { z } from "zod";
 import { addSwedishDays, swedishClock, swedishDayKey } from "@/lib/swedish-time";
 import { projectCompletion } from "@/lib/workflow/project-progress";
+import { DEVIATION_PAGE, deviationPageOf, deviationPageQuery } from "@/lib/self-inspection/deviation-page";
+import { pageOf, pageRequest } from "@/lib/paged-list";
+import { shownUsers, USER_PAGE, userFilterCounts, userListItems, userListQuery } from "@/lib/workflow/users-list";
+import { ROUND_PAGE, roundListPage, roundListQuery } from "@/lib/workflow/round-list";
 import { PROJECT_STATISTICS_LIST_FILTERS, summarizeProjectStatistics } from "@/lib/workflow/project-statistics";
 import { canViewEconomy, canViewTeam, FORM_PERMISSION_AREAS, formPermissionArea, hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type WorkflowPermissionAction, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { isCalculatorKey } from "@/lib/calculators/company-data";
@@ -414,7 +418,16 @@ function formSchedules(ctx: Context, request: Request) {
     const views = scheduleViews(schedules, ctx.db.tasks, today, orders, swedishClock()).map((view) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, stateOf(view)) }));
     const hidden = !views.length && !ctx.admin && ctx.db.schedules.length > 0;
     // Ny driftrond i ett steg (2026-12-02): the demo makes the round's work order with it, as Cloud does (the film is recorded here).
-    return { canPlan: canPlanRounds(ctx.admin, ctx.user.permissions), canPlanOthers: ctx.admin, today, schedules: views, oneStep: { machines: true }, ...(hidden ? { hidden: true } : {}) };
+    const meta = { canPlan: canPlanRounds(ctx.admin, ctx.user.permissions), canPlanOthers: ctx.admin, today, oneStep: { machines: true }, ...(hidden ? { hidden: true } : {}) };
+    // Visa fler (2026-12-06): the list a page at a time and one round on its own page, with the server's rules.
+    const one = params.get("round");
+    if (one) {
+      const schedule = views.find((view) => view.id === one);
+      if (!schedule) throw new DemoError(404, "Ronden finns inte, eller så får du inte se den.");
+      return { ...meta, schedule };
+    }
+    if (params.get("list") === "1") return { ...meta, ...roundListPage(views, roundListQuery(params), pageRequest(params, ROUND_PAGE), { personId: ctx.user.id, groupIds: [] }) };
+    return { ...meta, schedules: views };
   }
   // Ej utfört (2026-10-28) is Cloud only: the demo does not offer it (no canMarkNotDone) and refuses it if asked.
   const asked = (request.body as { action?: unknown } | null)?.action;
@@ -1874,15 +1887,29 @@ function workspaceSearch(ctx: Context, request: Request) {
 function administration(ctx: Context, request: Request) {
   requireAdmin(ctx);
   if (request.method !== "GET") throw new DemoError(403, "Användare och företagsuppgifter kan inte ändras i demon. Här ser du hur det ser ut för en företagsadministratör.");
-  if (request.url.searchParams.get("events") === "older") return { events: [] };
+  const params = request.url.searchParams;
+  if (params.get("events") === "older") return { events: [] };
   const organization = ctx.db.organization;
+  const members = ctx.db.users.map((user) => ({ id: `member-${user.id}`, role: user.role, canDeleteControls: user.role === "ADMIN", workflowPermissions: user.permissions, isActive: true, user: { id: user.id, name: user.name, email: user.email, isActive: true, lastLoginAt: null } }));
+  // Användare a page at a time (Visa fler, 2026-12-06): the same parts, choices and pages as the server, over the demo's people.
+  const part = params.get("part");
+  if (part === "users") {
+    const query = userListQuery(params);
+    const items = userListItems(members, []);
+    return { ...pageOf(shownUsers(items, query.filter, query.q, query.sort), pageRequest(params, USER_PAGE)), counts: userFilterCounts(items) };
+  }
+  if (part === "people") return { people: members.map((member) => ({ id: member.user.id, name: member.user.name || member.user.email })).sort((a, b) => a.name.localeCompare(b.name, "sv")) };
+  if (part === "person") {
+    const member = members.find((item) => item.user.id === params.get("id"));
+    if (!member) throw new DemoError(404, "Personen finns inte här.");
+    return { member };
+  }
+  if (part === "invitation") throw new DemoError(404, "Inbjudan finns inte här.");
   return {
     organizations: [{
       id: organization.id, name: organization.name, isActive: true, storageMode: organization.storageMode,
       profile: DEMO_COMPANY_DETAILS, wallet: null,
-      _count: { customers: ctx.db.customers.filter((customer) => !customer.deletedAt).length, workflowTasks: ctx.db.tasks.length },
-      members: ctx.db.users.map((user) => ({ id: `member-${user.id}`, role: user.role, canDeleteControls: user.role === "ADMIN", workflowPermissions: user.permissions, isActive: true, user: { id: user.id, name: user.name, email: user.email, isActive: true } })),
-      invitations: [],
+      _count: { customers: ctx.db.customers.filter((customer) => !customer.deletedAt).length, workflowTasks: ctx.db.tasks.length, members: members.length, invitations: 0 },
     }],
     activeOrganizationId: organization.id, superadmin: false, invitationDeliveryEnabled: false, events: ctx.db.adminEvents, eventCount: ctx.db.adminEvents.length,
   };
@@ -2012,7 +2039,11 @@ function route(request: Request): Json | unknown {
       // Avvikelse ↔ arbetsorder (2026-10-10): the log's work orders, and Skapa arbetsorder through the demo's own order save.
       return demoSelfInspection(ctx.db, ctx.user, ctx.admin, request.method, request.body, { read: ctx.can("work-order", "read"), create: ctx.can("work-order", "create"),
         createWorkOrder: (task) => workflowTasks(ctx, { method: "POST", url: request.url, body: { action: "save", task } }) as { id: string } })
-      .then((view) => get && request.url.searchParams.get("part") === "instruments" ? { canEdit: view.canEdit, instruments: view.instruments } : view)
+      .then((view) => get && request.url.searchParams.get("part") === "instruments" ? { canEdit: view.canEdit, instruments: view.instruments }
+        // Avvikelser a page at a time (Visa fler, 2026-12-05): the same choices, counts and pages as the server, over the demo's log.
+        : get && request.url.searchParams.get("part") === "deviations" ? deviationPageOf(view.deviations, deviationPageQuery(request.url.searchParams),
+          { meId: view.me.id, groupIds: view.myGroups ?? [], today: swedishDayKey(new Date()) }, pageRequest(request.url.searchParams, DEVIATION_PAGE))
+        : view)
       .catch((error) => { throw error instanceof SelfInspectionError ? new DemoError(error.status, error.message) : error; });
     case "/api/self-inspection/work": if (get) {
       const taskId = request.url.searchParams.get("taskId");

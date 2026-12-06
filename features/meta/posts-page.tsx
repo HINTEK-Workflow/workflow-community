@@ -19,7 +19,10 @@ import { ChannelMarks, ScheduleLine, useScheduled, type ScheduleShow } from "@/f
 import { cancellable, postPlan, ScheduleItemButtons, useScheduleActions, type ScheduleActions } from "@/features/schedule/schedule-actions";
 import { GroupScheduleDialog, type GroupSchedulePlan, type SchedulePlan } from "@/features/schedule/schedule-dialog";
 import { GroupBar, groupNext, SortableGroupPosts } from "@/features/schedule/post-groups";
-import { PostsCalendar, type UndatedRow } from "@/features/schedule/posts-calendar";
+import { initialCalendarMode, PostsCalendar, type CalendarMode, type UndatedRow } from "@/features/schedule/posts-calendar";
+import { PeriodStepper } from "@/components/ui/period-stepper";
+import { movePlanningCalendar, planningCalendarDays, planningCalendarTitle } from "@/lib/workflow/planning-calendar-summary";
+import { daysPeriod, monthPeriod, periodQuery } from "@/lib/schedule/period";
 import { channelText, type ScheduledView } from "@/lib/schedule/labels";
 import type { GroupView } from "@/lib/schedule/groups-server";
 import { GROUP_STATE_LABEL } from "@/lib/schedule/groups";
@@ -33,7 +36,7 @@ import { Input } from "@/components/ui/input";
 import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
-import { Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { useFoldMemory } from "@/features/workflow/use-fold-memory";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -137,15 +140,33 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
   // Kampanjlänkar (2026-11-16): the installation's own hosts, for the preview of each channel's links.
   const [campaignHosts, setCampaignHosts] = useState<string[]>([]);
   const [error, setError] = useState("");
+  // Visa fler (2026-12-06): the tree reads the posts of a month and the calendar those of its month or week, not every post;
+  // the drafts without a time come a page at a time under them. The period is the page's, so Lista and Kalender read the same way.
+  const [anchor, setAnchor] = useState(() => new Date());
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>(initialCalendarMode);
+  const period = calendar ? daysPeriod(planningCalendarDays(anchor, calendarMode)) : monthPeriod(anchor);
+  const periodKey = periodQuery(period);
+  const [drafts, setDrafts] = useState<{ next: string | null; total: number } | null>(null);
+  const [draftsBusy, setDraftsBusy] = useState(false);
   const load = useCallback(async () => {
     try {
-      const result = await api<{ posts: PostView[]; connection: MetaView; linkedin?: LinkedInView; newsletter?: PostNewsletterInfo; logos?: LogoAvailability; campaignHosts?: string[] }>("/api/meta/posts", { cache: "no-store" });
-      setPosts(result.posts); setConnection(result.connection); setLinkedin(result.linkedin ?? null); setNewsletter(result.newsletter ?? null); setLogos(result.logos ?? null); setCampaignHosts(result.campaignHosts ?? []); setError("");
+      const result = await api<{ posts: PostView[]; drafts?: { next: string | null; total: number }; connection: MetaView; linkedin?: LinkedInView; newsletter?: PostNewsletterInfo; logos?: LogoAvailability; campaignHosts?: string[] }>(`/api/meta/posts?${periodKey}`, { cache: "no-store" });
+      setPosts(result.posts); setDrafts(result.drafts ?? null); setConnection(result.connection); setLinkedin(result.linkedin ?? null); setNewsletter(result.newsletter ?? null); setLogos(result.logos ?? null); setCampaignHosts(result.campaignHosts ?? []); setError("");
     } catch (cause) { setError((cause as Error).message); }
-  }, []);
+  }, [periodKey]);
   useLoadEffect(load);
+  /** Visa fler: the next page of drafts without a time, added under the posts shown (each post once). */
+  const moreDrafts = async () => {
+    if (!drafts?.next) return;
+    setDraftsBusy(true);
+    try {
+      const page = await api<{ posts: PostView[]; next: string | null; total: number }>(`/api/meta/posts?drafts=1&cursor=${encodeURIComponent(drafts.next)}`, { cache: "no-store" });
+      setPosts((current) => { const seen = new Set((current ?? []).map((item) => item.id)); return [...(current ?? []), ...page.posts.filter((item) => !seen.has(item.id))]; });
+      setDrafts({ next: page.next, total: page.total });
+    } catch (cause) { announce((cause as Error).message, true); } finally { setDraftsBusy(false); }
+  };
   // The company's scheduled publications (posts, pages and films) and its groups: the top line, the tree, the calendar and the editor.
-  const scheduled = useScheduled();
+  const scheduled = useScheduled({ period: periodKey });
   const items = scheduled.items;
   const groups = useMemo(() => scheduled.groups ?? [], [scheduled.groups]);
   const groupOf = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
@@ -174,6 +195,17 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
     } catch (cause) { setError((cause as Error).message); } finally { setCreating(false); }
   };
   const open = calendar ? null : posts?.find((item) => item.id === chosen) ?? null;
+  // A post from another period (a link, a notice, the calendar): read on its own and shown with the others (Visa fler, 2026-12-06).
+  const missing = !calendar && chosen && posts && !open ? chosen : null;
+  useEffect(() => {
+    if (!missing) return;
+    let active = true;
+    api<{ post: PostView }>(`/api/meta/posts?id=${encodeURIComponent(missing)}`, { cache: "no-store" }).then(
+      (answer) => { if (active) setPosts((current) => current && !current.some((item) => item.id === answer.post.id) ? [answer.post, ...current] : current); },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, [missing]);
   const openGroup = open?.groupId ? groupOf.get(open.groupId) ?? null : null;
   // Ändra tid, Avbryt, Publicera nu, Godkänn, Försök igen: one set for the open post's row and the calendar's dragging.
   const actions = useScheduleActions({ items, rhythm: openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, onChanged: reloadAll });
@@ -282,6 +314,15 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
   const now = new Date();
   const stateOf = (item: PostView) => (items ? postState(item, items) : null);
   const visible = (item: PostView) => show === "all" || stateOf(item)?.state === show;
+  // Visa fler under the tree and the calendar's Utan tid: the next drafts without a time (the server counts them).
+  const shownDrafts = (posts ?? []).filter((item) => items && !stateOf(item)?.at).length;
+  const draftsMore = drafts ? <ShowMore shown={shownDrafts} total={drafts.total} hasMore={Boolean(drafts.next)} busy={draftsBusy} onMore={() => void moreDrafts()} label="Visa fler utkast" testId="posts-drafts-more" /> : null;
+  // The tree's month (the calendar has its own stepper): the posts with a time in it, and the drafts without one.
+  const monthBar = <div className="mb-2 flex flex-wrap items-center justify-between gap-2" data-testid="posts-period">
+    <p className="text-sm font-semibold" aria-live="polite" data-testid="posts-period-title">{planningCalendarTitle(anchor, "month")}</p>
+    <PeriodStepper previousLabel="Föregående månad" nextLabel="Nästa månad" onPrevious={() => setAnchor((current) => movePlanningCalendar(current, "month", -1))}
+      onNext={() => setAnchor((current) => movePlanningCalendar(current, "month", 1))} today={{ label: "I dag", onClick: () => setAnchor(new Date()) }} />
+  </div>;
   const rowOf = (item: PostView): SplitPaneNavItem => {
     const row = stateOf(item);
     const label = row ? POST_STATE_LABEL[row.state] : null;
@@ -367,12 +408,14 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
       rhythm={scheduled.rhythm} taken={postPlan(items, scheduled.rhythm, groupDialog?.postIds ?? []).taken} busy={groupBusy} error={groupError}
       onCancel={() => setGroupDialog(null)} onConfirm={(plan) => void confirmGroup(plan)} />
     {!posts ? <DelayedSkeleton><div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar inläggen…" /></div></DelayedSkeleton>
-      : calendar ? (items ? <PostsCalendar entries={entries} undated={undated} busy={Boolean(actions.busy)} onOpen={openEntry} onMove={moveEntry} />
+      : calendar ? (items ? <PostsCalendar entries={entries} undated={undated} busy={Boolean(actions.busy)} onOpen={openEntry} onMove={moveEntry}
+          anchor={anchor} mode={calendarMode} onAnchor={setAnchor} onMode={setCalendarMode} more={draftsMore} />
         : <div className="rounded-lg border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar det schemalagda…" /></div>)
-      : <SplitPane chosen={Boolean(open)} testId="posts-split" list={posts.length || others.length
+      : <SplitPane chosen={Boolean(open)} testId="posts-split" list={<>{monthBar}{posts.length || others.length
         ? listItems.length ? <SplitPaneNav label="Inlägg" area="tools" keepScroll selection={{ selected, onChange: setSelected, actions: selectionActions }} items={listItems} />
           : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-filter-empty">Inga inlägg här. Tryck Visa alla.</div>
-        : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida.</div>}>
+        : <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="posts-empty">{drafts?.total === 0 && !items?.length ? "Inga inlägg ännu. Tryck Nytt inlägg, eller kryssa i Dela även på Facebook och Instagram när du publicerar en sida i Min webbsida." : "Inga inlägg den här månaden. Bläddra till en annan månad, eller tryck Nytt inlägg."}</div>}
+        {draftsMore}</>}>
         {open ? <PostEditor key={open.id} post={open} connection={connection} linkedin={linkedin} newsletter={newsletter} logos={logos} campaignHosts={campaignHosts} metaBlock={metaBlock} linkedInBlock={liBlock} onSaved={replace} onRemoved={remove}
           item={items ? postItem(open.id, items) : null} actions={actions}
           plan={postPlan(items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}

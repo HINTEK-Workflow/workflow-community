@@ -15,6 +15,21 @@ export const USER_SORTS = ["name", "email", "role"] as const;
 export type UserSort = (typeof USER_SORTS)[number];
 export const USER_SORT_OPTIONS: readonly { value: UserSort; label: string }[] = [{ value: "name", label: "Namn" }, { value: "email", label: "E-post" }, { value: "role", label: "Roll" }];
 
+/**
+ * Visa fler (2026-12-06): the server reads the list a page at a time with the chip, the search and the sort in the database and
+ * counts the chips there (lib/workflow/users-list-server.ts); shownUsers below is the same rule over a list held in memory (the demo).
+ */
+export const USER_PAGE = 25;
+export type UserListQuery = { filter: UserFilter; q: string; sort: UserSort };
+export const userListQuery = (params: { get(name: string): string | null }): UserListQuery => ({
+  filter: (USER_FILTERS as readonly string[]).includes(params.get("filter") ?? "") ? params.get("filter") as UserFilter : "all",
+  q: (params.get("q") ?? "").trim().slice(0, 200),
+  sort: (USER_SORTS as readonly string[]).includes(params.get("sort") ?? "") ? params.get("sort") as UserSort : "name",
+});
+/** The address of the list's first page. */
+export const userListHref = (query: UserListQuery) =>
+  `/api/administration?${new URLSearchParams({ part: "users", filter: query.filter, sort: query.sort, ...(query.q.trim() ? { q: query.q.trim() } : {}) })}`;
+
 export type UserStatus = "active" | "paused" | "inactive" | "prepared" | "sent";
 export const USER_STATUS_LABEL: Record<UserStatus, string> = { active: "Aktiv", paused: "Pausad", inactive: "Konto inaktivt", prepared: "Förberedd", sent: "Inbjuden" };
 

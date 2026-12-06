@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarPlus, PackageCheck, Pencil, Repeat, Route, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-shell";
 import { ListFilterBar } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
-import { Empty, Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { Empty, Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { usePagedList } from "@/features/kfid/use-paged-list";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
-import { useLoadEffect } from "@/lib/use-load-effect";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { shortDay } from "@/lib/workflow/schedule";
 import { INTERVAL_TITLE } from "@/lib/workflow/interval-tabs";
 import { announce } from "@/lib/workflow/toast";
+import { PLAN_LIST_FILTER_LABEL, PLAN_LIST_FILTERS, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import type { PagedList } from "@/lib/paged-list";
 import { maintenanceGet } from "./maintenance-api";
 import { PlanDialog, type PlanChoices, type PlanRecord } from "./maintenance-plans";
 
@@ -22,28 +24,21 @@ import { PlanDialog, type PlanChoices, type PlanRecord } from "./maintenance-pla
  * Intervall › Underhållsplaner (ärende #25, 2026-12-04): every maintenance plan of the company on one list – the machine or
  * machine part, how often, who has it and when the next job is – with a search, and Ny underhållsplan where the machine is chosen in
  * the form. Ändra opens the same form as on the machine's card (lib/maintenance/plan-server.ts), and the machine's card keeps its
- * own Ny plan. Each occurrence is its own work order; the plan goes on when it is färdigställd.
+ * own Ny plan. Each occurrence is its own work order; the plan goes on when it is färdigställd. Visa fler (2026-12-05): the server
+ * reads a page at a time, nearest next job first, and counts the chips (lib/maintenance/plan-list.ts).
  */
-type Row = { id: string; partId: string; name: string; partPath: string[]; intervalText: string; isActive: boolean; assignedToName: string; next: string | null; nextRunHours: number | null; round: string | null; articles: number };
-type Answer = PlanChoices & { plans: Row[]; total: number; truncated: boolean; canEdit: boolean };
-const FILTERS = ["all", "active", "paused"] as const;
-type Filter = (typeof FILTERS)[number];
-const FILTER_LABEL: Record<Filter, string> = { all: "Alla", active: "Aktiva", paused: "Pausade" };
-const matches = (row: Row, filter: Filter) => filter === "all" || (filter === "active" ? row.isActive : !row.isActive);
+type Row = PlanListRow;
+type Answer = Partial<PlanChoices> & PagedList<Row> & { counts: Record<PlanListFilter, number>; canEdit: boolean };
 const dayText = (day: string) => `${shortDay(day)} ${day.slice(0, 4)}`;
 const hoursText = (value: number) => `${value.toLocaleString("sv-SE", { maximumFractionDigits: 1 })} h`;
 
 export function MaintenancePlanList() {
   const router = useRouter();
-  const [data, setData] = useState<Answer | null>(null);
-  const [error, setError] = useState("");
   const [query, setQuery] = useEntryState("interval.plans.q", "");
-  const [filter, setFilter] = useEntryState<Filter>("interval.plans.filter", "active");
+  const [filter, setFilter] = useEntryState<PlanListFilter>("interval.plans.filter", "active");
   const [editing, setEditing] = useState<{ plan: PlanRecord | null; partId: string | null } | null>(null);
-  const load = useCallback(async () => {
-    try { setData(await maintenanceGet<Answer>("part=all_plans")); setError(""); } catch (cause) { setError((cause as Error).message); }
-  }, []);
-  useLoadEffect(load);
+  const list = usePagedList<Row, Answer>(`/api/maintenance?${new URLSearchParams({ part: "all_plans", filter, ...(query.trim() ? { q: query.trim() } : {}) })}`, { delayMs: query ? 250 : 0 });
+  const { data, error } = list;
   // Ändra: the plan as the machine's card reads it (all its fields), in the same form.
   const edit = async (row: Row) => {
     try {
@@ -54,24 +49,21 @@ export function MaintenancePlanList() {
     } catch (cause) { announce((cause as Error).message, true); }
   };
   const today = swedishDayKey(new Date());
-  const needle = query.trim().toLocaleLowerCase("sv-SE");
-  const searched = (data?.plans ?? []).filter((row) => !needle || [row.name, ...row.partPath, row.assignedToName, row.round ?? ""].some((text) => text.toLocaleLowerCase("sv-SE").includes(needle)));
-  const counts = Object.fromEntries(FILTERS.map((value) => [value, searched.filter((row) => matches(row, value)).length])) as Record<Filter, number>;
-  // Nearest next job first; a plan with nothing coming last; then by name.
-  const shown = searched.filter((row) => matches(row, filter)).sort((a, b) => (a.next ?? "9999").localeCompare(b.next ?? "9999") || a.name.localeCompare(b.name, "sv"));
+  const shown = list.items ?? [];
+  const all = data?.counts.all ?? 0;
   const nextText = (row: Row) => row.nextRunHours !== null ? (row.next ? `Nästa ${dayText(row.next)}` : `Nästa vid ${hoursText(row.nextRunHours)}`) : row.next ? `Nästa ${dayText(row.next)}` : row.isActive ? "Inget planerat" : "";
   const newPlan = data?.canEdit ? <Button onClick={() => setEditing({ plan: null, partId: null })} data-testid="interval-plan-new"><CalendarPlus />Ny underhållsplan</Button> : null;
   return <div className="space-y-6" data-testid="interval-plans">
     <PageHeader title={INTERVAL_TITLE} description="Underhållsplaner är återkommande underhåll på maskiner och maskindelar. Varje tillfälle blir en egen arbetsorder, och nästa skapas efter planens intervall." actions={newPlan} />
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : null}
     <ListFilterBar testId="interval-plans"
-      chips={{ label: "Visa", chips: FILTERS.map((value) => ({ value, label: FILTER_LABEL[value], count: data ? counts[value] : null })), value: filter, onChange: setFilter, testId: "interval-plans-filter" }}
+      chips={{ label: "Visa", chips: PLAN_LIST_FILTERS.map((value) => ({ value, label: PLAN_LIST_FILTER_LABEL[value], count: data ? data.counts[value] : null })), value: filter, onChange: setFilter, testId: "interval-plans-filter" }}
       search={{ label: "Sök underhållsplan", placeholder: "Plan, maskin eller ansvarig…", value: query, onChange: setQuery, testId: "interval-plans-search" }} />
-    <Panel title="Underhållsplaner" icon={Repeat} description={data ? `${data.total} ${data.total === 1 ? "plan" : "planer"}${data.truncated ? ", de första visas" : ""}.` : "Hämtar planerna…"}>
+    <Panel title="Underhållsplaner" icon={Repeat} description={data ? `${all} ${all === 1 ? "plan" : "planer"}.` : "Hämtar planerna…"}>
       {!data ? <RowsSkeleton rows={4} label="Hämtar planerna…" />
-        : !data.total ? <Empty title="Inga underhållsplaner än" description="Skapa en plan för återkommande underhåll, till exempel byte av filter var sjätte månad.">{newPlan}</Empty>
+        : !all && !query.trim() ? <Empty title="Inga underhållsplaner än" description="Skapa en plan för återkommande underhåll, till exempel byte av filter var sjätte månad.">{newPlan}</Empty>
         : !shown.length ? <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>
-        : <ul className="-mx-4 divide-y border-y text-sm" data-testid="interval-plan-list">{shown.map((row) => <li key={row.id} className="flex flex-wrap items-start gap-2 px-5 py-3" data-testid="interval-plan">
+        : <><ul className="-mx-4 divide-y border-y text-sm" aria-busy={list.busy} data-testid="interval-plan-list">{shown.map((row) => <li key={row.id} className="flex flex-wrap items-start gap-2 px-5 py-3" data-testid="interval-plan">
           <span className="min-w-0 flex-1 basis-64">
             <span className="block font-semibold [overflow-wrap:anywhere]">{row.name}</span>
             <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{row.partPath.join(" › ")}</span>
@@ -88,9 +80,10 @@ export function MaintenancePlanList() {
             <Button type="button" size="sm" variant="ghost" onClick={() => router.push(`/?view=maintenance&part=${encodeURIComponent(row.partId)}`)} data-testid="interval-plan-machine">Maskinen</Button>
             {data.canEdit ? <Button type="button" size="sm" variant="outline" onClick={() => void edit(row)} data-testid="interval-plan-edit"><Pencil />Ändra</Button> : null}
           </span>
-        </li>)}</ul>}
+        </li>)}</ul>
+        <ShowMore shown={shown.length} total={data.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="interval-plans-more" /></>}
     </Panel>
-    {editing && data ? <PlanDialog partId={editing.partId} plan={editing.plan} choices={{ members: data.members, groups: data.groups, rounds: data.rounds }}
-      onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} /> : null}
+    {editing && data ? <PlanDialog partId={editing.partId} plan={editing.plan} choices={{ members: data.members ?? [], groups: data.groups ?? [], rounds: data.rounds ?? [] }}
+      onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await list.reload(); }} /> : null}
   </div>;
 }

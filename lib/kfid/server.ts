@@ -235,7 +235,10 @@ export async function requireCloudWriteAccess(ctx: Context, now = new Date()) {
     423,
     access.reason === "PAYMENT_OVERDUE"
       ? "Cloud-skrivning är pausad på grund av förfallen betalning. Läsning, export, personalliggaren och lokal funktion fungerar fortfarande."
-      : "Organisationen saknar en giltig Cloud-rättighet för att skriva data. Läsning och export fungerar fortfarande, även personalliggarens kontrollvy.",
+      // Provperiodens slut (0.99.3): only ee/ gives this reason.
+      : access.reason === "TRIAL_ENDED"
+        ? "Provperioden är slut. Ni kan läsa och exportera allt, men inte lägga till eller ändra något. Beställ Cloud under Abonnemang och fakturor, så fortsätter ni direkt."
+        : "Organisationen saknar en giltig Cloud-rättighet för att skriva data. Läsning och export fungerar fortfarande, även personalliggarens kontrollvy.",
   );
 }
 

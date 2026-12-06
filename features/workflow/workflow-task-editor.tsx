@@ -140,7 +140,7 @@ import { TaskCancelDialog, TaskCancelledNotice } from "./task-cancel-dialog";
 import { ObstacleDialog, ObstacleNotice } from "./obstacle-dialog";
 import { AutomaticOrderNotice } from "./machine-alarm";
 import { AssignButton, AssignWorkOrderDialog } from "./assign-dialog";
-import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
+import { assigneeGroupChoices, assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
 import { useWorkGroups } from "./use-work-groups";
 import { GroupJobNotice } from "./group-job-notice";
 import { WorkOrderArticlesPanel, useArticlesQuestion } from "./work-order-articles";
@@ -829,16 +829,20 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
    * Origin, keeps the version and tells the person. More people open the booking form with them ticked; the time is chosen there.
    */
   async function assignTo(responsibleId: string, more: string[]) {
-    const member = members.find((item) => item.id === responsibleId);
-    if (!member) return false;
+    // Grupper (ärende #41, 2026-12-06): a group can be given the order here too; its members are told and see it under Mina.
+    const groupId = parseAssigneeValue(responsibleId).groupId;
+    const group = groupId ? assigneeGroupChoices(workGroups.groups, latestTask.current).find((item) => item.id === groupId) : undefined;
+    const member = groupId ? undefined : members.find((item) => item.id === responsibleId);
+    if (!member && !group) return false;
     setAssignError("");
     lastError.current = "";
-    const next = withResponsible(latestTask.current, responsibleId);
+    const next = group ? prefilled({ ...latestTask.current, assignedToUserId: null, assignedGroupId: group.id, assignedToName: group.name }, ["assignee"]) : withResponsible(latestTask.current, responsibleId);
     latestTask.current = next;
     setTask(next);
     const id = await save(next.status, null, { quiet: true });
     if (!id) { setAssignError(lastError.current || "Arbetsordern kunde inte tilldelas."); return false; }
-    announce(`${member.name} är ansvarig för arbetsordern.`);
+    announce(group ? `Gruppen ${group.name} är ansvarig för arbetsordern.` : `${member!.name} är ansvarig för arbetsordern.`);
+    if (group) return true;
     if (more.length) router.push(subPageHref(bookPeopleHref(id, [responsibleId, ...more])));
     return true;
   }
@@ -2168,7 +2172,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const assignable = members.filter((member) => member.canRead !== false || member.id === task.assignedToUserId);
   const someoneLeftOut = members.some((member) => member.canRead === false);
   // Grupper (2026-12-04): the groups after the people; a group removed since stays shown under its stored name until changed.
-  const groupChoices = workGroups.groups.length || task.assignedGroupId ? [...workGroups.groups, ...(task.assignedGroupId && !workGroups.groups.some((group) => group.id === task.assignedGroupId) ? [{ id: task.assignedGroupId, name: task.assignedToUserId ? "Gruppen" : task.assignedToName || "Gruppen" }] : [])] : [];
+  const groupChoices = assigneeGroupChoices(workGroups.groups, task);
   const assigneeField = members.length ? <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<select id="task-assignee" className="form-select" value={assigneeValue(task)} aria-describedby={someoneLeftOut ? "task-assignee-hint" : undefined} onChange={(e) => chooseResponsible(e.target.value)}><option value="">Inte tilldelad</option>{assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}</option>)}{groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null}{someoneLeftOut ? <span id="task-assignee-hint" className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
     : <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<Input id="task-assignee" value={task.assignedToName} onChange={(e) => { const name = e.target.value; setTask((current) => prefilled({ ...current, assignedToName: name, assignedToUserId: null }, ["assignee"])); }} /></label>;
   const dueDateField = <label className="space-y-2 text-xs font-medium text-muted-foreground">Klart senast<Input id="task-due-date" type="date" value={task.dueDate} min={selectedProject?.startDate || undefined} max={selectedProject?.startDate ? selectedProject.dueDate || undefined : undefined} aria-invalid={dueDateError ? true : undefined} aria-describedby={dueDateError ? "task-due-date-error" : undefined} onChange={(e) => setTask({ ...task, dueDate: e.target.value })} />{dueDateError ? <span id="task-due-date-error" className="block font-normal text-destructive">{dueDateError}</span> : null}</label>;
@@ -2704,6 +2708,19 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     memberNote: (member: { id: string; name: string }) => work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : "",
     assigneeNote: assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null,
     customer: { locked: customerLocked, lockedNote: source.customer, placeNote: source.place, savePlace: preview ? undefined : local ? local.savePlace : canCreatePlaces ? cloudSavePlace : undefined, quick: customerQuick, search: !local && !preview, placeOpenRequest },
+    // Grupper (ärende #41, 2026-12-06): Ny arbetsorder and the work order's own page offer the groups too (chooseResponsible takes them).
+    groups: workGroups.groups,
+  };
+  // The task's work order, edited from the task: a group, a person (the server keeps the group while the person is in it) or nobody.
+  const holderResponsible = (id: string, name?: string) => {
+    const chosen = parseAssigneeValue(id);
+    if (chosen.groupId) {
+      const group = assigneeGroupChoices(workGroups.groups, holderRecord ?? {}).find((item) => item.id === chosen.groupId);
+      holder.patch({ assignedToUserId: null, assignedGroupId: chosen.groupId, assignedToName: group?.name ?? "" });
+      return;
+    }
+    const member = holder.members.find((item) => item.id === id);
+    holder.patch(member ? { assignedToUserId: member.id, assignedToName: member.name, assignedGroupId: undefined } : { assignedToUserId: null, assignedToName: name ?? "", assignedGroupId: null });
   };
   const holderProject = projects.find((project) => project.id === holderRecord?.projectId);
   const holderBasicsPanel = holderShown && task.workOrderId ? <SharedBasicsPanel holder={{ id: task.workOrderId, title: holderRecord?.title || workOrderTitle }} holderReadable={holder.readable && task.workOrder?.readable !== false}
@@ -2711,7 +2728,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {holderRecord ? <SharedBasicsFields idPrefix="holder" titleLabel="Arbetsorderns rubrik" value={holderRecord} customers={customers} projects={projects} members={holder.members} disabled={holderLocked}
       onTitle={(title) => holder.patch({ title })} onDescription={(description) => holder.patch({ description })}
       onCustomer={(change) => holder.patch({ customerId: change.customerId, facilityId: change.facilityId })}
-      onResponsible={(id, name) => { const member = holder.members.find((item) => item.id === id); holder.patch(member ? { assignedToUserId: member.id, assignedToName: member.name } : { assignedToUserId: null, assignedToName: name ?? "" }); }}
+      onResponsible={holderResponsible} groups={workGroups.groups}
       onSchedule={(values) => { if (values.plannedStartDate !== undefined) holder.patch({ plannedStartDate: values.plannedStartDate }); }}
       onDueDate={(dueDate) => holder.patch({ dueDate })}
       afterGrid={<TempPlaceField value={tempPlaceOf(holderRecord.data)} disabled={holderLocked} onChange={(place) => holder.patch({ data: (data) => withTempPlace(data, place) })} />}
@@ -2877,13 +2894,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {articlesQuestion.element}
     {controlFoot ? <DialogPage pageKey="versionshistorik" size="page" width="wide" panelTitle="Versioner" open={historyOpen} onOpenChange={setHistoryOpen} title="Versionshistorik">{task.id ? <TaskHistory key={task.id} bare taskId={task.id} revisions={task.revisions ?? []} total={task.revisionCount ?? task.revisions?.length ?? 0} local={Boolean(local)} /> : null}</DialogPage> : null}
     {task.id && !preview ? <ObstacleDialog open={obstacleOpen} onOpenChange={setObstacleOpen} docWord={docWord} busy={busy} onConfirm={changeObstacle} /> : null}
-    {alarmOrderOpen && !assignReason && members.length ? <AssignWorkOrderDialog key={task.assignedToUserId ?? ""} open={assignOpen || assignFromBell} onOpenChange={(open) => {
+    {alarmOrderOpen && !assignReason && members.length ? <AssignWorkOrderDialog key={assigneeValue(task)} open={assignOpen || assignFromBell} onOpenChange={(open) => {
       setAssignOpen(open);
       if (open) return;
       setAssignAskHandled(task.id);
       // The bell's `assign=1` leaves the address once the dialog is closed, so a reload does not open it again (kundresan 2026-11-07, M26).
       if (searchParams.get("assign") === "1") { const params = new URLSearchParams(searchParams.toString()); params.delete("assign"); router.replace(`/?${params.toString()}`, { scroll: false }); }
-    }} members={assignable} currentId={task.assignedToUserId}
+    }} members={assignable} groups={groupChoices} currentId={assigneeValue(task) || null}
       note={(member) => member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}
       canBookMore={canBookHere && moduleIsOn("planning")} busy={busy} error={assignError} onConfirm={assignTo} /> : null}
     {task.id && !preview ? <TaskCancelDialog open={cancelOpen} onOpenChange={setCancelOpen} docWord={docWord} busy={busy} onConfirm={cancelJob} /> : null}

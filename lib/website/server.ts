@@ -334,6 +334,20 @@ export async function restoreWebsiteBackup(actor: Actor, backupId: string, input
   return { page: written, content: stored.content, seo: meta ? writtenSeo ?? storedValues : current.seo, backups: await backupList(organizationId, stored.pageId) };
 }
 
+/**
+ * Ta bort en äldre version (2026-12-06): removes one of the company's stored backups under Tidigare versioner. Only the
+ * company's own row is found (another company's id answers 404, as one that does not exist); WordPress is not asked, so it works
+ * also while the site cannot be reached. The page itself is never touched, and the rule of at most 30 per page stays (backup()).
+ */
+export async function deleteWebsiteBackup(actor: Actor, backupId: string) {
+  const { organizationId } = actor;
+  const stored = await prisma.websitePageBackup.findFirst({ where: { id: backupId, organizationId }, select: { id: true, pageId: true, title: true, createdAt: true } });
+  if (!stored) throw new ApiError(404, "Säkerhetskopian finns inte.");
+  const removed = await prisma.websitePageBackup.deleteMany({ where: { id: stored.id, organizationId } });
+  if (removed.count) await audit(actor, "website_backup_delete", `Tog bort en äldre version av webbplatsens sida ${stored.title} (id ${stored.pageId}) från ${stored.createdAt.toISOString().slice(0, 16).replace("T", " ")}.`);
+  return { backups: await backupList(organizationId, stored.pageId) };
+}
+
 export async function uploadWebsiteImage(actor: Actor, file: { bytes: Uint8Array; name: string; type: string }) {
   const config = await requireConfig(actor.organizationId);
   const media = await wp(() => uploadMedia(config, file));

@@ -6,18 +6,21 @@ import type { PlaceListItem } from "@/lib/maintenance/place-model";
 import type { MachinePosition } from "@/lib/maintenance/location";
 import type { ChecklistRow, PlanFollowUp, PlanOccurrenceState } from "@/lib/maintenance/plan-model";
 import type { PartFiles, Removal, RemovalSubject } from "@/lib/maintenance/removal";
+import type { StoreFilter } from "@/lib/maintenance/store-list";
+import type { PagedList } from "@/lib/paged-list";
 
 /** Förfallet och i tid (2026-11-27): the answer of ?part=follow_up (lib/maintenance/follow-up-server.ts). */
 export type FollowUpRow = { kind: "order" | "item"; id: string; workOrderId: string | null; title: string; partName: string; planName: string; due: string; state: PlanOccurrenceState; daysLate: number; assignedToName: string };
-export type FollowUp = { figures: PlanFollowUp; text: string; late: FollowUpRow[]; soon: FollowUpRow[]; plans: number; truncated: boolean };
-/** Historik (2026-11-27): the answer of ?part=history. */
+/** The figures and the lists' counts; the rows come a page at a time from ?part=follow_up_rows&list=late|soon (Visa fler, 2026-12-05). */
+export type FollowUp = { figures: PlanFollowUp; text: string; lateCount: number; soonCount: number; plans: number; truncated: boolean };
+/** Historik (2026-11-27): the answer of ?part=history, a page at a time (Visa fler, 2026-12-05). */
 export type HistoryEntry = {
   kind: "order" | "item" | "deviation" | "finding"; id: string; at: string; title: string; line: string; status: string; tone: "success" | "info" | "warning" | "danger" | "neutral";
   workOrderId: string | null; itemId: string | null; deviationId: string | null;
   /** A brist from a driftrond (2026-11-27): its protocol, comment and photos (the protocol's attachment ids). */
   taskId?: string | null; comment?: string; images?: string[];
 };
-export type PartHistory = { entries: HistoryEntry[]; truncated: boolean };
+export type PartHistory = PagedList<HistoryEntry>;
 
 /**
  * Underhåll's pages talk to /api/maintenance only (the server checks every call). The answers' shapes, as the pages read
@@ -65,14 +68,15 @@ export type StoreItemRow = {
   balances: Record<string, number>; parts: number;
 };
 export type StoreLocationRow = { id: string; parentId: string | null; name: string; label: string; kind: StoreLocationKind; isActive: boolean; seriesStart: number | null; nextNumber: number | null };
-export type Store = { locations: StoreLocationRow[]; items: StoreItemRow[]; canEdit: boolean; canOrder: boolean };
+/** ?part=store (Visa fler 2026-12-05): a page of articles with the chips' counts; the tree of places and the number of articles with the first page. */
+export type Store = PagedList<StoreItemRow> & { locations?: StoreLocationRow[]; articles?: number; counts: Record<StoreFilter, number>; canEdit: boolean; canOrder: boolean };
 export type StoreFigures = { articles: number; low: number; value: number | null; withdrawals90: number; withdrawalCost90: number | null; withdrawalCostTotal: number | null };
 export type StoreEvent = { id: string; kind: "WITHDRAWAL" | "RETURN" | "RECEIPT" | "COUNT"; itemId: string; itemName: string; unit: string; change: number; balanceAfter: number; note: string; locationName: string; workOrder: { id: string; title: string } | null; byName: string; at: string };
 export type StoreCostOrder = { id: string; title: string; value: number; moves: number };
 export type StorePlaceCard = {
   figures: StoreFigures; valueTruncated: boolean; pricesVisible: boolean; movesTruncated: boolean;
   balances: { itemId: string; itemName: string; unit: string; ownNumber: number | null; locationId: string; locationName: string; quantity: number }[];
-  events: StoreEvent[]; costOrders: StoreCostOrder[];
+  costOrders: StoreCostOrder[];
 };
 export type StoreArticleCard = {
   item: {
@@ -82,7 +86,7 @@ export type StoreArticleCard = {
   balances: { locationId: string; locationName: string; isActive: boolean; quantity: number }[];
   figures: StoreFigures; pricesVisible: boolean; canEdit: boolean; canOrder: boolean;
   parts: { id: string; name: string; path: string; level: number; quantity: number }[];
-  events: StoreEvent[]; costOrders: StoreCostOrder[];
+  costOrders: StoreCostOrder[];
 };
 export type Cost = {
   totals: { hours: number; time: number | null; material: number | null; withdrawals: number | null; purchases: number | null; total: number | null; orders: number };

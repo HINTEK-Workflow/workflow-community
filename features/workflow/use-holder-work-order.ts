@@ -15,7 +15,7 @@ import type { WorkflowTaskRecord } from "./workflow-task-editor";
  * to edit work orders, the levels and the rules as for any save of the order (Origin, session, company).
  */
 type Member = { id: string; name: string; canRead?: boolean };
-type Pending = Partial<Pick<WorkflowTaskRecord, "title" | "description" | "customerId" | "facilityId" | "assignedToUserId" | "assignedToName" | "plannedStartDate" | "dueDate">> & { data?: (data: WorkflowTaskRecord["data"]) => WorkflowTaskRecord["data"] };
+type Pending = Partial<Pick<WorkflowTaskRecord, "title" | "description" | "customerId" | "facilityId" | "assignedToUserId" | "assignedToName" | "assignedGroupId" | "plannedStartDate" | "dueDate">> & { data?: (data: WorkflowTaskRecord["data"]) => WorkflowTaskRecord["data"] };
 export type HolderLocal = { tasks: WorkflowTaskRecord[]; members?: Member[]; save: (task: WorkflowTaskRecord) => Promise<{ id: string; version: number }> };
 
 const SAVE_DELAY_MS = 700;

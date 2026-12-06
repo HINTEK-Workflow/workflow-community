@@ -135,11 +135,43 @@ export async function ownDeviationTypes(db: Db, organizationId: string): Promise
   return normalizeOwnTypes((settings?.profile as { deviationTypes?: unknown } | null)?.deviationTypes);
 }
 
-/** The company's deviation log as the reader may read it (./incidents.ts), the latest 200 entries; no programme needed. */
+/** What a log entry is read with: its photos and the name of the group responsible. */
+export const DEVIATION_ENTRY_INCLUDE = { attachments: { orderBy: { createdAt: "asc" }, select: PHOTO_SELECT }, responsibleGroup: { select: { name: true } } } satisfies Prisma.SelfInspectionDeviationInclude;
+type DeviationRecord = Prisma.SelfInspectionDeviationGetPayload<{ include: typeof DEVIATION_ENTRY_INCLUDE }>;
+
+/**
+ * The company's deviation log as the reader may read it (./incidents.ts), the latest 200 entries; no programme needed. The page
+ * Avvikelser reads its list a page at a time on its own (./deviation-page-server.ts, Visa fler 2026-12-05). Nothing is counted from
+ * these entries in Cloud (2026-12-06): the bell's reminders read their own entries (cloudSelfInspectionReminders), the count of open
+ * entries is counted in the database (cloudSelfInspectionView) and the export reads the whole log (loadWholeDeviationLog).
+ */
 async function loadDeviationLog(organizationId: string, viewer: DeviationViewer, db: Db): Promise<SelfInspectionDocument["deviations"]> {
-  const rows = await db.selfInspectionDeviation.findMany({ where: { organizationId, AND: [deviationReadWhere(viewer)] }, orderBy: { number: "desc" }, take: 200,
-    include: { attachments: { orderBy: { createdAt: "asc" }, select: PHOTO_SELECT }, responsibleGroup: { select: { name: true } } } });
-  return rows.map((item) => ({
+  const rows = await db.selfInspectionDeviation.findMany({ where: { organizationId, AND: [deviationReadWhere(viewer)] }, orderBy: { number: "desc" }, take: 200, include: DEVIATION_ENTRY_INCLUDE });
+  return rows.map(deviationEntryOf);
+}
+
+/** Entries read at a time when the whole log is read (the company's data export). */
+export const DEVIATION_EXPORT_BATCH = 500;
+
+/**
+ * The company's whole deviation log, oldest first, read in batches by number (Visa fler, 2026-12-06: the export took the
+ * document's latest 200 only, so the company's data export missed the older entries). For the export, which reads everything
+ * the company owns; never for a page.
+ */
+export async function loadWholeDeviationLog(organizationId: string, db: Db = prisma, batch = DEVIATION_EXPORT_BATCH): Promise<SelfInspectionDocument["deviations"]> {
+  const entries: SelfInspectionDocument["deviations"] = [];
+  let after = -1;
+  for (;;) {
+    const rows = await db.selfInspectionDeviation.findMany({ where: { organizationId, number: { gt: after } }, orderBy: { number: "asc" }, take: batch, include: DEVIATION_ENTRY_INCLUDE });
+    entries.push(...rows.map(deviationEntryOf));
+    if (rows.length < batch) return entries;
+    after = rows[rows.length - 1].number;
+  }
+}
+
+/** One log entry as the document holds it. */
+export function deviationEntryOf(item: DeviationRecord): SelfInspectionDocument["deviations"][number] {
+  return ({
     id: item.id, number: item.number, kind: item.kind === "IMPROVEMENT" ? "IMPROVEMENT" : "DEVIATION", title: item.title, description: item.description,
     category: item.category === "IMMEDIATE" ? "IMMEDIATE" : "ROUTINE", systematic: item.systematic,
     // Grupper (2026-12-04): a group nobody in it has taken yet shows the group's name as Ansvarig.
@@ -153,7 +185,7 @@ async function loadDeviationLog(organizationId: string, viewer: DeviationViewer,
     severity: deviationSeverity(item.severity),
     retentionHoldAt: iso(item.retentionHoldAt), personalDataRemovedAt: iso(item.personalDataRemovedAt),
     attachments: item.attachments.map(photoRow),
-  }));
+  });
 }
 
 /**
@@ -316,8 +348,10 @@ export async function cloudSelfInspectionView(ctx: Context) {
   const incidentResponsibleIds = ctx.admin ? (await prisma.organizationMember.findMany({ where: { organizationId: ctx.organizationId, isActive: true }, select: { userId: true, role: true, workflowPermissions: true } }))
     .filter((member) => member.role === "OWNER" || member.role === "ADMIN" || hasWorkflowPermission(normalizeWorkflowPermissionProfile(member.workflowPermissions), "team", "read")).map((member) => member.userId) : undefined;
   // Grupper (2026-12-04): the groups an admin can give an entry to, and the reader's own (Mina, Jag tar den).
-  const [groups, myGroups] = await Promise.all([ctx.admin ? listWorkGroups(ctx.organizationId) : [], myWorkGroupIds(ctx.organizationId, ctx.user.id)]);
-  return { ...(await withCloudDeviationOrders(ctx, view)), photos: true, deviationRetention: { soon: await countDeviationsSoonPurged(ctx.organizationId, viewer) }, ...(incidentResponsibleIds ? { incidentResponsibleIds } : {}),
+  const [groups, myGroups, openSelfInspection] = await Promise.all([ctx.admin ? listWorkGroups(ctx.organizationId) : [], myWorkGroupIds(ctx.organizationId, ctx.user.id),
+    // Visa fler (2026-12-06): the count on Egenkontroll's Avvikelser row, in the database (the document holds the latest entries only).
+    prisma.selfInspectionDeviation.count({ where: { organizationId: ctx.organizationId, type: "SELF_INSPECTION", status: { not: "DONE" }, AND: [deviationReadWhere(viewer)] } })]);
+  return { ...(await withCloudDeviationOrders(ctx, view)), photos: true, openSelfInspection, deviationRetention: { soon: await countDeviationsSoonPurged(ctx.organizationId, viewer) }, ...(incidentResponsibleIds ? { incidentResponsibleIds } : {}),
     groups: groups.map((group) => ({ id: group.id, name: group.name })), myGroups };
 }
 

@@ -34,7 +34,7 @@ const videoHref = (id: string) => `/?view=company_videos&video=${encodeURICompon
 /** The list is read again this often while the page is in front, so it follows the job (which publishes every five minutes). */
 const REFRESH_MS = 60_000;
 
-export function useScheduled(filter: { kind?: ScheduleKind; targetId?: string } = {}) {
+export function useScheduled(filter: { kind?: ScheduleKind; targetId?: string; /** Inlägg's shown period (Visa fler, 2026-12-06): its publications too, as `from=…&to=…`. */ period?: string } = {}) {
   const [items, setItems] = useState<ScheduledView[] | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm>(DEFAULT_RHYTHM);
   // Grupper (2026-12-01): the company's groups come with Inlägg's whole list.
@@ -42,7 +42,7 @@ export function useScheduled(filter: { kind?: ScheduleKind; targetId?: string } 
   // Ärende #14: when the schedule was last checked (Inlägg's whole list only).
   const [check, setCheck] = useState<ScheduleCheck | null>(null);
   const [error, setError] = useState("");
-  const query = new URLSearchParams({ ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { target: filter.targetId } : {}) }).toString();
+  const query = [new URLSearchParams({ ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { target: filter.targetId } : {}) }).toString(), filter.period ?? ""].filter(Boolean).join("&");
   const load = useCallback(async () => {
     try {
       const answer = await api<{ items: ScheduledView[]; rhythm?: Rhythm; groups?: GroupView[]; check?: ScheduleCheck }>(`/api/schedule${query ? `?${query}` : ""}`, { cache: "no-store" });

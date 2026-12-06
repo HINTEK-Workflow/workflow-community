@@ -17,6 +17,10 @@ import {
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
 import { PART_CHILDREN_REFUSAL } from "@/lib/maintenance/removal";
+import { comparePlanRows, FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_FILTERS, PLAN_LIST_PAGE, planListFilter, planListQuery, planMatchesFilter, planMatchesQuery, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import { pageOf, pageRequest } from "@/lib/paged-list";
+import { itemsAtLocations, listStoreItems, STORE_FILTERS, STORE_LOG_PAGE, STORE_PAGE, STORE_SORTS, type StoreFilter, type StoreSort } from "@/lib/maintenance/store-list";
+import { allowedFilter } from "@/lib/url-filters";
 import { machineDocumentOwnerName } from "@/lib/documents/model";
 import { machinePlace } from "@/lib/workflow/work-order-where";
 import type { DemoDatabase, DemoMaintenanceItem, DemoTask, DemoUser } from "./demo-data";
@@ -458,20 +462,26 @@ function plansAnswer(ctx: MaintenanceContext, s: State, partId: string) {
 }
 
 /** Intervall › Underhållsplaner in the demo: the plans of every part, in the server's shape (lib/maintenance/plan-server.ts listAllPlans). */
-function allPlansAnswer(ctx: MaintenanceContext, s: State) {
+function allPlansAnswer(ctx: MaintenanceContext, s: State, params: URLSearchParams) {
   const pathOf = (partId: string) => { const names: string[] = []; let at = s.parts.find((part) => part.id === partId); while (at) { names.unshift(at.name); at = at.parentId ? s.parts.find((part) => part.id === at!.parentId) : undefined; } return names; };
   const partIds = [...new Set(s.plans.map((plan) => plan.partId))];
   const answers = partIds.map((partId) => plansAnswer(ctx, s, partId) as ReturnType<typeof plansAnswer> & { plans: { id: string; partId: string; name: string; intervalText: string; isActive: boolean; assignedToName: string; nextRunHours: number | null; round: { title: string } | null; coming: { due: string }[] }[] });
-  const plans = answers.flatMap((answer) => answer.plans).map((plan) => ({ id: plan.id, partId: plan.partId, name: plan.name, partPath: pathOf(plan.partId), intervalText: plan.intervalText, isActive: plan.isActive,
+  const plans: PlanListRow[] = answers.flatMap((answer) => answer.plans).map((plan) => ({ id: plan.id, partId: plan.partId, name: plan.name, partPath: pathOf(plan.partId), intervalText: plan.intervalText, isActive: plan.isActive,
     assignedToName: plan.assignedToName, next: plan.coming[0]?.due ?? null, nextRunHours: plan.nextRunHours, round: plan.round?.title ?? null, articles: 0 }));
+  // Visa fler (2026-12-05): the same choices, counts and pages as the server.
+  const searched = plans.filter((row) => planMatchesQuery(row, planListQuery(params.get("q"))));
+  const counts = Object.fromEntries(PLAN_LIST_FILTERS.map((value) => [value, searched.filter((row) => planMatchesFilter(row, value)).length])) as Record<PlanListFilter, number>;
+  const filter = planListFilter(params.get("filter"));
+  const page = pageRequest(params, PLAN_LIST_PAGE);
   const edit = ctx.can("maintenance", "edit");
   const schedules = ctx.db.schedules ?? [];
-  return { plans, total: plans.length, truncated: false, canEdit: edit, members: edit ? ctx.db.users.map((user) => ({ id: user.id, name: user.name })) : [], groups: [],
-    rounds: edit ? schedules.map((schedule) => ({ id: schedule.id, title: schedule.title, ruleText: scheduleRuleText(schedule.rule), active: schedule.active })) : [] };
+  return { ...pageOf(searched.filter((row) => planMatchesFilter(row, filter)).sort(comparePlanRows), page), counts, canEdit: edit,
+    ...(page.skip === 0 ? { members: edit ? ctx.db.users.map((user) => ({ id: user.id, name: user.name })) : [], groups: [],
+      rounds: edit ? schedules.map((schedule) => ({ id: schedule.id, title: schedule.title, ruleText: scheduleRuleText(schedule.rule), active: schedule.active })) : [] } : {}) };
 }
 
 /** Förfallet och i tid in the demo: the same rule as the server (plan-model planFollowUp) over the demo's occurrences. */
-function followUpAnswer(ctx: MaintenanceContext, s: State, scope: string, id: string) {
+function followUpRowsOf(ctx: MaintenanceContext, s: State, scope: string, id: string) {
   const today = dayOf(ctx.now, 0);
   const roots = s.parts.filter((part) => !part.parentId);
   const ids = scope === "part" ? (s.parts.some((part) => part.id === id) ? subtreeIds(shape(s), id) : fail(404, "Delen hittades inte."))
@@ -496,12 +506,23 @@ function followUpAnswer(ctx: MaintenanceContext, s: State, scope: string, id: st
   const figures = planFollowUp(occurrences, today);
   const soonUntil = dayOf(ctx.now, 14);
   const byDay = (a: { due: string }, b: { due: string }) => a.due.localeCompare(b.due);
-  return { figures, text: followUpText(figures), plans: plans.length, truncated: false,
-    late: rows.filter((row) => row.due < today).sort(byDay), soon: rows.filter((row) => row.due >= today && row.due <= soonUntil).sort(byDay) };
+  return { figures, plans, late: rows.filter((row) => row.due < today).sort(byDay), soon: rows.filter((row) => row.due >= today && row.due <= soonUntil).sort(byDay) };
+}
+
+/** Förfallet och i tid in the demo: the figures and the lists' counts, as the server (lib/maintenance/follow-up-server.ts). */
+function followUpAnswer(ctx: MaintenanceContext, s: State, scope: string, id: string) {
+  const { figures, plans, late, soon } = followUpRowsOf(ctx, s, scope, id);
+  return { figures, text: followUpText(figures), plans: plans.length, truncated: false, lateCount: late.length, soonCount: soon.length };
+}
+
+/** Förfallet or De närmaste två veckorna in the demo, a page at a time. */
+function followUpRowsAnswer(ctx: MaintenanceContext, s: State, params: URLSearchParams) {
+  const rows = followUpRowsOf(ctx, s, params.get("scope") ?? "place", params.get("id") ?? "");
+  return pageOf(params.get("list") === "soon" ? rows.soon : rows.late, pageRequest(params, FOLLOW_UP_PAGE));
 }
 
 /** Historik in the demo: the work orders with items on the part and below, and the items without one, newest first. */
-function historyAnswer(ctx: MaintenanceContext, s: State, id: string) {
+function historyAnswer(ctx: MaintenanceContext, s: State, id: string, params: URLSearchParams) {
   if (!s.parts.some((part) => part.id === id)) fail(404, "Delen hittades inte.");
   const ids = subtreeIds(shape(s), id);
   const rows = allItems(ctx, s).filter((row) => ids.includes(row.partId));
@@ -521,7 +542,8 @@ function historyAnswer(ctx: MaintenanceContext, s: State, id: string) {
     ...rows.filter((row) => !row.workOrderId).map((row) => ({ kind: "item" as const, id: row.id, at: row.createdAt, title: row.fault || "Underhållspost", status: row.status === "DONE" ? "Klar" : row.status === "CANCELLED" ? "Utgår" : "Öppen",
       tone: row.status === "DONE" ? "success" as const : row.status === "CANCELLED" ? "neutral" as const : "info" as const, workOrderId: null, itemId: row.id, deviationId: null, line: `${row.partName} · Utan arbetsorder` })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  return { entries: entries.slice(0, 100), truncated: entries.length > 100 };
+  // Visa fler (2026-12-05): a page at a time, as the server.
+  return pageOf(entries, pageRequest(params, HISTORY_PAGE), null);
 }
 
 function planningAnswer(ctx: MaintenanceContext, s: State, from: string, to: string) {
@@ -566,23 +588,39 @@ const costPerOrder = (ctx: MaintenanceContext, rows: readonly MoveRow[], visible
 const figureMoves = (rows: readonly MoveRow[]) => rows.map((row) => ({ itemId: row.itemId, kind: row.kind, change: row.change, unitPrice: row.unitPrice, at: new Date(row.at) }));
 const sortedMoves = (rows: readonly MoveRow[]) => [...rows].sort((a, b) => b.at.localeCompare(a.at));
 
-function storeAnswer(ctx: MaintenanceContext, s: State, q: string, low: boolean) {
+function storeItemsOf(ctx: MaintenanceContext, s: State, q: string) {
   const text = q.trim().toLocaleLowerCase("sv-SE");
   const visible = prices(ctx);
-  const names = locationNames(s);
-  const items = s.storeItems.filter((item) => !text || [item.name, item.articleNo, item.supplierName, item.shelfText, String(item.ownNumber ?? "")].some((value) => value.toLocaleLowerCase("sv-SE").includes(text)))
+  return s.storeItems.filter((item) => !text || [item.name, item.articleNo, item.supplierName, item.shelfText, String(item.ownNumber ?? "")].some((value) => value.toLocaleLowerCase("sv-SE").includes(text)))
     .sort((a, b) => a.name.localeCompare(b.name, "sv")).map((item) => {
       const total = storeTotal(item);
       return { id: item.id, name: item.name, unit: item.unit, ownNumber: item.ownNumber, homeStoreId: item.homeStoreId, shelfText: item.shelfText, articleNo: item.articleNo, supplierName: item.supplierName, fromRegister: false,
         unitPrice: visible ? item.unitPrice : null, minQuantity: item.minQuantity, total, low: isLow(total, item.minQuantity), balances: { ...item.balances }, parts: s.links.filter((link) => link.itemId === item.id).length };
     });
+}
+const storeLocationsOf = (s: State) => {
+  const names = locationNames(s);
   const used = s.storeItems.map((item) => item.ownNumber);
+  return s.locations.map((row) => ({ id: row.id, parentId: row.parentId, name: names.get(row.id) ?? row.name, label: row.name, kind: row.kind, isActive: row.isActive, seriesStart: row.parentId ? null : row.seriesStart, nextNumber: !row.parentId && row.seriesStart !== null ? nextFreeNumber(row.seriesStart, used) : null }));
+};
+
+/** Förrådet's articles in the demo: the server's choices, counts and pages (lib/maintenance/store-server.ts getStore). */
+function storeAnswer(ctx: MaintenanceContext, s: State, params: URLSearchParams) {
+  const store = params.get("store");
+  const place = store && s.locations.some((row) => row.id === store) ? subtreeIds(s.locations.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name })), store) : null;
+  const filter: StoreFilter = params.get("low") === "1" ? "low" : allowedFilter(params.get("filter"), STORE_FILTERS) ?? "all";
+  const sort = (STORE_SORTS as readonly string[]).includes(params.get("sort") ?? "") ? params.get("sort") as StoreSort : "name";
+  const listed = listStoreItems(itemsAtLocations(storeItemsOf(ctx, s, params.get("q") ?? ""), place), { filter, sort });
+  const page = pageRequest(params, STORE_PAGE);
   return {
-    locations: s.locations.map((row) => ({ id: row.id, parentId: row.parentId, name: names.get(row.id) ?? row.name, label: row.name, kind: row.kind, isActive: row.isActive, seriesStart: row.parentId ? null : row.seriesStart, nextNumber: !row.parentId && row.seriesStart !== null ? nextFreeNumber(row.seriesStart, used) : null })),
-    items: low ? items.filter((item) => item.low) : items,
+    ...(page.skip === 0 ? { locations: storeLocationsOf(s), articles: s.storeItems.length } : {}),
+    ...pageOf(listed.items, page), counts: listed.counts,
     canEdit: ctx.can("maintenance", "edit"), canOrder: false,
   };
 }
+
+/** A plan's Förrådsartiklar to choose from (a select). */
+const storeChoicesAnswer = (ctx: MaintenanceContext, s: State) => ({ locations: storeLocationsOf(s).map((row) => ({ id: row.id, name: row.name, isActive: row.isActive })), items: storeItemsOf(ctx, s, "") });
 
 function placeCardAnswer(ctx: MaintenanceContext, s: State, locationId: string | null) {
   if (locationId && !s.locations.some((row) => row.id === locationId)) fail(404, "Förrådsplatsen hittades inte.");
@@ -593,12 +631,14 @@ function placeCardAnswer(ctx: MaintenanceContext, s: State, locationId: string |
   const moves = sortedMoves(s.moves.filter((move) => ids.includes(move.locationId))).slice(0, 200);
   const lowItems = new Set(s.storeItems.filter((item) => isLow(storeTotal(item), item.minQuantity)).map((item) => item.id));
   const priceMap = visible ? new Map(s.storeItems.map((item) => [item.id, item.unitPrice] as const)) : null;
+  // Artiklar and Lågt saldo as the list counts them (ärende #39): the same articles at the place, one without a balance yet too.
+  const listed = listStoreItems(itemsAtLocations(storeItemsOf(ctx, s, ""), locationId ? ids : null), { filter: "all", sort: "name" }).counts;
   return {
-    figures: storeFigures({ balances: balances.map((row) => ({ itemId: row.item.id, quantity: row.quantity })), lowItems, prices: priceMap, moves: figureMoves(moves), now: ctx.now }),
+    figures: storeFigures({ balances: balances.map((row) => ({ itemId: row.item.id, quantity: row.quantity })), lowItems, prices: priceMap, moves: figureMoves(moves), now: ctx.now, counted: { articles: listed.all, low: listed.low } }),
     valueTruncated: false, pricesVisible: visible,
     balances: balances.map((row) => ({ itemId: row.item.id, itemName: row.item.name, unit: row.item.unit, ownNumber: row.item.ownNumber, locationId: row.locId, locationName: names.get(row.locId) ?? "", quantity: row.quantity }))
       .sort((a, b) => a.locationName.localeCompare(b.locationName, "sv") || a.itemName.localeCompare(b.itemName, "sv")),
-    events: eventRows(ctx, s, moves.slice(0, 50)), costOrders: costPerOrder(ctx, moves, visible), movesTruncated: false,
+    costOrders: costPerOrder(ctx, moves, visible), movesTruncated: false,
   };
 }
 
@@ -618,21 +658,20 @@ function articleCardAnswer(ctx: MaintenanceContext, s: State, itemId: string) {
     figures: storeFigures({ balances: balances.map((row) => ({ itemId: item.id, quantity: row.quantity })), lowItems: new Set(isLow(total, item.minQuantity) ? [item.id] : []), prices: visible ? new Map([[item.id, item.unitPrice]]) : null, moves: figureMoves(moves), now: ctx.now }),
     pricesVisible: visible,
     parts: s.links.filter((link) => link.itemId === itemId).map((link) => ({ id: link.partId, name: s.parts.find((part) => part.id === link.partId)?.name ?? "", path: partPath(all, link.partId).join(" › "), level: partDepth(all, link.partId), quantity: link.quantity })),
-    events: eventRows(ctx, s, moves.slice(0, 50)), costOrders: costPerOrder(ctx, moves, visible), canEdit: ctx.can("maintenance", "edit"), canOrder: false,
+    costOrders: costPerOrder(ctx, moves, visible), canEdit: ctx.can("maintenance", "edit"), canOrder: false,
   };
 }
 
-function logAnswer(ctx: MaintenanceContext, s: State, itemId: string) {
-  const item = s.storeItems.find((row) => row.id === itemId);
-  if (!item) return fail(404, "Artikeln hittades inte.");
-  const names = locationNames(s);
-  return {
-    item: { id: item.id, name: item.name, unit: item.unit },
-    rows: sortedMoves(s.moves.filter((move) => move.itemId === itemId)).slice(0, 100).map((row) => {
-      const order = orderOf(ctx, row.workOrderId);
-      return { id: row.id, kind: row.kind, change: row.change, balanceAfter: row.balanceAfter, note: row.note.startsWith("ret:") ? "" : row.note, locationName: names.get(row.locationId) ?? "", workOrder: order ? { id: order.id, title: order.title } : null, byName: row.byName, at: row.at };
-    }),
-  };
+/** Uttag och händelser in the demo: an article's, a place's and below, or the whole store's moves, newest first, a page at a time. */
+function logAnswer(ctx: MaintenanceContext, s: State, params: URLSearchParams) {
+  const itemId = params.get("itemId");
+  const store = params.get("store");
+  if (itemId && !s.storeItems.some((row) => row.id === itemId)) return fail(404, "Artikeln hittades inte.");
+  if (store && !s.locations.some((row) => row.id === store)) return fail(404, "Förrådsplatsen hittades inte.");
+  const ids = store ? subtreeIds(s.locations.map((row) => ({ id: row.id, parentId: row.parentId, name: row.name })), store) : null;
+  const moves = sortedMoves(s.moves.filter((move) => itemId ? move.itemId === itemId : ids ? ids.includes(move.locationId) : true));
+  const page = pageOf(moves, pageRequest(params, STORE_LOG_PAGE));
+  return { ...page, items: eventRows(ctx, s, page.items) };
 }
 
 // ---------- cost, events and key figures ----------
@@ -1015,20 +1054,22 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "item": return itemAnswer(ctx, s, id);
       case "plans": return plansAnswer(ctx, s, id);
       // Intervall › Underhållsplaner (ärende #25): every demo plan with its machine and next job, as the server's listAllPlans.
-      case "all_plans": return allPlansAnswer(ctx, s);
+      case "all_plans": return allPlansAnswer(ctx, s, params);
       // Förrådsartiklar (ärende #25): the demo's plans suggest none.
       case "order_articles": return { articles: [], canAnswer: false };
       case "planning": return planningAnswer(ctx, s, params.get("from") ?? "", params.get("to") ?? "");
-      case "store": return storeAnswer(ctx, s, params.get("q") ?? "", params.get("low") === "1");
+      case "store": return storeAnswer(ctx, s, params);
+      case "store_choices": return storeChoicesAnswer(ctx, s);
       case "store_place": return placeCardAnswer(ctx, s, id || null);
       case "store_article": return articleCardAnswer(ctx, s, id);
-      case "log": return logAnswer(ctx, s, params.get("itemId") ?? "");
+      case "log": return logAnswer(ctx, s, params);
       case "cost": { if (!s.parts.some((part) => part.id === id)) fail(404, "Delen hittades inte."); return costOf(ctx, s, subtreeIds(shape(s), id)); }
       case "place_cost": return placeCostAnswer(ctx, s, id);
       case "events": return eventsAnswer(ctx, s, id, Number(params.get("page")) || 1);
       case "kpi": return figuresAnswer(s, id, Number(params.get("days")) || DEFAULT_KEY_FIGURE_PERIOD);
       case "follow_up": return followUpAnswer(ctx, s, params.get("scope") ?? "place", id);
-      case "history": return historyAnswer(ctx, s, id);
+      case "history": return historyAnswer(ctx, s, id, params);
+      case "follow_up_rows": return followUpRowsAnswer(ctx, s, params);
       // Ta bort säger det före (2026-12-01): the demo keeps no history that blocks, only parts under a part.
       case "removal": return { removal: params.get("kind") === "part" && s.parts.some((part) => part.parentId === id) ? { kind: "blocked", text: PART_CHILDREN_REFUSAL } : null };
       // Bildkarta (2026-12-05): the demo has no maps and saves none (a save is NOT_IN_DEMO): the tab shows its empty view.

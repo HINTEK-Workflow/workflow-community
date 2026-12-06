@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { companyDocumentGaps, companyProfileSchema, mergeCompanyDetails, type CompanyDetailKey } from "@/lib/kfid/company";
-import { formatOrgNumber, looksLikePersonalNumber, normalizeCompanyOrgNumber, numberForOthers } from "@/lib/kfid/org-number";
+import { formatOrgNumber, looksLikePersonalNumber, MASK, normalizeCompanyOrgNumber, numberForOthers } from "@/lib/kfid/org-number";
 import { normalizePostalCode } from "@/lib/postal-code";
 import { keepWorkAreas } from "@/lib/workflow/work-profile";
 import { NEW_COMPANY_DISABLED_MODULES } from "@/lib/workflow/modules";
@@ -13,14 +13,16 @@ import { invitationActiveKey, invitationDeliveryEnabled, sendPreparedInvitation 
 import { LOGIN_RULE_REFUSAL, loginRuleAllows } from "@/lib/auth/access";
 import { registrationStorageMode } from "@/lib/auth/registration";
 import { publicInstance } from "@/lib/instance";
-import { ownerInvitationSendRefusal, storageChangeRefusal } from "@/lib/kfid/customer-company-list";
+import { COMPANY_PAGE, companyListQuery, ownerInvitationSendRefusal, storageChangeRefusal, type CompanyFilter, type CompanyListQuery } from "@/lib/kfid/customer-company-list";
+import { pageRequest, type PageRequest } from "@/lib/paged-list";
+import { Prisma } from "@prisma/client";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
 import { grantCompensationCredits } from "@/lib/kfid/purchased-credits";
 import { ensureCreditWallet } from "@/lib/credits/ensure-wallet";
 import { DAILY_CAP_MAX, DAILY_CAP_MIN } from "@/lib/machine/alarm-scope";
 import { isErasedCompany } from "@/lib/kfid/paused-company";
 import { capChangeText, machineCapInput, placeCapInput } from "@/lib/maintenance/caps";
-import { betaRulesNow, setCompanyBeta } from "@/lib/beta-server";
+import { betaRulesNow, setCompanyBeta, trialEndForNewCompany } from "@/lib/beta-server";
 import { betaEarlyFor, betaEndFor, betaEndSource } from "@/lib/beta";
 
 // The details a company's documents need (2026-11-04), the same fields as Skapa konto, Kom igång and Företagsuppgifter
@@ -99,10 +101,56 @@ export async function GET(request: Request) {
       });
     }
 
+    const params = new URL(request.url).searchParams;
+    // Företagets egen sida (Visa fler, 2026-12-06): the company is read on its own, never looked up in the list.
+    const one = params.get("id");
+    if (one !== null) {
+      if (!one || one.length > 100 || one === ctx.organizationId) throw new ApiError(404, "Kundföretaget hittades inte.");
+      const [organization] = await readCompanies([one]);
+      if (!organization) throw new ApiError(404, "Kundföretaget hittades inte.");
+      return NextResponse.json({ invitationDelivery: await invitationDeliveryEnabled(), organization });
+    }
+    // The list a page at a time (Visa fler, 2026-12-06; was: at most 500, 20 shown): the chip, the search and the sort in the
+    // database, the chips' counts too; only the page's companies are read in full, their payment with them.
+    const listed = await companyPage(ctx.organizationId, companyListQuery(params), pageRequest(params, COMPANY_PAGE));
+    return NextResponse.json({ invitationDelivery: await invitationDeliveryEnabled(), organizations: await readCompanies(listed.ids), next: listed.next, total: listed.total, counts: listed.counts });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * Which companies the page shows (lib/kfid/customer-company-list.ts): every company but the installation's own, by the chip
+ * (Alla, Aktiva, Pausade), the search (name, the number as the page shows it – a sole trader's personal number masked –, the
+ * contact, its e-mail and the beta id, every word somewhere) and the sort (Namn, or Senast ändrad with the name after).
+ */
+async function companyPage(ownId: string, query: CompanyListQuery, page: PageRequest) {
+  const profile = (key: string) => Prisma.sql`COALESCE(ws.profile ->> ${key}, '')`;
+  const digits = Prisma.sql`regexp_replace(${profile("organizationNumber")}, '[^0-9]', '', 'g')`;
+  // The number as the page shows it (numberForOthers): a sole trader's personal number is searched only as far as it is shown.
+  const shownNumber = Prisma.sql`(CASE WHEN ${profile("companyType")} = 'soleTrader' AND ${profile("organizationNumber")} <> ''
+    THEN (CASE WHEN length(${digits}) >= 6 THEN left(${digits}, 6) || '-' || ${MASK} ELSE ${MASK} END) ELSE ${profile("organizationNumber")} END)`;
+  const words = query.q.toLocaleLowerCase("sv-SE").split(/\s+/).filter(Boolean).slice(0, 8);
+  const like = (word: string) => `%${word.replace(/[\\%_]/g, "\\$&")}%`;
+  const search = words.length ? Prisma.sql`AND ${Prisma.join(words.map((word) => Prisma.sql`(o.name ILIKE ${like(word)} OR ${shownNumber} ILIKE ${like(word)} OR ${profile("contactName")} ILIKE ${like(word)}
+    OR ${profile("email")} ILIKE ${like(word)} OR COALESCE(o."betaId", '') ILIKE ${like(word)})`), " AND ")}` : Prisma.empty;
+  const from = Prisma.sql`FROM "Organization" o LEFT JOIN "WorkspaceSettings" ws ON ws."organizationId" = o.id WHERE o.id <> ${ownId} ${search}`;
+  const chosen = query.filter === "active" ? Prisma.sql`AND o."isActive"` : query.filter === "paused" ? Prisma.sql`AND NOT o."isActive"` : Prisma.empty;
+  const order = query.sort === "updated" ? Prisma.sql`o."updatedAt" DESC, lower(o.name) ASC, o.id ASC` : Prisma.sql`lower(o.name) ASC, o.id ASC`;
+  const [found, [counted]] = await Promise.all([
+    prisma.$queryRaw<{ id: string }[]>`SELECT o.id ${from} ${chosen} ORDER BY ${order} OFFSET ${page.skip} LIMIT ${page.take}`,
+    prisma.$queryRaw<{ all: bigint; active: bigint }[]>`SELECT COUNT(*) AS "all", COUNT(*) FILTER (WHERE o."isActive") AS "active" ${from}`,
+  ]);
+  const all = Number(counted?.all ?? 0), active = Number(counted?.active ?? 0);
+  const counts: Record<CompanyFilter, number> = { all, active, paused: all - active };
+  return { ids: found.slice(0, page.size).map((row) => row.id), next: found.length > page.size ? String(page.skip + page.size) : null, total: counts[query.filter], counts };
+}
+
+/** The companies as the page shows them, in the order of `ids`: administrative metadata only, never the customer's work. */
+async function readCompanies(wanted: readonly string[]) {
+    if (!wanted.length) return [];
     const organizations = await prisma.organization.findMany({
-      where: { id: { not: ctx.organizationId } },
-      orderBy: { name: "asc" },
-      take: 500,
+      where: { id: { in: [...wanted] } },
       select: {
         id: true,
         name: true,
@@ -160,9 +208,7 @@ export async function GET(request: Request) {
       .slice(0, 20)
       .map((item) => ({ title: item.document.title, version: item.documentVersion, acceptedAt: item.acceptedAt, by: item.user.email }));
 
-    return NextResponse.json({
-      invitationDelivery: await invitationDeliveryEnabled(),
-      organizations: organizations.map((item) => {
+    const views = organizations.map((item) => {
         const profile = companyProfileSchema.safeParse(
           profileByOrganization.get(item.id),
         );
@@ -226,11 +272,9 @@ export async function GET(request: Request) {
             earlyOwn: item.betaEarlyOwn, early: betaEarlyFor(item, betaRules), rulesEarly: betaRules.earlyModules,
           } : null,
         };
-      }),
-    });
-  } catch (error) {
-    return failure(error);
-  }
+      });
+    const byId = new Map(views.map((view) => [view.id, view]));
+    return wanted.flatMap((id) => byId.get(id) ?? []);
 }
 
 const ownerInvitationSchema = z.discriminatedUnion("action", [
@@ -570,14 +614,17 @@ export async function POST(request: Request) {
         contactName: input.ownerName,
         email: input.ownerEmail,
       }, given));
+      const storageMode = await registrationStorageMode();
       const created = await tx.organization.create({
         data: {
           name: input.name,
           slug: `company-${randomUUID()}`,
-          storageMode: await registrationStorageMode(),
+          storageMode,
           // Webb och inlägg is off from the start (2026-11-20).
           disabledModules: [...NEW_COMPANY_DISABLED_MODULES],
           wallet: { create: {} },
+          // Provperiodens slut (0.99.3): its own trial end from the length in force now (Cloud only; null without ee/).
+          trialEndsAt: await trialEndForNewCompany(storageMode, new Date()),
         },
       });
       await tx.workspaceSettings.create({
