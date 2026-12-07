@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, Mail } from "lucide-react";
+import { Mail, MailOpen } from "lucide-react";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, NativeSegmented, useNativeTopBar } from "@/components/native";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
@@ -163,8 +163,9 @@ export function useTaskNotificationFeed({ localSources, localFollowUps, localExt
 /** One notice as a card; the same in Local and Cloud. */
 function NoticeCard({ item, today, reload, onOpen, onRead }: { item: TaskNotification; today: string; reload: () => void; /** The row was opened: it is read. */ onOpen?: () => void; /** Cloud: Markera som läst. */ onRead?: () => void }) {
   const unreadKinds = item.kind === "ASSIGNED" || item.kind === "QUOTE" || item.kind === "OBSTACLE" || item.kind === "MACHINE_ALARM" || item.kind === "MACHINE_NOTE" || item.kind === "COMMENT" || item.kind === "ISSUE_REPORT" || item.kind === "NEWS" || item.kind === "ISSUE_UPDATE";
-  const read = onRead && !item.read ? <Button type="button" variant="ghost" size="icon-xs" className="absolute right-2 top-2" title="Markera som läst" aria-label={`Markera som läst: ${item.title}`} onClick={onRead} data-testid="task-notification-read"><Check /></Button> : null;
-  return <li data-testid="task-notification" data-urgent={item.urgent || undefined} data-read={item.read || undefined} className={cn("relative rounded-xl border bg-card p-3.5", read && "pr-10", item.urgent && "border-red-300 dark:border-red-800")}>
+  // Markera som läst (ärende #47, 2026-12-07): an open envelope instead of a tick, above the card's link; only this marks it read.
+  const read = onRead && !item.read ? <Button type="button" variant="ghost" size="icon-sm" className="absolute right-1.5 top-1.5 z-10 text-muted-foreground hover:text-foreground" title="Markera som läst" aria-label={`Markera som läst: ${item.title}`} onClick={onRead} data-testid="task-notification-read"><MailOpen /></Button> : null;
+  return <li data-testid="task-notification" data-urgent={item.urgent || undefined} data-read={item.read || undefined} className={cn("relative rounded-xl border bg-card p-3.5 transition-colors hover:bg-muted/40", read && "pr-11", item.urgent && "border-red-300 dark:border-red-800")}>
     {read}
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="text-muted-foreground">{item.label ?? kindLabel[item.kind]}</span>
@@ -174,10 +175,11 @@ function NoticeCard({ item, today, reload, onOpen, onRead }: { item: TaskNotific
         : item.kind === "FOLLOW_UP" ? <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">Följ upp</span>
         : item.needsAction && <span className="rounded-md bg-muted px-2 py-1">Behöver åtgärdas</span>}
     </div>
-    <Link href={item.href} onClick={onOpen} className="mt-1.5 block break-words text-sm font-semibold text-primary underline-offset-4 hover:underline">{item.title}</Link>
+    {/* The whole card opens the notice (ärende #47): the title's link covers the card; the buttons on it lie above. */}
+    <Link href={item.href} onClick={onOpen} className="mt-1.5 block break-words text-sm font-semibold text-primary underline-offset-4 after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:underline">{item.title}</Link>
     {item.detail && <p className="mt-1 break-words text-sm text-muted-foreground" data-testid="task-notification-detail">{item.detail}</p>}
     {/* Jag tar den, and Tilldela (2026-11-07) opening the order with the dialog; grey with the reason for someone who may only read. */}
-    {item.machineAlarm?.taskId ? <div className="mt-2 flex flex-wrap items-start gap-2">
+    {item.machineAlarm?.taskId ? <div className="relative z-10 mt-2 flex flex-wrap items-start gap-2">
       {item.machineAlarm.canAck ? <ClaimAlarmButton taskId={item.machineAlarm.taskId} done={reload} /> : null}
       {item.machineAlarm.canAck ? <AssignButton href={assignHref(item.href)} testId="machine-alarm-assign" />
         : <AssignButton disabledReason={assignRefusal({ canEdit: false, projectFrozen: false })} onClick={() => undefined} testId="machine-alarm-assign" />}
@@ -274,7 +276,7 @@ function CloudNotifications({ feed, native }: { feed: TaskNotificationFeed; nati
   const rows = shown ? [...(state === "unread" ? shown.required : []), ...shown.items] : [];
   const complete = Boolean(answer) && answer!.items.length >= answer!.total && answer!.required.length >= answer!.requiredTotal;
   const card = (item: TaskNotification) => <NoticeCard key={item.id} item={item} today={latest?.today ?? feed.today} reload={list.reload}
-    onOpen={opensAsRead(item) ? () => void list.markRead(item.id) : undefined} onRead={() => void list.markRead(item.id)} />;
+    onRead={() => void list.markRead(item.id)} />;
   return <section className="space-y-5">
     {/* No Uppdatera button (punkt 7): the feed reads again every minute, when the tab is shown and when the window gets focus. */}
     <PageHeader title="Notiser" description="Det som väntar på dig och teamet."

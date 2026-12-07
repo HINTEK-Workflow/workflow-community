@@ -49,8 +49,11 @@ COPY . .
 # the release computer and shipped finished (docs/drift/BYGGE_LOKALT.md); 3 GB stays so that the emergency build on the server fits.
 # .next/cache is webpack's build cache (about 2 GB); next start never needs it (it creates .next/cache/images itself when it
 # optimises an image), so it is removed here and is neither in the image nor in the transfer to the server.
+# BUILD_HEAP (2026-12-07): the release computer's archive build (scripts/ops/lib/release-image.cjs) passes 6144, since 0.99.3/0.99.4
+# ran out of the 3 GB heap there three times; the default stays 3072 for the server's emergency build and for Community installs.
+ARG BUILD_HEAP=3072
 RUN CI=1 \
-  NODE_OPTIONS=--max-old-space-size=3072 \
+  NODE_OPTIONS=--max-old-space-size=${BUILD_HEAP} \
   RAYON_NUM_THREADS=1 \
   APP_URL=http://127.0.0.1:3000 \
   AUTH_SECRET=build-only-placeholder-not-for-runtime-123456789 \

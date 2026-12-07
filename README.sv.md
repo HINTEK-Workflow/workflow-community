@@ -4,16 +4,29 @@ Copyright © 2026 HINTEK Power Solutions AB. Licensierad under [GNU Affero Gener
 
 Svenska | [English](README.md)
 
-> **Status: under aktiv utveckling.** Texten beskriver vad utgåvan innehåller i version 0.99.3. Ärenden och pull
-> requests är välkomna: se [CONTRIBUTING.md](CONTRIBUTING.md).
+**HINTEK Workflow – drift, underhåll och service i ett program.**
 
-Workflow är en webbapp för el- och installationsföretag. Den samlar arbetsordrar, offerter, fakturaunderlag, artiklar
-och inköp, underhåll, driftronder, avvikelser, egenkontroll, planering, tid och löneunderlag, med PDF-rapporter.
-Gränssnittet är på svenska.
+Arbetsordrar, driftronder och underhållsplaner påminner när det är dags, och en brist eller ett larm blir en
+arbetsorder direkt. Workflow är gjort för företag inom el, VVS, ventilation, fastighet och industri, och för kommunal
+teknisk verksamhet.
 
-Det här är community-utgåvan av [HINTEK Workflow](https://hintekwork.com), under
-[GNU Affero General Public License v3.0](LICENSE). Den exporteras från HINTEK:s privata arkiv vid varje släpp.
-Namnen i appen och deras engelska motsvarigheter står i [ordlistan](GLOSSARY.md).
+Det här är Community-utgåvan: gratis, med öppen källkod, på din egen server. Gränssnittet är på svenska.
+
+## Prova först
+
+- **Demon** – öppnas direkt i webbläsaren, utan registrering: [app.hintekwork.com/demo](https://app.hintekwork.com/demo)
+- **Filmerna** – så fungerar Workflow, steg för steg: [hintekwork.com/filmer](https://hintekwork.com/filmer)
+- **Mer om Workflow**: [hintekwork.com](https://hintekwork.com)
+
+## Vem står bakom
+
+Workflow utvecklas i Sverige av HINTEK Power Solutions AB. Community-utgåvan exporteras från HINTEK:s eget arkiv vid
+varje släpp och har samma funktioner som programmet vi själva driver, utom det som står under *Vad som inte ingår*.
+Vill du hellre att vi sköter driften finns HINTEK Cloud, se [hintekwork.com](https://hintekwork.com).
+
+> **Status: under aktiv utveckling.** Texten beskriver vad utgåvan innehåller i version 0.99.4. Ärenden och pull
+> requests är välkomna: se [CONTRIBUTING.md](CONTRIBUTING.md). Namnen i programmet och deras engelska motsvarigheter
+> står i [ordlistan](GLOSSARY.md).
 
 ## Installera
 

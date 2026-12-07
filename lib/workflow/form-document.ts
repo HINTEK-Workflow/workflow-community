@@ -1387,6 +1387,28 @@ export function formRowsWithoutOrder(document: FormDocument, values: FormValues)
   return count;
 }
 
+/**
+ * Points judged Ej OK that are not registered as a brist (ärende #44, 2026-12-07): in a checklist whose Ej OK points are
+ * registered in a table of brister (`deviationTable`), a point that is Ej OK without a row from Registrera brist (and without a
+ * work order of its own) is not followed up anywhere – not in Avvikelser, not in the round's brister. Färdigställ names them, so
+ * the person can register them first; it never stops the completion and never makes a brist by itself.
+ */
+export function formUnregisteredNotOk(document: FormDocument, values: FormValues) {
+  let count = 0;
+  for (const block of formLeafBlocks(document)) {
+    if (block.type !== "checklist" || !block.deviationTable) continue;
+    const rows = values.tables[block.deviationTable] ?? [];
+    for (const item of block.items) {
+      if (values.checklists[block.key]?.[item.id]?.state !== "NOT_OK") continue;
+      const registered = rows.some((row) => row.source?.checklist === block.key && row.source.item === item.id);
+      // The same target as DeviationOrder's checklistTarget (features/workflow/deviation-order.tsx).
+      const ordered = values.workOrders?.[`checklist:${block.key}:${item.id}`.slice(0, 100)];
+      if (!registered && !ordered) count++;
+    }
+  }
+  return count;
+}
+
 /** The deviations a person is told about: points that are not assessed yet are completion issues, not deviations (the box, the summary and the PDF count the same, 2026-10-02). */
 export function deviationCount(evaluation: FormEvaluation) {
   return evaluation.deviations.filter((item) => item.kind !== "assessment").length;

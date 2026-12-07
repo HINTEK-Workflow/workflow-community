@@ -27,6 +27,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.4",
+    date: "2026-12-07",
+    summary: "Nya filmer om hur Workflow fungerar och hur du kommer igång, och en lugnare filmspelare i telefonen.",
+    items: [
+      "Hjälpen hittar svar i de nya filmerna Så fungerar Workflow, Installera Workflow, Ställ in Workflow första gången och Bjud in kollegorna, till exempel om tvåstegsverifiering och reservkoder vid första inloggningen och om grupper.",
+      "När du färdigställer ett protokoll säger Workflow till om en punkt som är Ej OK inte är registrerad som brist. Tryck på Registrera brist först, så hamnar den under Avvikelser och kan följas upp.",
+      "I telefon och surfplatta spelar och spolar du filmerna med telefonens egna knappar. Nästa film, Alla filmer, Dela och Stäng finns kvar.",
+      "Under Notiser öppnar du en notis genom att klicka var som helst på kortet. Notisen blir läst först när du trycker på kuvertet Markera som läst.",
+    ],
+  },
+  {
     version: "0.99.3",
     date: "2026-12-06",
     summary: "Snabbare långa listor, grupper överallt där du väljer ansvarig och tydligare ronder, offerter och förråd.",

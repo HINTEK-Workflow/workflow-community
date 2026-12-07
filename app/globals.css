@@ -714,6 +714,12 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
   .landing-film-dialog .landing-lightbox-button { height: 2.5rem; min-width: 2.5rem; }
   .landing-film-dialog .landing-film-skip { width: 2.5rem; }
 }
+/* Telefon och surfplatta (2026-12-06: "konflikt mellan mobilens reglage och det du kodat"): the phone's own player already
+   plays, pauses and seeks, so 10 s back and forward and Börja från början are hidden there; Nästa film, Alla filmer, Dela and
+   Stäng stay. A computer with a mouse keeps the whole row and the keys. */
+@media (hover: none) and (pointer: coarse) {
+  .landing-film-dialog .landing-film-dialog-skip, .landing-film-dialog [data-testid="landing-film-restart"] { display: none; }
+}
 .landing-film-dialog-controls[data-ended] .landing-film-next { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 /* A film opened by its own address (2026-11-24) waits invisibly until it plays; if the browser will not start it, it closes. */
 .landing-film-dialog[data-waiting] { opacity: 0; pointer-events: none; }

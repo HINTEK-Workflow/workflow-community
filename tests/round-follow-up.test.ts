@@ -4,7 +4,7 @@ import {
   checklistDoneQuestion, INTERVAL_MODE_LABELS, intervalModeOf, nextPlanDay, planFill, planInputSchema, roundPlanStep, scheduleDayAfter, type PlanOrder, type PlanRule,
 } from "../lib/maintenance/plan-model";
 import { ROUND_FORMS } from "../lib/workflow/builtin-rounds";
-import { formLeafBlocks, formRowFixedOnSite, formRowsWithoutOrder, formValuesSchema, type FormDocument, type FormTableBlock } from "../lib/workflow/form-document";
+import { formLeafBlocks, formRowFixedOnSite, formRowsWithoutOrder, formUnregisteredNotOk, formValuesSchema, type FormDocument, type FormTableBlock } from "../lib/workflow/form-document";
 import { noticeKey, noticeKindsOf } from "../lib/workflow/notice-channels";
 import { requiresAction, sendsFromTheStart } from "../lib/workflow/notification-list";
 import {
@@ -127,6 +127,20 @@ test("Åtgärdad direkt: the round's tick counts as handled and needs no work or
   assert.equal(findingState(findings[2]!).label, "Arbetsorder skapad");
   // The row's machine is kept by the form's values.
   assert.equal(values([ordered]).tables.avvikelser![0]!.partId, "part1");
+});
+
+test("Färdigställ names a point judged Ej OK that is not registered as a brist (ärende #44)", () => {
+  const list = formLeafBlocks(safety).find((block) => block.type === "checklist" && block.deviationTable === "avvikelser");
+  assert.ok(list && list.type === "checklist" && list.items.length >= 2);
+  const [first, second] = list.items;
+  const judged = (rows: unknown[], workOrders: Record<string, string> = {}) => formValuesSchema.parse({
+    checklists: { [list.key]: { [first!.id]: { state: "NOT_OK", comment: "" }, [second!.id]: { state: "NOT_OK", comment: "" } } }, tables: { avvikelser: rows }, workOrders,
+  });
+  assert.equal(formUnregisteredNotOk(safety, judged([])), 2, "two Ej OK points, none registered");
+  const fromPoint = { id: "r1", cells: { punkt: first!.text }, source: { checklist: list.key, item: first!.id } };
+  assert.equal(formUnregisteredNotOk(safety, judged([fromPoint])), 1, "Registrera brist on one point");
+  assert.equal(formUnregisteredNotOk(safety, judged([fromPoint], { [`checklist:${list.key}:${second!.id}`]: "wo1" })), 0, "a point with its own work order is followed up too");
+  assert.equal(formUnregisteredNotOk(safety, formValuesSchema.parse({})), 0, "nothing judged, nothing named");
 });
 
 test("the work order's words come from the brist: its point, description, comment and round", () => {

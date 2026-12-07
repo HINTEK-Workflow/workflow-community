@@ -10,9 +10,9 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "workflow-community@0.99.3",
+      "bom-ref": "workflow-community@0.99.4",
       "name": "workflow-community",
-      "version": "0.99.3",
+      "version": "0.99.4",
       "licenses": [
         {
           "license": {
@@ -15525,9 +15525,9 @@
     },
     {
       "type": "library",
-      "bom-ref": "minimatch@11.0.8",
+      "bom-ref": "minimatch@11.0.10",
       "name": "minimatch",
-      "version": "11.0.8",
+      "version": "11.0.10",
       "scope": "excluded",
       "licenses": [
         {
@@ -15536,32 +15536,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/minimatch@11.0.8",
+      "purl": "pkg:npm/minimatch@11.0.10",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "9c542e6124d5ac6bf2b15069b39221fb405d9d814dfc28f70bcd7aafafa9ef22be147ad52c61383b837d005c3292b94d96f3361d8b7e45a775522ae8ea1f3c22"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "minimatch@11.0.9",
-      "name": "minimatch",
-      "version": "11.0.9",
-      "scope": "excluded",
-      "licenses": [
-        {
-          "license": {
-            "id": "BlueOak-1.0.0"
-          }
-        }
-      ],
-      "purl": "pkg:npm/minimatch@11.0.9",
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "2821647f28ea7ab3654acb6396120635720a64603fe8ee15e1196167e0ecafadb548f3f0d26ce5ca913d0fd64ea0f89579f1c80fe8fbfd7b8c325a9f0ff17ad1"
+          "content": "2f7fdc8e143913a95fb74542a7fda63b721cef8467bad2b2debcfb886c29ffac3584a70edbada0dab6df69c172c3a7818a0e4e748d27bb93e9b80d3f590b3d4f"
         }
       ]
     },
@@ -21058,7 +21037,7 @@
   ],
   "dependencies": [
     {
-      "ref": "workflow-community@0.99.3",
+      "ref": "workflow-community@0.99.4",
       "dependsOn": [
         "@dnd-kit/core@6.3.1",
         "@dnd-kit/sortable@10.0.0",
@@ -21608,7 +21587,7 @@
       "dependsOn": [
         "@eslint/object-schema@3.0.5",
         "debug@4.4.3",
-        "minimatch@11.0.8"
+        "minimatch@11.0.10"
       ]
     },
     {
@@ -23409,7 +23388,7 @@
       "ref": "@ts-morph/common@0.27.0",
       "dependsOn": [
         "fast-glob@3.3.3",
-        "minimatch@11.0.9",
+        "minimatch@11.0.10",
         "path-browserify@1.0.1"
       ]
     },
@@ -23639,7 +23618,7 @@
         "@typescript-eslint/types@8.72.2",
         "@typescript-eslint/visitor-keys@8.72.2",
         "debug@4.4.3",
-        "minimatch@11.0.9",
+        "minimatch@11.0.10",
         "semver@7.8.6",
         "tinyglobby@0.2.15",
         "ts-api-utils@2.5.0",
@@ -25050,7 +25029,7 @@
         "is-glob@4.0.3",
         "jiti@2.7.0",
         "json-stable-stringify-without-jsonify@1.0.1",
-        "minimatch@11.0.9",
+        "minimatch@11.0.10",
         "natural-compare@1.4.0",
         "optionator@0.9.4"
       ]
@@ -26186,14 +26165,7 @@
       "dependsOn": []
     },
     {
-      "ref": "minimatch@11.0.8",
-      "dependsOn": [
-        "@isaacs/nonrecursive-glob-match@1.1.0",
-        "brace-expansion@5.0.13"
-      ]
-    },
-    {
-      "ref": "minimatch@11.0.9",
+      "ref": "minimatch@11.0.10",
       "dependsOn": [
         "@isaacs/nonrecursive-glob-match@1.1.0",
         "brace-expansion@5.0.12",

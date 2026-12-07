@@ -4,16 +4,30 @@ Copyright © 2026 HINTEK Power Solutions AB. Licensed under the [GNU Affero Gene
 
 [Svenska](README.sv.md) | English
 
-> **Status: in active development.** This text describes what the edition contains as of version 0.99.3. Issues
-> and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+**HINTEK Workflow – operations, maintenance and service in one program.**
 
-Workflow is a web app for electrical and installation companies. It brings together work orders, quotes, invoice bases,
-articles and purchasing, maintenance, inspection rounds, deviations, self-inspection, planning, time and payroll basis,
-with PDF reports. The user interface is in Swedish.
+Work orders, inspection rounds and maintenance plans remind you when it is time, and a defect or an alarm becomes a
+work order straight away. Workflow is made for companies in electrical work, plumbing and heating, ventilation,
+property and industry, and for municipal technical services.
 
-This is the community edition of [HINTEK Workflow](https://hintekwork.com), under the
-[GNU Affero General Public License v3.0](LICENSE). It is exported from HINTEK's private repository at each release.
-The app's Swedish names and the English terms used here are listed in the [glossary](GLOSSARY.md).
+This is the Community edition: free, open source, on your own server. The user interface is in Swedish.
+
+## Try it first
+
+- **The demo** – opens straight in the browser, no sign-up: [app.hintekwork.com/demo](https://app.hintekwork.com/demo)
+- **The films** (in Swedish) – how Workflow works, step by step: [hintekwork.com/filmer](https://hintekwork.com/filmer)
+- **More about Workflow**: [hintekwork.com](https://hintekwork.com)
+
+## Who is behind it
+
+Workflow is developed in Sweden by HINTEK Power Solutions AB. The Community edition is exported from HINTEK's own
+repository at each release and has the same functions as the program we run ourselves, except what is listed under
+*What is not included*. If you would rather have us run it for you, there is HINTEK Cloud: see
+[hintekwork.com](https://hintekwork.com).
+
+> **Status: in active development.** This text describes what the edition contains as of version 0.99.4. Issues
+> and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). The app's Swedish names and the English terms
+> used here are listed in the [glossary](GLOSSARY.md).
 
 ## Install
 

@@ -67,7 +67,7 @@ import { checkInFromTimer, JobCheckIn, staffRegisterOnSite, StaffRegisterPanel }
 import { projectFieldRows, taskDueDateError } from "@/lib/workflow/project-frame";
 import { TaskScheduleFields } from "@/features/workflow/task-schedule-fields";
 import { formatTimerDuration, type StoppedTimer } from "@/lib/workflow/running-timer";
-import { clearMeasurements, copyFormValues, formApprovalTotals, formHasContent, formJudgesByLimits, formLeafBlocks, formRowsWithoutOrder, formOptionalSections, formResultText, formSectionActive, formJudgedYesNo, initialFormValues, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
+import { clearMeasurements, copyFormValues, formApprovalTotals, formHasContent, formJudgesByLimits, formLeafBlocks, formRowsWithoutOrder, formOptionalSections, formResultText, formSectionActive, formJudgedYesNo, formUnregisteredNotOk, initialFormValues, type FormDocument, type FormTableBlock, type FormValues } from "@/lib/workflow/form-document";
 import { applyFormPrefill, customerPrefill, type FormPrefill, type FormPrefillSource } from "@/lib/workflow/form-prefill";
 import { jobHasUnsavedChange } from "@/lib/workflow/new-job-change";
 import { applyPreviousAnswers, formUsesPrevious, previousFormAnswers, protocolOf, selectPreviousProtocol, type PreviousAnswers } from "@/lib/workflow/form-previous";
@@ -2321,6 +2321,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   };
   // Rows of a protocol that are meant to be followed up as work orders but have none yet, named in the dialog.
   const rowsWithoutOrder = task.data.kind === "FORM" ? formRowsWithoutOrder(task.data.details.document, task.data.details.values) : 0;
+  // Points judged Ej OK that are not registered as a brist (ärende #44): named in the dialog too, without stopping the completion.
+  const unregisteredNotOk = task.data.kind === "FORM" ? formUnregisteredNotOk(task.data.details.document, task.data.details.values) : 0;
   // Workflow AI's proposed measures for a risk assessment form (2026-10-02): the table with a hazard and a measure column.
   // Only rows with a hazard and no measure are offered; a proposal is put in – and undone – on the newest values.
   const riskTable = task.data.kind === "FORM" ? formLeafBlocks(task.data.details.document).find((block): block is FormTableBlock => block.type === "table" && ["fara", "atgard"].every((key) => block.columns.some((column) => column.key === key))) ?? null : null;
@@ -2849,7 +2851,9 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       onSaved={() => { setRepeatOpen(false); announce("Kontrollen är planerad som rond. Tillfällena syns under Intervall › Driftronder."); }} /> : null}
     {/* The job's booking line is read again when the dialog closes: Färdigställ may have removed the coming bookings. */}
     <CompleteTaskDialog open={completeOpen} onOpenChange={(open) => { setCompleteOpen(open); if (!open) setBookingsRead((value) => value + 1); }} title={inOrder ? "Uppgiften klar" : nativeJob ? "Färdigställ" : `Färdigställ ${docWord.toLowerCase()}`} confirmLabel={inOrder ? "Klar" : "Färdigställ"}
-      lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}`}
+      lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}${unregisteredNotOk ? (unregisteredNotOk === 1
+        ? " En punkt som är Ej OK är inte registrerad som brist och hamnar inte under Avvikelser. Tryck på Registrera brist på punkten först om den ska följas upp."
+        : ` ${unregisteredNotOk} punkter som är Ej OK är inte registrerade som brister och hamnar inte under Avvikelser. Tryck på Registrera brist på punkterna först om de ska följas upp.`) : ""}`}
       totalDurationSec={task.totalDurationSec} timerRunning={task.timerRunning} timerOnWorkOrder={inOrder && Boolean(task.workOrderId)} canReportTime={!preview && !inOrder} onComplete={completeWith}
       taskId={!local && !preview && task.id ? task.id : undefined} openTasks={openTasksText} />
     {roundPeriodOpen ? <EndRoundDialog open={endRoundOpen} onOpenChange={setEndRoundOpen} to={task.dueDate} signerName={(task.data.kind === "WORK_ORDER" ? task.data.details.signature.name.trim() : "") || userName || ""} onEnd={endRoundWith} /> : null}
