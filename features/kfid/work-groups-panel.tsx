@@ -12,7 +12,8 @@ import { api } from "./api";
 import { useConfirm } from "./confirm";
 import { DialogActions, Empty, Field, Modal, Panel, RowsSkeleton } from "./ui";
 
-type Groups = { groups: WorkGroupView[]; canEdit: boolean };
+/** `demo`: the public demo, where no group can be made (a group decides who gets jobs everywhere in Workflow, ärende #54). */
+type Groups = { groups: WorkGroupView[]; canEdit: boolean; demo?: boolean };
 type Person = { id: string; name: string };
 
 /**
@@ -40,7 +41,9 @@ export function WorkGroupsPanel({ people }: { /** The company's active people, b
       {confirmElement}
       {error ? <p role="alert" className="notice text-destructive">{error}</p>
         : !data ? <RowsSkeleton rows={2} label="Hämtar grupperna…" />
-        : !data.groups.length ? <Empty compact title="Inga grupper än" description="Skapa till exempel Snickare eller Elektriker och välj vilka som är med." />
+        : !data.groups.length ? (data.demo
+          ? <Empty compact title="Grupper går inte att prova i demon" description="I Workflow skapar administratören grupper här, till exempel Snickare eller Elektriker, och väljer vilka som är med." />
+          : <Empty compact title="Inga grupper än" description={data.canEdit ? "Skapa till exempel Snickare eller Elektriker och välj vilka som är med." : "Administratören skapar grupper här, till exempel Snickare eller Elektriker."} />)
         : <ul className="-mx-4 divide-y border-y text-sm">{data.groups.map((group) => <li key={group.id} className="flex flex-wrap items-start gap-2 px-5 py-3" data-testid="work-group">
           <span className="min-w-0 flex-1 basis-56">
             <span className="block font-semibold [overflow-wrap:anywhere]">{group.name}</span>

@@ -37,7 +37,7 @@ import { DemoConnectionsError, demoIntegrationKeys, demoMachineSources } from ".
 import { claimClosedText, claimDecision, claimTakenText } from "@/lib/machine/alarm-notice";
 import { DEMO_MACHINE_CREATORS, demoMachineNotices } from "./machine/orders";
 import { isDemoBrowserKey } from "@/lib/analytics/catalog";
-import { DemoMaintenanceError, demoMachineLookup, demoMachinePlace, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
+import { DemoMaintenanceError, demoDormantTaskIds, demoMachineLookup, demoMachinePlace, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
 import { formUsedAs } from "@/lib/workflow/work-order-form";
 import { applyFormPrefill } from "@/lib/workflow/form-prefill";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
@@ -49,7 +49,7 @@ import { projectTimeState } from "@/lib/workflow/time-owner";
 import { parseWorkOrderOrigin, workOrderOriginMatches } from "@/lib/workflow/work-items";
 import { duplicateRiskAssessmentError, inheritFromWorkOrder, PROJECT_LINK_WORK_ORDER_ONLY, sharedBasicsChanged, tasksFollowingWorkOrder, WORK_ORDER_REQUIRED, workOrderLinkError, workOrderRequiredError, WORK_ORDER_LINK_LIST_LIMIT, WORK_ORDER_OPTION_LIMIT } from "@/lib/workflow/work-order-link";
 import { listWorkOrders, nextPlannedAt } from "@/lib/workflow/work-orders";
-import { completedFrom, listWork, projectListTab, PROJECT_LIST_FILTERS, resolveWorkListScope, WORK_LIST_SCOPES, WORK_LIST_SORTS, workListCountsAllowed, workStateMatches, workStateOf, type WorkListSort } from "@/lib/workflow/work-list";
+import { completedFrom, listWork, projectInListTab, projectListTab, PROJECT_LIST_FILTERS, resolveWorkListScope, WORK_LIST_SCOPES, WORK_LIST_SORTS, workListCountsAllowed, workStateMatches, workStateOf, type WorkListSort } from "@/lib/workflow/work-list";
 import { isMineProject, PROJECT_ATTENTION, projectAttention } from "@/lib/workflow/project-filters";
 import { allowedFilter, filterDay } from "@/lib/url-filters";
 import { selectFormHistory } from "@/lib/workflow/form-history";
@@ -148,6 +148,8 @@ const requireAdmin = (ctx: Context) => { if (!ctx.admin) throw new DemoError(403
 const seesTeam = (ctx: Context) => canViewTeam({ admin: ctx.admin, workflowPermissions: ctx.user.permissions });
 const isMine = (ctx: Context, task: DemoTask) => task.assignedToUserId === ctx.user.id || (!task.assignedToUserId && task.createdBy === ctx.user.id);
 const readableTasks = (ctx: Context) => ctx.db.tasks.filter((task) => ctx.can(workflowSubjectForTask(task.kind), "read"));
+/** The readable work without the plans' vilande work orders, as the server's lists (notDormantSql): Arbetsordrar, the customer, Tid, Workflow AI. */
+const listedTasks = (ctx: Context) => { const dormant = demoDormantTaskIds(ctx); return readableTasks(ctx).filter((task) => !dormant.has(task.id)); };
 const durationSec = (entries: { durationSec: number; endedAt: string | null; startedAt: string }[], now: Date) =>
   entries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((now.getTime() - Date.parse(entry.startedAt)) / 1000)) : 0), 0);
 const entriesFor = (ctx: Context, taskId: string) => ctx.db.timeEntries.filter((entry) => entry.taskId === taskId);
@@ -324,7 +326,7 @@ function customerCard(ctx: Context, request: Request) {
     const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
     const own = facilities.filter((facility) => facility.customerId === customer.id);
     const projectName = (id: string | null) => ctx.db.projects.find((project) => project.id === id)?.name ?? "";
-    const tasks = readableTasks(ctx).filter((task) => task.customerId === customer.id).map((task) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), updatedAt: task.updatedAt, facilityId: task.facilityId ?? null, projectName: projectName(task.projectId) }))
+    const tasks = listedTasks(ctx).filter((task) => task.customerId === customer.id).map((task) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), updatedAt: task.updatedAt, facilityId: task.facilityId ?? null, projectName: projectName(task.projectId) }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const filtered = kind === "all" ? tasks : tasks.filter((task) => task.kind === kind);
     return {
@@ -616,7 +618,7 @@ function projects(ctx: Context, request: Request) {
       mine: isMyDemoProject(ctx, project, booked),
       search: [project.name, project.description, project.responsibleName, ctx.db.customers.find((item) => item.id === project.customerId)?.name ?? "", ctx.db.customers.find((item) => item.id === project.customerId)?.company ?? ""],
     })), {
-      filters: PROJECT_LIST_FILTERS, matches: (entry, tab) => projectListTab(entry.project) === tab, filter: listTab, scope, page, limit: 12, q: params.get("q") ?? "",
+      filters: PROJECT_LIST_FILTERS, matches: (entry, tab) => projectInListTab(entry.project, tab), filter: listTab, scope, page, limit: 12, q: params.get("q") ?? "",
       sort: (WORK_LIST_SORTS as readonly string[]).includes(params.get("sort") ?? "") ? params.get("sort") as WorkListSort : "updated", counts: workListCountsAllowed(scope, ctx.admin),
     }) : null;
     const shown = listed ? listed.items.map((entry) => entry.project) : onlyId ? readable.filter((project) => project.id === onlyId) : readable;
@@ -1539,7 +1541,8 @@ function workflowTime(ctx: Context, request: Request) {
     const corrected = new Set(ctx.db.timeEvents.filter((event) => event.actorUserId !== event.userId).map((event) => event.entryId));
     const mark = <T extends { id: string }>(entry: T) => ({ ...entry, corrected: corrected.has(entry.id) });
     // Arbetsordern styr (2026-10-26): time is on work orders and on projects themselves, as the server sends them.
-    const tasks = [...readableTasks(ctx)].filter((task) => task.kind === "WORK_ORDER").sort((a, b) => a.title.localeCompare(b.title, "sv"));
+    // A plan's vilande work order takes no time until its day, so it is not offered (as the server).
+    const tasks = listedTasks(ctx).filter((task) => task.kind === "WORK_ORDER").sort((a, b) => a.title.localeCompare(b.title, "sv"));
     const projects = ctx.can("projects", "read") ? [...ctx.db.projects].sort((a, b) => a.name.localeCompare(b.name, "sv")) : [];
     const bare = ({ id, userId, startedAt, endedAt, durationSec: seconds, note, createdAt, updatedAt, timeTypeId }: DemoDatabase["timeEntries"][number]) => ({ id, userId, startedAt, endedAt, durationSec: seconds, note, timeTypeId: timeTypeId ?? null, createdAt, updatedAt });
     const projectEntries = (projectId: string) => ctx.db.timeEntries.filter((entry) => entry.projectId === projectId);
@@ -1850,7 +1853,7 @@ function workItems(ctx: Context, request: Request) {
   const placeName = (facilityId: string | null | undefined) => facilitySummary(ctx, facilityId)?.name ?? "";
   const booked = bookedForMe(ctx);
   const entries = [
-    ...readableTasks(ctx).filter((task) => (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
+    ...listedTasks(ctx).filter((task) => (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
       const item = { id: task.id, kind: task.kind, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, projectName: projectName(task.projectId), progress: workflowTaskProgress(task),
         customerName: customerName(task.customerId), placeName: listPlaceLabel(task.facilityId ? placeName(task.facilityId) : task.kind === "WORK_ORDER" ? demoMachinePlace(ctx, task.machinePartId)?.label ?? "" : "", tempPlaceOf(task.data)), responsibleName: task.assignedToName, assignedToName: task.assignedToName, dueDate: task.dueDate,
         plannedAt: nextPlannedAt(ctx.db.activities.filter((activity) => activity.workflowTaskId === task.id), new Date(ctx.now)), isMine: isMine(ctx, task) || booked.has(task.id),
@@ -1928,7 +1931,10 @@ function demoChat(ctx: Context, body: unknown) {
   const question = typeof input.content === "string" ? input.content.trim().slice(0, 8_000) : "";
   if (!question) throw new DemoError(400, "Skriv en fråga.");
   const team = seesTeam(ctx);
-  const tasks = readableTasks(ctx).filter((task) => team || isMine(ctx, task)).map((task) => ({
+  // The same work as Arbetsordrar's Öppna (ärende #49.5: the example said 12 while the list said 27): the plans' work orders are made
+  // first and their vilande ones left out, as on the list.
+  const booked = team ? null : bookedForMe(ctx);
+  const tasks = listedTasks(ctx).filter((task) => team || isMine(ctx, task) || booked?.has(task.id)).map((task) => ({
     id: task.id, kind: task.kind, title: task.title, status: task.status, dueDate: task.dueDate, plannedStartDate: task.plannedStartDate, assignedToUserId: task.assignedToUserId,
     customerName: customerTitle(ctx.db.customers.find((customer) => customer.id === task.customerId)) || "",
   }));
@@ -2183,8 +2189,8 @@ function route(request: Request): Json | unknown {
     // Fakturaunderlag från utfört arbete (2026-10-10): features/demo/demo-invoice-bases.ts.
     case "/api/customer-invoices": try { return demoCustomerInvoices(ctx, request); } catch (error) { throw error instanceof DemoInvoiceBasisError ? new DemoError(error.status, error.message) : error; }
     case "/api/invoice-bases": case "/api/invoice-bases/export": try { return demoInvoiceBases(ctx, request, path); } catch (error) { throw error instanceof DemoInvoiceBasisError ? new DemoError(error.status, error.message) : error; }
-    // Grupper (2026-12-04): the demo has none, and none can be made there (a group is saved on the server).
-    case "/api/work-groups": if (get) return { groups: [], mine: [], leads: [], canEdit: false }; throw new DemoError(403, "Grupper kan inte skapas i demon.");
+    // Grupper (2026-12-04): the demo has none, and none can be made there (a group is saved on the server); the page says so (ärende #54).
+    case "/api/work-groups": if (get) return { groups: [], mine: [], leads: [], canEdit: false, demo: true }; throw new DemoError(403, "Grupper kan inte skapas i demon.");
   }
   // Bilder på avvikelser (2026-10-30): removing one; adding one is a form, see handleDemoRequest.
   if (path.startsWith("/api/self-inspection/deviation-photos/") && request.method === "DELETE")

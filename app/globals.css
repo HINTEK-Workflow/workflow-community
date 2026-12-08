@@ -1692,11 +1692,13 @@ html[data-native] .workspace-toast { bottom: calc(5.75rem + env(safe-area-inset-
 .native-top-bar-button[data-kind="back"] > .native-top-bar-pill { display: inline-flex; height: 2.125rem; width: 2.125rem; min-width: 0; align-items: center; justify-content: center; gap: 0; padding-inline: 0; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--card); }
 .native-top-bar-button[data-kind="back"] svg { color: var(--primary); }
 .native-top-bar-button[data-kind="back"]:active > .native-top-bar-pill { filter: brightness(.94); }
-/* The round × that closes a sheet: a 44 px tap area around a small grey circle, like the phone's own sheets. */
-.native-sheet-close { display: grid; width: 2.75rem; height: 2.75rem; margin: -.25rem -.375rem -.25rem 0; place-items: center; border-radius: 9999px; color: var(--muted-foreground); background: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 14%, transparent) 1.0625rem, transparent 1.125rem); }
-.native-sheet-close:active { background: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 26%, transparent) 1.0625rem, transparent 1.125rem); }
+/* The round × that closes a sheet: a 44 px tap area around a small grey circle, like the phone's own sheets. The × itself is
+   drawn in the text colour (--foreground), so it stands out clearly from the circle in Light and Dark (ärende #49 2026-12-08:
+   "a dark circle without a cross" – the grey × on the grey circle was too faint). */
+.native-sheet-close { display: grid; width: 2.75rem; height: 2.75rem; margin: -.25rem -.375rem -.25rem 0; place-items: center; border-radius: 9999px; color: var(--foreground); background: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 16%, transparent) 1.0625rem, transparent 1.125rem); }
+.native-sheet-close:active { background: radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 28%, transparent) 1.0625rem, transparent 1.125rem); }
 .native-sheet-close:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.native-sheet-close svg { width: 1.125rem; height: 1.125rem; stroke-width: 2.5; }
+.native-sheet-close svg { display: block; width: 1.25rem; height: 1.25rem; flex: none; color: inherit; stroke: currentColor; stroke-width: 2.5; }
 .native-large-title { font-family: var(--heading-font); font-size: 1.125rem; font-weight: 700; line-height: 1.4rem; text-align: center; overflow-wrap: anywhere; }
 .native-sheet { position: fixed; top: 0; right: 0; left: 0; bottom: 0; z-index: 25; overflow-y: auto; overscroll-behavior: contain; background: var(--background); padding: calc(.5rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) calc(9.25rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
 /* The picker row (NativePickerRow): the select or date field covers the row invisibly; a tap opens the phone's picker. */
@@ -1778,11 +1780,12 @@ html[data-native] .workspace-shell:has([data-testid="native-home-edit-grid"]) [d
 html[data-native="1"] .workspace-shell[data-native-bare] .workspace-main > .native-top-bar { padding-top: .25rem; }
 /* Rubriken en gång: a page's large title that says the same as the top bar is for screen readers only (NativeTopBar, useTitleOnce). */
 html[data-native="1"] .workspace-main .page-title[data-in-bar] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-/* Glass: the top bar and the tab bar let the page show through, blurred, like the phone's own bars. Only where the browser
-   draws it; elsewhere they stay solid as before. A hairline under the top bar comes as soon as the page is scrolled under it. */
+/* Glass: the top bar lets the page show through, blurred, like the phone's own bars. Only where the browser draws it; elsewhere
+   it stays solid as before. A hairline under the top bar comes as soon as the page is scrolled under it. The tab bar is solid
+   (--card, ärende #49 2026-12-08): through the glass the rows scrolling under it read as text over its own words ("Agenter"
+   behind Jobb) and a row half under it looked cut in two. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-native="1"] .workspace-main > .native-top-bar { background: color-mix(in srgb, var(--background) 82%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); }
-  html[data-native="1"] .workspace-bottom-nav.native-tab-bar { background: color-mix(in srgb, var(--card) 84%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); }
 }
 @supports (animation-timeline: scroll()) {
   html[data-native="1"] .workspace-main > .native-top-bar { animation: native-bar-line linear both; animation-timeline: scroll(root); animation-range: 0 1.5rem; }
@@ -1794,9 +1797,6 @@ html[data-native="1"] .workspace-main .page-title[data-in-bar] { position: absol
   html[data-native="1"] [data-slot="button"]:not(:disabled):active, html[data-native="1"] .native-tile:active { transform: scale(.97); }
   html[data-native="1"] .native-top-bar-button:not(:disabled):active > span { transform: scale(.94); }
   html[data-native="1"] .workspace-bottom-nav.native-tab-bar > :active .nav-icon { transform: scale(.88); }
-  /* Skärmbyte: a new screen comes in softly (opacity only – nothing moves, so nothing jumps). */
-  html[data-native="1"] :is(.native-page, .native-screen, .workspace-main > .page-header) { transition: opacity 180ms ease-out; }
-  @starting-style { html[data-native="1"] :is(.native-page, .native-screen, .workspace-main > .page-header) { opacity: 0; } }
 }
 /* Bottenblad (Ny): the sheet rises from the tab bar with rounded corners and a grip; the page behind is dimmed and a tap on it
    closes the sheet. The tab bar stays on top, so Ny closes it again where the thumb already is. */
@@ -1861,12 +1861,20 @@ html[data-native="1"] :is(.native-top-bar, .native-tab-bar, .native-group-title,
 html[data-native="1"] textarea { resize: none; }
 /* Skärmbyte med riktning (components/history-nav.tsx sets data-screen-change for a moment): a screen further in comes from the
    right, the way back from the left – a short step and a fade, only transform and opacity, so the layout never moves
-   (stabil sidladdning). A tab is a change of place, not a step: it only fades, as before. A screen with a row fixed to the
-   window (a flow's Nästa, a calculator's result) keeps the plain fade, since a moved screen would carry that row with it. */
+   (stabil sidladdning). A tab is a change of place, not a step: it only fades ("fade"). A screen with a row fixed to the
+   window (a flow's Nästa, a calculator's result) keeps the plain fade, since a moved screen would carry that row with it.
+   The movement exists only while the mark is there (ärende #49, 2026-12-08): the page's content stood invisible – in the
+   page and pressable, but never painted – in a browser whose clock for animations stood still (a window that draws no
+   frames), since the fade from opacity 0 then never ended. When the mark goes (450 ms) the screens list no transition at all
+   (transition-property: none – a mere end of the duration would let a running one go on), so the browser ends it at once and
+   nothing can stay invisible. A whole page load and a part that arrives later (a list that was loading) are drawn at once. */
+html[data-native="1"]:not([data-screen-change]) :is(.native-page, .native-screen, .workspace-main > .page-header) { transition-property: none; }
 @media (prefers-reduced-motion: no-preference) {
   html[data-native="1"][data-screen-change] .workspace-main { overflow-x: clip; }
-  html[data-native="1"][data-screen-change] :is(.native-page, .native-screen, .workspace-main > .page-header):not(:has(.native-flow, .native-calc-dock)) { transition: opacity 200ms ease-out, translate 280ms cubic-bezier(.2, .8, .2, 1); }
+  html[data-native="1"][data-screen-change] :is(.native-page, .native-screen, .workspace-main > .page-header) { transition: opacity 180ms ease-out; }
+  html[data-native="1"]:is([data-screen-change="forward"], [data-screen-change="back"]) :is(.native-page, .native-screen, .workspace-main > .page-header):not(:has(.native-flow, .native-calc-dock)) { transition: opacity 200ms ease-out, translate 280ms cubic-bezier(.2, .8, .2, 1); }
   @starting-style {
+    html[data-native="1"][data-screen-change] :is(.native-page, .native-screen, .workspace-main > .page-header) { opacity: 0; }
     html[data-native="1"][data-screen-change="forward"] :is(.native-page, .native-screen, .workspace-main > .page-header):not(:has(.native-flow, .native-calc-dock)) { opacity: 0; translate: 2rem 0; }
     html[data-native="1"][data-screen-change="back"] :is(.native-page, .native-screen, .workspace-main > .page-header):not(:has(.native-flow, .native-calc-dock)) { opacity: 0; translate: -2rem 0; }
   }
@@ -1898,11 +1906,10 @@ html[data-native="1"] {
   --radius-control: .625rem;
 
   /* ---- Shared by both platforms ---- */
-  /* Dialog som skärm utan ruta i ruta: the screen has no frame or shadow of its own, and the tab bar under it is solid, so
-     the page behind never shows through it. */
+  /* Dialog som skärm utan ruta i ruta: the screen has no frame or shadow of its own; the tab bar under it is solid as everywhere
+     (ärende #49), so the page behind never shows through it. */
   & .workspace-modal[data-native-view] { border: 0; border-radius: 0; box-shadow: none; outline: none; }
   & .workspace-modal[data-native-view] .native-form-card { border: 0; border-radius: 0; background: transparent; padding: 0; }
-  &:has(.workspace-modal[data-native-view]) .workspace-bottom-nav.native-tab-bar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* Små tryckytor: the chat's suggestions and the link of the update row are 44 px high. */
   & .native-assistant .flex-wrap > button { min-height: 2.75rem; padding-inline: 1rem; }
   & [data-testid="release-notice"] a { display: inline-flex; min-height: 2.75rem; align-items: center; }
@@ -2415,7 +2422,9 @@ button.place-toggle:hover { color: var(--foreground); }
 .place-rail-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .place-node[data-level="address"] > .place-row .place-icon, .place-icon[data-level="address"] { background: var(--tone); color: var(--primary-foreground); }
 .place-text { display: flex; min-width: 0; flex-direction: column; }
-.place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; font-weight: 500; line-height: 1.25rem; color: var(--foreground); }
+/* Avklippta namn (#49.8, 2026-12-08: "Ventilationsaggrega…" on a wide screen): a long name wraps to a second line – hyphenated in
+   Swedish where the browser can, else broken – and only a third is cut; the whole name is the row's title on hover (place-tree.tsx). */
+.place-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; font-size: .875rem; font-weight: 500; line-height: 1.25rem; color: var(--foreground); }
 .place-paused { font-weight: 400; color: var(--muted-foreground); }
 .place-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; line-height: 1rem; color: var(--muted-foreground); }
 @media (max-width: 639px) {

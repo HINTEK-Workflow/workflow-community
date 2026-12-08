@@ -25,7 +25,7 @@ repository at each release and has the same functions as the program we run ours
 *What is not included*. If you would rather have us run it for you, there is HINTEK Cloud: see
 [hintekwork.com](https://hintekwork.com).
 
-> **Status: in active development.** This text describes what the edition contains as of version 0.99.7. Issues
+> **Status: in active development.** This text describes what the edition contains as of version 0.99.8. Issues
 > and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). The app's Swedish names and the English terms
 > used here are listed in the [glossary](GLOSSARY.md).
 

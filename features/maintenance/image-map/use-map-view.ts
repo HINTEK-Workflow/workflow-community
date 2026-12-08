@@ -32,7 +32,27 @@ export function centeredAt(view: MapView, fx: number, fy: number, size: { w: num
   return clampView({ z: view.z, x: size.w / 2 - fx * size.w * view.z, y: size.h / 2 - fy * size.h * view.z }, size);
 }
 
-export function useMapView(viewport: RefObject<HTMLDivElement | null>, size: { w: number; h: number }, wheelAlways: boolean) {
+/**
+ * What a turn of the wheel (or two fingers on a trackpad) does where it happens (#52, 2026-12-08: in the drawing mode the whole page
+ * moved under the pointer): over the picture it zooms while editing, zoomed in or with Ctrl, and otherwise scrolls the page as before.
+ * Beside the picture but on the map's own card (its row of Planlösning and zoom, its margin) it zooms the drawing too while editing,
+ * round the nearest point of the picture, so the page never jumps while one draws; when only looking it is the page's.
+ */
+export function wheelOutcome({ inPicture, editing, ctrl, zoom }: { inPicture: boolean; editing: boolean; ctrl: boolean; zoom: number }): "zoom" | "page" {
+  if (editing) return "zoom";
+  return inPicture && (ctrl || zoom > MIN_ZOOM) ? "zoom" : "page";
+}
+
+/** A point of the screen as a point of the picture's box (rect), moved in to its nearest edge when it lies outside. */
+export function pointIn(rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number) {
+  return { x: Math.min(rect.width, Math.max(0, clientX - rect.left)), y: Math.min(rect.height, Math.max(0, clientY - rect.top)) };
+}
+
+/**
+ * `surface`: the card the picture stands in (its row of controls and margin). While editing a wheel anywhere on it belongs to the
+ * drawing; without it only the picture itself listens.
+ */
+export function useMapView(viewport: RefObject<HTMLDivElement | null>, size: { w: number; h: number }, wheelAlways: boolean, surface?: RefObject<HTMLDivElement | null>) {
   const [stored, setStored] = useState<MapView>(FIT);
   // Kept inside its limits for the viewport as it is now (the window or the panel beside it may have changed its size).
   const view = clampView(stored, size);
@@ -50,22 +70,26 @@ export function useMapView(viewport: RefObject<HTMLDivElement | null>, size: { w
     return { x: (clientX - box.left - view.x) / view.z, y: (clientY - box.top - view.y) / view.z };
   };
 
-  // The wheel needs a listener that may prevent the page's scroll (React's onWheel is passive).
+  // The wheel needs a listener that may prevent the page's scroll (React's onWheel is passive). It sits on the card round the picture
+  // when there is one, so a turn just beside the picture while drawing does not scroll the page either.
   useEffect(() => {
     const element = viewport.current;
-    if (!element) return;
+    const listener = surface?.current ?? element;
+    if (!element || !listener) return;
     const wheel = (event: WheelEvent) => {
       const { view: now, wheelAlways: always, size: box } = latest.current;
-      if (!always && !event.ctrlKey && now.z <= MIN_ZOOM) return;
+      const inPicture = element.contains(event.target as Node | null);
+      if (wheelOutcome({ inPicture, editing: always, ctrl: event.ctrlKey, zoom: now.z }) === "page") return;
       event.preventDefault();
-      const rect = element.getBoundingClientRect();
-      const step = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const at = pointIn(element.getBoundingClientRect(), event.clientX, event.clientY);
+      // A trackpad scrolled sideways only (deltaY 0) changes nothing, but the page stays where it is.
+      const step = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * box.h : event.deltaY;
       const factor = Math.exp(-step * (event.ctrlKey ? 0.01 : 0.0015));
-      setStored((current) => zoomedAt(clampView(current, box), factor, event.clientX - rect.left, event.clientY - rect.top, box));
+      if (factor !== 1) setStored((current) => zoomedAt(clampView(current, box), factor, at.x, at.y, box));
     };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, [viewport]);
+    listener.addEventListener("wheel", wheel, { passive: false });
+    return () => listener.removeEventListener("wheel", wheel);
+  }, [viewport, surface]);
 
   return { view, zoomAt, zoomBy, fit, panBy, toWorld, centerAt };
 }

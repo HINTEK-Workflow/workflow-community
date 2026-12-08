@@ -4,7 +4,7 @@ import {
   checklistDoneQuestion, INTERVAL_MODE_LABELS, intervalModeOf, nextPlanDay, planFill, planInputSchema, roundPlanStep, scheduleDayAfter, type PlanOrder, type PlanRule,
 } from "../lib/maintenance/plan-model";
 import { ROUND_FORMS } from "../lib/workflow/builtin-rounds";
-import { formLeafBlocks, formRowFixedOnSite, formRowsWithoutOrder, formUnregisteredNotOk, formValuesSchema, type FormDocument, type FormTableBlock } from "../lib/workflow/form-document";
+import { formLeafBlocks, formRowFixedOnSite, formRowsWithoutOrder, formUnregisteredNotOk, formUnregisteredNotOkPoints, formValuesSchema, type FormDocument, type FormTableBlock } from "../lib/workflow/form-document";
 import { noticeKey, noticeKindsOf } from "../lib/workflow/notice-channels";
 import { requiresAction, sendsFromTheStart } from "../lib/workflow/notification-list";
 import {
@@ -141,6 +141,10 @@ test("Färdigställ names a point judged Ej OK that is not registered as a brist
   assert.equal(formUnregisteredNotOk(safety, judged([fromPoint])), 1, "Registrera brist on one point");
   assert.equal(formUnregisteredNotOk(safety, judged([fromPoint], { [`checklist:${list.key}:${second!.id}`]: "wo1" })), 0, "a point with its own work order is followed up too");
   assert.equal(formUnregisteredNotOk(safety, formValuesSchema.parse({})), 0, "nothing judged, nothing named");
+  // Ärende #53: by name – the checklist's name and the point – with the point's target for Registrera brist.
+  const points = formUnregisteredNotOkPoints(safety, judged([fromPoint]));
+  assert.deepEqual(points, [{ target: `checklist:${list.key}:${second!.id}`, blockId: list.id, name: list.label.trim() === second!.text.trim() ? second!.text : `${list.label.trim()}: ${second!.text}` }]);
+  assert.equal(formUnregisteredNotOkPoints(safety, judged([])).length, 2);
 });
 
 test("the work order's words come from the brist: its point, description, comment and round", () => {

@@ -168,7 +168,7 @@ export function SignatureBlock({ block, label, required, value, readOnly, onChan
     <label className="space-y-2 text-xs font-medium text-muted-foreground">{label}{required}<Input placeholder={block.placeholder || undefined} value={shownName} disabled={readOnly} onChange={(event) => onChange({ ...signature, name: event.target.value })} /></label>
     <div className="relative">
       <CheckboxRow className="min-h-10" disabled={readOnly} checked={signature.confirmed} onCheckedChange={(next) => { const confirmed = next === true; onChange({ ...signature, name: signature.name || (confirmed ? shownName : ""), confirmed, signedAt: confirmed ? new Date().toISOString() : null }); }} label={block.statement || "Bekräftad"} />
-      {signature.confirmed && signature.signedAt ? <span className="absolute left-0 top-full pl-6.5 text-[11px] leading-4 text-muted-foreground">Bekräftad {formatSwedish(signature.signedAt, { dateStyle: "short", timeStyle: "short" })}</span> : null}
+      {signature.confirmed && signature.signedAt ? <span className="absolute left-0 top-full pl-6.5 text-[11px] leading-4 text-muted-foreground">{`Bekräftad ${formatSwedish(signature.signedAt, { dateStyle: "short", timeStyle: "short" })}`}</span> : null}
     </div>
   </fieldset>;
 }

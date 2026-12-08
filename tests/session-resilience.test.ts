@@ -22,3 +22,13 @@ test("the session check: a database error keeps the cookie but lets nothing in",
   const host = read("features/security/session-expired-host.tsx");
   assert.match(host, /if \(session\?\.unavailable\) return undefined;/, "the page does not say utloggad while the server cannot tell");
 });
+
+test("#57: before the first good read of the sign-in rules a session is not known – never refused by the closed defaults", () => {
+  const config = read("lib/auth/config.ts");
+  const sub = config.indexOf("if (token.sub) {");
+  const gate = config.indexOf("if (!registrationGateLoaded()) return { ...token, unavailable: true };");
+  assert.ok(sub > 0 && gate > sub, "checked for a signed-in token");
+  assert.ok(gate > config.indexOf("return setTokenFromUser(token, dbUser);", sub), "only in place of a refusal: what the checks let in is let in as before");
+  assert.ok(gate < config.indexOf("return {};", sub), "before the empty token that signs out");
+  assert.match(read("lib/auth/registration.ts"), /export const registrationGateLoaded = \(\) => loaded;/);
+});

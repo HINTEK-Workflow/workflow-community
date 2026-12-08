@@ -763,7 +763,9 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           {can("new_version") ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void newVersion()} data-testid="quote-new-version"><Copy />{status === "ACCEPTED" ? "ÄTA (ändring/tillägg)" : "Ny version"}</Button> : null}
           {can("delete") ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()} data-testid="quote-delete"><Trash2 />Ta bort utkastet</Button> : null}
         </NativeActions> : null}
-        {reduced ? <ShowMoreMarker /> : <NativeActions title="Exportera" testId="native-quote-export-actions"><QuoteExportMenu quote={quote} disabled={busy || dirty} /></NativeActions>}
+        {/* Exportera is behind Visa mer; the marker at both levels keeps Visa mindre (2026-12-08). */}
+        <ShowMoreMarker />
+        {reduced ? null : <NativeActions title="Exportera" testId="native-quote-export-actions"><QuoteExportMenu quote={quote} disabled={busy || dirty} /></NativeActions>}
       </NativeMenuPage>;
     }
     return <div data-testid="quote-editor" data-status={status} data-native-screen={screen ?? "menu"}>

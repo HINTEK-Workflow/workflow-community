@@ -8,10 +8,11 @@ import { SHOW_MORE_HIDDEN_SELECTORS, SHOW_MORE_PHONE_HIDDEN, SHOW_MORE_MARKER, s
 /**
  * Visa mer (UX-granskningen A2, lib/workflow/show-more.ts): the one button at the foot of a page in the app on a phone
  * that shows what Lagom and Allt showed – the same page, more content. The shell draws it under the page and owns the
- * choice; the button only looks whether the page has anything more. Display only.
+ * choice; the button only looks whether the page has anything more – also while it is on, so a remembered Visa mer on a page
+ * with nothing more gives no Visa mindre that changes nothing (2026-12-08). Display only.
  */
 export function ShowMoreButton({ offered, on, page, onToggle }: { offered: boolean; on: boolean; page: string; onToggle: (on: boolean) => void }) {
-  const hasMore = usePageHasMore(offered && !on, page);
+  const hasMore = usePageHasMore(offered, `${page}|${on ? "on" : "off"}`);
   if (!showMoreButtonShown({ offered, on, hasMore })) return null;
   return <div className="flex justify-center pt-6" data-testid="show-more-row">
     <Button type="button" variant="outline" size="lg" className="min-w-36" aria-pressed={on} onClick={() => onToggle(!on)} data-testid="show-more">
@@ -22,7 +23,8 @@ export function ShowMoreButton({ offered, on, page, onToggle }: { offered: boole
 
 /**
  * Tells the button that the open page has more (lib/workflow/show-more.ts, SHOW_MORE_MARKER): drawn by an app screen that
- * leaves a function out at content level 1 and shows it with Visa mer. Nothing is seen.
+ * leaves a function out at content level 1 and shows it with Visa mer – at both levels, so Visa mindre stays where Visa mer
+ * showed something. Nothing is seen.
  */
 export function ShowMoreMarker({ when = true }: { when?: boolean }) {
   return when ? <span hidden data-show-more="" /> : null;

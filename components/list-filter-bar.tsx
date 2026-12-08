@@ -58,23 +58,30 @@ export function RegisterRows({ label, testId, busy, children }: { label: string;
 
 /** A column of a list's table: its heading, the heading's classes (where it shows: "hidden xl:block"), and `srOnly` for Öppna. */
 export type ListTableColumn = { label: string; className?: string; srOnly?: boolean };
+/**
+ * The last column's one name (2026-12-08: it was Åtgärd, Öppna or Åtgärder from list to list). Öppna when the column only
+ * holds the row's way in – the arrow or the action hint (Starta, Fortsätt) of a row that opens as a whole; Åtgärder when it holds
+ * buttons of their own (Underhållsplaner's Maskinen and Redigera, Tavlor's menu). Read by screen readers only.
+ */
+export const LIST_OPEN_COLUMN: ListTableColumn = { label: "Öppna", className: "text-right", srOnly: true };
+export const LIST_ACTIONS_COLUMN: ListTableColumn = { label: "Åtgärder", className: "text-right", srOnly: true };
 /** A row of a list's table: the grid's gaps and padding, the hover colour – the row adds its own columns (the table's `grid`). */
 export const LIST_TABLE_ROW = "grid items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm transition-colors hover:bg-[var(--surface-hover)]";
 
 /**
  * Rader in a list (Enhetlighet, släpp C, 2026-12-07: "Använd gemensam tabellkomponent med kolumnrubriker", Arbetsordrar is the
  * model): a frame with the heading row in the table's grey – from md, where the columns stand – and the rows under it with dividers.
- * The first column is named after the item (Arbetsorder, Offert, Kund), the last is Öppna (read by screen readers only). `grid` is the
+ * The first column is named after the item (Arbetsorder, Offert, Kund), the last is LIST_OPEN_COLUMN or LIST_ACTIONS_COLUMN. `grid` is the
  * columns from md, the same classes on the heading and on every row (LIST_TABLE_ROW).
  */
-export function ListTable({ label, testId, busy, grid, columns, children, className }: {
-  label: string; testId?: string; busy?: boolean; grid: string; columns: readonly ListTableColumn[]; children: ReactNode; className?: string;
+export function ListTable({ label, testId, rowsTestId, busy, grid, columns, children, className }: {
+  label: string; testId?: string; /** The rows' group, for a test that counts them (Agenter). */ rowsTestId?: string; busy?: boolean; grid: string; columns: readonly ListTableColumn[]; children: ReactNode; className?: string;
 }) {
   return <div role="table" aria-label={label} aria-busy={busy} data-testid={testId} data-list-table="" className={cn("overflow-hidden rounded-lg border bg-card", className)}>
     <div role="row" data-list-table-head="" className={cn("hidden gap-x-3 border-b bg-[var(--table-head)] px-4 py-2 text-xs font-semibold text-muted-foreground md:grid", grid)}>
       {columns.map((column) => <span key={column.label} role="columnheader" className={column.className}>{column.srOnly ? <span className="sr-only">{column.label}</span> : column.label}</span>)}
     </div>
-    <div role="rowgroup" className="divide-y">{children}</div>
+    <div role="rowgroup" className="divide-y" data-testid={rowsTestId}>{children}</div>
   </div>;
 }
 
@@ -202,12 +209,18 @@ export type ListFilterBarProps<F extends string, S extends string> = {
   chips?: { label: string; chips: readonly ListChip<F>[]; value: F; onChange: (value: F) => void; testId?: string; counts?: boolean };
   /** A second group of chips on a row of its own under the first (Platser: Nivå and Driftstatus). */
   moreChips?: { label: string; chips: readonly ListChip<string>[]; value: string; onChange: (value: string) => void; testId?: string; counts?: boolean };
-  search?: { label: string; placeholder: string; value: string; onChange: (value: string) => void; testId?: string };
+  /** `onKeyDown`: a picker's own keys (Enter takes the first match, Esc empties the search). */
+  search?: { label: string; placeholder: string; value: string; onChange: (value: string) => void; testId?: string; onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void };
   extras?: readonly ListExtraFilter[];
   sort?: { value: S; options: readonly { value: S; label: string }[]; onChange: (value: S) => void };
   view?: { value: WorkListView; onChange: (view: WorkListView) => void };
   label?: string;
   className?: string;
+  /**
+   * A list picked from inside a form (variant, 2026-12-08: Ny maskin's Mall): the same two rows also in the app – no Filter sheet
+   * over the form; the chips are the phone's drop-down under 640 px, as on the computer's narrow screen.
+   */
+  inForm?: boolean;
 };
 
 /**
@@ -216,7 +229,7 @@ export type ListFilterBarProps<F extends string, S extends string> = {
  */
 export function ListFilterBar<F extends string, S extends string>(props: ListFilterBarProps<F, S>) {
   const native = useNativeMode();
-  if (native) return <NativeListFilterBar {...props} />;
+  if (native && !props.inForm) return <NativeListFilterBar {...props} />;
   const first = (props.scope && props.scope.scopes.length > 1) || props.chips;
   const second = props.search || props.extras?.length || props.sort || props.view;
   return <ListToolbar label={props.label} className={props.className}>

@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Download, Factory, FileText, MapPinHouse, Pencil, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, useNativeTopBar } from "@/components/native";
 import { PageHeader } from "@/components/page-shell";
 import { DelayedSkeleton } from "@/components/skeleton";
@@ -25,6 +25,7 @@ import {
   documentAddressOf, documentKindLabel, documentOwnerHref, documentSizeLabel, documentWhereLine, type DocumentFilter, type DocumentSort, type DocumentSource, type DocumentView,
 } from "@/lib/documents/model";
 import { DocumentScanPill, downloadDocument, RenameDialog, type DocumentListing } from "./documents-panel";
+import { useSearchText } from "@/components/use-search-text";
 
 /**
  * Mer › Dokument (0.87.0): every document of the company's customers and their places in one list, built as the other lists
@@ -38,6 +39,8 @@ import { DocumentScanPill, downloadDocument, RenameDialog, type DocumentListing 
  */
 type Facets = { customers: { id: string; name: string }[]; places: { id: string; name: string }[]; machines?: { id: string; name: string }[] };
 const DAY = { dateStyle: "medium" } as const;
+/** The table's columns from md (ListTable): Dokument, Hör till / Kund och anläggning, Status, Åtgärder. */
+const DOCUMENT_GRID = "md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_6rem_9rem]";
 const ownerHref = (item: DocumentView) => documentOwnerHref(item, customerPlaceHref);
 const metaLine = (item: DocumentView) => [documentKindLabel(item.name), documentSizeLabel(item.size), item.uploadedBy, formatSwedish(item.createdAt, DAY)].filter(Boolean).join(" · ");
 const whereLine = documentWhereLine;
@@ -51,7 +54,7 @@ export function DocumentsPage({ personId }: { personId: string }) {
   const [placeId, setPlaceId] = useEntryState("documents.place", "");
   const [source, setSource] = useEntryState<DocumentSource>("documents.source", "all");
   const [machineId, setMachineId] = useEntryState("documents.machine", "");
-  const [search, setSearch] = useState(query.trim());
+  const search = useSearchText(query, 300);
   const [listing, setListing] = useState<DocumentListing | null>(null);
   const [facets, setFacets] = useState<Facets>({ customers: [], places: [] });
   const [error, setError] = useState("");
@@ -60,7 +63,6 @@ export function DocumentsPage({ personId }: { personId: string }) {
   const [renaming, setRenaming] = useState<DocumentView | null>(null);
   const [confirm, confirmElement] = useConfirm();
 
-  useEffect(() => { const timer = window.setTimeout(() => setSearch(query.trim()), 300); return () => window.clearTimeout(timer); }, [query]);
   const sort = prefs.sort as DocumentSort;
   const address = useCallback((upTo: number) => `/api/documents?${new URLSearchParams({
     filter, sort, limit: String(Math.min(100, upTo * DOCUMENT_PAGE)),
@@ -183,11 +185,9 @@ export function DocumentsPage({ personId }: { personId: string }) {
             ...(item.machinePartId ? [{ icon: Factory, label: "Maskin", value: item.machineName ?? "" }, ...(item.machinePlaceName ? [{ icon: MapPinHouse, label: "Plats", value: item.machinePlaceName }] : [])]
               : item.placeName ? [{ icon: MapPinHouse, label: "Anläggning", value: item.placeName }] : [])]}
           footer={<div className="tap-above flex flex-wrap items-center justify-end gap-1">{rowActions(item)}</div>} />)}</ListCardGrid>
-      : <div role="table" aria-label="Dokument" className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="documents-table">
-        <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_6rem_9rem]">
-          <span role="columnheader">Dokument</span><span role="columnheader">{listing.sources?.machines ? "Hör till" : "Kund och anläggning"}</span><span role="columnheader">Status</span><span role="columnheader"><span className="sr-only">Åtgärder</span></span>
-        </div>
-        <div role="rowgroup" className="divide-y">{items.map((item) => <div key={item.id} role="row" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_6rem_9rem]" data-testid={`document-row-${item.id}`}>
+      // The shared table (ärende #51): the heading row in the lists' grey. A row is no link (its name downloads), so it has no hover.
+      : <ListTable label="Dokument" testId="documents-table" grid={DOCUMENT_GRID} columns={[{ label: "Dokument" }, { label: listing.sources?.machines ? "Hör till" : "Kund och anläggning" }, { label: "Status" }, { label: "Åtgärder", srOnly: true }]}>
+        {items.map((item) => <div key={item.id} role="row" className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm ${DOCUMENT_GRID}`} data-testid={`document-row-${item.id}`}>
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="tools" icon={FileText} />
             <span className="min-w-0">
@@ -200,8 +200,8 @@ export function DocumentsPage({ personId }: { personId: string }) {
           <span role="cell" className="truncate text-xs max-md:hidden"><Link className="hover:text-primary hover:underline" href={ownerHref(item)} data-testid={item.machinePartId ? "document-machine" : "document-customer"}>{whereLine(item)}</Link></span>
           <span role="cell" className="max-md:hidden"><DocumentScanPill item={item} /></span>
           <span role="cell" className="flex items-center justify-end gap-1"><span className="md:hidden"><DocumentScanPill item={item} /></span>{rowActions(item)}</span>
-        </div>)}</div>
-      </div>}
+        </div>)}
+      </ListTable>}
     {listing && items.length < listing.total ? <div className="flex justify-center"><Button type="button" variant="outline" size="sm" onClick={more} data-testid="documents-more">Visa fler dokument</Button></div> : null}
     {scanOff}
   </div>;

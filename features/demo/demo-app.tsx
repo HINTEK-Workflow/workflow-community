@@ -9,7 +9,7 @@ import { AppShell, type View } from "@/components/app-shell";
 import { WorkspaceActionsProvider } from "@/components/workspace-actions";
 import { Button } from "@/components/ui/button";
 import { Workspace } from "@/features/kfid/workspace";
-import { Panel } from "@/features/kfid/ui";
+import { PageMissing, Panel } from "@/features/kfid/ui";
 import { PageHeader } from "@/components/page-shell";
 import { nativeHidesView } from "@/lib/workflow/native-mode";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
@@ -154,12 +154,14 @@ function NotInDemo({ view }: { view: View }) {
  * The public demo: the real Cloud workspace rendered against the in-browser demo backend, with "Visa som"
  * for the four invented users and a guided tour. No login, identity, server storage or e-mail is involved.
  */
-export function DemoApp({ view, unavailable = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
+export function DemoApp({ view, unavailable = false, missing = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
   /** Report the visit (which pages, how long) as anonymous numbers; false where the installation cannot count them. */
   report?: boolean;
   view: View; customerId?: string; projectId?: string; taskId?: string; taskType?: string; timeTaskId?: string;
   /** A page of Workflow that the demo does not have (Import, Workflow AI, Abonnemang …): it says so. */
   unavailable?: boolean;
+  /** An address no page has (ärende #49.10): "Sidan finns inte", as in Workflow. */
+  missing?: boolean;
 }) {
   const router = useRouter();
   // Installed during render so that the first requests from child effects already go to the demo backend. A report or
@@ -218,6 +220,7 @@ export function DemoApp({ view, unavailable = false, report = false, customerId,
       <AppShell user={shellUser} view={view} branding={{ companyName: DEMO_COMPANY, isHintek: false, logoUrl: null }} demo={{ onExit: exitDemo }}>
         {/* At level 1 a page made for a larger screen says it is in display level 2 first, as in Workflow. */}
         {view === "demo" ? <><DemoBellFeed resetKey={userId} /><DemoPage userId={userId} touring={tourStep !== null} onUser={switchUser} onTour={startTour} onExit={exitDemo} /><DemoIntro onChoose={chooseIntro} onSkip={skipIntro} /></>
+          : missing ? <PageMissing />
           : unavailable && !nativeHidesView(native, content, view, searchParams) ? <NotInDemo view={view} />
           : (view === "administration" || view === "operator_accounts" || view === "company" || view === "company_features") && !admin
           ? <Panel title="Bara för företagsadministratören"><p className="text-sm text-muted-foreground">Byt till Elna under <Link href={DEMO_PAGE_HREF} className="underline underline-offset-2">Demo</Link> för att se företagssidan.</p></Panel>

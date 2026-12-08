@@ -4,14 +4,16 @@ import { resolveBackTarget, backLabelFor, backLabelForAddress, isTabRootTrail, s
 import { monthGrid, monthStart } from "../lib/workflow/month-grid";
 
 // Skärmbyte med riktning (appkänsla 2026-11-22): further in from the right, the way back from the left, a tab only fades.
-test("screen change: a new page is forward, an earlier visit back, a tab or a replaced address neither", () => {
+// Ärende #49: a tab gets a mark of its own ("fade"), since the stylesheet lets a screen come in only while a mark stands.
+test("screen change: a new page is forward, an earlier visit back, a tab fades, a replaced address has no mark", () => {
   assert.equal(screenChangeFor({ kind: "push", before: 2, after: 3, fromTabBar: false }), "forward");
   assert.equal(screenChangeFor({ kind: "visit", before: 3, after: 2, fromTabBar: false }), "back");
   assert.equal(screenChangeFor({ kind: "visit", before: 3, after: 1, fromTabBar: false }), "back", "several steps back at once");
   assert.equal(screenChangeFor({ kind: "visit", before: 1, after: 2, fromTabBar: false }), "forward", "the browser's forward");
   assert.equal(screenChangeFor({ kind: "visit", before: 2, after: 2, fromTabBar: false }), null, "a reload is no step");
   assert.equal(screenChangeFor({ kind: "replace", before: 2, after: 2, fromTabBar: false }), null);
-  assert.equal(screenChangeFor({ kind: "push", before: 2, after: 3, fromTabBar: true }), null, "a tab is a change of place");
+  assert.equal(screenChangeFor({ kind: "push", before: 2, after: 3, fromTabBar: true }), "fade", "a tab is a change of place: it only fades");
+  assert.equal(screenChangeFor({ kind: "replace", before: 3, after: 3, fromTabBar: true }), null, "Next's replace right after a tab's step is the same step");
 });
 
 // Visning 1 utan flytande pilar (2026-10-12): toppfältets bakåt, kantsvepet, flödets bottenrad och månadsrutnätet.

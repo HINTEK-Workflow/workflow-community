@@ -2,7 +2,7 @@
 
 import { useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
-import { ListSearch, StatusChips } from "@/components/list-filter-bar";
+import { ListFilterBar } from "@/components/list-filter-bar";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { ShowMore } from "@/features/kfid/ui";
@@ -27,8 +27,8 @@ const templateLine = (template: PlantTemplate) => `${PLANT_CATEGORY_LABELS[templ
 
 /**
  * Mallväljaren på Ny maskin (ärende #13, 2026-12-03: "risk att det blir många så gör en förbättrad urvalfunktion och
- * sökfunktion"): the list's own search (name, trade, other words, parts), the trades as chips with their counts (a drop-down on a
- * phone, StatusChips), Ensamt objekt first as the quick choice, then Senast använda and the rest. The choices are one radio group
+ * sökfunktion"): the lists' own top (ListFilterBar, 2026-12-08) – the trades as chips with their counts and Alla last (a drop-down
+ * under 640 px), the search (name, trade, other words, parts) on the row under – Ensamt objekt first as the quick choice, then Senast använda and the rest. The choices are one radio group
  * (ChoiceCard): Tab reaches it once and the arrow keys move in it; Enter in the search takes the first match, Esc empties the search.
  * Ny maskin's standard look (2026-12-07: "väldigt konstigt utseende"): the picker stands in its own card (Mall) as a plain
  * grid, no scrolling grey well; without a search or a trade it shows the first few, and Visa fler shows the rest. Pure rules:
@@ -60,10 +60,11 @@ export function PlantTemplatePicker({ value, onChange, recent }: { value: string
   const restShown = picked.rest.slice(0, Math.max(0, limit - recentShown.length));
   return <div className="@container grid min-w-0 gap-3" data-testid="maintenance-template-picker">
     <span className="sr-only" id="mp-template-label">Mall</span>
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <ListSearch label="Sök mall" placeholder="Sök namn, verksamhet eller del" value={q} onChange={setQ} onKeyDown={onKeyDown} testId="maintenance-template-search" />
-      <StatusChips label="Verksamhet" chips={chips} value={category} onChange={setCategory} testId="maintenance-template-chips" />
-    </div>
+    {/* The lists' own top (2026-12-08: "Använd listvyn som är på de sidor med listor"): the trades as the status chips on the
+        first row with their counts and Alla last, the search on the row under – the same bar, places and widths as Arbetsordrar. */}
+    <ListFilterBar testId="maintenance-template" inForm label="Sök och filtrera mallar"
+      chips={{ label: "Verksamhet", chips, value: category, onChange: setCategory, testId: "maintenance-template-chips" }}
+      search={{ label: "Sök mall", placeholder: "Sök namn, verksamhet eller del", value: q, onChange: setQ, onKeyDown, testId: "maintenance-template-search" }} />
     <div role="radiogroup" aria-labelledby="mp-template-label" className="grid gap-2 @lg:grid-cols-2 @4xl:grid-cols-3" data-testid="maintenance-template-list">
       <ChoiceCard name="mp-template" value={SINGLE_OBJECT} checked={value === SINGLE_OBJECT} onChange={onChange}
         title={<span data-testid="maintenance-template-single">Ensamt objekt</span>} description="Bara namn och plats. Resten kan du fylla i senare." />

@@ -6,7 +6,7 @@ import { moduleOnWhere, organizationModuleOn } from "@/lib/workflow/modules";
 import { addDays, daysBetween, isDayKey } from "@/lib/workflow/schedule";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { itemInputSchema, maintenanceAccess, PART_LIMIT, rootOf, type MaintenanceCaller } from "./model";
-import { PLAN_LIST_PAGE, planListFilter, planListQuery, planListSort, type PlanListFilter, type PlanListRow } from "./plan-list";
+import { PLAN_LIST_PAGE, planListFilter, planListQuery, planListScope, planListSort, type PlanListFilter, type PlanListRow } from "./plan-list";
 import { pageRequest, type PageRequest } from "@/lib/paged-list";
 import {
   checklistRows, dormantProblem, firstRunHours, holderForDay, intervalModeOf, intervalText, isDormant, itemOccurrenceState, itemPlanOrder, occurrenceState, PLAN_LIMIT_PER_PART, planFill, planInputSchema, planOrderTitle,
@@ -19,7 +19,7 @@ import { PLAN_ORDERS_REFUSAL, PLAN_ROUND_REFUSAL, type Removal } from "./removal
 import { planSnapshot } from "@/lib/traceability/record-changes";
 import { recordChange } from "@/lib/traceability/record-changes-server";
 import { recordAssignment } from "@/lib/workflow/task-assignment-notice";
-import { groupAssigneeName, listWorkGroups, workGroupMemberIds } from "@/lib/workflow/work-groups-server";
+import { groupAssigneeName, listWorkGroups, myWorkGroupIds, workGroupMemberIds } from "@/lib/workflow/work-groups-server";
 import { copyPlanArticles, planArticlesOf, refreshDormantArticles, savePlanArticles } from "./plan-articles-server";
 
 /**
@@ -41,6 +41,15 @@ export const notDormantSql = (alias: string, today: string) => {
   const column = (name: string) => Prisma.raw(`${alias}."${name}"`);
   return Prisma.sql`not (${column("maintenancePlanId")} is not null and ${column("maintenanceActivatedAt")} is null and ${Prisma.raw(`${alias}.status`)} = 'PLANNED' and ${column("maintenanceDue")} > ${today})`;
 };
+
+/**
+ * The same rule as notDormantSql for a Prisma query (ärende #49.6): the customer's tasks and Tid's choices leave a plan's vilande work
+ * orders out as the lists do – otherwise a plan's coming occurrences stood there one after the other under the same name, and none
+ * of them can take time before its day.
+ */
+export const notDormantWhere = (today: string): Prisma.WorkflowTaskWhereInput => ({
+  NOT: { maintenancePlanId: { not: null }, maintenanceActivatedAt: null, status: "PLANNED", maintenanceDue: { gt: today } },
+});
 
 /**
  * The day notDormantSql compares with. A plan's vilande work orders are made ahead, so with Underhåll off they would otherwise wake up
@@ -492,7 +501,7 @@ export async function partPaths(organizationId: string, partIds: readonly string
  * database, and so are the chips' counts; only the page's plans are read in full. For whoever reads Underhåll; Ny underhållsplan
  * for whoever edits it (the same rights as on the machine's card) – the form's choices come with the first page only.
  */
-export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string; filter?: string | null; sort?: string | null; page?: PageRequest } = {}) {
+export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string; filter?: string | null; sort?: string | null; scope?: string | null; page?: PageRequest } = {}) {
   const access = requireMaintenance(caller, "read");
   const organizationId = caller.organizationId;
   const page = options.page ?? pageRequest(null, PLAN_LIST_PAGE);
@@ -506,7 +515,10 @@ export async function listAllPlans(caller: MaintenanceCaller, options: { q?: str
     LEFT JOIN "FormSchedule" r ON r.id = p."roundScheduleId" AND r."organizationId" = p."organizationId" AND r."deletedAt" IS NULL
     WHERE p."organizationId" = ${organizationId}`;
   const pattern = likePattern(q);
-  const search = q ? Prisma.sql`AND (p.name ILIKE ${pattern} OR m.name ILIKE ${pattern} OR COALESCE(mp.name, '') ILIKE ${pattern} OR p."assignedToName" ILIKE ${pattern} OR COALESCE(r.title, '') ILIKE ${pattern})` : Prisma.empty;
+  // Mina (as Driftronder, isMyPlan): the plans I am Ansvarig for, and my groups' where no person is named. The chips count the same.
+  const groupIds = planListScope(options.scope) === "mine" ? await myWorkGroupIds(organizationId, caller.userId) : null;
+  const mine = groupIds ? Prisma.sql`AND (p."assignedToUserId" = ${caller.userId}${groupIds.length ? Prisma.sql` OR (p."assignedToUserId" IS NULL AND p."assignedGroupId" IN (${Prisma.join(groupIds)}))` : Prisma.empty})` : Prisma.empty;
+  const search = Prisma.sql`${q ? Prisma.sql`AND (p.name ILIKE ${pattern} OR m.name ILIKE ${pattern} OR COALESCE(mp.name, '') ILIKE ${pattern} OR p."assignedToName" ILIKE ${pattern} OR COALESCE(r.title, '') ILIKE ${pattern})` : Prisma.empty} ${mine}`;
   const chosen = filter === "active" ? Prisma.sql`AND p."isActive"` : filter === "paused" ? Prisma.sql`AND NOT p."isActive"` : Prisma.empty;
   const [found, [counted]] = await Promise.all([
     prisma.$queryRaw<{ id: string }[]>`SELECT p.id ${from} ${search} ${chosen}

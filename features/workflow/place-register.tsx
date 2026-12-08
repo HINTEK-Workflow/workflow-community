@@ -11,6 +11,7 @@ import { useEntryState } from "@/components/history-nav";
 import { ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
 import { ListGroup, ListRow } from "@/components/native/list";
 import { useAddressEntryState } from "@/components/use-address-filter";
+import { useSearchText } from "@/components/use-search-text";
 import { listSortOptions } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
 import { useNativeMode } from "./use-detail-level";
@@ -125,12 +126,11 @@ export function ObjectRegister({ maintenance, local, personId = "" }: { maintena
     const result = listPlaceRegister(local.places, filter, pageNow);
     return { ...result, counts: placeRegisterCounts(local.places, filter), objectTypes: objectTypeOptions(local.places) };
   }, [local, filter, pageNow]);
-  const [query, setQuery] = useState(q.trim());
+  const query = useSearchText(q);
   const [remote, setRemote] = useState<RemotePage | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
-  useEffect(() => { const timer = setTimeout(() => setQuery(q.trim()), 250); return () => clearTimeout(timer); }, [q]);
   async function load(page: number) {
     const id = ++request.current;
     setBusy(true);

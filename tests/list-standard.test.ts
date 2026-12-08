@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { chipsAllLast, LIST_SORT_FIRST, listSortOptions, orderListSorts, searchPlaceholderProblem, type ListSortKey } from "../lib/list-filter";
-import { WORK_LIST_SORTS } from "../lib/workflow/work-list";
+import { chipsAllLast, LIST_SORT_FIRST, listSortOptions, orderListSorts, searchPlaceholderProblem, showMoreCountText, showMoreFooterShown, type ListSortKey } from "../lib/list-filter";
+import { PROJECT_FILTER_LABEL, PROJECT_LIST_FILTERS, projectInListTab, WORK_LIST_SORTS } from "../lib/workflow/work-list";
 import { WORK_ITEM_FILTERS } from "../lib/workflow/work-items";
 import { CUSTOMER_FILTERS, CUSTOMER_SORTS } from "../lib/kfid/customer-list";
 import { DEVIATION_SORTS } from "../lib/self-inspection/deviation-list";
@@ -12,7 +12,7 @@ import { INVOICE_LIST_FILTERS, INVOICE_LIST_SORTS } from "../lib/customer-invoic
 import { INVOICE_BASIS_FILTERS, INVOICE_BASIS_SORTS } from "../lib/invoice-basis/model";
 import { PURCHASE_FILTERS, PURCHASE_SORTS } from "../lib/purchases/model";
 import { ROUND_FILTERS, ROUND_SORTS } from "../lib/workflow/round-list";
-import { comparePlanRowsBy, PLAN_LIST_FILTERS, PLAN_LIST_SORTS, planListSort } from "../lib/maintenance/plan-list";
+import { comparePlanRowsBy, isMyPlan, PLAN_LIST_FILTERS, PLAN_LIST_SORTS, planListScope, planListSort } from "../lib/maintenance/plan-list";
 
 /**
  * Den gemensamma listvyn (Enhetlighet, släpp C, 2026-12-07; docs/regler/ui-kort.md "Referenserna"): Arbetsordrar is the model
@@ -24,7 +24,7 @@ import { comparePlanRowsBy, PLAN_LIST_FILTERS, PLAN_LIST_SORTS, planListSort } f
 /** The big lists, their source and their own choices. `table: false` is a documented variant (docs/ui-system.md, Verktygsraden). */
 const LISTS: { name: string; file: string; sorts: readonly string[]; filters?: readonly string[]; table?: false }[] = [
   { name: "Arbetsordrar", file: "features/workflow/work-list.tsx", sorts: WORK_LIST_SORTS, filters: WORK_ITEM_FILTERS },
-  { name: "Projekt", file: "features/workflow/work-list.tsx", sorts: WORK_LIST_SORTS },
+  { name: "Projekt", file: "features/workflow/work-list.tsx", sorts: WORK_LIST_SORTS, filters: PROJECT_LIST_FILTERS },
   { name: "Kunder", file: "features/kfid/customer-register-layout.tsx", sorts: CUSTOMER_SORTS, filters: CUSTOMER_FILTERS },
   { name: "Avvikelser", file: "features/self-inspection/deviations.tsx", sorts: DEVIATION_SORTS, filters: DEVIATION_STATUS_FILTERS },
   { name: "Offerter", file: "features/quotes/quotes-list.tsx", sorts: QUOTE_SORTS, filters: QUOTE_FILTERS },
@@ -101,11 +101,21 @@ test("The same parts: the shared filter bar, Rader in the shared table with colu
       assert.match(source, /<ListTable\b/, `${list.name}: Rader in the shared table`);
       assert.doesNotMatch(source, /role="columnheader"/, `${list.name}: no heading row of its own`);
     }
-    // Kunder's footer is drawn by its page (record-archive.tsx); the others draw the shared ShowMore themselves.
-    if (list.name !== "Kunder") assert.match(source, /<ShowMore\b/, `${list.name}: Visa fler`);
+    // Kunder's footer is drawn by its page (record-archive.tsx); the others draw the shared ShowMore themselves – with `always`, so
+    // "Visar X av Y" stands on the computer also when everything is shown, as the phone's Offerter and Inköp say it (2026-12-08).
+    if (list.name !== "Kunder") assert.match(source, /<ShowMore always\b/, `${list.name}: Visa fler with Visar X av Y always`);
     assert.doesNotMatch(source, /Visar \{/, `${list.name}: "Visar X av Y" only from ShowMore`);
+    // The last column's one name (2026-12-08): the shared Öppna or Åtgärder, never a name of the list's own.
+    if (list.table !== false) {
+      assert.match(source, /LIST_(OPEN|ACTIONS)_COLUMN/, `${list.name}: the shared last column`);
+      assert.doesNotMatch(source, /label: "(Öppna|Åtgärd|Åtgärder)"/, `${list.name}: no last column of its own`);
+    }
   }
-  assert.match(read("features/kfid/record-archive.tsx"), /<ShowMore shown=\{data\.items\.length\} total=\{data\.total\}/, "Kunder: Visa fler on the computer");
+  assert.match(read("features/kfid/record-archive.tsx"), /<ShowMore always shown=\{data\.items\.length\} total=\{data\.total\}/, "Kunder: Visa fler on the computer");
+  // Tavlor: the shared table too, the menu Åtgärder and the arrow Öppna.
+  const boards = read("features/boards/boards-page.tsx");
+  assert.match(boards, /<ListTable label="Tavlor"[^>]*LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN\]/);
+  assert.doesNotMatch(boards, /role="columnheader"/);
   // Rader | Kort where a list has cards; the work list is the model.
   for (const list of LISTS) assert.match(read(list.file), /view=\{/, `${list.name}: Rader | Kort`);
   // The shared table: the heading row in the table's grey from md, the columns as columnheaders, Öppna for screen readers.
@@ -118,10 +128,63 @@ test("The same parts: the shared filter bar, Rader in the shared table with colu
   const deviations = read("features/self-inspection/deviations.tsx");
   assert.match(deviations, /<PriorityBadge priority=\{severityPriority\(item\)\}/);
   assert.doesNotMatch(deviations.slice(deviations.indexOf("<ListTable")), /severity\.surface/);
+  // Ärende #51: Ärenden, Nyheter, Dokument, Agenter and Tavlor had a heading row of their own in white (--panel-header); now the shared table.
+  for (const file of ["ee/ui/issues-page.tsx", "features/news/news-page.tsx", "features/documents/documents-page.tsx", "features/agents/agents-page.tsx", "features/boards/boards-page.tsx"]) {
+    // Community leaves ee/ (and what it holds out) behind: a file that is not there is not checked (the core gate).
+    if (!existsSync(file)) continue;
+    const source = read(file);
+    assert.match(source, /<ListTable\b/, `${file}: Rader in the shared table`);
+    assert.doesNotMatch(source, /role="columnheader"/, `${file}: no heading row of its own`);
+  }
+});
+
+test("Visar X av Y: the shared footer's text, and on a big list also when everything is shown", () => {
+  assert.equal(showMoreCountText(4, 4), "Visar 4 av 4");
+  assert.equal(showMoreCountText(12, null), "Visar 12");
+  assert.equal(showMoreFooterShown({ more: true, always: false, shown: 12 }), true, "more to read");
+  assert.equal(showMoreFooterShown({ more: false, always: false, shown: 4 }), false, "a small list says nothing when all is shown");
+  assert.equal(showMoreFooterShown({ more: false, always: true, shown: 4 }), true, "a big list: Visar 4 av 4");
+  assert.equal(showMoreFooterShown({ more: false, always: true, shown: 0 }), false, "an empty list says so itself");
+  const ui = read("features/kfid/ui.tsx");
+  assert.match(ui, /\{more \? <Button/, "the button only while there is more");
+  assert.match(ui, /always: always && !native/, "the app's lists say it in their own heading");
+});
+
+test("Projekt: Alla last with its count, as every list", () => {
+  assert.deepEqual([...PROJECT_LIST_FILTERS], ["ongoing", "closed", "archived", "all"]);
+  assert.equal(PROJECT_FILTER_LABEL.all, "Alla");
+  assert.equal(projectInListTab({ archivedAt: "2026-12-01", closedAt: null }, "all"), true);
+  assert.equal(projectInListTab({ archivedAt: "2026-12-01", closedAt: null }, "ongoing"), false);
+  assert.match(read("app/api/projects/route.ts"), /z\.enum\(PROJECT_LIST_FILTERS\)/, "the server reads Alla");
+});
+
+test("Underhållsplaner: Mina | Alla as Driftronder, by Ansvarig and the person's groups", () => {
+  assert.equal(planListScope("mine"), "mine");
+  assert.equal(planListScope(null), "all");
+  assert.equal(planListScope("team"), "all");
+  assert.equal(isMyPlan({ assignedToUserId: "u1" }, "u1"), true);
+  assert.equal(isMyPlan({ assignedToUserId: "u2", assignedGroupId: "g1" }, "u1", ["g1"]), false, "a named person wins over the group");
+  assert.equal(isMyPlan({ assignedToUserId: null, assignedGroupId: "g1" }, "u1", ["g1"]), true, "my group's plan");
+  assert.equal(isMyPlan({ assignedToUserId: null, assignedGroupId: "g1" }, "", ["g1"]), false, "nobody is nobody's");
+  const page = read("features/maintenance/plan-list.tsx");
+  assert.match(page, /scope=\{prefs\.scope \? \{ value: prefs\.scope, scopes: PLAN_SCOPES/);
+  assert.match(read("lib/maintenance/plan-server.ts"), /myWorkGroupIds\(organizationId, caller\.userId\)/);
+});
+
+test("Närmaste datum where a list has a date that comes; Inköp and Fakturaunderlag have none (#56)", () => {
+  // Inköp keeps only when it was ordered and delivered, Fakturaunderlag when it was invoiced: days that have been, not days that
+  // come, so a nearest-date order would say nothing (no delivery or due day to sort by). Documented, not forgotten.
+  const withoutDate = new Set(["Inköp", "Fakturaunderlag", "Kunder"]);
+  for (const list of LISTS) assert.equal(list.sorts.includes("due"), !withoutDate.has(list.name), `${list.name}: Närmaste datum`);
+  // Nummer stands fourth among the shared ones, after Namn A–Ö, in every list that has it.
+  for (const list of LISTS.filter((item) => item.sorts.includes("number"))) {
+    const shown = orderListSorts(list.sorts);
+    assert.equal(shown.indexOf("number"), shown.indexOf("title") + 1, `${list.name}: Nummer after Namn A–Ö (${shown.join(", ")})`);
+  }
 });
 
 test("ListTable's columns and the priority mark have one source", () => {
-  const sorts: readonly ListSortKey[] = ["updated", "due", "title"];
+  const sorts: readonly ListSortKey[] = ["updated", "due", "title", "number"];
   assert.deepEqual(LIST_SORT_FIRST, sorts);
   assert.match(read("features/workflow/work-list.tsx"), /import \{[^}]*PriorityBadge[^}]*\} from "@\/components\/list-filter-bar"/, "Arbetsordrar uses the shared priority mark");
   assert.doesNotMatch(read("features/workflow/work-list.tsx"), /function PriorityBadge/);

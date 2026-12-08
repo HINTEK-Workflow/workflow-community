@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/features/kfid/api";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
@@ -12,6 +12,7 @@ import { isUrgentOpen, MAINTENANCE_PRIORITIES, MAINTENANCE_PRIORITY_LABELS, MAIN
 import { listDate, taskKindLabel, taskListItem, taskWorkState, type TaskListSource } from "./work-list-items";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
+import { useSearchText } from "@/components/use-search-text";
 import { allowedFilter, filterDay } from "@/lib/url-filters";
 import { useNativeMode } from "./use-detail-level";
 
@@ -88,11 +89,10 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   // type and priority; the Jobb tab does so when Arbetsordrar is chosen. Cloud and the demo only – Local has no items.
   const withUpkeep = !local && (list === "work_orders" || kind === "WORK_ORDER");
   const upkeepFilter = withUpkeep ? upkeep : { mtype: "" as const, priority: "" as const };
-  const [search, setSearch] = useState(() => query.trim());
+  const search = useSearchText(query);
   const [localPage, setLocalPage] = useState(1);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState("");
-  useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 250); return () => clearTimeout(timer); }, [query]);
   // A new choice starts Local's list on page 1 again, set while rendering (React's "adjust state when a value changes").
   const listFor = JSON.stringify([scope, filter, search, sort, kind, upkeepFilter.mtype, upkeepFilter.priority, originFilter, round, doneFrom]);
   const [listSeen, setListSeen] = useState(listFor);

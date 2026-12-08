@@ -52,7 +52,8 @@ export function rememberShowMorePages(pages: readonly string[]) {
 /**
  * What the style sheet leaves out at content level 1 (app/globals.css, "Visningsnivå"), read by the button to know
  * whether the open page has anything more to show. An element marked `data-show-more` stands for content a part draws
- * only at a higher level (rows, sections, a page for a larger screen). Keep in step with the style sheet.
+ * only at a higher level (rows, sections, a page for a larger screen); it is drawn at both levels (ShowMoreMarker), so Visa
+ * mindre is offered where Visa mer showed something. Keep in step with the style sheet.
  */
 export const SHOW_MORE_HIDDEN_SELECTORS: readonly string[] = [
   ".workspace-main h1.page-title + .page-description",
@@ -70,11 +71,13 @@ export const SHOW_MORE_PHONE_HIDDEN = ".workspace-main h1.page-title + .page-des
 export const SHOW_MORE_MARKER = "[data-show-more]";
 
 /**
- * Whether the button is shown: only where Visa mer is offered (a phone with Visa allt off) and the page has something
- * more – or Visa mer is already on, so it can always be turned off again.
+ * Whether the button is shown: only where Visa mer is offered (a phone with Visa allt off) and the page has something Visa mer
+ * shows – whether it is off (Visa mer) or on (Visa mindre). A choice remembered for a page with nothing more gives no button
+ * (2026-12-08: Offerter on a phone said Visa mindre with all four quotes shown, and a tap changed nothing). With Visa mer
+ * on, the page is drawn at the higher level and the same selectors and markers say what level 1 would leave out.
  */
-export function showMoreButtonShown({ offered, on, hasMore }: { offered: boolean; on: boolean; hasMore: boolean }): boolean {
-  return offered && (on || hasMore);
+export function showMoreButtonShown({ offered, hasMore }: { offered: boolean; on?: boolean; hasMore: boolean }): boolean {
+  return offered && hasMore;
 }
 
 export const showMoreLabel = (on: boolean) => on ? "Visa mindre" : "Visa mer";

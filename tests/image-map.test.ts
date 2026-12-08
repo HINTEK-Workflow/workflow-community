@@ -258,6 +258,24 @@ test("zoom and pan stay inside the sheet: never smaller than the viewport, the p
   assert.deepEqual(clampView({ z: 2, x: -5000, y: 100 }, size), { z: 2, x: -800, y: 0 }, "panned no further than the sheet's edge");
 });
 
+test("#52: while drawing the wheel over or beside the picture zooms the drawing, never the page; when looking the page scrolls as before", async () => {
+  const { wheelOutcome, pointIn } = await import("../features/maintenance/image-map/use-map-view");
+  assert.equal(wheelOutcome({ inPicture: true, editing: true, ctrl: false, zoom: 1 }), "zoom");
+  assert.equal(wheelOutcome({ inPicture: false, editing: true, ctrl: false, zoom: 1 }), "zoom", "beside the picture, on its card");
+  assert.equal(wheelOutcome({ inPicture: true, editing: false, ctrl: false, zoom: 1 }), "page", "looking at full view: the page scrolls");
+  assert.equal(wheelOutcome({ inPicture: true, editing: false, ctrl: false, zoom: 2 }), "zoom", "zoomed in");
+  assert.equal(wheelOutcome({ inPicture: true, editing: false, ctrl: true, zoom: 1 }), "zoom", "a trackpad's pinch");
+  assert.equal(wheelOutcome({ inPicture: false, editing: false, ctrl: false, zoom: 2 }), "page", "looking, beside the picture");
+  const rect = { left: 100, top: 50, width: 800, height: 500 };
+  assert.deepEqual(pointIn(rect, 500, 300), { x: 400, y: 250 });
+  assert.deepEqual(pointIn(rect, 20, 20), { x: 0, y: 0 }, "the controls' row above: the picture's nearest corner");
+  assert.deepEqual(pointIn(rect, 2000, 400), { x: 800, y: 350 });
+  const canvas = readFileSync("features/maintenance/image-map/image-map-canvas.tsx", "utf8");
+  assert.match(canvas, /useMapView\(viewport, size, editing, card\)/, "the card round the picture listens too");
+  assert.match(canvas, /overflow-clip overscroll-contain/, "the picture never scrolls inside itself");
+  assert.match(readFileSync("features/maintenance/image-map/use-map-view.ts", "utf8"), /addEventListener\("wheel", wheel, \{ passive: false \}\)/);
+});
+
 test("the minimap's click puts that point of the sheet in the middle, kept inside the sheet", async () => {
   const { centeredAt } = await import("../features/maintenance/image-map/use-map-view");
   const size = { w: 800, h: 500 };

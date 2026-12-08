@@ -79,6 +79,13 @@ test("Ny maskin: the template picker is a plain grid with Visa fler, no scrollin
   const picker = read("features/maintenance/plant-template-picker.tsx");
   assert.doesNotMatch(picker, /max-h-\[26rem\]|overflow-y-auto/);
   assert.match(picker, /<ShowMore .*testId="maintenance-template-more"/);
+  // The lists' own top (2026-12-08: "Använd listvyn som är på de sidor med listor"): the shared filter bar – the trades as
+  // the status chips on the first row (Alla last), the search under – not a search with loose chips beside it.
+  assert.match(picker, /<ListFilterBar testId="maintenance-template" inForm/);
+  assert.match(picker, /chips=\{\{ label: "Verksamhet", chips, value: category, onChange: setCategory, testId: "maintenance-template-chips" \}\}/);
+  assert.match(picker, /search=\{\{ label: "Sök mall",[^}]*onKeyDown, testId: "maintenance-template-search" \}\}/);
+  assert.doesNotMatch(picker, /<StatusChips|<ListSearch/, "no parts of its own beside the bar");
+  assert.match(read("components/list-filter-bar.tsx"), /if \(native && !props\.inForm\) return <NativeListFilterBar/, "inside a form the bar stays in the app too");
   // The browser checks are left out of the community edition (its core-only gate runs this file without them).
   if (existsSync("tests/appearance-consistency.browser.cjs")) assert.match(read("tests/appearance-consistency.browser.cjs"), /key: "ny-maskin", path: "\/\?view=maintenance&machine=new", form: true/, "the appearance check covers Ny maskin");
   if (existsSync("tests/page-templates.browser.cjs")) assert.match(read("tests/page-templates.browser.cjs"), /key: "ny-maskin", path: "\/\?view=maintenance&machine=new", primary: "Skapa"/);

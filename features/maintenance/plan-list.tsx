@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AreaIcon } from "@/components/area-icon";
 import { PageHeader } from "@/components/page-shell";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_ACTIONS_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Empty, FormPage, ShowMore } from "@/features/kfid/ui";
@@ -17,7 +17,8 @@ import { listSortOptions } from "@/lib/list-filter";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { shortDay } from "@/lib/workflow/schedule";
 import { INTERVAL_TITLE } from "@/lib/workflow/interval-tabs";
-import { PLAN_LIST_FILTER_LABEL, PLAN_LIST_FILTERS, PLAN_LIST_SORTS, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import { PLAN_LIST_FILTER_LABEL, PLAN_LIST_FILTERS, PLAN_LIST_SCOPES, PLAN_LIST_SORTS, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import type { WorkListScope } from "@/lib/workflow/work-list";
 import type { PagedList } from "@/lib/paged-list";
 import { PLAN_LIST_HREF, planEditHref, planNewHref } from "@/lib/maintenance/plan-model";
 import type { PlanChoices } from "./maintenance-plans";
@@ -40,6 +41,8 @@ type Answer = Partial<PlanChoices> & PagedList<Row> & { counts: Record<PlanListF
 const dayText = (day: string) => `${shortDay(day)} ${day.slice(0, 4)}`;
 const hoursText = (value: number) => `${value.toLocaleString("sv-SE", { maximumFractionDigits: 1 })} h`;
 const SORT_OPTIONS = listSortOptions(PLAN_LIST_SORTS);
+const PLAN_SCOPES: readonly WorkListScope[] = PLAN_LIST_SCOPES;
+const NO_SCOPES: readonly WorkListScope[] = [];
 /** The columns from md (Underhållsplan, Status, the buttons) and from xl (also Hur ofta, Nästa, Ansvarig). */
 const GRID = "md:grid-cols-[minmax(0,1fr)_6.5rem_12rem] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8.5rem_minmax(0,1fr)_6.5rem_12rem]";
 
@@ -47,9 +50,10 @@ export function MaintenancePlanList({ personId = "" }: { personId?: string }) {
   const router = useRouter();
   const [query, setQuery] = useEntryState("interval.plans.q", "");
   const [filter, setFilter] = useEntryState<PlanListFilter>("interval.plans.filter", "active");
-  const prefs = useListPrefs("maintenance-plans", personId, { sorts: PLAN_LIST_SORTS });
+  // Mina | Alla as Driftronder (2026-12-08): Mina is the plans I am Ansvarig for, and my groups' (lib/maintenance/plan-list.ts isMyPlan).
+  const prefs = useListPrefs("maintenance-plans", personId, { sorts: PLAN_LIST_SORTS, scopes: personId ? PLAN_SCOPES : NO_SCOPES, scope: "all" });
   const params = useSearchParams();
-  const list = usePagedList<Row, Answer>(`/api/maintenance?${new URLSearchParams({ part: "all_plans", filter, sort: prefs.sort, ...(query.trim() ? { q: query.trim() } : {}) })}`, { delayMs: query ? 250 : 0 });
+  const list = usePagedList<Row, Answer>(`/api/maintenance?${new URLSearchParams({ part: "all_plans", filter, sort: prefs.sort, ...(prefs.scope ? { scope: prefs.scope } : {}), ...(query.trim() ? { q: query.trim() } : {}) })}`, { delayMs: query ? 250 : 0 });
   const { data, error } = list;
   // Ny underhållsplan / Ändra underhållsplan: the page of its own on this address (Avbryt and Spara come back where it was opened).
   const planId = params.get("edit") === "1" ? params.get("planId") : null;
@@ -78,12 +82,13 @@ export function MaintenancePlanList({ personId = "" }: { personId?: string }) {
     <PageHeader title={INTERVAL_TITLE} description="Underhållsplaner är återkommande underhåll på maskiner och maskindelar. Varje tillfälle blir en egen arbetsorder, och nästa skapas efter planens intervall." actions={newPlan} />
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : null}
     <ListFilterBar testId="interval-plans"
+      scope={prefs.scope ? { value: prefs.scope, scopes: PLAN_SCOPES, onChange: prefs.setScope } : undefined}
       chips={{ label: "Visa", chips: PLAN_LIST_FILTERS.map((value) => ({ value, label: PLAN_LIST_FILTER_LABEL[value], count: data ? data.counts[value] : null })), value: filter, onChange: setFilter, testId: "interval-plans-filter" }}
       search={{ label: "Sök underhållsplan", placeholder: "Sök plan, maskin eller ansvarig", value: query, onChange: setQuery, testId: "interval-plans-search" }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {!data ? <DelayedSkeleton testId="interval-plans-loading"><div className="rounded-lg border bg-card px-4 py-3"><RowsSkeleton rows={4} label="Hämtar planerna…" /></div></DelayedSkeleton>
-      : !all && !query.trim() ? <Empty title="Inga underhållsplaner än" description="Skapa en plan för återkommande underhåll, till exempel byte av filter var sjätte månad.">{newPlan}</Empty>
+      : !all && !query.trim() && prefs.scope !== "mine" ? <Empty title="Inga underhållsplaner än" description="Skapa en plan för återkommande underhåll, till exempel byte av filter var sjätte månad.">{newPlan}</Empty>
       : !shown.length ? <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>
       : <>
         {prefs.view === "cards" ? <ListCardGrid testId="interval-plan-list" busy={list.busy}>{shown.map((row) => <ListCard key={row.id} testId="interval-plan" data={{ "data-plan-id": row.id }}
@@ -102,7 +107,8 @@ export function MaintenancePlanList({ personId = "" }: { personId?: string }) {
           { label: "Nästa", className: "hidden xl:block" },
           { label: "Ansvarig", className: "hidden xl:block" },
           { label: "Status" },
-          { label: "Åtgärd", className: "text-right", srOnly: true },
+          // Maskinen and Redigera: buttons of their own, so Åtgärder.
+          LIST_ACTIONS_COLUMN,
         ]}>{shown.map((row) => <div key={row.id} role="row" data-testid="interval-plan" data-plan-id={row.id} className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", GRID)}>
           <div role="cell" className="flex min-w-0 items-center gap-3 max-md:col-span-2">
             <AreaIcon area="round" icon={Repeat} />
@@ -125,7 +131,7 @@ export function MaintenancePlanList({ personId = "" }: { personId?: string }) {
           <div role="cell" className="min-w-0">{status(row, true)}</div>
           <div role="cell" className="min-w-0">{buttons(row)}</div>
         </div>)}</ListTable>}
-        <ShowMore shown={shown.length} total={data.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="interval-plans-more" />
+        <ShowMore always shown={shown.length} total={data.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="interval-plans-more" />
       </>}
   </div>;
 }

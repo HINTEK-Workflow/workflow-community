@@ -30,6 +30,13 @@ let generation = 0;
 /** Whether a read has succeeded since the process started; until then the checks keep their closed defaults. */
 let loaded = false;
 /**
+ * Whether the rules have been read at least once since the process started (#57, 2026-12-08). Until then a session must not be
+ * judged by the closed defaults: lib/auth/config.ts then answers "not known now" (as when the database is away) instead of
+ * refusing, so a restart whose first read fails never writes an empty token into the cookie – and the "Hålls inloggade" list,
+ * read with the rule, is known before anyone's thirty days are judged by the ordinary hours.
+ */
+export const registrationGateLoaded = () => loaded;
+/**
  * Reads "Tillåt nya konton" and "Vem får logga in" at most every 15 seconds and updates the access checks, so a person
  * who may no longer sign in loses an existing session, API key and MCP access at the next check.
  *

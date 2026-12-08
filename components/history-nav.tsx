@@ -48,7 +48,8 @@ const urlOf = (url: string | URL | null | undefined) => {
  * Skärmbyte med riktning (appkänslan, beslutad 2026-11-23): <html data-screen-change="forward|back"> for a moment around a
  * step, so the app look can let the new screen come in from the side it belongs to (app/globals.css). Set before the new
  * screen is drawn (Next moves the history as the new tree is committed) and taken away when the movement is over, so a part
- * that arrives later (a list that was loading) only fades in as before. Display only; nothing reads it but the stylesheet.
+ * that arrives later (a list that was loading) is drawn at once. Taking it away also ends a movement the browser never ran
+ * (ärende #49: a window that draws no frames left the page at opacity 0). Display only; nothing reads it but the stylesheet.
  */
 const SCREEN_CHANGE_MS = 450;
 let tabBarPressAt = 0;

@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, Newspaper, Pencil, Pin, PinOff, Plus, Save, Send, Trash2, UserRound } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { ListEmpty, ListGroup, ListRow, NativeActions, NativeLargeTitle, NativePage, useNativeTopBar } from "@/components/native";
 import { PageBackButton, PageHeader, PageSkeleton, usePageTrail } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
@@ -19,6 +19,7 @@ import { indicatorBadge, PILL_FIXED_WIDTH } from "@/features/workflow/indicator-
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { useSearchText } from "@/components/use-search-text";
 import { cn } from "@/lib/utils";
 import {
   NEWS_BODY_MAX, NEWS_FILTERS, NEWS_STATUS_LABEL, NEWS_TITLE_MAX, NEWS_VIEW, newsHref, newsPublishProblem, type NewsFilter, type NewsPostView,
@@ -39,6 +40,8 @@ import {
 type Listing = { items: NewsPostView[]; next: string | null; drafts: number; canWrite: boolean; moduleOn: boolean };
 
 const DAY = { dateStyle: "medium" } as const;
+/** The table's columns from md (ListTable): Nyhet, Status, Skriven, Öppna. */
+const NEWS_GRID = "md:grid-cols-[minmax(0,1fr)_7rem_17rem_2.5rem]";
 const WHEN = { dateStyle: "medium", timeStyle: "short" } as const;
 const NEW_HREF = `${NEWS_VIEW}&new=1`;
 const SORTS = ["updated"] as const;
@@ -66,13 +69,11 @@ function NewsList({ personId }: { personId: string }) {
   const prefs = useListPrefs("news", personId, { sorts: SORTS });
   const [filter, setFilter] = useEntryState<NewsFilter>("news.filter", "published");
   const [query, setQuery] = useEntryState("news.q", "");
-  const [search, setSearch] = useState(query.trim());
+  // The search is sent when the person stops typing; an emptied field counts at once.
+  const search = useSearchText(query, 300);
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
-
-  // The search is sent when the person stops typing.
-  useEffect(() => { const timer = window.setTimeout(() => setSearch(query.trim()), 300); return () => window.clearTimeout(timer); }, [query]);
   const address = useCallback((cursor?: string | null) => `/api/news?filter=${filter}${search ? `&q=${encodeURIComponent(search)}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, [filter, search]);
   const load = useCallback(async () => {
     try { setListing(await api<Listing>(address(), { cache: "no-store" })); setError(""); }
@@ -126,11 +127,9 @@ function NewsList({ personId }: { personId: string }) {
           icon={<AreaIcon area="tools" icon={item.pinned ? Pin : Newspaper} />} title={item.title} subtitle={item.excerpt || undefined}
           badges={<><NewsPill post={item} />{item.pinned ? <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", indicatorBadge("info"))}>Fäst överst</span> : null}</>}
           facts={[{ icon: UserRound, label: "Skriven av", value: item.author }, { icon: CalendarClock, label: item.status === "draft" ? "Ändrad" : "Publicerad", value: formatSwedish(dateOf(item), DAY) }]} />)}</ListCardGrid>
-      : <div role="table" aria-label="Nyheter" className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="news-table">
-        <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_7rem_17rem_2.5rem]">
-          <span role="columnheader">Nyhet</span><span role="columnheader">Status</span><span role="columnheader">Skriven</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-        </div>
-        <div role="rowgroup" className="divide-y">{items.map((item) => <div key={item.id} role="row" className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm transition-colors hover:bg-secondary/50 md:grid-cols-[minmax(0,1fr)_7rem_17rem_2.5rem]" data-testid={`news-row-${item.id}`}>
+      // The shared table (ärende #51): the heading row in the lists' grey, as Arbetsordrar.
+      : <ListTable label="Nyheter" testId="news-table" grid={NEWS_GRID} columns={[{ label: "Nyhet" }, { label: "Status" }, { label: "Skriven" }, { label: "Öppna", srOnly: true }]}>
+        {items.map((item) => <div key={item.id} role="row" className={cn(LIST_TABLE_ROW, "relative grid-cols-[minmax(0,1fr)_auto]", NEWS_GRID)} data-testid={`news-row-${item.id}`}>
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="tools" icon={item.pinned ? Pin : Newspaper} />
             <span className="min-w-0"><Link href={newsHref(item.id)} className="stretched-link block truncate font-semibold hover:text-primary">{item.title}</Link>
@@ -140,8 +139,8 @@ function NewsList({ personId }: { personId: string }) {
           <span role="cell" className="flex justify-end md:justify-start"><NewsPill post={item} /></span>
           <span role="cell" className="truncate text-xs text-muted-foreground max-md:hidden">{metaLine(item)}</span>
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-        </div>)}</div>
-      </div>}
+        </div>)}
+      </ListTable>}
     {listing?.next ? <div className="flex justify-center"><Button type="button" variant="outline" size="sm" disabled={more} onClick={() => void loadMore()} data-testid="news-more">{more ? "Hämtar…" : "Visa fler nyheter"}</Button></div> : null}
   </div>;
 }

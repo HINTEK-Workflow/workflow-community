@@ -447,10 +447,15 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
 /** The second line of a row: a short text, and the worst status from what is under it (Felanmäld with its count). */
 function StatusLine({ text, sum }: { text: string; sum?: { reported: number; outOfService: number; serviceSoon: number } }) {
   const badges = sum ? rollupBadges(sum) : [];
-  if (!badges.length) return text ? <>{text}</> : null;
-  return <span className="inline-flex max-w-full items-center gap-1" data-testid="maintenance-rollup">
+  if (!badges.length) return text ? <span title={text}>{text}</span> : null;
+  // Avklippta texter (#49.8, 2026-12-08: "… · Ur d…" in the tree on a wide screen): what a badge already says (the machine's own Ur
+  // drift or Service snart, counted in its sum) is not said again in the text; the text goes under the badges when it does not fit
+  // beside them, and is whole on hover.
+  const said = new Set(badges.map((badge) => badge.label.replace(/ \(\d+\)$/, "")));
+  const rest = text.split(" · ").filter((part) => part && !said.has(part)).join(" · ");
+  return <span className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5" data-testid="maintenance-rollup">
     {badges.map((badge) => <span key={badge.label} className={cn("shrink-0 rounded px-1 text-[0.6875rem] font-medium", indicatorBadge(badge.tone))}>{badge.label}</span>)}
-    {text ? <span className="truncate">{text}</span> : null}
+    {rest ? <span className="min-w-0 max-w-full truncate" title={rest}>{rest}</span> : null}
   </span>;
 }
 

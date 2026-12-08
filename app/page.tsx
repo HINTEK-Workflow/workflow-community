@@ -13,6 +13,8 @@ import { isHintekOrganization, shellBranding } from "@/lib/branding";
 import { publicInstance } from "@/lib/instance";
 
 import { Workspace } from "@/features/kfid/workspace";
+import { PageMissing } from "@/features/kfid/ui";
+import { isMissingView, viewAliasTarget } from "@/lib/workflow/view-aliases";
 import { serverExtensions } from "@/lib/extensions/server";
 import { WorkspaceActionsProvider } from "@/components/workspace-actions";
 import { defaultWorkflowPermissionProfile, mayBuildFormsWith, normalizeWorkflowPermissionProfile } from "@/lib/workflow/permissions";
@@ -153,15 +155,17 @@ export default async function HomePage({
   }
   // Operatörskonton was a panel under Användare until 2026-10-31; its older address (also in e-mails and notices) lands on its page.
   if (params.view === "administration" && params.operatorer === "1") redirect(`/?view=operator_accounts${params.ms ? `&ms=${encodeURIComponent(params.ms)}` : ""}`);
+  // Felstavade sidnamn (ärende #49.10): invoices, team and calculator lead to their pages (lib/workflow/view-aliases.ts).
+  const alias = viewAliasTarget(params);
+  if (alias) redirect(alias);
   // The public demo renders the workspace against an in-browser backend; it needs no session and reads no data here.
   if (params.view && (await cookies()).get(DEMO_COOKIE)?.value === "1") {
     const demoViews: readonly string[] = DEMO_VIEWS;
-    // A page that is not in the demo keeps its address and says so (2026-10-10: it fell back to Översikt in silence);
-    // an unknown address opens Översikt as before.
-    // The older addresses the app redirects (Ny uppgift, Mina uppgifter, Företaget) open their page here too.
-    const requested = ({ new: "new_task", controls: "tasks", company_settings: "company", facilities: "company" } as Record<string, string>)[params.view] ?? params.view;
+    // Not in the demo: it says so (2026-10-10); unknown: "Sidan finns inte" (#49.10). Older addresses open their page.
+    const requested = ({ new: "new_task", controls: "tasks", company_settings: "company", facilities: "company", website_editor: "company_website", web_posts: "company_posts" } as Record<string, string>)[params.view] ?? params.view;
     const unavailable = !demoViews.includes(requested) && validViews.includes(requested);
-    return <DemoApp report={!publicInstance().community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
+    const missing = !demoViews.includes(requested) && isMissingView(requested, validViews);
+    return <DemoApp report={!publicInstance().community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} missing={missing} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
   }
   // The same read as the root layout's first frame (lib/workflow/first-frame-server.ts): one per request.
   const user = await currentUserOnce();
@@ -203,6 +207,9 @@ export default async function HomePage({
   if (params.view === "web_posts") redirect("/?view=company_posts");
   const requested = params.view ?? (user && preferred === "new" ? "new_task" : preferred);
   const view = (validViews.includes(requested) ? requested : user ? "stats" : "new") as View;
+  // An address with a page name no page has (?view=invoices before the alias, a typo) says so instead of showing Översikt in silence
+  // (ärende #49.10). The demo's own page (?view=demo) outside the demo still opens Översikt.
+  const missing = params.view !== "demo" && isMissingView(params.view, validViews);
   const activeMembership = user?.organizationMemberships.find(
     (member) => member.organization.id === user.activeOrganizationId,
   );
@@ -341,7 +348,7 @@ export default async function HomePage({
       {features.billing && params.checkout === "success" ? <div className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950" role="status">
         Stripe har tagit emot betalningen. Abonnemang och krediter aktiveras så snart Stripe har bekräftat den.
       </div> : null}
-      <Workspace
+      {missing ? <PageMissing /> : <Workspace
         user={shownUser}
         view={view}
         customerId={params.customerId}
@@ -352,7 +359,7 @@ export default async function HomePage({
         timeTaskId={params.timeTaskId ?? params.timeProjectId}
         landingPublished={landingPublished}
         customerCompaniesTab={customerCompaniesTab}
-      />
+      />}
     </AppShell>
     </WorkspaceActionsProvider>
   );

@@ -99,3 +99,17 @@ test("the tree component carries the drag for every tree, Förråd shares it, an
   assert.ok(dropRules.length >= 3);
   assert.doesNotMatch(dropRules.join("\n"), /border-left|inset \d+px 0/, "lit all around, never a stripe");
 });
+
+test("#49.8: long names and status lines are not cut on a wide screen", () => {
+  const css = readFileSync("app/globals.css", "utf8");
+  const name = css.split("\n").find((line) => line.startsWith(".place-name {")) ?? "";
+  assert.match(name, /-webkit-line-clamp: 2/, "a long name wraps to a second line");
+  assert.doesNotMatch(name, /white-space: nowrap/);
+  assert.match(readFileSync("features/workflow/place-tree.tsx", "utf8"), /className="place-name-button"[^\n]*title=\{placeName\(place\)\}/, "the whole name on hover");
+  const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
+  assert.match(page, /const said = new Set\(badges\.map/, "what a badge says is not repeated in the text beside it");
+  assert.match(page, /flex max-w-full flex-wrap items-center/, "the text goes under the badges when it does not fit beside them");
+  const lines = readFileSync("features/quotes/line-table.tsx", "utf8");
+  assert.match(lines, /PURCHASE_TABLE_GRID = "[^"]*_4\.5rem\]/, "Levererad has room for its heading");
+  assert.match(lines, /role="columnheader" title=\{label\}/);
+});

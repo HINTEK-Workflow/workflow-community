@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { WORK_ITEM_FILTERS } from "../lib/workflow/work-items";
 import {
-  compareWork, defaultWorkListView, isMyProject, isMyWork, listWork, parseWorkListPrefs, PROJECT_LIST_FILTERS, projectListTab, resolveWorkListScope,
+  compareWork, defaultWorkListView, isMyProject, isMyWork, listWork, parseWorkListPrefs, PROJECT_LIST_FILTERS, projectInListTab, projectListTab, resolveWorkListScope,
   workListCountsAllowed, workListPrefKey, workListScopes, workStateMatches, type WorkState,
 } from "../lib/workflow/work-list";
 
@@ -76,7 +76,13 @@ test("work lists: projects by lifecycle tab", () => {
   const projects = [{ ...entry("1"), tab: "ongoing" }, { ...entry("2"), tab: "archived" }, { ...entry("3", { mine: false }), tab: "ongoing" }];
   const page = listWork(projects, { filters: PROJECT_LIST_FILTERS, matches: (item, tab) => item.tab === tab, filter: "ongoing", scope: "all", sort: "updated", q: "", page: 1 });
   assert.deepEqual(page.items.map((item) => item.id), ["3", "1"]);
-  assert.deepEqual(page.counts, { ongoing: 2, closed: 0, archived: 1 });
+  assert.deepEqual(page.counts, { ongoing: 2, closed: 0, archived: 1, all: 0 }, "the test's own matcher knows no Alla");
+  // Alla last with its count (2026-12-08), through the shared rule the demo and Local use (the server counts the same in SQL).
+  assert.equal(PROJECT_LIST_FILTERS.at(-1), "all");
+  const dated = [{ ...entry("1"), archivedAt: null, closedAt: null }, { ...entry("2"), archivedAt: "2026-10-02", closedAt: null }, { ...entry("3"), archivedAt: null, closedAt: "2026-10-01" }];
+  const all = listWork(dated, { filters: PROJECT_LIST_FILTERS, matches: (item, tab) => projectInListTab(item, tab), filter: "all", scope: "all", sort: "title", q: "", page: 1 });
+  assert.deepEqual(all.items.map((item) => item.id), ["1", "2", "3"]);
+  assert.deepEqual(all.counts, { ongoing: 1, closed: 1, archived: 1, all: 3 });
 });
 
 test("work lists: remembered choices per person and list, and the first view per device", () => {

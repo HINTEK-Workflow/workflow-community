@@ -17,12 +17,13 @@ import {
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
 import { PART_CHILDREN_REFUSAL } from "@/lib/maintenance/removal";
-import { comparePlanRowsBy, FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_FILTERS, PLAN_LIST_PAGE, planListFilter, planListQuery, planListSort, planMatchesFilter, planMatchesQuery, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import { comparePlanRowsBy, FOLLOW_UP_PAGE, HISTORY_PAGE, isMyPlan, PLAN_LIST_FILTERS, PLAN_LIST_PAGE, planListFilter, planListQuery, planListScope, planListSort, planMatchesFilter, planMatchesQuery, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
 import { pageOf, pageRequest } from "@/lib/paged-list";
 import { itemsAtLocations, listStoreItems, STORE_FILTERS, STORE_LOG_PAGE, STORE_PAGE, STORE_SORTS, type StoreFilter, type StoreSort } from "@/lib/maintenance/store-list";
 import { allowedFilter } from "@/lib/url-filters";
 import { machineDocumentOwnerName } from "@/lib/documents/model";
 import { machinePlace } from "@/lib/workflow/work-order-where";
+import { imageMapInputSchema, mapAbove, ownerKey, type ImageMap, type MapOwner, type StoredImageMap } from "@/lib/maintenance/image-map";
 import type { DemoDatabase, DemoMaintenanceItem, DemoTask, DemoUser } from "./demo-data";
 import type { DemoMachineLookup } from "./demo-documents";
 
@@ -56,7 +57,9 @@ type StoreItem = { id: string; name: string; unit: string; ownNumber: number | n
 type Move = { id: string; kind: "WITHDRAWAL" | "RETURN" | "RECEIPT" | "COUNT"; itemId: string; locationId: string; change: number; balanceAfter: number; note: string; workOrderId: string | null; partId: string | null; byName: string; at: string; unitPrice: number | null };
 type Link = { id: string; partId: string; itemId: string; quantity: number };
 type MachineEvent = { id: string; partId: string; occurredAt: string; type: string; code: string; severity: string; state: string | null; text: string; sourceName: string };
-type State = { parts: Part[]; places: Place[]; items: OwnItem[]; extras: Map<string, Extras>; work: Map<string, Work>; plans: Plan[]; occurrences: Occurrence[]; locations: Loc[]; storeItems: StoreItem[]; moves: Move[]; links: Link[]; events: MachineEvent[]; sequence: number };
+type State = { parts: Part[]; places: Place[]; items: OwnItem[]; extras: Map<string, Extras>; work: Map<string, Work>; plans: Plan[]; occurrences: Occurrence[]; locations: Loc[]; storeItems: StoreItem[]; moves: Move[]; links: Link[]; events: MachineEvent[]; sequence: number;
+  /** Bildkarta (ärende #54): the maps drawn in this visit, by ownerKey; gone with a reload like everything else in the demo. */
+  maps?: Map<string, StoredImageMap> };
 
 const states = new WeakMap<DemoDatabase, State>();
 const HOURLY_RATE = 795;
@@ -192,6 +195,21 @@ export function demoMachineLookup(ctx: MaintenanceContext): DemoMachineLookup {
     const placeId = part.placeId ?? parent?.placeId ?? null;
     return { name: machineDocumentOwnerName({ name: part.name, parent }), place: s.places.find((place) => place.id === placeId)?.name ?? null };
   };
+}
+
+/**
+ * The plans' vilande work orders (isDormant, as on the server): Planerad, not activated and their day ahead. The server leaves them
+ * out of Arbetsordrar, the customer's tasks, Tid's choices and Workflow AI's count (ärende #49.5/#49.6: the demo listed a plan's
+ * coming occurrences three times under the same name, and Workflow AI counted before they were made). Reading this makes the
+ * plans' work orders first, so every list counts the same work.
+ */
+export function demoDormantTaskIds(ctx: MaintenanceContext): Set<string> {
+  let s: State;
+  try { s = state(ctx); } catch { return new Set(); }
+  const today = dayOf(ctx.now, 0);
+  const status = new Map(ctx.db.tasks.map((task) => [task.id, task.status]));
+  return new Set(s.occurrences.filter((row) => status.has(row.taskId)
+    && isDormant({ maintenancePlanId: row.planId, maintenanceDue: row.due, maintenanceActivatedAt: row.activated ? "x" : null, status: status.get(row.taskId) ?? "" }, today)).map((row) => row.taskId));
 }
 
 // ---------- plans: the occurrences are real work orders of the demo ----------
@@ -486,8 +504,10 @@ function allPlansAnswer(ctx: MaintenanceContext, s: State, params: URLSearchPara
   const answers = partIds.map((partId) => plansAnswer(ctx, s, partId) as ReturnType<typeof plansAnswer> & { plans: { id: string; partId: string; name: string; intervalText: string; isActive: boolean; assignedToName: string; nextRunHours: number | null; round: { title: string } | null; coming: { due: string }[] }[] });
   const plans: PlanListRow[] = answers.flatMap((answer) => answer.plans).map((plan) => ({ id: plan.id, partId: plan.partId, name: plan.name, partPath: pathOf(plan.partId), intervalText: plan.intervalText, isActive: plan.isActive,
     assignedToName: plan.assignedToName, next: plan.coming[0]?.due ?? null, nextRunHours: plan.nextRunHours, round: plan.round?.title ?? null, articles: 0 }));
-  // Visa fler (2026-12-05): the same choices, counts and pages as the server.
-  const searched = plans.filter((row) => planMatchesQuery(row, planListQuery(params.get("q"))));
+  // Visa fler (2026-12-05): the same choices, counts and pages as the server; Mina (2026-12-08) the plans the person is Ansvarig for.
+  const mine = planListScope(params.get("scope")) === "mine";
+  const searched = plans.filter((row) => planMatchesQuery(row, planListQuery(params.get("q")))
+    && (!mine || isMyPlan({ assignedToUserId: s.plans.find((plan) => plan.id === row.id)?.assignedToUserId ?? null }, ctx.user.id)));
   const counts = Object.fromEntries(PLAN_LIST_FILTERS.map((value) => [value, searched.filter((row) => planMatchesFilter(row, value)).length])) as Record<PlanListFilter, number>;
   const filter = planListFilter(params.get("filter"));
   const page = pageRequest(params, PLAN_LIST_PAGE);
@@ -926,10 +946,50 @@ function changePlan(ctx: MaintenanceContext, s: State, id: string | null, versio
   return { id: plan.id, version: 1, created: s.occurrences.filter((row) => row.planId === plan.id).length + roundItems(ctx, plan.id).length, inRound: Boolean(plan.roundScheduleId) };
 }
 
+// ---------- Bildkarta (ärende #54): drawn and saved in the visit's memory ----------
+
+const mapOwnerOf = (scope: unknown, id: unknown): MapOwner => {
+  const key = typeof id === "string" ? id : "";
+  return scope === "place" ? { kind: "place", id: key } : scope === "part" ? { kind: "part", id: key } : { kind: "all" };
+};
+const ownerKnown = (s: State, owner: MapOwner) => owner.kind === "all" || (owner.kind === "place" ? s.places : s.parts).some((row) => row.id === owner.id);
+const mapView = (map: StoredImageMap | undefined) => map ? { ...map, backgroundGone: false } : null;
+
+/** The same answer as the server's imageMapOf: the node's own map, else the nearest map above that draws it; no rounds or own symbols. */
+function imageMapAnswer(ctx: MaintenanceContext, s: State, owner: MapOwner) {
+  if (!ownerKnown(s, owner)) return fail(404, "Platsen eller maskinen hittades inte.");
+  const maps = s.maps ?? new Map<string, StoredImageMap>();
+  const own = mapView(maps.get(ownerKey(owner)));
+  const found = own ? null : mapAbove(owner, { places: s.places, parts: s.parts }, (node) => mapView(maps.get(ownerKey(node))));
+  return { map: own, above: found ? { ...found, rounds: [] } : null, owners: [...maps.keys()], rounds: [], canEdit: ctx.can("maintenance", "edit"), symbols: [], symbolsVersion: 0 };
+}
+
+/** Spara and Ta bort of a map, with the server's version check. A picture as the background needs an upload, which the demo has not. */
+function changeImageMap(ctx: MaintenanceContext, s: State, body: Record<string, unknown>) {
+  requireEdit(ctx);
+  const raw = body.owner && typeof body.owner === "object" ? body.owner as Record<string, unknown> : {};
+  const owner = mapOwnerOf(raw.kind, raw.id);
+  if (!ownerKnown(s, owner)) return fail(404, "Platsen eller maskinen hittades inte.");
+  const maps = (s.maps ??= new Map());
+  const key = ownerKey(owner);
+  const saved = maps.get(key);
+  const version = typeof body.version === "number" ? body.version : null;
+  if ((saved?.version ?? null) !== version) return fail(409, "Bildkartan har ändrats. Läs in den igen.");
+  if (body.action === "delete_image_map") { maps.delete(key); return { ok: true }; }
+  const parsed = imageMapInputSchema.safeParse(body.map);
+  if (!parsed.success) return fail(422, parsed.error.issues[0]?.message || "Bildkartan kunde inte läsas.");
+  const map = parsed.data as ImageMap;
+  if (map.background.kind === "image" || map.background.kind === "upload") return fail(403, "Bilder kan inte användas i demon. Rita lokalen eller prova med exempel.");
+  const next = (saved?.version ?? 0) + 1;
+  maps.set(key, { ...map, version: next });
+  return { version: next };
+}
+
 function mutate(ctx: MaintenanceContext, s: State, body: Record<string, unknown>) {
   const action = String(body.action ?? "");
   const id = typeof body.id === "string" ? body.id : "";
   const version = typeof body.version === "number" ? body.version : null;
+  if (action === "save_image_map" || action === "delete_image_map") return changeImageMap(ctx, s, body);
   // Activating and moving an occurrence is allowed with the work order's own right (as in Cloud).
   if (action === "activate_order" || action === "postpone_order") {
     if (!ctx.can("maintenance", "edit") && !ctx.can("work-order", "edit")) fail(403, "Du saknar behörighet att ändra arbetsordern.");
@@ -1092,8 +1152,8 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "follow_up_rows": return followUpRowsAnswer(ctx, s, params);
       // Ta bort säger det före (2026-12-01): the demo keeps no history that blocks, only parts under a part.
       case "removal": return { removal: params.get("kind") === "part" && s.parts.some((part) => part.parentId === id) ? { kind: "blocked", text: PART_CHILDREN_REFUSAL } : null };
-      // Bildkarta (2026-12-05): the demo has no maps and saves none (a save is NOT_IN_DEMO): the tab shows its empty view.
-      case "image_map": return { map: null, above: null, owners: [], rounds: [], canEdit: false };
+      // Bildkarta (ärende #54): a map can be drawn and saved in the visit's memory, as the demo's other work; pictures cannot be used.
+      case "image_map": return imageMapAnswer(ctx, s, mapOwnerOf(params.get("scope"), id));
       default: return fail(400, "Okänd begäran.");
     }
   }

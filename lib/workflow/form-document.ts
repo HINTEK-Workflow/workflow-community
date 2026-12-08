@@ -1394,7 +1394,16 @@ export function formRowsWithoutOrder(document: FormDocument, values: FormValues)
  * the person can register them first; it never stops the completion and never makes a brist by itself.
  */
 export function formUnregisteredNotOk(document: FormDocument, values: FormValues) {
-  let count = 0;
+  return formUnregisteredNotOkPoints(document, values).length;
+}
+
+/**
+ * The same points by name (ärende #53): "Runt trucken: Inget läckage under trucken" – the checklist's name and the point – in the
+ * form's order, with `target` (DeviationOrder's checklistTarget, the point's `data-deviation-target`) so Registrera brist can be
+ * found on the page.
+ */
+export function formUnregisteredNotOkPoints(document: FormDocument, values: FormValues): { target: string; blockId: string; name: string }[] {
+  const points: { target: string; blockId: string; name: string }[] = [];
   for (const block of formLeafBlocks(document)) {
     if (block.type !== "checklist" || !block.deviationTable) continue;
     const rows = values.tables[block.deviationTable] ?? [];
@@ -1402,11 +1411,11 @@ export function formUnregisteredNotOk(document: FormDocument, values: FormValues
       if (values.checklists[block.key]?.[item.id]?.state !== "NOT_OK") continue;
       const registered = rows.some((row) => row.source?.checklist === block.key && row.source.item === item.id);
       // The same target as DeviationOrder's checklistTarget (features/workflow/deviation-order.tsx).
-      const ordered = values.workOrders?.[`checklist:${block.key}:${item.id}`.slice(0, 100)];
-      if (!registered && !ordered) count++;
+      const target = `checklist:${block.key}:${item.id}`.slice(0, 100);
+      if (!registered && !values.workOrders?.[target]) points.push({ target, blockId: block.id, name: block.label.trim() && block.label.trim() !== item.text.trim() ? `${block.label.trim()}: ${item.text}` : item.text });
     }
   }
-  return count;
+  return points;
 }
 
 /** The deviations a person is told about: points that are not assessed yet are completion issues, not deviations (the box, the summary and the PDF count the same, 2026-10-02). */

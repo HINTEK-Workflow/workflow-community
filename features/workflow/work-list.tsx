@@ -19,7 +19,7 @@ import { workListStartScope, workViewStamp } from "@/lib/workflow/work-view";
 import { useWorkView } from "./use-work-view";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH_MD, type IndicatorTone } from "./indicator-tone";
 import { PageHeader } from "@/components/page-shell";
-import { ActionHint, ListFilterBar, ListTable, PriorityBadge, type ListExtraFilter } from "@/components/list-filter-bar";
+import { ActionHint, LIST_OPEN_COLUMN, ListFilterBar, ListTable, PriorityBadge, type ListExtraFilter } from "@/components/list-filter-bar";
 import { WorkProfileNextSteps } from "@/features/workflow/work-profile-hints";
 import { ListEmpty, ListGroup, ListRow, ListSkeleton, NativeLargeTitle, NativePage, NativePickerRow, NativeSearch, NativeSegmented, NativeSheet, useNativeTopBar } from "@/components/native";
 import { NATIVE_ROW_TYPE, nativeJobRow } from "./work-list-items";
@@ -389,10 +389,11 @@ function ClassicWorkList<F extends string>(props: WorkListProps<F>) {
             ...(props.priorityColumn ? [{ label: "Prioritet" }] : []),
             { label: "Status" },
             { label: "Progression" },
-            { label: "Åtgärd", className: "text-right", srOnly: true },
+            // The whole row opens the item; the last column only says how (Starta, Fortsätt, Öppna): Öppna, as every list.
+            LIST_OPEN_COLUMN,
           ]}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</ListTable>
           : <div aria-busy={props.busy} data-testid={`${props.testId}-cards`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">{items.map((item) => <WorkCard key={item.key} item={item} />)}</div>}
-        <ShowMore shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
+        <ShowMore always shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
       </> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>}
   </div>;
 }

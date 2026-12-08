@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Copy, Presentation, Monitor, Pencil, Plus, Smartphone, Trash2 } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { PageHeader } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
 import { DelayedSkeleton } from "@/components/skeleton";
@@ -31,6 +31,9 @@ import { BoardView } from "./board-view";
 import { TablesPage } from "./tables-page";
 import { ScreensPage } from "./screens-page";
 import { LinksPage } from "./links-page";
+
+/** Tavlor's columns from md: Tavla, Publicerad, Ändrad, the menu (Åtgärder) and the arrow (Öppna). */
+const BOARD_GRID = "md:grid-cols-[minmax(0,1fr)_9rem_12rem_2.5rem_2.5rem]";
 
 /**
  * Tavlor (2026-11-18, frågorna 1–2): a menu button of its own; the page has the tabs Tavlor, Tabeller, Skärmar and Länkar,
@@ -107,11 +110,9 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
           badges={<span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", item.published ? "border-transparent bg-[#dcf5e6] text-[#14632f] dark:bg-emerald-950 dark:text-emerald-200" : "border-transparent bg-muted text-muted-foreground")}>{published(item)}</span>}
           facts={[{ icon: item.orientation === "portrait" ? Smartphone : Monitor, label: "Format", value: `${item.orientation === "portrait" ? "Stående" : "Liggande"} · ${item.cards} kort` }, { icon: Pencil, label: "Ändrad", value: changed(item) }]}
           footer={menu(item)} />)}</ListCardGrid>
-      : <div role="table" aria-label="Tavlor" className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="boards-table">
-        <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_9rem_12rem_2.5rem_2.5rem]">
-          <span role="columnheader">Tavla</span><span role="columnheader">Publicerad</span><span role="columnheader">Ändrad</span><span role="columnheader"><span className="sr-only">Åtgärder</span></span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-        </div>
-        <div role="rowgroup" className="divide-y">{items.map((item) => <div key={item.id} role="row" className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm transition-colors hover:bg-secondary/50 md:grid-cols-[minmax(0,1fr)_9rem_12rem_2.5rem_2.5rem]" data-testid="boards-row">
+      // The shared table (Enhetlighet 2026-12-08, as Arbetsordrar): the board's menu is Åtgärder, the arrow Öppna – the same two names as every list.
+      : <ListTable label="Tavlor" testId="boards-table" grid={BOARD_GRID} columns={[{ label: "Tavla" }, { label: "Publicerad" }, { label: "Ändrad" }, LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN]}>
+        {items.map((item) => <div key={item.id} role="row" className={cn(LIST_TABLE_ROW, "relative grid-cols-[minmax(0,1fr)_auto]", BOARD_GRID)} data-testid="boards-row">
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="project" icon={Presentation} />
             <span className="min-w-0"><Link href={boardHref(item.id)} className="stretched-link block truncate font-semibold hover:text-primary">{item.name}</Link>
@@ -121,8 +122,8 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
           <span role="cell" className="truncate text-xs text-muted-foreground max-md:hidden">{changed(item)}</span>
           <span role="cell" className="relative z-10 flex justify-end">{menu(item)}</span>
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-        </div>)}</div>
-      </div>}
+        </div>)}
+      </ListTable>}
     {creating ? <NewBoardDialog copyOf={creating.copyOf} onClose={() => setCreating(null)} /> : null}
   </div>;
 }

@@ -64,12 +64,13 @@ export function InvoiceViewPage({ id, address, startSend = false, onClose, onCha
   };
   const title = invoice ? `${invoice.kind === "CREDIT" ? "Kreditfaktura" : "Faktura"} ${invoice.label}` : "Faktura";
   // On a computer and a tablet the shared editor top (EditorHeader, as the fakturaunderlag): title, status, the buttons top right
-  // and at most four of them (Högst fyra knappar, 2026-11-14), the seldom used ones under Mer. The app view keeps its screen: the
-  // title in the top bar, Stäng there, and the invoice's buttons as a row under the cards.
+  // and at most four of them (Högst fyra knappar, 2026-11-14), the seldom used ones under Mer. No Stäng of its own (Enhetlighet,
+  // 2026-12-08): the way back is the shell's, as on every detail page – the trail and the round Tillbaka, which leave the
+  // invoice's address for the list. The app view keeps its screen: the title in the top bar, Stäng there, and the invoice's buttons
+  // as a row under the cards.
   const page = (body: React.ReactNode, header?: { detail?: React.ReactNode; actions?: MaybeHeaderAction[]; more?: EditorMenuItem[] }) => <DialogPage open onOpenChange={(value) => { if (!value) onClose(); }} title={title} pageKey={INVOICE_PAGE_KEY} address={address} size="view" panelTitle={false} header={native ? undefined : false} guardBack={false} untracked>
     {confirmDialog}<div className="space-y-5" data-testid="invoice-view">
-      {native ? null : <EditorHeader title={title} pageHeading={false} detail={header?.detail} actions={header?.actions ?? []} moreActions={header?.more} moreTestId="invoice-more"
-        primaryAction={<DialogActions className="contents" cancel={{ label: "Stäng", onClick: onClose }} />} />}
+      {native ? null : <EditorHeader title={title} pageHeading={false} detail={header?.detail} actions={header?.actions ?? []} moreActions={header?.more} moreTestId="invoice-more" />}
       {body}
     </div>
     {native ? <DialogActions cancel={{ label: "Stäng", onClick: onClose }}>

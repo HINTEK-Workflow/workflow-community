@@ -9,7 +9,7 @@ import { AreaIcon } from "@/components/area-icon";
 import { Button } from "@/components/ui/button";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { PageHeader } from "@/components/page-shell";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
@@ -139,7 +139,7 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
             { icon: Wallet, label: "Belopp", value: <span className="tabular-nums">{signedSek(item.toPay)} kr</span> },
           ]} />)}</ListCardGrid>
         : <ListTable label="Fakturor" busy={read.fetching} testId="customer-invoices-table" grid={INVOICE_GRID}
-          columns={[{ label: "Faktura" }, { label: "Förfaller" }, { label: "Status" }, { label: "Belopp", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="customer-invoices-row" data-invoice-id={item.id} scroll={false}
+          columns={[{ label: "Faktura" }, { label: "Förfaller" }, { label: "Status" }, { label: "Belopp", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="customer-invoices-row" data-invoice-id={item.id} scroll={false}
             className={cn(LIST_TABLE_ROW, "w-full grid-cols-[minmax(0,1fr)_auto] text-left", INVOICE_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={Receipt} />
@@ -152,7 +152,7 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
           </Link>)}</ListTable>}
         {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
-        <ShowMore shown={items.length} total={total} busy={moreBusy} onMore={() => void more()} testId="customer-invoices-more" />
+        <ShowMore always shown={items.length} total={total} busy={moreBusy} onMore={() => void more()} testId="customer-invoices-more" />
       </>}
     {openId ? view(openId) : null}
   </div>;

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { Dialog } from "radix-ui";
 import Link from "next/link";
-import { X, Inbox, ChevronDown, ChevronUp, Loader2, Minus, Plus, ShieldOff, Trash2, type LucideIcon } from "lucide-react";
+import { X, Inbox, ChevronDown, ChevronUp, Loader2, Minus, Plus, SearchX, ShieldOff, Trash2, type LucideIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,7 @@ import { stepQuantity } from "@/lib/workflow/quantity-step";
 import { isTaskCancelled, TASK_CANCELLED_LABEL } from "@/lib/workflow/task-cancel";
 import { foldShown, foldWishAfterClick } from "@/lib/workflow/fold-when-ready";
 import { listenForTypedChange } from "@/lib/workflow/typed-change";
+import { showMoreCountText, showMoreFooterShown } from "@/lib/list-filter";
 import { IconButton } from "@/components/ui/icon-button";
 /** Whether a click landed on a control of its own inside `container` (a button, link, field or label), which keeps its own action. */
 function isOwnControl(target: EventTarget, container: Element) {
@@ -225,7 +226,7 @@ export function Panel({
         <div className="panel-heading flex min-w-0 flex-1 basis-56 items-center gap-3">
           {leading}
           <div className="min-w-0">
-            <h2 id={headingId} className={cn("section-title", lead && "sr-only")}>{title}{count === undefined ? null : <span className="ml-1.5 font-normal tabular-nums text-muted-foreground" data-panel-count="">{count}</span>}</h2>
+            <h2 id={headingId} className={cn("section-title", lead && "sr-only")}>{title}{/* A space before the count (ärende #49.7): the heading's name was "Frånvarokoder0" for a screen reader. */}{count === undefined ? null : <> <span className="ml-0.5 font-normal tabular-nums text-muted-foreground" data-panel-count="">{count}</span></>}</h2>
             {description && (
               <p className="mt-0.5 text-xs leading-[1.4] text-muted-foreground">
                 {description}
@@ -1171,9 +1172,11 @@ export function Empty({
  * footer under a long list – "Visar X av N" and a button that reads the next page (features/kfid/use-paged-list.ts). Shown while
  * there is more: `hasMore` from the server's `next`, else `shown < total`. Without a total it says "Visar X". `native` draws it as
  * the app's row in the primary colour (in its own group; `"row"` inside a group the list already has). `label` names what more
- * ("Visa fler inköp").
+ * ("Visa fler inköp"). `always` (the big lists, Enhetlighet 2026-12-08: the phone's Offerter and Inköp say "Visar 4 av 4" and the
+ * computer said nothing once everything was shown): "Visar X av Y" stands under the list also when there is nothing more, without
+ * the button. Only on the computer's footer; the app's lists say it in their own heading.
  */
-export function ShowMore({ shown, total, hasMore, busy = false, onMore, testId, native = false, label = "Visa fler", className }: {
+export function ShowMore({ shown, total, hasMore, busy = false, onMore, testId, native = false, label = "Visa fler", className, always = false }: {
   shown: number;
   total?: number | null;
   /** The server has a further page (its `next`); without it, more is `shown < total`. */
@@ -1185,22 +1188,24 @@ export function ShowMore({ shown, total, hasMore, busy = false, onMore, testId, 
   native?: boolean | "row";
   label?: string;
   className?: string;
+  /** "Visar X av Y" also when everything is shown (the computer's footer of a big list); the button only while there is more. */
+  always?: boolean;
 }) {
   const known = typeof total === "number";
   const more = hasMore ?? (known && shown < total);
-  if (!more) return null;
+  if (!showMoreFooterShown({ more, always: always && !native, shown })) return null;
   const text = busy ? "Hämtar…" : label;
   if (native) {
-    const row = <ListRow title={<span className="text-primary">{text}</span>} subtitle={known ? `Visar ${shown} av ${total}` : undefined} chevron={false}
+    const row = <ListRow title={<span className="text-primary">{text}</span>} subtitle={known ? showMoreCountText(shown, total) : undefined} chevron={false}
       onClick={busy ? undefined : onMore} testId={testId} />;
     return native === "row" ? row : <ListGroup className={className}>{row}</ListGroup>;
   }
   return (
     <div className={cn("mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground", className)} data-show-more-footer="">
-      <span>{known ? `Visar ${shown} av ${total}` : `Visar ${shown}`}</span>
-      <Button type="button" variant="outline" size="sm" disabled={busy} aria-busy={busy || undefined} onClick={onMore} data-testid={testId}>
+      <span data-testid={testId ? `${testId}-count` : undefined}>{showMoreCountText(shown, total)}</span>
+      {more ? <Button type="button" variant="outline" size="sm" disabled={busy} aria-busy={busy || undefined} onClick={onMore} data-testid={testId}>
         {text}
-      </Button>
+      </Button> : null}
     </div>
   );
 }
@@ -1287,11 +1292,25 @@ export function QuantityStepper({ value, onChange, onRemove, onDelete, onType, m
  * sidans h1 (analysen 2026-10-24: sidan saknade annars rubrik). API:et vägrar som förut; det här är bara det man ser.
  */
 export function NoPermission({ className, page = false }: { className?: string; /** The box is the whole page: its title is the page's h1. */ page?: boolean }) {
+  return <PageStatusBox icon={ShieldOff} title="Du har inte behörighet till den här sidan" testId="no-permission" className={className} page={page} />;
+}
+
+/**
+ * Sidan finns inte (ärende #49.10): an address with a page name the app does not have (?view=invoices …) said nothing and showed
+ * Översikt. The same box as Behörighetsrutan – the page's h1, one line and the way to Översikt – with its own words.
+ */
+export function PageMissing({ className }: { className?: string }) {
+  return <PageStatusBox icon={SearchX} title="Sidan finns inte" text="Adressen leder inte till någon sida i Workflow. Kontrollera adressen eller gå vidare från Översikt." testId="page-missing" className={className} page />;
+}
+
+/** The box that stands in place of a page (NoPermission, PageMissing): icon, heading, an optional line and Till Översikt. */
+function PageStatusBox({ icon: Icon, title, text, testId, className, page }: { icon: LucideIcon; title: string; text?: string; testId: string; className?: string; page: boolean }) {
   const Heading = page ? "h1" : "h2";
-  return <div role="status" className={cn("flex flex-col items-center justify-center gap-3 rounded-lg border bg-card px-4 py-12 text-center", className)} data-testid="no-permission">
-    <span className="rounded-md bg-secondary p-2.5 text-primary"><ShieldOff aria-hidden="true" className="size-5" /></span>
-    <Heading className="section-title" data-testid="no-permission-title">Du har inte behörighet till den här sidan</Heading>
-    <Link href="/?view=stats" className={buttonVariants({ variant: "default" })} data-testid="no-permission-home">Till Översikt</Link>
+  return <div role="status" className={cn("flex flex-col items-center justify-center gap-3 rounded-lg border bg-card px-4 py-12 text-center", className)} data-testid={testId}>
+    <span className="rounded-md bg-secondary p-2.5 text-primary"><Icon aria-hidden="true" className="size-5" /></span>
+    <Heading className="section-title" data-testid={`${testId}-title`}>{title}</Heading>
+    {text ? <p className="max-w-md text-sm leading-6 text-muted-foreground">{text}</p> : null}
+    <Link href="/?view=stats" className={buttonVariants({ variant: "default" })} data-testid={`${testId}-home`}>Till Översikt</Link>
   </div>;
 }
 

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AreaIcon } from "@/components/area-icon";
 import { PageHeader } from "@/components/page-shell";
 import Link from "next/link";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, type ListChip } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, type ListChip } from "@/components/list-filter-bar";
 import { RowChevron } from "@/components/row-chevron";
 import { cn } from "@/lib/utils";
 import { customerContact, customerTitle } from "@/lib/kfid/customer-name";
@@ -107,7 +107,7 @@ export function CustomerListPage({ title = "Kunder", description, onTrash, onArc
           ]} />)}</ListCardGrid>
         // Rader (släpp C, 2026-12-07: "Kunder får samma rubrikrad"): the shared table with column headings, as Arbetsordrar.
         // The whole row is the link to the customer's page; the icon standard (2026-10-24): the customer's soft square.
-        : items.length ? <ListTable label={title} busy={loading} grid={CUSTOMER_GRID} columns={[{ label: "Kund" }, { label: "Projekt", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => {
+        : items.length ? <ListTable label={title} busy={loading} grid={CUSTOMER_GRID} columns={[{ label: "Kund" }, { label: "Projekt", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => {
           const where = [customerContact(item), [item.address, item.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
           const name = customerTitle(item);
           return <Link key={item.id} role="row" href={customerCardHref(item.id)} data-testid="customer-list-row" data-customer-id={item.id}

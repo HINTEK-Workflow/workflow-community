@@ -148,6 +148,8 @@ export function ImageMapCanvas({ map, backgroundUrl, targets, everything = targe
   beside?: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement | null>(null);
+  /** The card round the picture: while editing a wheel anywhere on it zooms the drawing, never the page (#52). */
+  const card = useRef<HTMLDivElement | null>(null);
   const frame = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -159,7 +161,7 @@ export function ImageMapCanvas({ map, backgroundUrl, targets, everything = targe
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const { view, zoomBy, zoomAt, fit, panBy, toWorld, centerAt } = useMapView(viewport, size, editing);
+  const { view, zoomBy, zoomAt, fit, panBy, toWorld, centerAt } = useMapView(viewport, size, editing, card);
   /** Översiktskarta (2026-12-07): a small copy of the whole sheet with the part in view, for large halls. Not saved. */
   const [mini, setMini] = useState(false);
 
@@ -547,11 +549,14 @@ export function ImageMapCanvas({ map, backgroundUrl, targets, everything = targe
   const counts = { symbols: map.elements.some((element) => element.type === "symbol"), gotos: map.elements.some((element) => element.type === "goto") };
   const bar = scaleKnown && size.w ? scaleBar(pxMm) : null;
   const drawing = editing && tool !== "select";
-  const sheetBox = <div className="min-w-0 rounded-xl border bg-card p-2 sm:p-3" data-testid="image-map-sheet">
+  // The picture clips what lies outside it without being a box that scrolls (overflow: clip, #52): a symbol at the edge that gets the
+  // focus can then never scroll the picture away from the pointer's measures. Overscroll is contained and, while editing, touch belongs
+  // to the drawing; the wheel is held by the listener in ./use-map-view.ts (passive: false).
+  const sheetBox = <div ref={card} className={cn("min-w-0 rounded-xl border bg-card p-2 sm:p-3", editing && "overscroll-contain")} data-testid="image-map-sheet">
     <MapControls layers={layers} onLayers={setLayers} offer={{ plan: hasPlan, symbols: counts.symbols, gotos: counts.gotos }} zoom={view.z} onZoom={zoomBy} onFit={fit} mini={mini} onMini={() => setMini(!mini)} />
-    <div ref={viewport} className={cn("relative w-full overflow-hidden rounded-lg border bg-muted/40 select-none", drawing && "cursor-crosshair", (spaceDown || (!editing && view.z > 1)) && "cursor-grab")}
+    <div ref={viewport} className={cn("relative w-full overflow-clip overscroll-contain rounded-lg border bg-muted/40 select-none", drawing && "cursor-crosshair", (spaceDown || (!editing && view.z > 1)) && "cursor-grab")}
       style={{ aspectRatio: String(map.aspect || 1.6), touchAction: editing || view.z > 1 ? "none" : "pan-x pan-y" }}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={(event) => endGesture(event)} onPointerCancel={(event) => endGesture(event, true)}
+      onPointerDown={onPointerDown} onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); /* the middle button pans the map, never the browser's autoscroll of the page */ }} onPointerMove={onPointerMove} onPointerUp={(event) => endGesture(event)} onPointerCancel={(event) => endGesture(event, true)}
       onPointerLeave={() => setHover(null)} onDoubleClick={() => { if (tool === "wall") { setChain(null); setTyped(""); } }}
       onDragOver={dragOver} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropHover(null); }} onDrop={drop}
       role="group" aria-label={editing ? "Bildkartan, redigeras" : "Bildkartan"} data-testid="image-map-canvas" data-zoom={Math.round(view.z * 100) / 100} data-tool={editing ? tool : undefined}>

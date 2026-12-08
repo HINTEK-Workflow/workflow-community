@@ -7,7 +7,7 @@ import { Bot, CalendarClock, ClipboardCheck, Eye, History, ListChecks, Pause, Pl
 import { AreaIcon } from "@/components/area-icon";
 import { PageBackButton, PageHeader, PageSkeleton } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { countByFilter, listSearchMatches, listSortOptions, sortListItems } from "@/lib/list-filter";
 import type { WorkListScope } from "@/lib/workflow/work-list";
@@ -41,6 +41,9 @@ import { ownWordsFrom, type AgentTemplate } from "@/lib/agents/templates";
 import type { AdvisorLevel } from "@/lib/workflow/flow-advisor";
 import { REPORT_TEMPLATES } from "@/lib/agents/report-template";
 import { SOURCE_KEYS, SOURCE_LABEL, toolTitle, WRITE_TOOLS, type SourceKey } from "@/lib/agents/tool-policy";
+
+/** The table's columns from md (ListTable): Namn, Typ, Nästa körning eller status, Ändrad, Öppna. */
+const AGENT_GRID = "md:grid-cols-[minmax(0,1fr)_8rem_13rem_6rem_2.5rem]";
 
 /** Every catalog tool that changes something, except the deny-list (2026-11-21: "så flexibelt och mycket som möjligt"). */
 const ACTION_TOOLS = WRITE_TOOLS.map((name) => ({ name, title: toolTitle(name) }));
@@ -152,11 +155,9 @@ function AgentsList({ overview }: { overview: Overview }) {
       : prefs.view === "cards" ? <ListCardGrid testId="agents-cards">{items.map((item) => <ListCard key={item.key} testId="agents-card" href={item.href} data={{ "data-kind": item.kind }}
           icon={<AreaIcon area="tools" icon={itemIcon(item)} />} title={item.name} subtitle={item.description || undefined} badges={badge(item)}
           facts={[{ icon: ListChecks, label: "Typ", value: AGENT_TYPE_LABEL[item.kind] }, { icon: CalendarClock, label: "Nästa körning eller status", value: item.when }, item.updatedAt ? { icon: History, label: "Ändrad", value: `Ändrad ${changed(item)}` } : null]} />)}</ListCardGrid>
-      : <div role="table" aria-label="Agenter" className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="agents-table">
-        <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_8rem_13rem_6rem_2.5rem]">
-          <span role="columnheader">Namn</span><span role="columnheader">Typ</span><span role="columnheader">Nästa körning eller status</span><span role="columnheader">Ändrad</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-        </div>
-        <div role="rowgroup" className="divide-y" data-testid="agents-rows">{items.map((item) => <div key={item.key} role="row" data-kind={item.kind} className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm transition-colors hover:bg-secondary/50 md:grid-cols-[minmax(0,1fr)_8rem_13rem_6rem_2.5rem]" data-testid="agents-row">
+      // The shared table (ärende #51): the heading row in the lists' grey, as Arbetsordrar.
+      : <ListTable label="Agenter" testId="agents-table" rowsTestId="agents-rows" grid={AGENT_GRID} columns={[{ label: "Namn" }, { label: "Typ" }, { label: "Nästa körning eller status" }, { label: "Ändrad" }, { label: "Öppna", srOnly: true }]}>
+        {items.map((item) => <div key={item.key} role="row" data-kind={item.kind} className={cn(LIST_TABLE_ROW, "relative grid-cols-[minmax(0,1fr)_auto]", AGENT_GRID)} data-testid="agents-row">
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="tools" icon={itemIcon(item)} />
             <span className="min-w-0"><Link href={item.href} className="stretched-link block truncate font-semibold hover:text-primary" data-testid={itemTestId(item)}>{item.name}</Link>
@@ -166,8 +167,8 @@ function AgentsList({ overview }: { overview: Overview }) {
           <span role="cell" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">{badge(item)}<span className="truncate max-md:hidden">{item.when}</span></span>
           <span role="cell" className="text-xs text-muted-foreground max-md:hidden">{changed(item)}</span>
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-        </div>)}</div>
-      </div>}
+        </div>)}
+      </ListTable>}
   </div>;
 }
 

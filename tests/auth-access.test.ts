@@ -30,6 +30,9 @@ let writes = 0;
 // The registration gate and the security log write to the database too; without these the test reached for a real
 // connection and printed Prisma errors (plan 1F, 2026-10-11).
 (prisma.systemSettings.findUnique as any) = async () => null;
+// The invited members and the invited companies (raw queries): none. Without them the rules were never read, and since #57
+// (2026-12-08) a refusal before the first good read keeps the token (unavailable) instead of emptying it.
+(prisma.$queryRaw as any) = async () => [];
 (prisma.securityEvent.create as any) = async () => ({});
 // The sign-in counter uses the limiter's own test store (never the RateLimitBucket table): one in-memory window per key.
 const buckets = new Map<string, { count: number; windowStart: Date }>();

@@ -69,8 +69,8 @@ export async function GET(request: Request) {
       case "plan_form": return json(await planFormData(caller, { id: url.searchParams.get("id") ? param("id") : null, partId: url.searchParams.get("partId") ? param("partId") : null }));
       // Intervall › Underhållsplaner (ärende #25): every plan of the company with its next job, searchable.
       // Visa fler (2026-12-05): &filter=all|active|paused &q= &cursor= – a page at a time with the chips' counts (lib/paged-list.ts).
-      // Sortera (släpp C): &sort=due|updated|title, Närmaste datum when missing.
-      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter"), sort: url.searchParams.get("sort"), page: pageRequest(url.searchParams, PLAN_LIST_PAGE) }));
+      // Sortera (släpp C): &sort=due|updated|title, Närmaste datum when missing. Mina | Alla (2026-12-08): &scope=mine|all, Alla when missing.
+      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter"), sort: url.searchParams.get("sort"), scope: url.searchParams.get("scope"), page: pageRequest(url.searchParams, PLAN_LIST_PAGE) }));
       // Förrådsartiklar (ärende #25): the plan's suggested articles on a work order and the answers so far.
       case "order_articles": return json(await workOrderArticles(caller, param("id")));
       case "planning": return json(await planningMaintenance(caller, url.searchParams.get("from") ?? "", url.searchParams.get("to") ?? ""));

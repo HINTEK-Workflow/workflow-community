@@ -27,6 +27,20 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.8",
+    date: "2026-12-08",
+    summary: "Sidorna visas alltid i mobilen, listorna är ännu mer lika och Färdigställ säger vilken punkt som saknar brist.",
+    items: [
+      "I mobilen visas sidan direkt efter varje byte, flikraden längst ner är täckande och krysset i bladen syns tydligt.",
+      "Sidorna öppnas snabbare när du trycker på en länk, och samma uppgift visas bara en gång på kundkortet och i Tid.",
+      "Listorna visar Visar X av Y även på datorn. Projekt har Alla, Underhållsplaner har Mina och Alla, och sista kolumnen heter Öppna i alla listor.",
+      "Ärenden, Nyheter, Dokument, Agenter och Tavlor har samma rubrikrad som listorna, och Ny maskin visar mallarna med listornas filter och sökfält.",
+      "Är en punkt Ej OK utan registrerad brist säger Färdigställ vilken punkt det gäller, och Registrera brist tar dig dit.",
+      "När du ritar i Bildkartan står sidan still, och långa namn i underhållsträdet visas på två rader i stället för att klippas.",
+      "En adress som inte finns visar Sidan finns inte, och du loggas inte längre ut av misstag precis efter en uppdatering.",
+    ],
+  },
+  {
     version: "0.99.7",
     date: "2026-12-08",
     summary: "Listorna ser likadana ut överallt, offertsummor visas exklusive moms och fakturaunderlag har en egen adress.",

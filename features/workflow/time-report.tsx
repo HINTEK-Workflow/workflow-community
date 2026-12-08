@@ -596,7 +596,9 @@ function NativeTimeList({ loaded, entries, taskById, anchor, onWeek, weekMinutes
         {office.schedule ? <ListRow type="time" icon={CalendarDays} title={TIME_SCREEN_TITLE.schedule} subtitle="Ordinarie veckoarbetstid" href={screenUrl("schedule")} testId="native-time-schedule" /> : null}
       </ListGroup> : null}
       <NativeActions testId="native-time-export">{office.exportMenu}</NativeActions>
-    </> : <ShowMoreMarker />}
+    </> : null}
+    {/* The office's rows are behind Visa mer; the marker at both levels keeps Visa mindre (2026-12-08). */}
+    <ShowMoreMarker />
     {/* Månadens tid last: it reads its month on its own, so nothing below it moves when it appears (fasta platser, 2026-10-30). */}
     {period}
     </>}
@@ -960,7 +962,7 @@ function TimeEntryForm({ onCancel, tasks, timeTypes = NO_TYPES, workdayStartMinu
     {ownerName ? <p className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-sm">Du korrigerar tid som tillhör <span className="font-semibold">{ownerName}</span>.</p> : null}
     {/* Level 1 is the field app: Medarbetare is read only (reporting for somebody else is done at level 2, 2026-10-12;
         on a phone with Visa mer, A2). */}
-    <ShowMoreMarker when={Boolean(members && members.length > 1 && nativeBar && reduced)} />
+    <ShowMoreMarker when={Boolean(members && members.length > 1 && nativeBar)} />
     {members && members.length > 1 && nativeBar && reduced ? <label className="field-label block space-y-2 text-xs font-medium">Medarbetare
       <Input readOnly aria-readonly="true" tabIndex={-1} value={`${members.find((member) => member.id === userId)?.name ?? ""}${userId === currentUserId ? " (du)" : ""}`} data-testid="time-member-readonly" />
     </label> : members && members.length > 1 ? <label className="field-label block space-y-2 text-xs font-medium">Medarbetare

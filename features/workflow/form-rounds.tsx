@@ -330,7 +330,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
         : <div className="@container"><ul className={cn("grid gap-3", prefs.view === "cards" && "@3xl:grid-cols-2 @7xl:grid-cols-3")} data-testid="round-list">{shown.map((schedule) => <RoundCard key={schedule.id} schedule={schedule} canPlan={mayEdit(data, schedule)} todayKey={data.today} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)} onRemove={() => void remove(schedule)}
           onNotDone={canMarkNotDone ? (date) => markNotDone(schedule, date) : undefined} onRevokeNotDone={canMarkNotDone ? (id) => void revokeNotDone(id) : undefined}
           labels={backend === cloudRoundsBackend ? roundLabelsHref(schedule.id) : null}
-          paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />)}</ul><ShowMore shown={shown.length} total={listing?.total} hasMore={hasMore} busy={paged && remote.busy} onMore={showMore} testId="round-more" /></div>}
+          paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />)}</ul><ShowMore always shown={shown.length} total={listing?.total} hasMore={hasMore} busy={paged && remote.busy} onMore={showMore} testId="round-more" /></div>}
     </Panel>
     {/* Lika är rätt (2026-11-13): nothing between the heading and the toolbar, so the list starts where every other list's
         does – the map (its button is in the header) and the numbers stand under the list. */}

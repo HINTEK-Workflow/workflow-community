@@ -18,12 +18,14 @@ export function isEdgeSwipeBack(start: TouchPoint, end: TouchPoint): boolean {
 /**
  * Skärmbyte med riktning (appkänslan, beslutad 2026-11-23): which way the new screen comes in. A new page is a step further in
  * ("forward", from the right); the browser moving to an earlier visit is the way back ("back", from the left) and to a later
- * one forward again. A press in the tab bar is a change of place, not a step, and a replaced address is the same screen:
- * neither moves (null – the plain fade).
+ * one forward again. A press in the tab bar is a change of place, not a step: the new screen only fades in ("fade"). A replaced
+ * address is the same screen: no mark (null), so nothing already drawn comes in again. The stylesheet lets a screen come in
+ * only while the mark stands (ärende #49, app/globals.css), so a screen never waits for an animation to be seen.
  */
-export type ScreenChange = "forward" | "back";
+export type ScreenChange = "forward" | "back" | "fade";
 export function screenChangeFor(input: { kind: "push" | "replace" | "visit"; before: number; after: number; fromTabBar: boolean }): ScreenChange | null {
-  if (input.fromTabBar || input.kind === "replace") return null;
+  if (input.kind === "replace") return null;
+  if (input.fromTabBar) return "fade";
   if (input.kind === "push") return "forward";
   return input.after < input.before ? "back" : input.after > input.before ? "forward" : null;
 }

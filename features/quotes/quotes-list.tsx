@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { quoteListAmount } from "@/lib/quotes/native";
 import { QUOTE_FILTER_LABELS, QUOTE_FILTERS, QUOTE_SORTS, QUOTE_STATUS_LABELS, type QuoteFilter, type QuoteListItem } from "@/lib/quotes/model";
 import { PageHeader } from "@/components/page-shell";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { QuotesBulkExport } from "@/features/quotes/quote-export";
 import { quoteStatusTone } from "@/features/quotes/quote-status";
@@ -114,7 +114,7 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
             { icon: Wallet, label: "Summa exkl. moms", value: <span className="tabular-nums">{quoteListAmount(item)}{item.unpriced ? ` · ${item.unpriced} utan pris` : ""}</span> },
           ]} />)}</ListCardGrid>
         : <ListTable label="Offerter" busy={busy} testId="quotes-table" grid={QUOTE_GRID}
-          columns={[{ label: "Offert" }, { label: "Status" }, { label: "Giltig till" }, { label: "Summa exkl. moms", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={quoteHref(item)} data-testid="quote-row"
+          columns={[{ label: "Offert" }, { label: "Status" }, { label: "Giltig till" }, { label: "Summa exkl. moms", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => <Link key={item.id} role="row" href={quoteHref(item)} data-testid="quote-row"
             className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", QUOTE_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={FileText} />
@@ -127,7 +127,7 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
           </Link>)}</ListTable>}
         {/* Visa fler (släpp C): the one footer of every list, "Visar X av N" and the button (ShowMore), as Arbetsordrar. */}
-        <ShowMore shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="quotes-more" />
+        <ShowMore always shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="quotes-more" />
       </>}
   </div>;
 }

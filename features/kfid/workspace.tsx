@@ -66,7 +66,7 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, MaintenancePlanList, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { AccessReview, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, preloadViewsOnIntent, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReportArchive, RiskQuestionsSettings, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, MaintenancePlanList, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
 import { intervalTabHref, intervalTabOf } from "@/lib/workflow/interval-tabs";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
@@ -124,6 +124,7 @@ import { NativeScreen, NativeScreenFrame } from "@/components/native/screen";
 import { ListGroup, NativePickerRow } from "@/components/native/list";
 import { NativeSettingsMenu, NativeUnwrap } from "./native-settings";
 import { NativeHiddenPage } from "@/components/native/hidden-page";
+import { ShowMoreMarker } from "@/components/native/show-more";
 import { NativeHelpMenu } from "@/features/workflow/native-help";
 import { nativeHidesView } from "@/lib/workflow/native-mode";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
@@ -265,6 +266,8 @@ export function Workspace({
   useEffect(() => { preloadView(view, { native }); }, [view, native]);
   const signedIn = Boolean(user);
   useEffect(() => { if (signedIn) preloadLikely(); }, [signedIn]);
+  // #49.9: the code of the page a link leads to starts as soon as the pointer rests on it or presses it (workspace-views.tsx).
+  useEffect(() => (signedIn ? preloadViewsOnIntent(native) : undefined), [signedIn, native]);
   if (legalSeen !== legalRequired) { setLegalSeen(legalRequired); if (legalRequired) setSetupOpen(true); }
   const notificationFeed = useTaskNotificationFeed({ enabled: Boolean(user && overview && overview.organization.storageMode !== "LOCAL"), resetKey: overview?.organization.id });
   useCloudRunningTimers(Boolean(user && overview && overview.organization.storageMode !== "LOCAL"));
@@ -1600,6 +1603,8 @@ export function Workspace({
           (features/workflow/native-home.tsx). */}
       <SectionTabsPlacement tabs={sectionTabs || underHeadingNow ? <>{sectionTabs}{underHeadingNow}</> : null}>
       {content}
+      {/* A page for a larger screen drawn on a phone with Visa mer ("Visa sidan"): Visa mindre puts it back (2026-12-08). */}
+      {overview && thisDevice === "phone" && nativeHidesView(native, 1, view, searchParams) && !nativeHidesView(native, contentLevel, view, searchParams) ? <ShowMoreMarker /> : null}
       <ReauthHost />
       <SessionExpiredHost userId={user?.id} />
       {overview?.organization.storageMode === "LOCAL" && !overview.legalRequired && (

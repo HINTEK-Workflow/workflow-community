@@ -208,6 +208,48 @@ export function preloadView(view: string, options: { native: boolean }) {
   for (const loader of loaders) void loader().catch(() => undefined);
 }
 
+/** The view a link of the app leads to (`/?view=quotes…` on this address), or null for any other link. */
+export function viewOfHref(href: string | null | undefined, origin: string): string | null {
+  if (!href || href.startsWith("#")) return null;
+  try {
+    const url = new URL(href, origin);
+    return url.origin === origin && url.pathname === "/" ? url.searchParams.get("view") : null;
+  } catch { return null; }
+}
+
+/** How long the pointer rests on a link before its page's code is fetched (a pass over the menu fetches nothing). */
+export const HOVER_INTENT_MS = 120;
+
+/**
+ * Förhämtning vid avsikt (#49.9, 2026-12-08): a page's code was fetched only when the page was drawn – after the server's answer to
+ * the new address – so "Öppnar sidan…" waited for the two one after the other. Now the code of the page a link leads to (the menu,
+ * the phone's tab bar, a card, any `/?view=` link) starts when the pointer rests on it, when it is pressed or gets the keyboard's
+ * focus, so it comes beside the server's answer. Only the page's own code files, each once per browser (the import is cached; the
+ * files are the release's static ones) – no request to the server's pages or the database, so no traffic of that kind is added.
+ */
+export function preloadViewsOnIntent(native: boolean) {
+  const viewAt = (event: Event) => viewOfHref((event.target as Element | null)?.closest?.("a[href]")?.getAttribute("href"), window.location.origin);
+  const now = (event: Event) => { const view = viewAt(event); if (view) preloadView(view, { native }); };
+  let timer = 0;
+  const rest = (event: Event) => {
+    window.clearTimeout(timer);
+    const view = viewAt(event);
+    if (view) timer = window.setTimeout(() => preloadView(view, { native }), HOVER_INTENT_MS);
+  };
+  const leave = () => window.clearTimeout(timer);
+  document.addEventListener("pointerdown", now, true);
+  document.addEventListener("focusin", now);
+  document.addEventListener("pointerover", rest);
+  document.addEventListener("pointerout", leave);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("pointerdown", now, true);
+    document.removeEventListener("focusin", now);
+    document.removeEventListener("pointerover", rest);
+    document.removeEventListener("pointerout", leave);
+  };
+}
+
 /** When the browser is idle after the first page: the job editor, which Hem and Jobb open next. */
 export function preloadLikely() {
   const run = () => void load.editor().catch(() => undefined);

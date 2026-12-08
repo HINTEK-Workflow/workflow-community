@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Clock3 } from "lucide-react";
+import { CheckCircle2, ClipboardPlus, Clock3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -30,7 +30,7 @@ function defaults() {
  * running time is the work order's and goes on until it is stopped there (användartest 2026-10-31, fel 2; the same as the
  * flow tip in lib/workflow/flow-advisor.ts), so the line says so instead of promising a stop.
  */
-export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalDurationSec, timerRunning, timerOnWorkOrder = false, canReportTime, onComplete, taskId, openTasks = "", confirmLabel = "Färdigställ" }: {
+export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalDurationSec, timerRunning, timerOnWorkOrder = false, canReportTime, onComplete, taskId, openTasks = "", unregistered, confirmLabel = "Färdigställ" }: {
   open: boolean; onOpenChange: (open: boolean) => void;
   /** The main button's word: "Klar" under the title "Uppgiften klar" (mobilresan 2026-11-18), otherwise Färdigställ. */
   confirmLabel?: string;
@@ -56,6 +56,11 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
    * allowed once the person ticks "Färdigställ ändå". Empty when nothing is left.
    */
   openTasks?: string;
+  /**
+   * Points that are Ej OK but not registered as a brist (ärende #44, named since ärende #53): each by name ("Runt trucken: Inget
+   * läckage under trucken"), and Registrera brist, which closes the dialog and leads to the first of them. Never stops completing.
+   */
+  unregistered?: { names: readonly string[]; onRegister: () => void };
 }) {
   const { bookings } = useTaskBookings(open ? taskId : null);
   const upcoming = bookings ?? [];
@@ -111,6 +116,14 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
       {openTasks ? <div className="notice space-y-2" role="status" data-testid="complete-open-tasks">
         <p className="text-sm">{openTasks}</p>
         <CheckboxRow className="min-h-10 font-medium" checked={acceptOpen} onCheckedChange={(checked) => { setAcceptOpen(checked === true); setProblem(""); }} data-testid="complete-open-tasks-accept" label="Färdigställ ändå" />
+      </div> : null}
+      {unregistered?.names.length ? <div className="notice space-y-2" role="status" data-testid="complete-unregistered">
+        <p className="text-sm">{unregistered.names.length === 1
+          ? "En punkt som är Ej OK är inte registrerad som brist och hamnar inte under Avvikelser:"
+          : `${unregistered.names.length} punkter som är Ej OK är inte registrerade som brister och hamnar inte under Avvikelser:`}</p>
+        <ul className="list-disc space-y-0.5 pl-5 text-sm font-medium" data-testid="complete-unregistered-points">{unregistered.names.map((name, index) => <li key={`${index}-${name}`} className="[overflow-wrap:anywhere]">{name}</li>)}</ul>
+        <p className="text-xs text-muted-foreground">Registrera bristen först om den ska följas upp.</p>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { onOpenChange(false); unregistered.onRegister(); }} data-testid="complete-unregistered-register"><ClipboardPlus />Registrera brist</Button>
       </div> : null}
       <div className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 text-sm">
         <Clock3 className="size-4 shrink-0 text-primary" />

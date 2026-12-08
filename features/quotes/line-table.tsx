@@ -38,7 +38,9 @@ export const LINE_TABLE_NARROW_INPUT = "@[50rem]:px-2";
  * Variant (Inköp, 2026-10-16): a purchase's lines in the same table – Art.nr · Benämning · Leverantör · Antal · Enhet ·
  * Inköpspris · Belopp · Levererad/Ta bort. Only purchase prices: the selling price belongs to the quote.
  */
-export const PURCHASE_TABLE_GRID = "@[50rem]:grid @[50rem]:grid-cols-[5.75rem_minmax(8rem,1fr)_7.5rem_3.75rem_3.5rem_5.25rem_7rem_3rem] @[50rem]:items-center @[50rem]:gap-x-2";
+// Levererad (#49.8, 2026-12-08): 4.5 rem, so the heading of the received purchase is read whole ("Levere…" in 3 rem); Benämning gives
+// the half rem at the table's narrowest, so the row still fits its 50 rem.
+export const PURCHASE_TABLE_GRID = "@[50rem]:grid @[50rem]:grid-cols-[5.75rem_minmax(7.25rem,1fr)_7.5rem_3.75rem_3.5rem_5.25rem_7rem_4.5rem] @[50rem]:items-center @[50rem]:gap-x-2";
 const QUOTE_COLUMNS = ["Typ", "Art.nr", "Benämning", "Antal", "Enhet", "À-pris", "Påslag", "Belopp", "Ta bort"];
 export const PURCHASE_COLUMNS = ["Art.nr", "Benämning", "Leverantör", "Antal", "Enhet", "Inköpspris", "Belopp", "Levererad"];
 
@@ -46,7 +48,8 @@ export const PURCHASE_COLUMNS = ["Art.nr", "Benämning", "Leverantör", "Antal",
 export function LineTableHeader({ grid = LINE_TABLE_GRID, columns = QUOTE_COLUMNS, lastVisible = false }: { grid?: string; columns?: readonly string[]; lastVisible?: boolean } = {}) {
   const cell = "truncate";
   return <div role="row" className={cn(grid, "hidden rounded-t-lg bg-[var(--table-head)] px-3 py-2 text-xs font-semibold text-muted-foreground")} data-testid="line-table-header">
-    {columns.map((label, index) => <span key={label} role="columnheader" className={index === columns.length - 1 ? (lastVisible ? cn(cell, "text-center") : "sr-only") : index === columns.length - 2 ? cn(cell, "text-right") : cell}>{label}</span>)}
+    {/* The whole heading on hover too, should a narrow column still cut it (#49.8). */}
+    {columns.map((label, index) => <span key={label} role="columnheader" title={label} className={index === columns.length - 1 ? (lastVisible ? cn(cell, "text-center") : "sr-only") : index === columns.length - 2 ? cn(cell, "text-right") : cell}>{label}</span>)}
   </div>;
 }
 

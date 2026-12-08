@@ -17,7 +17,7 @@ import { GOOGLE_LINK_COOKIE, linkGoogleAccount, MICROSOFT_LINK_COOKIE, readLinkI
 import { authorizePasskey } from "@/lib/auth/passkey-sign-in";
 import { linkMicrosoftAccount, microsoftSignIn } from "@/lib/auth/microsoft";
 import { MICROSOFT_MFA_METHOD, MICROSOFT_PROVIDER, type MicrosoftClaims } from "@/lib/auth/microsoft-core";
-import { REGISTRATION_COOKIE, RegistrationError, readRegistrationIntent, refreshRegistrationGate, registerAccount } from "@/lib/auth/registration";
+import { REGISTRATION_COOKIE, RegistrationError, readRegistrationIntent, refreshRegistrationGate, registerAccount, registrationGateLoaded } from "@/lib/auth/registration";
 import { cookies, headers } from "next/headers";
 import { canAccessTest, isAllowedPrivateEmail, localRoleQaSessionCookie, mayAuthenticate } from "@/lib/auth/access";
 import { idleLimitSeconds, sessionTooOld, STAY_SIGNED_IN_SECONDS, tokenRevoked, tokenUnusedTooLong } from "@/lib/auth/session-rules";
@@ -394,6 +394,11 @@ export const authOptions: NextAuthOptions = {
           // session callback gives no user), but the token is kept and checked in full again at the next request.
           return { ...token, unavailable: true };
         }
+        // Utloggad efter släpp (#57, 2026-12-08): before the first good read of the sign-in rules (a start whose read failed) the
+        // access checks and the "Hålls inloggade" list are only the closed defaults, so a refusal then may be theirs alone – and the
+        // session route would write an empty token into the cookie, a real sign-out. Nothing is let in, but the token is kept and
+        // judged in full once the rules are read, as when the database is away.
+        if (!registrationGateLoaded()) return { ...token, unavailable: true };
       }
 
       return {};

@@ -22,10 +22,11 @@ export const LIST_SORT_LABEL = {
 export type ListSortKey = keyof typeof LIST_SORT_LABEL;
 /**
  * The order of the sort's choices in every list (Enhetlighet, släpp C, 2026-12-07; Arbetsordrar is the model): Senast ändrad →
- * Närmaste datum → Namn A–Ö, then the list's own (Nummer, Artikelnummer …) in the order the list gives them. Only the drop-down's
- * order: a list's default sort stays its first in its own list (the server's and the device memory's fallback, parseListSort).
+ * Närmaste datum → Namn A–Ö → Nummer (#56, 2026-12-08), then the list's own (Adress, E-post, Artikelnummer …) in the order the list
+ * gives them. Only the drop-down's order: a list's default sort stays its first in its own list (the server's and the device memory's
+ * fallback, parseListSort).
  */
-export const LIST_SORT_FIRST: readonly ListSortKey[] = ["updated", "due", "title"];
+export const LIST_SORT_FIRST: readonly ListSortKey[] = ["updated", "due", "title", "number"];
 export function orderListSorts<S extends string>(sorts: readonly S[]): S[] {
   const rank = (value: S) => { const at = (LIST_SORT_FIRST as readonly string[]).indexOf(value); return at < 0 ? LIST_SORT_FIRST.length : at; };
   return sorts.map((value, index) => ({ value, index })).sort((a, b) => rank(a.value) - rank(b.value) || a.index - b.index).map((entry) => entry.value);
@@ -54,6 +55,14 @@ export function searchPlaceholderProblem(text: string): string {
 export function parseListSort<S extends string>(raw: string | null | undefined, allowed: readonly S[]): S {
   return raw != null && (allowed as readonly string[]).includes(raw) ? raw as S : allowed[0];
 }
+
+/** The footer's count under a list (ShowMore): "Visar 4 av 12", or "Visar 4" while the total is unknown. */
+export const showMoreCountText = (shown: number, total: number | null | undefined) => typeof total === "number" ? `Visar ${shown} av ${total}` : `Visar ${shown}`;
+/**
+ * Whether the footer is drawn: while there is more to read, and on a big list (`always`) also when everything is shown – as long as
+ * something is shown (an empty list says so itself).
+ */
+export const showMoreFooterShown = ({ more, always, shown }: { more: boolean; always: boolean; shown: number }) => more || (always && shown > 0);
 
 /** A chip's or a phone choice's text: "Öppna (12)", or the label alone while the count is unknown or not given. */
 export const listChipText = (label: string, count: number | null | undefined) => count === null || count === undefined ? label : `${label} (${count})`;

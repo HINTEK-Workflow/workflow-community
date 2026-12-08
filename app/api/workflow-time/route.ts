@@ -10,7 +10,7 @@ import { clockOfMinutes, weeklyWorkMinutesOverrideSchema, weeklyWorkMinutesSchem
 import { addSwedishDays, fromSwedishDateInput, swedishDayKey } from "@/lib/swedish-time";
 import { capacityWeek } from "@/lib/workflow/capacity-summary";
 import { timeOwnerFor } from "@/lib/kfid/work-order-link-server";
-import { assertNotDormant } from "@/lib/maintenance/plan-server";
+import { assertNotDormant, dormantDay, notDormantWhere } from "@/lib/maintenance/plan-server";
 import { CLOSED_TASK_STATUSES } from "@/lib/workflow/task-cancel";
 import { closeTimeEntries, pauseOtherOwnTimers, timeEntryInOrganization, timeOwnerColumns, timeOwnerSnapshot } from "@/lib/workflow/timer-server";
 import { PROJECT_TIME_ENTRY_ONE_OWNER, projectTimeState } from "@/lib/workflow/time-owner";
@@ -158,7 +158,9 @@ export async function GET(request: Request) {
     // Mina jobb först (användartest 2026-10-31, F4): the open work orders the person is responsible for or booked on (from two
     // weeks back to a month ahead), read on their own so they are never cut off by the picker's limit.
     const now = new Date();
-    const mineWhere = canRead("work-order") ? { organizationId: ctx.organizationId, kind: "WORK_ORDER", status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readableTaskWhere(canRead), openProject, { OR: [
+    // A plan's vilande work order takes no time before its day (assertNotDormant), so it is not offered (ärende #49.6).
+    const awake = notDormantWhere(dormantDay(ctx.organization, swedishDayKey(now)));
+    const mineWhere = canRead("work-order") ? { organizationId: ctx.organizationId, kind: "WORK_ORDER", status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readableTaskWhere(canRead), openProject, awake, { OR: [
       { assignedToUserId: ctx.user.id },
       { plannedActivities: { some: { deletedAt: null, status: { in: ["PLANNED", "IN_PROGRESS"] }, endsAt: { gte: addSwedishDays(now, -14) }, startsAt: { lte: addSwedishDays(now, 31) },
         OR: [{ assignedToUserId: ctx.user.id }, { assignments: { some: { member: { userId: ctx.user.id } } } }] } } },
@@ -169,7 +171,7 @@ export async function GET(request: Request) {
       entryTaskIds.length || mineIds.size ? prisma.workflowTask.findMany({ where: { organizationId: ctx.organizationId, id: { in: [...new Set([...entryTaskIds, ...mineIds])] } }, select: listTaskSelect }) : Promise.resolve([]),
       // Tid rapporteras på en arbetsorder (2026-10-26): the picker offers open work orders, never a task.
       canRead("work-order") ? prisma.workflowTask.findMany({
-        where: { organizationId: ctx.organizationId, kind: "WORK_ORDER", status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readableTaskWhere(canRead), openProject] },
+        where: { organizationId: ctx.organizationId, kind: "WORK_ORDER", status: { notIn: [...CLOSED_TASK_STATUSES] }, AND: [readableTaskWhere(canRead), openProject, awake] },
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: TIME_PICKER_LIMIT, select: listTaskSelect,
       }) : Promise.resolve([]),
       entryProjectIds.length ? prisma.project.findMany({ where: { organizationId: ctx.organizationId, id: { in: entryProjectIds } }, select: { ...projectSelect, updatedAt: true } }) : Promise.resolve([]),

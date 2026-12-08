@@ -160,9 +160,17 @@ export function completedFrom(task: { status: string; completedAt?: string | Dat
 }
 export const recentDoneFrom = (now: Date = new Date()) => swedishDayKey(addSwedishDays(now, -30));
 
-/** The tabs of Mina projekt, decided by the project's lifecycle. */
-export const PROJECT_LIST_FILTERS = ["ongoing", "closed", "archived"] as const;
+/**
+ * The tabs of Mina projekt, decided by the project's lifecycle, and Alla last (Enhetlighet 2026-12-08: every other list has Alla
+ * with its count). A project is in exactly one of the three; Alla is all of them.
+ */
+export const PROJECT_LIST_FILTERS = ["ongoing", "closed", "archived", "all"] as const;
 export type ProjectListFilter = (typeof PROJECT_LIST_FILTERS)[number];
-export const PROJECT_FILTER_LABEL: Record<ProjectListFilter, string> = { ongoing: "Pågående", closed: "Avslutade", archived: "Arkiverade" };
-export const projectListTab = (project: { archivedAt?: string | null; closedAt?: string | null }): ProjectListFilter =>
+/** The lifecycle tab a project belongs to (never Alla). */
+export type ProjectLifecycleTab = Exclude<ProjectListFilter, "all">;
+export const PROJECT_FILTER_LABEL: Record<ProjectListFilter, string> = { ongoing: "Pågående", closed: "Avslutade", archived: "Arkiverade", all: "Alla" };
+export const projectListTab = (project: { archivedAt?: string | null; closedAt?: string | null }): ProjectLifecycleTab =>
   project.archivedAt ? "archived" : project.closedAt ? "closed" : "ongoing";
+/** Whether a project is shown under a tab: its own lifecycle tab, or Alla. */
+export const projectInListTab = (project: { archivedAt?: string | null; closedAt?: string | null }, tab: ProjectListFilter) =>
+  tab === "all" || projectListTab(project) === tab;

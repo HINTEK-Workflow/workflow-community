@@ -8,7 +8,7 @@ import { FolderKanban, Receipt, Wallet } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { PageHeader } from "@/components/page-shell";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
@@ -134,7 +134,7 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
             { icon: Wallet, label: "Summa exkl. moms", value: <span className="tabular-nums">{formatSek(item.net)} kr exkl. moms{item.unpriced ? ` · ${item.unpriced} utan pris` : ""}</span> },
           ]} />)}</ListCardGrid>
         : <ListTable label="Fakturaunderlag" busy={busy} testId="invoice-bases-table" grid={BASIS_GRID}
-          columns={[{ label: "Underlag" }, { label: "Status" }, { label: "Summa exkl. moms", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="invoice-bases-row" data-basis-id={item.id} scroll={false}
+          columns={[{ label: "Underlag" }, { label: "Status" }, { label: "Summa exkl. moms", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="invoice-bases-row" data-basis-id={item.id} scroll={false}
             className={cn(LIST_TABLE_ROW, "w-full grid-cols-[minmax(0,1fr)_auto] text-left", BASIS_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={Receipt} />
@@ -146,7 +146,7 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
           </Link>)}</ListTable>}
         {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
-        <ShowMore shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="invoice-bases-more" />
+        <ShowMore always shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="invoice-bases-more" />
       </>}
     {modal}
   </div>;

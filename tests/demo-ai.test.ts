@@ -82,6 +82,25 @@ test("the demo's chat answers in the browser: status with the example questions,
   assert.equal(empty.status, 400);
 });
 
+test("ärende #49.5/#49.6: the example's count is Arbetsordrar's Öppna, and a plan's vilande occurrences are not listed", async () => {
+  const { handleDemoRequest, setDemoUser } = await import("../features/demo/demo-backend");
+  const json = async <T>(method: string, path: string, body: string | null = null) => await (await handleDemoRequest(method, new URL(path, "http://localhost"), body)).json() as T;
+  for (const user of ["demo-elna", "demo-elis"] as const) {
+    setDemoUser(user);
+    // The question first: the plans' work orders are made by whatever reads the demo's machines first, and must count the same.
+    const answer = await json<{ message: { content: string } }>("POST", "/api/ai/chat", JSON.stringify({ content: "Vilka arbetsordrar är öppna?" }));
+    const scope = user === "demo-elna" ? "all" : "mine";
+    const list = await json<{ total: number; items: { title: string }[] }>("GET", `/api/work-items?scope=${scope}&filter=open&sort=updated&page=1&limit=48&kind=WORK_ORDER`);
+    assert.match(answer.message.content, new RegExp(`^Det finns ${list.total} öppna arbetsordrar`), user);
+    const titles = list.items.map((item) => item.title);
+    assert.equal(new Set(titles).size, titles.length, `${user}: ${titles.join(" | ")}`);
+  }
+  setDemoUser("demo-elna");
+  const time = await json<{ tasks: { title: string }[] }>("GET", "/api/workflow-time");
+  const planTitles = time.tasks.map((task) => task.title).filter((title) => title.includes(" · "));
+  assert.equal(new Set(planTitles).size, planTitles.length, planTitles.join(" | "));
+});
+
 test("the demo's chat never calls an AI provider", () => {
   const source = readFileSync("features/demo/demo-ai.ts", "utf8");
   assert.doesNotMatch(source, /fetch\(|openai|azure|anthropic/i);

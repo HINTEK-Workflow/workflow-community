@@ -79,6 +79,7 @@ import { SharedBasicsFields } from "@/features/workflow/shared-basics";
 import { TasksPage, WorkspaceEmptyState } from "./tasks-page";
 import { WorkList, useWorkListPrefs, type WorkListExtraFilter, type WorkListItem } from "@/features/workflow/work-list";
 import { useAddressEntryState } from "@/components/use-address-filter";
+import { useSearchText } from "@/components/use-search-text";
 import { allowedFilter } from "@/lib/url-filters";
 import { PROJECT_ATTENTION, PROJECT_ATTENTION_LABEL, projectAttention, type ProjectAttention } from "@/lib/workflow/project-filters";
 import { listDate } from "@/features/workflow/work-list-items";
@@ -97,7 +98,7 @@ import { PROJECT_PAGE_SUBTITLE } from "@/lib/workflow/menu-items";
 import { addDays } from "@/lib/workflow/form-schedule";
 import { capacityLoads, PLANNING_ROUND_STATE_LABEL, planningRoundMatchesStatus, type PlanningRound, type RoundCapacityActivity } from "@/lib/workflow/planning-rounds";
 import { PLAN_STATE_LABELS, planningMaintenanceMatchesStatus, type PlanningMaintenance } from "@/lib/maintenance/plan-model";
-import { listWork, PROJECT_FILTER_LABEL, PROJECT_LIST_FILTERS, WORK_LIST_PAGE_SIZE, workListScopes, type WorkListScope, type WorkListSort, type WorkListView } from "@/lib/workflow/work-list";
+import { listWork, PROJECT_FILTER_LABEL, PROJECT_LIST_FILTERS, WORK_LIST_PAGE_SIZE, workListScopes, type ProjectListFilter, type WorkListScope, type WorkListSort, type WorkListView } from "@/lib/workflow/work-list";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { returnToWork, useEntryState } from "@/components/history-nav";
 import { isTaskCancelled, isTaskOpen, TASK_CANCEL_LABEL, TASK_CANCELLED_LABEL } from "@/lib/workflow/task-cancel";
@@ -284,7 +285,8 @@ function projectStatusTone(status: ProjectStatus): IndicatorTone {
 /** New work and planning may only target projects that are neither closed nor archived. */
 export const projectAcceptsWork = (project: { archivedAt?: string | null; closedAt?: string | null }) => !project.archivedAt && !project.closedAt;
 
-type ProjectTab = "ongoing" | "closed" | "archived";
+/** Pågående, Avslutade, Arkiverade and Alla last (2026-12-08), lib/workflow/work-list.ts PROJECT_LIST_FILTERS. */
+type ProjectTab = ProjectListFilter;
 /** Tab counts are null where they would be team aggregates for an ordinary member ("Alla"). */
 type ProjectListMeta = { total: number; page: number; pages: number; counts: Record<ProjectTab, number> | null };
 type ProjectsResponse = { projects: WorkflowProject[]; workflowTasks: WorkflowTask[]; members: ProjectMember[]; currentUserId?: string } & Partial<ProjectListMeta>;
@@ -377,8 +379,7 @@ export function WorkflowProjects({
   const projectScopes = useMemo(() => workListScopes({ canReadArea: canReadProjects }), [canReadProjects]);
   const projectPrefs = useWorkListPrefs("projects", personId, projectScopes);
   const [listQuery, setListQuery] = useEntryState("projects.query", "");
-  const [listSearch, setListSearch] = useState(() => listQuery.trim());
-  useEffect(() => { const timer = setTimeout(() => setListSearch(listQuery.trim()), 250); return () => clearTimeout(timer); }, [listQuery]);
+  const listSearch = useSearchText(listQuery);
   const listParams = `&scope=${projectPrefs.scope}&sort=${projectPrefs.sort}${listSearch ? `&q=${encodeURIComponent(listSearch)}` : ""}${listStatus && listTab === "ongoing" ? `&status=${listStatus}` : ""}`;
   const [reopening, setReopening] = useState(false);
   // Avsluta projekt asks first (ärende #37): what happens, and an optional reason.
@@ -1864,7 +1865,7 @@ function ProjectsPage({ projects, error, canCreate, remote, controls, pages }: {
   // Same tabs as the "Pågående projekt" key figure (2026-09-26): one status function decides where a project belongs.
   const [localShown, setLocalShown] = useState(1);
   const tab = remote?.tab ?? controls.tab;
-  const tabOf = (project: WorkflowProject): ProjectTab => { const state = projectStatusOf(project).state; return state === "ARCHIVED" ? "archived" : state === "CLOSED" ? "closed" : "ongoing"; };
+  const tabOf = (project: WorkflowProject): Exclude<ProjectTab, "all"> => { const state = projectStatusOf(project).state; return state === "ARCHIVED" ? "archived" : state === "CLOSED" ? "closed" : "ongoing"; };
   // Status within Pågående (dashboard etapp 3): the key figure's rule, projectAttention; Cloud's server applies the same.
   const status = tab === "ongoing" ? controls.status : "";
   const attends = (project: WorkflowProject) => !status || tabOf(project) !== "ongoing" || projectAttention({ status: projectStatusOf(project), timeBudgetMinutes: project.timeBudgetMinutes ?? 0,
@@ -1872,7 +1873,7 @@ function ProjectsPage({ projects, error, canCreate, remote, controls, pages }: {
   const localResult = remote ? null : listWork(projects.filter(attends).map((project) => ({
     project, id: project.id, title: project.name, updatedAt: project.updatedAt, date: project.dueDate, mine: true,
     search: [project.name, project.description, project.customer?.name ?? "", project.customer?.company ?? "", project.responsibleName ?? ""],
-  })), { filters: PROJECT_LIST_FILTERS, matches: (entry, value) => tabOf(entry.project) === value, filter: tab, scope: controls.scope, sort: controls.sort, q: controls.query, page: 1, limit: WORK_LIST_PAGE_SIZE * localShown });
+  })), { filters: PROJECT_LIST_FILTERS, matches: (entry, value) => value === "all" || tabOf(entry.project) === value, filter: tab, scope: controls.scope, sort: controls.sort, q: controls.query, page: 1, limit: WORK_LIST_PAGE_SIZE * localShown });
   const visible = remote ? projects : localResult!.items.map((entry) => entry.project);
   const counts = remote ? remote.meta?.counts ?? null : localResult!.counts;
   const isEmpty = Boolean(counts && !controls.query && !status && PROJECT_LIST_FILTERS.every((value) => counts[value] === 0));

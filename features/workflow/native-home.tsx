@@ -218,11 +218,13 @@ export function NativeHome({ name, admin, permissions, projects, notifications, 
   const homeRead = useWorkspaceData<{ todaySec: number | null; current: Continue | null }>(homeKey, async (signal) => {
     let todaySec: number | null = null;
     // Time today: the week's own entries that started today, a running one counted up to now.
-    let running: RunningEntry[] = [];
-    try { running = (await api<{ running: RunningEntry[] }>("/api/workflow-time?running=mine", { signal })).running ?? []; } catch { /* shown without */ }
-    if (canTime) {
+    // The running timers and the week's entries are read side by side (#49.9, 2026-12-08: one after the other before).
+    const [running, week] = await Promise.all([
+      api<{ running: RunningEntry[] }>("/api/workflow-time?running=mine", { signal }).then((answer) => answer.running ?? []).catch((): RunningEntry[] => [] /* shown without */),
+      canTime ? api<{ timeEntries: { startedAt: string; durationSec: number }[] }>("/api/workflow-time?capacity=week", { signal }).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (week) {
       try {
-        const week = await api<{ timeEntries: { startedAt: string; durationSec: number }[] }>("/api/workflow-time?capacity=week", { signal });
         const today = swedishDayKey(new Date());
         const startedRunning = new Set(running.map((entry) => entry.startedAt));
         const done = week.timeEntries.filter((entry) => swedishDayKey(entry.startedAt) === today && !startedRunning.has(entry.startedAt)).reduce((sum, entry) => sum + (entry.durationSec || 0), 0);

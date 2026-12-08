@@ -9,6 +9,15 @@ export const PLAN_LIST_FILTERS = ["all", "active", "paused"] as const;
 export type PlanListFilter = (typeof PLAN_LIST_FILTERS)[number];
 export const PLAN_LIST_FILTER_LABEL: Record<PlanListFilter, string> = { all: "Alla", active: "Aktiva", paused: "Pausade" };
 /**
+ * Mina | Alla (Enhetlighet 2026-12-08, as Driftronder): Mina is the plans I am Ansvarig for, and those of my groups where no person
+ * is named – the same rule as a round's (lib/workflow/round-list.ts isMyRound). Alla when the address says nothing else.
+ */
+export const PLAN_LIST_SCOPES = ["mine", "all"] as const;
+export type PlanListScope = (typeof PLAN_LIST_SCOPES)[number];
+export const planListScope = (raw: string | null | undefined): PlanListScope => raw === "mine" ? "mine" : "all";
+export const isMyPlan = (plan: { assignedToUserId?: string | null; assignedGroupId?: string | null }, personId: string, groupIds: readonly string[] = []) =>
+  Boolean(personId) && (plan.assignedToUserId === personId || (!plan.assignedToUserId && Boolean(plan.assignedGroupId) && groupIds.includes(plan.assignedGroupId!)));
+/**
  * Sortera (Enhetlighet, släpp C, 2026-12-07: "Sortera och Rader/Kort som på Arbetsordrar"): Närmaste datum stays the first
  * choice (the nearest next job, as before), Senast ändrad and Namn A–Ö beside it; the drop-down shows them in the shared order.
  */

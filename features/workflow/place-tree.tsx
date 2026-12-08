@@ -159,7 +159,7 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
           onClick={() => onToggle(place.id)} data-testid="place-toggle">
           <ChevronRight className={cn("size-4 transition-transform", isOpen && "rotate-90")} aria-hidden="true" />
         </button> : <span className="place-toggle" aria-hidden="true" />}
-        <button type="button" className="place-name-button" onClick={() => onOpen(place)} aria-current={chosen ? "true" : undefined}
+        <button type="button" className="place-name-button" onClick={() => onOpen(place)} aria-current={chosen ? "true" : undefined} title={placeName(place)}
           data-testid={depth === 0 ? "place-address" : "place-object"} data-place-id={place.id}>
           <span className="place-icon" aria-hidden="true"><Icon /></span>
           <span className="place-text">

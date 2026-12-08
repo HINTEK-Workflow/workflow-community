@@ -8,7 +8,7 @@ import { AlertTriangle, Archive, CalendarClock, Camera, CheckCircle2, ExternalLi
 import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, PriorityBadge, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, PriorityBadge, useListPrefs } from "@/components/list-filter-bar";
 import { RowChevron } from "@/components/row-chevron";
 import { listSortOptions } from "@/lib/list-filter";
 import { DEVIATION_SORTS } from "@/lib/self-inspection/deviation-list";
@@ -412,7 +412,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     // Rader (släpp C, 2026-12-07; Arbetsordrar is the model): the shared table with column headings, Allvarlighetsgrad as the
     // priority mark in its own column instead of the row's tint, and a late or reportable entry marked as an urgent work order is.
     : items.length ? <ListTable label="Avvikelser" busy={remote.busy} testId="self-inspection-deviations" grid={DEVIATION_GRID}
-      columns={[{ label: "Avvikelse" }, { label: "Allvarlighetsgrad" }, { label: "Status" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => {
+      columns={[{ label: "Avvikelse" }, { label: "Allvarlighetsgrad" }, { label: "Status" }, LIST_OPEN_COLUMN]}>{items.map((item) => {
       const severity = severityOf(item);
       const late = isLate(item);
       const urgent = late || awaitsAuthorityReport(item);
@@ -439,7 +439,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
       </Link>;
     })}</ListTable> : <Empty title={emptyText} description={`Rapporterade avvikelser, tillbud och olycksfall visas här. ${DEVIATION_SOURCES_SENTENCE}`} />}
     {remote.error && pages ? <p role="alert" className="notice text-destructive">{remote.error}</p> : null}
-    <ShowMore shown={items.length} total={listed?.total} hasMore={hasMore} busy={remote.busy} onMore={showMore} testId="deviations-more" />
+    <ShowMore always shown={items.length} total={listed?.total} hasMore={hasMore} busy={remote.busy} onMore={showMore} testId="deviations-more" />
     {dialogs}
   </div></>;
 }

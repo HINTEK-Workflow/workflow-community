@@ -1,7 +1,7 @@
 "use client";
 
 import { AreaIcon } from "@/components/area-icon";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Archive, CalendarDays, ExternalLink, FileSpreadsheet, FileText, FolderKanban, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEntryState } from "@/components/history-nav";
@@ -21,6 +21,7 @@ import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, NativePick
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { DownloadButton } from "@/components/ui/download-button";
+import { useSearchText } from "@/components/use-search-text";
 
 type Entry = { id: string; kind: string; title: string; format: "PDF" | "XLSX"; filename: string; size: number; createdAt: string; createdByName: string; mine: boolean; canDelete: boolean; customerName?: string; projectName?: string };
 type Page = { items: Entry[]; hasMore: boolean; total: number; retentionMonths: number | null; counts?: Record<ArchiveFilter, number> };
@@ -44,7 +45,8 @@ export function ReportArchive({ notify, cloud, personId = "" }: { notify: (text:
   const [kind, setKind] = useEntryState("report-archive.kind", "");
   const [period, setPeriod] = useEntryState<ArchivePeriod>("report-archive.period", "all");
   const [query, setQuery] = useEntryState("report-archive.q", "");
-  const [search, setSearch] = useState(query.trim());
+  // The search waits for a pause in the typing; an emptied field counts at once.
+  const search = useSearchText(query, 300);
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,9 +55,6 @@ export function ReportArchive({ notify, cloud, personId = "" }: { notify: (text:
   const native = useNativeMode();
   // Level 1: Ta bort is shown on the rows only while Redigera is on, as in the phone's own lists.
   const [removing, setRemoving] = useState(false);
-
-  // The search waits for a pause in the typing.
-  useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
 
   const load = useCallback(async (cursor?: string) => {
     const id = ++request.current;

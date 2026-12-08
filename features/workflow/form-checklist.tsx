@@ -94,7 +94,7 @@ export function AssessmentChecklist({ block, document, values, onChange, readOnl
           <Input className="h-9 min-w-48 flex-1" aria-label={`Kommentar: ${item.text}`} placeholder="Kommentar" value={answer?.comment ?? ""} disabled={readOnly} onChange={(event) => setItem(item.id, { comment: event.target.value })} />
           {table && answer?.state === "NOT_OK" ? registered(item.id)
             ? <span className="text-xs font-medium" data-testid="form-deviation-registered">Registrerad under {table.label}</span>
-            : !readOnly ? <Button type="button" size="sm" variant="outline" onClick={() => register(item)}><ClipboardPlus />Registrera brist</Button> : null : null}
+            : !readOnly ? <Button type="button" size="sm" variant="outline" onClick={() => register(item)} data-testid="form-register-deviation"><ClipboardPlus />Registrera brist</Button> : null : null}
           {order}
         </div> : null}
         {images.length ? <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={`Bilder: ${item.text}`}>{pictures(images).map((picture) => {

@@ -129,7 +129,8 @@ test("the facts land first in the notes, only those written, cut to a sensible l
 
 test("Ny maskin: the shared search, chips and choice cards, Ensamt objekt, the place chosen in the tree, and the server's same fields", () => {
   const picker = readFileSync("features/maintenance/plant-template-picker.tsx", "utf8");
-  for (const part of ["ListSearch", "StatusChips", "ChoiceCard", "role=\"radiogroup\"", "Ensamt objekt", "Senast använda", "event.key === \"Enter\"", "event.key === \"Escape\""]) assert.ok(picker.includes(part), part);
+  // The search and the chips through the lists' own top (ListFilterBar, 2026-12-08), not as loose parts.
+  for (const part of ["<ListFilterBar", "chips={{", "search={{", "ChoiceCard", "role=\"radiogroup\"", "Ensamt objekt", "Senast använda", "event.key === \"Enter\"", "event.key === \"Escape\""]) assert.ok(picker.includes(part), part);
   assert.match(picker, /try \{ return JSON\.parse\(window\.localStorage/, "the store is read in a try");
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
   assert.match(page, /<PlantTemplatePicker value=\{templateKey\} onChange=\{chooseTemplate\} recent=\{recent\} \/>/);

@@ -99,6 +99,22 @@ test("every page in workspace-views is a next/dynamic page with a grey loading s
   assert.match(workspace, /useEffect\(\(\) => \{ preloadView\(view, \{ native \}\); \}, \[view, native\]\);/);
 });
 
+test("#49.9: the page a link leads to has its code fetched when the pointer rests on it, presses it or it gets the focus", async () => {
+  const { viewOfHref, HOVER_INTENT_MS } = await import("../features/kfid/workspace-views");
+  const origin = "https://app.example.test";
+  assert.equal(viewOfHref("/?view=quotes", origin), "quotes");
+  assert.equal(viewOfHref("/?view=customers&customerId=c1", origin), "customers");
+  assert.equal(viewOfHref(`${origin}/?view=maintenance&part=p`, origin), "maintenance");
+  assert.equal(viewOfHref("https://elsewhere.example/?view=quotes", origin), null, "another site");
+  assert.equal(viewOfHref("/login?returnTo=%2F%3Fview%3Dquotes", origin), null, "not the workspace");
+  assert.equal(viewOfHref("#main-content", origin), null);
+  assert.equal(viewOfHref(null, origin), null);
+  assert.ok(HOVER_INTENT_MS >= 80 && HOVER_INTENT_MS <= 250, "a pass over the menu fetches nothing");
+  const workspace = text("features/kfid/workspace.tsx");
+  assert.match(workspace, /preloadViewsOnIntent\(native\)/);
+  assert.match(text("features/kfid/workspace-views.tsx"), /addEventListener\("pointerdown", now, true\)/);
+});
+
 test("the extensions hand on their whole pages through next/dynamic; the small buttons stay", () => {
   if (HAS_EE) {
     const ee = text("ee/client.tsx");

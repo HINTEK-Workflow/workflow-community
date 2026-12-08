@@ -418,7 +418,7 @@ export function RecordArchive({
         filter={{ chips: customerChips(data?.counts), value: type, onChange: chooseType }}
         sort={{ value: prefs.sort, onChange: chooseSort }}
         view={{ value: prefs.view, onChange: prefs.setView }}
-        footer={data ? <ShowMore shown={data.items.length} total={data.total} busy={moreBusy} onMore={() => void showMore()} testId="customers-more" className="mt-0" /> : undefined} />
+        footer={data ? <ShowMore always shown={data.items.length} total={data.total} busy={moreBusy} onMore={() => void showMore()} testId="customers-more" className="mt-0" /> : undefined} />
     </div>;
   }
   return (

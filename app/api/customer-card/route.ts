@@ -16,6 +16,8 @@ import { openWorkOrderCounts } from "@/lib/kfid/place-server";
 import { quoteAccess } from "@/lib/quotes/server";
 import { requireCustomersOrOwn, requireOwnPlaceEdit } from "@/lib/kfid/own-company-server";
 import { organizationModuleOn } from "@/lib/workflow/modules";
+import { dormantDay, notDormantWhere } from "@/lib/maintenance/plan-server";
+import { swedishDayKey } from "@/lib/swedish-time";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,8 @@ export async function GET(request: Request) {
     // Protocols are listed when any form area is readable; each row is then filtered by its own area (2026-09-27).
     const taskKinds = (["WORK_ORDER", "RISK_ASSESSMENT", "FORM"] as const).filter((kind) => (kind === "FORM" ? readableTaskScope(can).areas.length > 0 : can(subjectOf(kind))) && (query.kind === "all" || query.kind === kind));
     const taskWhere = { organizationId: ctx.organizationId, customerId: customer.id };
+    // A plan's vilande work orders are left out, as on Arbetsordrar (ärende #49.6); they show on the machine's plans and in Planering.
+    const listed = [readableTaskWhere(can), notDormantWhere(dormantDay(ctx.organization, swedishDayKey(new Date())))];
     // Kundkortets offerter (2026-10-10): the number of the customer's quotes (latest version of each) for those who
     // may read quotes; the list itself is read from /api/quotes?customerId=, with the same right.
     const quotes = quoteAccess({ admin: ctx.admin, permissions: ctx.workflowPermissions });
@@ -77,13 +81,13 @@ export async function GET(request: Request) {
         },
       }) : Promise.resolve([]),
       taskKinds.length ? prisma.workflowTask.findMany({
-        where: { ...taskWhere, kind: { in: [...taskKinds] }, AND: [readableTaskWhere(can)] },
+        where: { ...taskWhere, kind: { in: [...taskKinds] }, AND: listed },
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
         skip: (query.page - 1) * TASK_PAGE_SIZE,
         take: TASK_PAGE_SIZE,
         select: { id: true, kind: true, title: true, status: true, progress: true, data: true, updatedAt: true, facilityId: true, project: { select: { name: true } } },
       }) : Promise.resolve([]),
-      prisma.workflowTask.groupBy({ by: ["kind"], where: { ...taskWhere, AND: [readableTaskWhere(can)] }, _count: { _all: true } }),
+      prisma.workflowTask.groupBy({ by: ["kind"], where: { ...taskWhere, AND: listed }, _count: { _all: true } }),
       quotes.read ? prisma.quote.count({ where: { organizationId: ctx.organizationId, customerId: customer.id, supersededAt: null } }) : Promise.resolve(null),
     ]);
     const items = tasks.map((task) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress({ ...task, data: workflowTaskDataSchema.parse(task.data) }), updatedAt: task.updatedAt.toISOString(), facilityId: task.facilityId, projectName: task.project?.name ?? "" }));

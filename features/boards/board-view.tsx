@@ -4,8 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Maximize2, Pencil } from "lucide-react";
 import { createPortal } from "react-dom";
-import { PageBackButton, PageHeader, PageSkeleton, usePageTrail } from "@/components/page-shell";
-import { boardsTabHref } from "@/lib/boards/tabs";
+import { PageHeader, PageSkeleton, usePageTrail } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/features/kfid/ui";
 import { useIsPhone } from "@/features/workflow/use-detail-level";
@@ -20,7 +19,8 @@ import { BoardPlayer, useFeedLoop, type PlayerFeed } from "./board-player";
  * En tavla i appen (Tavlor etapp 1, 2026-11-18): the published version with its figures counted as the person looking (a card the
  * person may not see says so), Presentera for the whole screen without the app's frame, and Redigera for whoever may change it. On a
  * phone the cards stand under each other. The head is the list's (2026-11-19): the name in bold, the description under it and
- * the section's tabs under that (drawn by the shell, Tavlor marked), with Tillbaka to the list beside the board's own buttons.
+ * the section's tabs under that (drawn by the shell, Tavlor marked), and the board's own buttons. No Tillbaka of its own (Enhetlighet,
+ * 2026-12-08): the way back to the list is the shell's, as on every detail page – the trail and the round Tillbaka.
  */
 /** The subtitle of a board without a description of its own (2026-11-19: "KPI-tavlor" where it helps). */
 const BOARD_SUBTITLE = "KPI-tavla med nyckeltal, diagram och information.";
@@ -40,8 +40,7 @@ export function BoardView({ boardId }: { boardId: string }) {
   const live = useFeedLoop(readFeed, 30_000, { isFinal: (error) => [403, 404].includes((error as { status?: number }).status ?? 0) });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const tick = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(tick); }, []);
-  const back = <PageBackButton href={boardsTabHref("boards")} testId="board-back" />;
-  if (failed) return <div className="space-y-4"><PageHeader title="Tavla" description={BOARD_SUBTITLE} actions={back} /><p className="notice" role="alert">{failed}</p></div>;
+  if (failed) return <div className="space-y-4"><PageHeader title="Tavla" description={BOARD_SUBTITLE} /><p className="notice" role="alert">{failed}</p></div>;
   if (!board) return <PageSkeleton label="Hämtar tavlan…" panels={1} />;
   const published = board.published;
   const present = async () => {
@@ -55,7 +54,6 @@ export function BoardView({ boardId }: { boardId: string }) {
   const feed: PlayerFeed | null = published && live.data ? { boards: [{ id: board.id, name: board.name, layout: published.layout, cards: live.data.cards }], seconds: 0, at: live.data.at } : null;
   return <div className="space-y-4" data-testid="board-view">
     <PageHeader title={board.name} description={board.description || BOARD_SUBTITLE} actions={<>
-      {back}
       {board.canEdit ? <Button asChild variant="outline"><Link href={boardHref(board.id, true)}><Pencil aria-hidden="true" />Redigera</Link></Button> : null}
       {published ? <Button type="button" onClick={() => void present()} data-testid="board-present"><Maximize2 aria-hidden="true" />Presentera</Button> : null}
     </>}>

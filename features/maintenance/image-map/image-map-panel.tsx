@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Shapes, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, FlipHorizontal2, Ruler, Trash2, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { Align } from "@/lib/maintenance/map-selection";
 import { FIRST_FLOOR, type Floor } from "@/lib/maintenance/floors";
@@ -129,11 +129,15 @@ function updateOpening(plan: FloorPlan, id: string, change: Partial<FloorPlan["o
 /** A room name: the name, and the area of the walls round it. */
 function RoomSettings({ plan, room, onPlan, onRemove }: { plan: FloorPlan; room: FloorPlan["rooms"][number]; onPlan: (plan: FloorPlan, remember?: boolean) => void; onRemove: () => void }) {
   const area = roomAt(plan, room);
+  // A new name is written at once: the field has the focus when the name is empty (Text puts the name where one clicked) – without
+  // scrolling the page to it (#52: the page must not jump while drawing), as autoFocus would.
+  const field = useRef<HTMLInputElement>(null);
+  const focusFirst = useRef(!room.name);
+  useEffect(() => { if (focusFirst.current) field.current?.focus({ preventScroll: true }); }, []);
   return <div className="grid gap-4 p-4" data-testid="image-map-room-panel">
     <div className="grid gap-1.5">
       <Label htmlFor="image-map-room-name" className="field-label text-xs font-medium">Namn</Label>
-      {/* A new name is written at once: the field has the focus when the name is empty (Text puts the name where one clicked). */}
-      <Input id="image-map-room-name" value={room.name} autoFocus={!room.name} placeholder="Till exempel Pumprum" maxLength={60}
+      <Input ref={field} id="image-map-room-name" value={room.name} placeholder="Till exempel Pumprum" maxLength={60}
         onChange={(event) => onPlan({ ...plan, rooms: plan.rooms.map((item) => item.id === room.id ? { ...item, name: event.target.value.slice(0, 60) } : item) }, false)} data-testid="image-map-room-name" />
     </div>
     <p className="text-sm" data-testid="image-map-room-area-text">{area ? <>Yta <span className="font-semibold">{formatArea(area.area)}</span></> : <span className="text-xs text-muted-foreground">Väggarna sluter inte runt namnet. Rita väggarna runt rummet så räknas ytan.</span>}</p>

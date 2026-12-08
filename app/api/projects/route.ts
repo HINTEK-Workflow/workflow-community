@@ -22,7 +22,7 @@ import { canArchiveProject, canManageProjectLifecycle, PROJECT_CLOSE_REASON_MAX,
 import { projectDecisionInputSchema, projectFrameError, taskDueDateError } from "@/lib/workflow/project-frame";
 import { addSwedishDays, swedishDayKey } from "@/lib/swedish-time";
 import { assertFacilityLink, facilitySummarySelect, loadPlaceSummaries, placeSourceText } from "@/lib/kfid/facility-server";
-import { WORK_LIST_SCOPES, WORK_LIST_SORTS, workListCountsAllowed } from "@/lib/workflow/work-list";
+import { PROJECT_LIST_FILTERS, WORK_LIST_SCOPES, WORK_LIST_SORTS, workListCountsAllowed, type ProjectListFilter } from "@/lib/workflow/work-list";
 import { myProjectWhere, PROJECT_ATTENTION } from "@/lib/workflow/project-filters";
 import { projectIdsNeedingAttention } from "@/lib/workflow/project-attention-server";
 import { allowedFilter } from "@/lib/url-filters";
@@ -213,7 +213,8 @@ export async function GET(request: Request) {
     }
     // Bounded reads (2026-09-26: fetch only what is shown): "Mina projekt" pages one tab of project cards,
     // the project view reads one project, and only planning still reads every project with its tasks.
-    const listTab = z.enum(["ongoing", "closed", "archived"]).optional().parse(params.get("list") ?? undefined);
+    // Alla (2026-12-08): every project of the three tabs, last among the chips with its count.
+    const listTab = z.enum(PROJECT_LIST_FILTERS).optional().parse(params.get("list") ?? undefined);
     const onlyId = params.get("id") ? id.parse(params.get("id")) : null;
     const full = !listTab && !onlyId;
     // Planning reads every project for its pickers and totals, but never their history or decisions.
@@ -224,7 +225,7 @@ export async function GET(request: Request) {
     // tool; "Mina" is the projects I am responsible for, created, or have work assigned in.
     const listScope = z.enum(WORK_LIST_SCOPES).catch("all").parse(params.get("scope") ?? "all");
     const listSort = z.enum(WORK_LIST_SORTS).catch("updated").parse(params.get("sort") ?? "updated");
-    const tabWhere = { ongoing: { archivedAt: null, closedAt: null }, closed: { archivedAt: null, closedAt: { not: null } }, archived: { archivedAt: { not: null } } } satisfies Record<string, Prisma.ProjectWhereInput>;
+    const tabWhere = { ongoing: { archivedAt: null, closedAt: null }, closed: { archivedAt: null, closedAt: { not: null } }, archived: { archivedAt: { not: null } }, all: {} } satisfies Record<ProjectListFilter, Prisma.ProjectWhereInput>;
     const searchWhere: Prisma.ProjectWhereInput = query ? { OR: [{ name: { contains: query, mode: "insensitive" } }, { description: { contains: query, mode: "insensitive" } }, { responsibleName: { contains: query, mode: "insensitive" } }, { customer: { is: { OR: [{ name: { contains: query, mode: "insensitive" } }, { company: { contains: query, mode: "insensitive" } }] } } }] } : {};
     // Mina projekt by the shared rule (lib/workflow/project-filters.ts), the same as the key figure's (dashboard etapp 3):
     // jobs booked on me count too.
@@ -238,7 +239,7 @@ export async function GET(request: Request) {
     // Tab counts are aggregates: in "Alla" only for a company admin (an ordinary member never gets team aggregates).
     const withCounts = workListCountsAllowed(listScope, ctx.admin);
     const [tabCounts, listTotal] = listTab && can("projects", "read") ? await Promise.all([
-      withCounts ? Promise.all((["ongoing", "closed", "archived"] as const).map(async (tab) => [tab, await prisma.project.count({ where: { organizationId: ctx.organizationId, ...listWhere(tab) } })] as const)).then(Object.fromEntries) : Promise.resolve(null),
+      withCounts ? Promise.all(PROJECT_LIST_FILTERS.map(async (tab) => [tab, await prisma.project.count({ where: { organizationId: ctx.organizationId, ...listWhere(tab) } })] as const)).then(Object.fromEntries) : Promise.resolve(null),
       prisma.project.count({ where: projectWhere }),
     ]) : [null, 0];
     // "Närmaste datum": dated projects by end date, then those without one – in two bounded reads, since an empty
@@ -354,7 +355,7 @@ export async function GET(request: Request) {
     const outsideMinutes = new Map(outsideFrame.map((row) => [row.projectId, Math.round(Number(row.seconds ?? 0) / 60)]));
     const secondsByTask = new Map(finishedTime.map((row) => [row.taskId, row._sum.durationSec ?? 0] as const));
     for (const entry of runningTime) secondsByTask.set(entry.taskId, (secondsByTask.get(entry.taskId) ?? 0) + Math.max(0, Math.floor((Date.now() - entry.startedAt.getTime()) / 1000)));
-    const listMeta = listTab ? { total: listTotal, page, pages: Math.max(1, Math.ceil(listTotal / PROJECT_PAGE_SIZE)), counts: withCounts ? tabCounts ?? { ongoing: 0, closed: 0, archived: 0 } : null } : {};
+    const listMeta = listTab ? { total: listTotal, page, pages: Math.max(1, Math.ceil(listTotal / PROJECT_PAGE_SIZE)), counts: withCounts ? tabCounts ?? { ongoing: 0, closed: 0, archived: 0, all: 0 } : null } : {};
     // A project's place with its whole way and the facility's address (Platser, 2026-10-04).
     const places = await loadPlaceSummaries(ctx.organizationId, projects.map((project) => project.facilityId));
     // Material i projektet (2026-10-09): the project view's summed material rows, from the work orders this

@@ -68,10 +68,12 @@ test("A2: Visa mer raises only the content level, and only on a phone with Visa 
   assert.equal(offersShowMore({ desktop: 1 }, 1440, false, 900), false, "a computer");
 });
 
-test("A2: the button is shown only where it shows something, and can always be turned off again", () => {
+test("A2: the button is shown only where it shows something, on or off", () => {
   assert.equal(showMoreButtonShown({ offered: true, on: false, hasMore: true }), true);
   assert.equal(showMoreButtonShown({ offered: true, on: false, hasMore: false }), false, "nothing more on the page");
-  assert.equal(showMoreButtonShown({ offered: true, on: true, hasMore: false }), true, "Visa mindre stays");
+  assert.equal(showMoreButtonShown({ offered: true, on: true, hasMore: true }), true, "Visa mindre where Visa mer shows something");
+  // 2026-12-08: a remembered Visa mer on a page with nothing more (Offerter with all four quotes) gave a Visa mindre that changed nothing.
+  assert.equal(showMoreButtonShown({ offered: true, on: true, hasMore: false }), false, "no meaningless Visa mindre");
   assert.equal(showMoreButtonShown({ offered: false, on: true, hasMore: true }), false, "not offered (tablet, computer, Visa allt)");
   assert.equal(showMoreLabel(false), "Visa mer");
   assert.equal(showMoreLabel(true), "Visa mindre");
