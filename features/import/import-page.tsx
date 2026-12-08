@@ -487,7 +487,7 @@ function TaskPicker({ picked, onPick, busy, actionLabel, onAction }: { picked: S
     return () => { active = false; window.clearTimeout(timer); };
   }, [query]);
   return <div>
-    <div className="relative mt-2"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Sök uppgift…" className="pl-9" aria-label="Sök uppgift att lägga bilagan på" /></div>
+    <div className="relative mt-2"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Sök uppgift" className="pl-9" aria-label="Sök uppgift att lägga bilagan på" /></div>
     {searching ? <p className="mt-2 text-xs text-muted-foreground">Söker…</p> : null}
     {hits.length ? <ul className="mt-2 divide-y rounded-lg border">{hits.map((hit) => <li key={hit.id}><button type="button" className={cn("flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-secondary", picked?.id === hit.id && "bg-secondary")} onClick={() => onPick(hit)}><span className="min-w-0 flex-1 truncate">{hit.title}</span><span className="text-xs text-muted-foreground">{hit.kind === "WORK_ORDER" ? "Arbetsorder" : hit.kind === "RISK_ASSESSMENT" ? "Riskbedömning" : "Protokoll"}</span></button></li>)}</ul> : null}
     <div className="mt-3 flex flex-wrap items-center gap-2">

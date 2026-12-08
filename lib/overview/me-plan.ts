@@ -2,7 +2,7 @@ import { addSwedishDays, swedishClock, swedishDayKey } from "@/lib/swedish-time"
 import { isLateTask } from "@/lib/workflow/late-tasks";
 import { occurrenceOverdue, roundReminderFor, scheduleOccurrences, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
 import { myDayJobHref } from "@/lib/workflow/my-day";
-import { ME_ROWS, PLANNING_HREF, projectHref, ROUNDS_ATTENTION_HREF, TIME_REPORT_HREF, type MeTabData, type PlanItem, type PlanState, type TimeLine } from "./me";
+import { ME_ROWS, ROUND_PROTOCOL_LABEL, ROUND_WORK_ORDER_LABEL, PLANNING_HREF, projectHref, ROUNDS_ATTENTION_HREF, TIME_REPORT_HREF, type MeTabData, type PlanItem, type PlanState, type TimeLine } from "./me";
 
 /**
  * The pure rules of Översiktens Jag (dashboard etapp 6, 2026-10-28): Min plan from real sources only, Ej utfört
@@ -79,7 +79,7 @@ export function buildPlan(input: {
       // The occurrence's protocol, else the work order that holds its day; a day no work order holds has nowhere to put time.
       const job = occurrence?.taskId ? { id: occurrence.taskId, kind: "FORM" } : occurrence?.workOrderId ? { id: occurrence.workOrderId, kind: "WORK_ORDER" } : null;
       items.push({ id: `round:${view.id}:${day}`, date: day, kind: "round", title: view.title, href: job ? myDayJobHref(job.id, job.kind) : "/?view=rounds", ...(view.rule.time ? { start: view.rule.time } : {}), state,
-        ...(job ? { job } : {}) });
+        ...(job ? { job, openLabel: job.kind === "FORM" ? ROUND_PROTOCOL_LABEL : ROUND_WORK_ORDER_LABEL } : {}) });
     }
   }
   for (const project of input.projects) {
@@ -87,6 +87,9 @@ export function buildPlan(input: {
     items.push({ id: `milestone:${project.id}`, date: project.dueDate, kind: "milestone", title: project.name, href: projectHref(project.id), job: projectJob(project.id),
       state: project.closedAt ? "done" : project.dueDate < today ? "missed" : "planned" });
   }
+  // The work order that holds a round's period is that round's work order, also when it has a post of its own (same name, other target).
+  const roundOrders = new Set(items.filter((item) => item.kind === "round" && item.job?.kind === "WORK_ORDER").map((item) => item.job!.id));
+  for (const item of items) if (item.kind === "work-order" && item.job && roundOrders.has(item.job.id)) item.openLabel = ROUND_WORK_ORDER_LABEL;
   return items.sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? "99:99").localeCompare(b.start ?? "99:99") || a.title.localeCompare(b.title, "sv") || (a.id < b.id ? -1 : 1));
 }
 

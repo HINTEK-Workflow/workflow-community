@@ -48,7 +48,7 @@ export function WorkGroupsPanel({ people }: { /** The company's active people, b
             {group.members.length ? <span className="mt-1 block text-xs [overflow-wrap:anywhere]">{group.members.map((member) => member.name).join(", ")}</span> : null}
           </span>
           {data.canEdit ? <span className="flex items-center gap-1">
-            <Button type="button" size="sm" variant="outline" onClick={() => setEditing(group)} data-testid="work-group-edit"><Pencil />Ändra</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setEditing(group)} data-testid="work-group-edit"><Pencil />Redigera</Button>
             <RemoveButton label={`Ta bort ${group.name}`} onClick={() => void remove(group)} />
           </span> : null}
         </li>)}</ul>}

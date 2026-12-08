@@ -19,7 +19,7 @@ import { workListStartScope, workViewStamp } from "@/lib/workflow/work-view";
 import { useWorkView } from "./use-work-view";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH_MD, type IndicatorTone } from "./indicator-tone";
 import { PageHeader } from "@/components/page-shell";
-import { ActionHint, ListFilterBar, type ListExtraFilter } from "@/components/list-filter-bar";
+import { ActionHint, ListFilterBar, ListTable, PriorityBadge, type ListExtraFilter } from "@/components/list-filter-bar";
 import { WorkProfileNextSteps } from "@/features/workflow/work-profile-hints";
 import { ListEmpty, ListGroup, ListRow, ListSkeleton, NativeLargeTitle, NativePage, NativePickerRow, NativeSearch, NativeSegmented, NativeSheet, useNativeTopBar } from "@/components/native";
 import { NATIVE_ROW_TYPE, nativeJobRow } from "./work-list-items";
@@ -159,10 +159,6 @@ const CELLS = {
   plain: { status: "md:col-start-2 xl:col-start-5", progress: "md:col-start-3 xl:col-start-6", action: "md:col-start-4 xl:col-start-7" },
   priority: { status: "md:col-start-3 xl:col-start-6", progress: "md:col-start-4 xl:col-start-7", action: "md:col-start-5 xl:col-start-8" },
 } as const;
-
-function PriorityBadge({ priority }: { priority: WorkListItem["priority"] }) {
-  return priority ? <Badge variant="outline" data-testid="work-priority" className={cn("max-w-full shrink-0", indicatorBadge(priority.tone), priority.tone === "danger" && "font-semibold")}>{priority.label}</Badge> : <span className="text-xs text-muted-foreground">–</span>;
-}
 
 function WorkRow({ item, priorityColumn = false }: { item: WorkListItem; priorityColumn?: boolean }) {
   const facts = [where(item), item.responsible, dateText(item)].filter(Boolean).join(" · ");
@@ -385,19 +381,16 @@ function ClassicWorkList<F extends string>(props: WorkListProps<F>) {
       : props.isEmpty ? props.empty
       : items.length ? <>
         {view === "rows"
-          ? <div role="table" aria-label={props.title} aria-busy={props.busy} data-testid={`${props.testId}-table`} className="overflow-hidden rounded-lg border bg-card">
-            <div role="row" className={cn("hidden gap-x-3 border-b bg-[var(--table-head)] px-4 py-2 text-xs font-semibold text-muted-foreground md:grid", HEAD_GRID[props.priorityColumn ? "priority" : "plain"])}>
-              <span role="columnheader">Rubrik</span>
-              <span role="columnheader" className="hidden xl:block">Kund och plats</span>
-              <span role="columnheader" className="hidden xl:block">Ansvarig</span>
-              <span role="columnheader" className="hidden xl:block">Datum</span>
-              {props.priorityColumn ? <span role="columnheader">Prioritet</span> : null}
-              <span role="columnheader">Status</span>
-              <span role="columnheader">Progression</span>
-              <span role="columnheader" className="text-right"><span className="sr-only">Åtgärd</span></span>
-            </div>
-            <div role="rowgroup" className="divide-y">{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</div>
-          </div>
+          ? <ListTable label={props.title} busy={props.busy} testId={`${props.testId}-table`} grid={HEAD_GRID[props.priorityColumn ? "priority" : "plain"]} columns={[
+            { label: "Rubrik" },
+            { label: "Kund och plats", className: "hidden xl:block" },
+            { label: "Ansvarig", className: "hidden xl:block" },
+            { label: "Datum", className: "hidden xl:block" },
+            ...(props.priorityColumn ? [{ label: "Prioritet" }] : []),
+            { label: "Status" },
+            { label: "Progression" },
+            { label: "Åtgärd", className: "text-right", srOnly: true },
+          ]}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</ListTable>
           : <div aria-busy={props.busy} data-testid={`${props.testId}-cards`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">{items.map((item) => <WorkCard key={item.key} item={item} />)}</div>}
         <ShowMore shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
       </> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>}

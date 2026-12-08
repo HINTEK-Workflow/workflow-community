@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CheckField } from "@/features/kfid/ui";
 import { PlaceMap, useMapStatus, type MapPoint } from "@/features/workflow/map-view";
 import { usePlaceLocationFields } from "@/features/workflow/place-location-fields";
-import { machinePins, machinePositionText, placePositionUp, type MachinePosition, type Positioned, type PositionedPlace } from "@/lib/maintenance/location";
+import { machinePins, placePositionUp, type MachinePosition, type Positioned, type PositionedPlace } from "@/lib/maintenance/location";
 
 /**
  * Kartnål på plats och maskin i Underhåll (0.92.0): the same position fields and the same Lantmäteriet map as the customer
@@ -52,35 +52,38 @@ export function MachinePositionFields({ value, onChange, places, placeId, name }
   </div>;
 }
 
-/** The machine's position on its card: a line, and the map with its pin when the installation has Lantmäteriet's map. */
-export function MachinePositionCard({ position, name, isPart }: { position: MachinePosition | null; name: string; isPart: boolean }) {
+/**
+ * The machine's map on its card (2026-12-07: object actions together at the object): Visa på karta is one of the card's
+ * buttons, the map opens under the card's facts. Nothing when the installation has no map or the machine no position.
+ */
+export function useMachineMap({ position, name }: { position: MachinePosition | null; name: string }) {
   const mapStatus = useMapStatus();
   const [shown, setShown] = useState(false);
-  const text = isPart ? (position ? "Visas där maskinen är." : "Maskinen har ingen position.") : machinePositionText(position);
-  return <div className="space-y-2" data-testid="maintenance-position">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-      <span className="inline-flex items-center gap-1.5 text-muted-foreground"><MapPin className="size-4" aria-hidden="true" /><span data-testid="maintenance-position-text">{text}</span></span>
-      {mapStatus && position ? <Button type="button" variant="outline" size="sm" aria-pressed={shown} onClick={() => setShown((value) => !value)} data-testid="maintenance-position-map"><MapPin />{shown ? "Dölj kartan" : "Visa på karta"}</Button> : null}
-    </div>
-    {mapStatus && position && shown ? <PlaceMap status={mapStatus} label={`Karta: ${name}`} hint={null}
-      points={[{ id: "machine", latitude: position.latitude, longitude: position.longitude, label: position.from === "machine" ? name : `${name} · ${position.placeName}` }]} /> : null}
-  </div>;
+  if (!mapStatus || !position) return { button: null, map: null };
+  return {
+    button: <Button type="button" variant="outline" size="sm" aria-pressed={shown} onClick={() => setShown((value) => !value)} data-testid="maintenance-position-map"><MapPin />{shown ? "Dölj kartan" : "Visa på karta"}</Button>,
+    map: shown ? <PlaceMap status={mapStatus} label={`Karta: ${name}`} hint={null}
+      points={[{ id: "machine", latitude: position.latitude, longitude: position.longitude, label: position.from === "machine" ? name : `${name} · ${position.placeName}` }]} /> : null,
+  };
 }
 
-/** The machines at a choice in the place tree on the map: each machine's own pin or its place's; a tap opens the machine. */
-export function MachinesMap<T extends Positioned & { id: string; parentId: string | null; placeId: string | null; name: string }>({ machines, places, label }: { machines: readonly T[]; places: readonly PositionedPlace[]; label: string }) {
+/**
+ * The machines at a choice in the place tree on the map: each machine's own pin or its place's; a tap opens the machine. The
+ * button stands in the place card's head (the same Visa på karta as on a machine), the map in the card.
+ */
+export function useMachinesMap<T extends Positioned & { id: string; parentId: string | null; placeId: string | null; name: string }>({ machines, places, label }: { machines: readonly T[]; places: readonly PositionedPlace[]; label: string }) {
   const mapStatus = useMapStatus();
   const [shown, setShown] = useState(false);
   const pins = machinePins(machines, places);
-  if (!mapStatus || !pins.length) return null;
+  if (!mapStatus || !pins.length) return { button: null, map: null };
   const hrefOf = (id: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("part", id); url.searchParams.delete("place");
     return `${url.pathname}?${url.searchParams}`;
   };
   const points: MapPoint[] = shown ? pins.map((pin) => ({ ...pin, href: hrefOf(pin.id) })) : [];
-  return <div className="space-y-3" data-testid="maintenance-machines-map">
-    <Button type="button" variant="outline" size="sm" aria-pressed={shown} onClick={() => setShown((value) => !value)} data-testid="maintenance-machines-show-map"><MapPin />{shown ? "Dölj kartan" : "Maskinerna på karta"}</Button>
-    {shown ? <PlaceMap status={mapStatus} label={label} points={points} hint="Tryck på en maskin för att öppna den. En grå punkt står där platsen är." /> : null}
-  </div>;
+  return {
+    button: <Button type="button" variant="outline" size="sm" aria-pressed={shown} onClick={() => setShown((value) => !value)} data-testid="maintenance-machines-show-map"><MapPin />{shown ? "Dölj kartan" : "Visa på karta"}</Button>,
+    map: shown ? <div data-testid="maintenance-machines-map"><PlaceMap status={mapStatus} label={label} points={points} hint="Tryck på en maskin för att öppna den. En grå punkt står där platsen är." /></div> : null,
+  };
 }

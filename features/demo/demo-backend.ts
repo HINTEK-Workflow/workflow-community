@@ -43,7 +43,7 @@ import { applyFormPrefill } from "@/lib/workflow/form-prefill";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
 import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
 import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
-import { roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
+import { machineCheckOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRequired, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import { projectTimeState } from "@/lib/workflow/time-owner";
 import { parseWorkOrderOrigin, workOrderOriginMatches } from "@/lib/workflow/work-items";
@@ -416,7 +416,14 @@ function formSchedules(ctx: Context, request: Request) {
       return { today, ...period, ...planningRounds(schedules, ctx.db.tasks, period, today, undefined, orders, swedishClock()) };
     }
     const views = scheduleViews(schedules, ctx.db.tasks, today, orders, swedishClock()).map((view) => ({ ...view, canEdit: ctx.admin || !roundPlanRefusal(actor, stateOf(view)) }));
-    const hidden = !views.length && !ctx.admin && ctx.db.schedules.length > 0;
+    // Kontroller vid användning on a machine (release B): the usage controls whose work order stands at the machine today.
+    const machine = params.get("machine");
+    if (machine) {
+      const held = new Set(ctx.db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.machinePartId === machine && task.roundScheduleId && !task.roundOccurrence
+        && task.status !== "CANCELLED" && task.status !== "COMPLETED" && (task.plannedStartDate ?? "") <= today && (task.dueDate ?? "") >= today).map((task) => task.roundScheduleId!));
+      return { checks: views.filter((view) => held.has(view.id)).flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }) };
+    }
+    const hidden =!views.length && !ctx.admin && ctx.db.schedules.length > 0;
     // Ny driftrond i ett steg (2026-12-02): the demo makes the round's work order with it, as Cloud does (the film is recorded here).
     const meta = { canPlan: canPlanRounds(ctx.admin, ctx.user.permissions), canPlanOthers: ctx.admin, today, oneStep: { machines: true }, ...(hidden ? { hidden: true } : {}) };
     // Visa fler (2026-12-06): the list a page at a time and one round on its own page, with the server's rules.

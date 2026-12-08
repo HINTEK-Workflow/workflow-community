@@ -1010,8 +1010,12 @@ function FormPageScreen({ title, description, back, behind, children }: { title:
   // After Skapa/Spara the form's address is replaced by the record's (2026-10-13): Bakåt from the new project never lands
   // on the filled-in form again (useFormWay).
   const controls = useFormWay(back);
+  // The screen closes when the address changes, also when Spara itself stepped back to the list (2026-12-08: Ändra underhållsplan
+  // on a phone then went one page further, to Demo): as in FormPagePopup, only a close on the form's own address is Avbryt.
+  const opened = useRef("");
+  useEffect(() => { opened.current = `${location.pathname}${location.search}`; }, []);
   // Level 1 keeps its screen: the shared Modal draws the top bar with Avbryt and the form's action.
-  return <>{behind ?? null}<Modal size="view" open onOpenChange={(next) => { if (!next) controls.cancel(); }} title={title}>
+  return <>{behind ?? null}<Modal size="view" open onOpenChange={(next) => { if (!next && `${location.pathname}${location.search}` === opened.current) controls.cancel(); }} title={title}>
     {description ? <p className="page-description form-page-description mb-5">{description}</p> : null}
     {typeof children === "function" ? children(controls) : children}
   </Modal></>;

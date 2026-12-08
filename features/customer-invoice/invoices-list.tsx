@@ -1,25 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, FileText, Plus, Power, Receipt, Wallet } from "lucide-react";
 import { RowChevron } from "@/components/row-chevron";
 import { AreaIcon } from "@/components/area-icon";
 import { Button } from "@/components/ui/button";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { PageHeader } from "@/components/page-shell";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
-import { Empty } from "@/features/kfid/ui";
+import { Empty, ShowMore } from "@/features/kfid/ui";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { indicatorBadge, PILL_FIXED_WIDTH_MD } from "@/features/workflow/indicator-tone";
 import { NoAccess, isDenied } from "@/features/quotes/no-access";
 import { cn } from "@/lib/utils";
 import { allowedFilter } from "@/lib/url-filters";
 import { listSortOptions } from "@/lib/list-filter";
+import { invoiceHref, invoiceIdOf, invoiceSendWanted, withoutSendRequest } from "@/lib/customer-invoice/address";
 import { INVOICE_LIST_FILTER_LABELS, INVOICE_LIST_FILTERS, INVOICE_LIST_SORTS, INVOICE_PAYMENT_LABELS, signedSek, type InvoiceListFilter, type InvoicePage, type InvoicePaymentState } from "@/lib/customer-invoice/model";
 import type { BlankInvoiceStart } from "@/features/invoice-basis/invoice-basis-view";
 import { InvoiceViewPage } from "./invoice-view";
@@ -29,13 +30,16 @@ import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { listDate } from "@/features/workflow/work-list-items";
 
 /**
- * Fakturor: the company's list (owner's decision 2026-11-04), newest number first, with what is overdue as a filter. A row opens the
- * invoice. An invoice is always made from a fakturaunderlag (one way, Lika är rätt 2026-11-14): Fakturaunderlag top right leads
+ * Fakturor: the company's list (owner's decision 2026-11-04), newest number first, with what is overdue as a filter. A row is a link
+ * to the invoice's own address (lib/customer-invoice/address.ts, 2026-12-07): it opens over the list, and a reload, a direct link or a
+ * new tab opens the same invoice. An invoice is always made from a fakturaunderlag (one way, Lika är rätt 2026-11-14): Fakturaunderlag top right leads
  * there, where Nytt fakturaunderlag starts one from nothing. With the setting off the list has nothing to show and says so.
  */
 type Page = InvoicePage & { denied?: boolean; off?: boolean };
 const EMPTY = { items: [], total: 0, page: 1, pageSize: 25, canEdit: false, counts: null };
 const SORT_OPTIONS = listSortOptions(INVOICE_LIST_SORTS);
+/** Rader's columns from md: Faktura, Förfaller, Status, Belopp, Öppna. */
+const INVOICE_GRID = "md:grid-cols-[minmax(0,1fr)_7rem_8rem_8rem_2.5rem]";
 const statusOf = (cause: unknown) => (cause as { status?: number } | null)?.status;
 export const paymentTone = (state: InvoicePaymentState) => state === "PAID" ? "success" as const : state === "OVERDUE" ? "danger" as const : state === "UNPAID" ? "warning" as const : "neutral" as const;
 export function PaymentPill({ state, column = false }: { state: InvoicePaymentState; column?: boolean }) {
@@ -62,12 +66,20 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
   const [query, setQuery] = useEntryState("customer-invoices.q", "");
   // The sort and Rader | Kort as on Fakturaunderlag (Lika är rätt, 2026-11-13), remembered on the device.
   const prefs = useListPrefs("customer-invoices", personId, { sorts: INVOICE_LIST_SORTS });
-  const wanted = searchParams.get("invoice");
-  const wantsSend = searchParams.get("send") === "1";
+  const router = useRouter();
+  // The invoice the address names opens over the list; Stäng closes it here at once, and the page takes its values out of the address.
+  const wanted = invoiceIdOf(searchParams);
+  const wantsSend = invoiceSendWanted(searchParams);
   const [openId, setOpenId] = useState<string | null>(wanted);
-  // An invoice issued from the basis view on this page: the address changes, and the invoice opens over it.
   const [seen, setSeen] = useState(wanted);
   if (wanted !== seen) { setSeen(wanted); setOpenId(wanted); }
+  // The send request is taken once (the view latched it when it opened): a reload or Bakåt does not open the send dialog again.
+  // The address as it stands now: the invoice's page may just have added itself to it.
+  useEffect(() => { if (wantsSend && openId) router.replace(withoutSendRequest(window.location.search), { scroll: false }); }, [wantsSend, openId, router]);
+  const hrefOf = (id: string) => invoiceHref(id, { from: searchParams });
+  // Another invoice from the open one (the credit and the invoice it credits): its address takes this one's place.
+  const openOther = (id: string) => router.replace(hrefOf(id), { scroll: false });
+  const view = (openId: string) => <InvoiceViewPage id={openId} address={{ invoice: openId }} startSend={wantsSend && openId === wanted} onClose={() => setOpenId(null)} onChanged={() => void read.reload()} onOpen={openOther} />;
   const params = (page: number) => new URLSearchParams({ list: "1", status: filter, page: String(page), sort: prefs.sort, ...(query.trim() ? { q: query.trim() } : {}), ...(page === 1 ? { counts: "1" } : {}) });
   const key = `/api/customer-invoices?${params(1)}`;
   const read = useWorkspaceData<Page>(key, (signal) => api<Page>(key, { cache: "no-store", signal }).catch((cause: unknown) => {
@@ -95,17 +107,17 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
     {read.error ? <p role="alert" className="notice text-destructive">{read.error}</p> : null}
     <ListFilterBar testId="customer-invoices"
       chips={{ label: "Status", chips: INVOICE_LIST_FILTERS.map((value) => ({ value, label: INVOICE_LIST_FILTER_LABELS[value], count: read.data?.counts?.[value] ?? null })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök fakturor", placeholder: "Nummer, rubrik eller kund…", value: query, onChange: setQuery }}
+      search={{ label: "Sök fakturor", placeholder: "Sök nummer, rubrik eller kund", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }} />
     {!items ? <ListSkeleton rows={6} label="Hämtar fakturor…" testId="customer-invoices-loading" />
       : <ListGroup title={`${total} ${total === 1 ? "faktura" : "fakturor"}`} testId="customer-invoices-native-rows">
-        {items.length ? items.map((item) => <ListRow key={item.id} type="quote" icon={Receipt} title={`${item.label} · ${item.title}`} onClick={() => setOpenId(item.id)} testId="customer-invoices-native-row"
+        {items.length ? items.map((item) => <ListRow key={item.id} type="quote" icon={Receipt} title={`${item.label} · ${item.title}`} href={hrefOf(item.id)} testId="customer-invoices-native-row"
           subtitle={[item.buyerName, item.issuedOn ? listDate(item.issuedOn) : "", `${signedSek(item.toPay)} kr`].filter(Boolean).join(" · ")}
           pill={{ label: INVOICE_PAYMENT_LABELS[item.state], tone: paymentTone(item.state) }} />)
           : <ListEmpty>{filter === "all" && !query ? "Inga fakturor än. Du gör en faktura från ett fakturaunderlag." : "Inget matchar urvalet. Ändra filter eller sökning."}</ListEmpty>}
       </ListGroup>}
-    {items && items.length < total ? <Button type="button" variant="outline" className="w-full" disabled={moreBusy} onClick={() => void more()} data-testid="customer-invoices-more">Visa fler</Button> : null}
-    {openId ? <InvoiceViewPage id={openId} startSend={wantsSend && openId === wanted} onClose={() => setOpenId(null)} onChanged={() => void read.reload()} onOpen={setOpenId} /> : null}
+    {items ? <ShowMore native shown={items.length} total={total} busy={moreBusy} onMore={() => void more()} testId="customer-invoices-more" /> : null}
+    {openId ? view(openId) : null}
   </div>;
   return <div className="space-y-5" data-testid="customer-invoices" data-view={prefs.view}>
     <PageHeader title="Fakturor" description="Fakturor som Workflow har utfärdat. En faktura görs från ett fakturaunderlag."
@@ -113,25 +125,22 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
     {read.error ? <p role="alert" className="notice text-destructive">{read.error}</p> : null}
     <ListFilterBar testId="customer-invoices"
       chips={{ label: "Status", chips: INVOICE_LIST_FILTERS.map((value) => ({ value, label: INVOICE_LIST_FILTER_LABELS[value], count: read.data?.counts?.[value] ?? null })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök fakturor", placeholder: "Nummer, rubrik eller kund…", value: query, onChange: setQuery }}
+      search={{ label: "Sök fakturor", placeholder: "Sök nummer, rubrik eller kund", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {!items ? <DelayedSkeleton testId="customer-invoices-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar fakturor…" /></div></DelayedSkeleton>
       : !items.length ? (filter === "all" && !query ? <Empty title="Inga fakturor än" description="Utfärdade fakturor visas här. Du gör en faktura från ett fakturaunderlag." /> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
       : <>
-        {prefs.view === "cards" ? <ListCardGrid testId="customer-invoices-cards" busy={read.fetching}>{items.map((item) => <ListCard key={item.id} testId="customer-invoices-card" onOpen={() => setOpenId(item.id)}
+        {prefs.view === "cards" ? <ListCardGrid testId="customer-invoices-cards" busy={read.fetching}>{items.map((item) => <ListCard key={item.id} testId="customer-invoices-card" href={hrefOf(item.id)} data={{ "data-invoice-id": item.id }}
           icon={<AreaIcon area="quote" icon={Receipt} />} title={`${item.label} · ${item.title}`} subtitle={[item.buyerName, item.issuedOn].filter(Boolean).join(" · ")}
           badges={<PaymentPill state={item.state} />}
           facts={[
             item.dueOn ? { icon: CalendarClock, label: "Förfaller", value: item.dueOn } : null,
             { icon: Wallet, label: "Belopp", value: <span className="tabular-nums">{signedSek(item.toPay)} kr</span> },
           ]} />)}</ListCardGrid>
-        : <div role="table" aria-label="Fakturor" aria-busy={read.fetching} className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="customer-invoices-table">
-          <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_7rem_8rem_8rem_2.5rem]">
-            <span role="columnheader">Faktura</span><span role="columnheader">Förfaller</span><span role="columnheader">Status</span><span role="columnheader" className="text-right">Belopp</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-          </div>
-          <div role="rowgroup" className="divide-y">{items.map((item) => <button key={item.id} type="button" role="row" onClick={() => setOpenId(item.id)} data-testid="customer-invoices-row"
-            className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-left text-sm transition-colors hover:bg-secondary/50 max-sm:px-4 md:grid-cols-[minmax(0,1fr)_7rem_8rem_8rem_2.5rem]">
+        : <ListTable label="Fakturor" busy={read.fetching} testId="customer-invoices-table" grid={INVOICE_GRID}
+          columns={[{ label: "Faktura" }, { label: "Förfaller" }, { label: "Status" }, { label: "Belopp", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="customer-invoices-row" data-invoice-id={item.id} scroll={false}
+            className={cn(LIST_TABLE_ROW, "w-full grid-cols-[minmax(0,1fr)_auto] text-left", INVOICE_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={Receipt} />
               <span className="min-w-0"><span className="block truncate font-semibold">{item.label} · {item.title}</span>
@@ -141,13 +150,10 @@ export function CustomerInvoicesList({ personId = "" }: { personId?: string }) {
             <span role="cell" className="max-md:order-4 max-md:justify-self-end"><PaymentPill state={item.state} column /></span>
             <span role="cell" className="text-right tabular-nums max-md:order-2">{signedSek(item.toPay)} kr</span>
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-          </button>)}</div>
-        </div>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-          <span>Visar {items.length} av {total}</span>
-          {items.length < total ? <Button type="button" variant="outline" disabled={moreBusy} onClick={() => void more()} data-testid="customer-invoices-more">Visa fler</Button> : null}
-        </div>
+          </Link>)}</ListTable>}
+        {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
+        <ShowMore shown={items.length} total={total} busy={moreBusy} onMore={() => void more()} testId="customer-invoices-more" />
       </>}
-    {openId ? <InvoiceViewPage id={openId} startSend={wantsSend && openId === wanted} onClose={() => setOpenId(null)} onChanged={() => void read.reload()} onOpen={setOpenId} /> : null}
+    {openId ? view(openId) : null}
   </div>;
 }

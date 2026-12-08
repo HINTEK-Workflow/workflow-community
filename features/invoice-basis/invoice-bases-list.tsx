@@ -1,18 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { RowChevron } from "@/components/row-chevron";
-import { FolderKanban, LoaderCircle, Receipt, Wallet } from "lucide-react";
+import { FolderKanban, Receipt, Wallet } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { Button } from "@/components/ui/button";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { PageHeader } from "@/components/page-shell";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
-import { Empty } from "@/features/kfid/ui";
+import { Empty, ShowMore } from "@/features/kfid/ui";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { indicatorBadge, PILL_FIXED_WIDTH_MD } from "@/features/workflow/indicator-tone";
 import { isDenied, NoAccess } from "@/features/quotes/no-access";
@@ -22,6 +22,7 @@ import { listSortOptions } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
 import type { WorkListScope } from "@/lib/workflow/work-list";
 import { INVOICE_BASIS_FILTER_LABELS, INVOICE_BASIS_FILTERS, INVOICE_BASIS_SORTS, invoiceBasisStatusText, type InvoiceBasisFilter, type InvoiceBasisPage, type InvoiceBasisRow } from "@/lib/invoice-basis/model";
+import { basisHref, basisIdOf } from "@/lib/invoice-basis/address";
 import { InvoiceBasisModal, invoiceDay, statusTone, type InvoiceBasisTarget } from "./invoice-basis-view";
 import type { ProjectItem } from "@/features/kfid/types";
 import { clientExtensions } from "@ee/client";
@@ -44,6 +45,8 @@ type Page = InvoiceBasisPage & { denied?: boolean };
 const DENIED: Page = { items: [], total: 0, page: 1, pageSize: 25, hasMore: false, canEdit: false, denied: true };
 const SCOPES: readonly WorkListScope[] = ["mine", "all"];
 const SORT_OPTIONS = listSortOptions(INVOICE_BASIS_SORTS);
+/** Rader's columns from md: Underlag, Status, Summa exkl. moms, Öppna. */
+const BASIS_GRID = "md:grid-cols-[minmax(0,1fr)_10rem_8rem_2.5rem]";
 
 function BasisStatusPill({ item, column = false }: { item: InvoiceBasisRow; column?: boolean }) {
   return <span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", column && PILL_FIXED_WIDTH_MD, indicatorBadge(statusTone(item.status)))}>{invoiceBasisStatusText(item, invoiceDay)}</span>;
@@ -55,11 +58,15 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
   const scope = prefs.scope ?? "all";
   const [filter, setFilter] = useAddressEntryState<InvoiceBasisFilter>("invoice-bases.filter", "filter", (raw) => allowedFilter(raw, INVOICE_BASIS_FILTERS), "all");
   const [query, setQuery] = useEntryState("invoice-bases.q", "");
-  const [target, setTarget] = useState<InvoiceBasisTarget | null>(null);
-  // A basis named in the address (&basis=, Sök #35): it opens over the list, as Fakturor opens &invoice=.
-  const wantedBasis = useSearchParams().get("basis");
-  const [seenBasis, setSeenBasis] = useState<string | null>(null);
-  if (wantedBasis && wantedBasis !== seenBasis) { setSeenBasis(wantedBasis); setTarget({ id: wantedBasis }); }
+  // The basis the address names (lib/invoice-basis/address.ts, 2026-12-07) opens over the list, as Fakturor opens its invoice: a row
+  // is a link to it, so a reload, a direct link and a new tab open the same basis. Stäng closes it here at once, and the page takes
+  // its id out of the address; a new basis takes its id into the address once it is saved.
+  const searchParams = useSearchParams();
+  const wanted = basisIdOf(searchParams);
+  const [target, setTarget] = useState<InvoiceBasisTarget | null>(() => wanted ? { id: wanted } : null);
+  const [seen, setSeen] = useState(wanted);
+  if (wanted !== seen) { setSeen(wanted); setTarget(wanted ? { id: wanted } : null); }
+  const hrefOf = (id: string) => basisHref(id, { from: searchParams });
   const params = (page: number) => new URLSearchParams({ list: "1", status: filter, page: String(page), sort: prefs.sort, ...(scope === "mine" ? { mine: "1" } : {}), ...(query.trim() ? { q: query.trim() } : {}), ...(page === 1 ? { counts: "1" } : {}) });
   const key = `/api/invoice-bases?${params(1)}`;
   const read = useWorkspaceData<Page>(key, (signal) => api<Page>(key, { cache: "no-store", signal }).catch((cause: unknown) => { if (isDenied(cause)) return DENIED; throw cause; }), { keepPrevious: true, delayMs: query ? 250 : 0, merge: keepLoadedPages });
@@ -82,6 +89,7 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
       setMoreError("");
     } catch (cause) { setMoreError((cause as Error).message); } finally { setMoreBusy(false); }
   };
+  const modal = <InvoiceBasisModal target={target} open={Boolean(target)} projects={projects} addressed onClose={() => setTarget(null)} onChanged={() => void read.reload()} />;
   if (read.data?.denied) return <div className="space-y-5" data-testid="invoice-bases-list"><PageHeader title="Fakturaunderlag" /><NoAccess /></div>;
   // In the app (mobilresan 2026-11-18): Fakturor | Fakturaunderlag as a segmented control, + Nytt fakturaunderlag in the top bar,
   // the app's search and Filter row, and rows like Jobb's.
@@ -96,13 +104,13 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }} />
     {!items ? <ListSkeleton rows={6} label="Hämtar fakturaunderlag…" testId="invoice-bases-loading" />
       : <ListGroup title={`${meta.total} ${meta.total === 1 ? "underlag" : "underlag"}`} testId="invoice-bases-native-rows">
-        {items.length ? items.map((item) => <ListRow key={item.id} type="quote" icon={Receipt} title={item.title} onClick={() => setTarget({ id: item.id })} testId="invoice-bases-native-row"
+        {items.length ? items.map((item) => <ListRow key={item.id} type="quote" icon={Receipt} title={item.title} href={hrefOf(item.id)} testId="invoice-bases-native-row"
           subtitle={[item.label, item.customerName, `${formatSek(item.net)} kr`].filter(Boolean).join(" · ")}
           pill={{ label: invoiceBasisStatusText(item, invoiceDay), tone: statusTone(item.status) }} />)
           : <ListEmpty>{filter === "all" && !query && scope === "all" ? "Inga fakturaunderlag än. Du skapar ett på en färdig arbetsorder eller ett projekt." : "Inget matchar urvalet. Ändra filter eller sökning."}</ListEmpty>}
       </ListGroup>}
-    {meta.hasMore ? <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => void more()} data-testid="invoice-bases-more">Visa fler</Button> : null}
-    <InvoiceBasisModal target={target} open={Boolean(target)} projects={projects} onClose={() => setTarget(null)} onChanged={() => void read.reload()} />
+    {items ? <ShowMore native shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="invoice-bases-more" /> : null}
+    {modal}
   </div>;
   return <div className="space-y-5" data-testid="invoice-bases-list" data-view={prefs.view} data-scope={scope}>
     <PageHeader title="Fakturaunderlag" description="Beloppen är exklusive moms. Fakturerat betyder att underlaget har fakturerats i Workflow eller markerats som fakturerat någon annanstans." actions={CustomerInvoicesLink ? <CustomerInvoicesLink onNew={(start) => setTarget({ blank: start })} /> : undefined} />
@@ -110,7 +118,7 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
     <ListFilterBar testId="invoice-bases"
       scope={{ value: scope, scopes: SCOPES, onChange: prefs.setScope }}
       chips={{ label: "Status", chips: INVOICE_BASIS_FILTERS.map((value) => ({ value, label: INVOICE_BASIS_FILTER_LABELS[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök fakturaunderlag", placeholder: "Rubrik, kund, projekt eller nummer (F-12)…", value: query, onChange: setQuery }}
+      search={{ label: "Sök fakturaunderlag", placeholder: "Sök rubrik, kund, projekt eller nummer (F-12)", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {!items ? <DelayedSkeleton testId="invoice-bases-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar fakturaunderlag…" /></div></DelayedSkeleton>
@@ -118,19 +126,16 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
         ? <Empty title="Inga fakturaunderlag än" description="Du skapar ett underlag på en färdig arbetsorder eller ett projekt." />
         : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
       : <>
-        {prefs.view === "cards" ? <ListCardGrid testId="invoice-bases-cards" busy={busy}>{items.map((item) => <ListCard key={item.id} testId="invoice-bases-card" onOpen={() => setTarget({ id: item.id })}
+        {prefs.view === "cards" ? <ListCardGrid testId="invoice-bases-cards" busy={busy}>{items.map((item) => <ListCard key={item.id} testId="invoice-bases-card" href={hrefOf(item.id)} data={{ "data-basis-id": item.id }}
           icon={<AreaIcon area="quote" icon={Receipt} />} title={item.title} subtitle={[item.label, item.customerName].filter(Boolean).join(" · ")}
           badges={<BasisStatusPill item={item} />}
           facts={[
             item.subjectTitle ? { icon: FolderKanban, label: item.scope === "project" ? "Projekt" : "Arbetsorder", value: item.subjectTitle } : null,
             { icon: Wallet, label: "Summa exkl. moms", value: <span className="tabular-nums">{formatSek(item.net)} kr exkl. moms{item.unpriced ? ` · ${item.unpriced} utan pris` : ""}</span> },
           ]} />)}</ListCardGrid>
-        : <div role="table" aria-label="Fakturaunderlag" aria-busy={busy} className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="invoice-bases-table">
-          <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_10rem_8rem_2.5rem]">
-            <span role="columnheader">Underlag</span><span role="columnheader">Status</span><span role="columnheader" className="text-right">Summa exkl. moms</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-          </div>
-          <div role="rowgroup" className="divide-y">{items.map((item) => <button key={item.id} type="button" role="row" onClick={() => setTarget({ id: item.id })} data-testid="invoice-bases-row"
-            className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-left text-sm transition-colors hover:bg-secondary/50 max-sm:px-4 md:grid-cols-[minmax(0,1fr)_10rem_8rem_2.5rem]">
+        : <ListTable label="Fakturaunderlag" busy={busy} testId="invoice-bases-table" grid={BASIS_GRID}
+          columns={[{ label: "Underlag" }, { label: "Status" }, { label: "Summa exkl. moms", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={hrefOf(item.id)} data-testid="invoice-bases-row" data-basis-id={item.id} scroll={false}
+            className={cn(LIST_TABLE_ROW, "w-full grid-cols-[minmax(0,1fr)_auto] text-left", BASIS_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={Receipt} />
               <span className="min-w-0"><span className="block truncate font-semibold">{item.title}</span>
@@ -139,13 +144,10 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
             <span role="cell" className="max-md:order-3"><BasisStatusPill item={item} column /></span>
             <span role="cell" className="text-right tabular-nums max-md:order-2">{formatSek(item.net)} kr{item.unpriced ? <span className="block text-xs text-muted-foreground">{item.unpriced} utan pris</span> : null}</span>
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-          </button>)}</div>
-        </div>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-          <span>Visar {items.length} av {meta.total}</span>
-          {meta.hasMore ? <Button type="button" variant="outline" disabled={busy} onClick={() => void more()} data-testid="invoice-bases-more">{busy ? <LoaderCircle className="animate-spin" /> : null}Visa fler</Button> : null}
-        </div>
+          </Link>)}</ListTable>}
+        {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
+        <ShowMore shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="invoice-bases-more" />
       </>}
-    <InvoiceBasisModal target={target} open={Boolean(target)} projects={projects} onClose={() => setTarget(null)} onChanged={() => void read.reload()} />
+    {modal}
   </div>;
 }

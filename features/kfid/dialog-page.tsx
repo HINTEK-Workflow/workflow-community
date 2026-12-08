@@ -8,6 +8,7 @@ import { useRegisterEditorActions } from "@/components/workspace-actions";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { onBackGuardEntry, useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
 import { cn } from "@/lib/utils";
+import { sameAddress } from "@/lib/workflow/history-stack";
 import { TaskPageFold } from "@/features/workflow/use-detail-level";
 import { holdChrome } from "@/lib/workflow/shell-events";
 import { listenForTypedChange } from "@/lib/workflow/typed-change";
@@ -61,6 +62,12 @@ export type DialogPageProps = {
   /** The form can be opened from the address alone (a new, blank form): a direct link opens it. */
   restorable?: boolean;
   /**
+   * What the address carries while the page is open besides `page=<pageKey>`: the record it shows (`{ invoice: id }`,
+   * Adresser – enhetligheten 2026-12-07), so a reload, a direct link and a new tab open the same record. The opener reads it
+   * from the address; the values leave the address with the page when it closes.
+   */
+  address?: Readonly<Record<string, string>>;
+  /**
    * false: the content draws its own standard top (an editor with EditorHeader, Lika är rätt 2026-11-14: the fakturaunderlag),
    * so the page has the same top as every other editor; its DialogActions then stand where the content puts them.
    */
@@ -78,6 +85,7 @@ export function DialogPage(props: DialogPageProps) {
 
 function DialogPageBody(props: DialogPageProps) {
   const presentation = useFormPresentation(props.size ?? "page");
+  useModalAddress(presentation !== "page" && props.open, props.pageKey, props.address);
   if (presentation === "popup") {
     return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size === "compact" ? "compact" : "form"} nativeScreen={props.nativeScreen} className={props.modalClassName}>{props.children}</Modal>;
   }
@@ -97,11 +105,19 @@ const stillOpen = (chain: string[]) => {
   return chain.every((key, index) => open[index] === key);
 };
 
-function addressWith(value: string | null): string {
+/** The address with `page=<value>` (none: without it), `set` carried and `drop` taken away. */
+function addressWith(value: string | null, { set, drop = [] }: { set?: Readonly<Record<string, string>>; drop?: readonly string[] } = {}): string {
   const url = new URL(location.href);
+  for (const key of drop) url.searchParams.delete(key);
+  for (const [key, carried] of Object.entries(set ?? {})) url.searchParams.set(key, carried);
   if (value) url.searchParams.set(SEARCH_KEY, value); else url.searchParams.delete(SEARCH_KEY);
   return `${url.pathname}${url.search}`;
 }
+/** Whether the address already carries the page's own values. */
+const carries = (address: Readonly<Record<string, string>> | undefined) => {
+  const params = new URL(location.href).searchParams;
+  return Object.entries(address ?? {}).every(([key, value]) => params.get(key) === value);
+};
 
 /**
  * Takes the history steps the page added back (its own and the one the back guard keeps while something is changed), so
@@ -126,14 +142,38 @@ function unwind(value: string, base: string, alive: { current: boolean }, closin
   }
   const previous = previousEntryUrl();
   const own = previous !== null && new URLSearchParams(previous.split("?")[1] ?? "").get(SEARCH_KEY) === value;
-  if (previous === base || own) {
+  if ((previous !== null && sameAddress(previous, base)) || own) {
     window.addEventListener("popstate", () => window.setTimeout(() => unwind(value, base, alive, closing, round + 1), 0), { once: true });
     window.history.back();
   } else window.history.replaceState(window.history.state, "", base);
 }
 
+/**
+ * A popup or a screen (level 1) that shows a record named in the address (`address`): the address says so while it is open, as
+ * the page does, and leaves it when it closes – so Öppna on the same record works again and a reload after Stäng shows the page
+ * under. Opened by a link the step is already there (Stäng takes it back); opened otherwise the address is only replaced.
+ */
+function useModalAddress(open: boolean, pageKey: string, address: Readonly<Record<string, string>> | undefined) {
+  const keys = Object.keys(address ?? {}).join(",");
+  const latest = useRef(address);
+  const alive = useRef(false);
+  useEffect(() => { latest.current = address; });
+  useEffect(() => {
+    if (!open || !keys) return;
+    alive.current = true;
+    const base = addressWith(null, { drop: keys.split(",") });
+    if (currentValue() !== pageKey || !carries(latest.current)) window.history.replaceState(window.history.state, "", addressWith(pageKey, { set: latest.current }));
+    return () => {
+      alive.current = false;
+      // Deferred, as the page's: the development server's remount of effects is no close.
+      window.setTimeout(() => unwind(pageKey, base, alive, { current: false }), 0);
+    };
+  }, [open, pageKey, keys]);
+}
+
 function PageHost(props: DialogPageProps) {
-  const { open, onOpenChange, pageKey, restorable } = props;
+  const { open, onOpenChange, pageKey, restorable, address } = props;
+  const ownKeys = Object.keys(address ?? {}).join(",");
   const parent = useContext(ChainContext);
   // A direct link to a blank form opens it (once, when the page is first drawn); a link to an edit of something the page
   // no longer holds is cleared.
@@ -143,8 +183,8 @@ function PageHost(props: DialogPageProps) {
     opened.current = true;
     if (open || currentValue() !== [...parent, pageKey].join(",")) return;
     if (restorable) onOpenChange(true);
-    else window.history.replaceState(window.history.state, "", addressWith(parent.join(",") || null));
-  }, [open, pageKey, parent, restorable, onOpenChange]);
+    else window.history.replaceState(window.history.state, "", addressWith(parent.join(",") || null, { drop: ownKeys ? ownKeys.split(",") : [] }));
+  }, [open, pageKey, parent, restorable, onOpenChange, ownKeys]);
   // The browser's own Framåt onto a form that has been closed: the form cannot come back from the address, so the step is taken
   // back and the address never says that a form is open when it is not (2026-11-01).
   useEffect(() => {
@@ -155,9 +195,9 @@ function PageHost(props: DialogPageProps) {
     return subscribeHistory((event) => {
       const forward = visitIndex() > index;
       index = visitIndex();
-      if (forward && event.kind === "visit" && currentValue() === value) unwind(value, addressWith(parent.join(",") || null), { current: false }, { current: false });
+      if (forward && event.kind === "visit" && currentValue() === value) unwind(value, addressWith(parent.join(",") || null, { drop: ownKeys ? ownKeys.split(",") : [] }), { current: false }, { current: false });
     });
-  }, [open, restorable, pageKey, parent]);
+  }, [open, restorable, pageKey, parent, ownKeys]);
   if (!open) return null;
   return <PageBody {...props} />;
 }
@@ -168,7 +208,7 @@ function PageBody(props: DialogPageProps) {
   return <ChainContext.Provider value={chain}><PageBodyInner {...props} chain={chain} parent={parent} /></ChainContext.Provider>;
 }
 
-function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, description, children, className, panelTitle, guardBack = true, untracked = false, changed, header }: DialogPageProps & { chain: string[]; parent: string[] }) {
+function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, description, children, className, panelTitle, guardBack = true, untracked = false, changed, header, address }: DialogPageProps & { chain: string[]; parent: string[] }) {
   const value = chain.join(",");
   const root = useRef<HTMLDivElement | null>(null);
   const rootRef = useCallback((element: HTMLDivElement | null) => { root.current = element; }, []);
@@ -180,8 +220,8 @@ function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, d
   const [confirm, confirmElement] = useConfirm();
   const trail = useBreadcrumbTrail();
   const [from] = useState(() => trail.at(-1)?.label);
-  // The address of the page under (a plain page, or the page this one was opened from).
-  const [base] = useState(() => addressWith(parent.join(",") || null));
+  // The address of the page under (a plain page, or the page this one was opened from), without what this page carries.
+  const [base] = useState(() => addressWith(parent.join(",") || null, { drop: Object.keys(address ?? {}) }));
   const closing = useRef(false);
   const onOpenChange = useRef(onOpenChangeProp);
   useEffect(() => { onOpenChange.current = onOpenChangeProp; });
@@ -213,7 +253,8 @@ function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, d
   // The address: a step of its own in the history, so Bakåt closes the page.
   useEffect(() => {
     alive.current = true;
-    if (currentValue() !== value) window.history.pushState(null, "", addressWith(value));
+    // Opened by a link to its own address (an invoice's `Öppna`), the step is already there.
+    if (currentValue() !== value || !carries(address)) window.history.pushState(null, "", addressWith(value, { set: address }));
     const unsubscribe = subscribeHistory((event) => {
       if (event.kind === "replace") return;
       if (!stillOpen(chain)) { closing.current = true; onOpenChange.current(false); }
@@ -226,6 +267,12 @@ function PageBodyInner({ chain, parent, onOpenChange: onOpenChangeProp, title, d
       window.setTimeout(() => unwind(value, base, alive, closing), 0);
     };
   }, [value, base]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The record the page shows got its id while it was open (a new fakturaunderlag saved at its first change, 2026-12-07): the
+  // address takes it in place of this step, so a reload from now on opens the saved record.
+  const carried = JSON.stringify(address ?? {});
+  useEffect(() => {
+    if (alive.current && currentValue() === value && !carries(address)) window.history.replaceState(window.history.state, "", addressWith(value, { set: address }));
+  }, [carried, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Over a part of a page that names itself (level 0, Egenkontroll's Rollbeskrivningar), one level per page it was opened from.
   useSubPageTrail({ label: title, href: base, level: parent.length + 1 });

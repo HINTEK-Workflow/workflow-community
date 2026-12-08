@@ -166,11 +166,14 @@ export async function loadCustomersTab(ctx: Context, now: Date): Promise<Custome
   };
 }
 
-/** The sums (exkl. moms) of the quotes going out soon; the lines are read only for someone who may see the sum. */
+/**
+ * The sums (exkl. moms) of the quotes going out soon; the lines are read only for someone who may see the sum. With öre, as
+ * every internal quote sum is shown (`quoteListAmount`, 2026-12-07).
+ */
 async function quoteNets(ctx: Context, ids: string[]): Promise<Map<string, number>> {
   if (!ids.length) return new Map();
   const rows = await prisma.quote.findMany({ where: { organizationId: ctx.organizationId, id: { in: ids } }, select: { id: true, vatPercent: true, lines: { select: { kind: true, quantity: true, unitPrice: true, markupPercent: true } } } });
-  return new Map(rows.map((row) => [row.id, Math.round(quoteTotals(row.lines.map((line) => ({ kind: line.kind as QuoteLineKind, quantity: decimal(line.quantity) ?? 0, unitPrice: decimal(line.unitPrice), markupPercent: decimal(line.markupPercent) })), vatOf(row.vatPercent)).net)]));
+  return new Map(rows.map((row) => [row.id, quoteTotals(row.lines.map((line) => ({ kind: line.kind as QuoteLineKind, quantity: decimal(line.quantity) ?? 0, unitPrice: decimal(line.unitPrice), markupPercent: decimal(line.markupPercent) })), vatOf(row.vatPercent)).net]));
 }
 
 /**

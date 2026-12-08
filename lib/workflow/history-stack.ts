@@ -91,6 +91,16 @@ export const canStepBack = (state: HistoryState) => stepsBack(state) > 0;
 export const canStepForward = (state: HistoryState) => stepsForward(state) > 0;
 
 /**
+ * Where Tillbaka leads in the tab's history: how many entries back and the address found there, or null (ärende #48,
+ * 2026-12-07). The button's name and its press are both taken from this one answer, so they never disagree.
+ */
+export function backStep(state: HistoryState): { steps: number; url: string } | null {
+  const steps = stepsBack(state);
+  const url = steps ? state.entries[state.index - steps]?.url : undefined;
+  return steps && url !== undefined ? { steps, url } : null;
+}
+
+/**
  * How a document that has just loaded joins the tab's history when its entry has no id. A full load from inside Workflow (a pin on the map,
  * changing company, any plain link) is a step from the page before, and the browser's history still has that page: before 2026-11-02 it
  * started over, and Tillbaka went nearly transparent though there was a page to go to. Anything else starts over: the first page after

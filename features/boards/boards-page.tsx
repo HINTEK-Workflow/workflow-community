@@ -93,7 +93,7 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
     {read.error ? <p role="alert" className="notice text-destructive">{read.error}</p> : null}
     <ListFilterBar testId="boards"
       scope={access.edit ? { value: scope, scopes: SCOPES, onChange: prefs.setScope } : undefined}
-      search={{ label: "Sök tavlor", placeholder: "Namn eller beskrivning…", value: query, onChange: setQuery }}
+      search={{ label: "Sök tavlor", placeholder: "Sök namn eller beskrivning", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: listSortOptions(SORTS), onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {!read.data ? <DelayedSkeleton testId="boards-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={5} label="Hämtar tavlor…" /></div></DelayedSkeleton>

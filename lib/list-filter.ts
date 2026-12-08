@@ -20,7 +20,35 @@ export const LIST_SORT_LABEL = {
   email: "E-post",
 } as const;
 export type ListSortKey = keyof typeof LIST_SORT_LABEL;
-export const listSortOptions = <S extends ListSortKey>(sorts: readonly S[]) => sorts.map((value) => ({ value, label: LIST_SORT_LABEL[value] }));
+/**
+ * The order of the sort's choices in every list (Enhetlighet, släpp C, 2026-12-07; Arbetsordrar is the model): Senast ändrad →
+ * Närmaste datum → Namn A–Ö, then the list's own (Nummer, Artikelnummer …) in the order the list gives them. Only the drop-down's
+ * order: a list's default sort stays its first in its own list (the server's and the device memory's fallback, parseListSort).
+ */
+export const LIST_SORT_FIRST: readonly ListSortKey[] = ["updated", "due", "title"];
+export function orderListSorts<S extends string>(sorts: readonly S[]): S[] {
+  const rank = (value: S) => { const at = (LIST_SORT_FIRST as readonly string[]).indexOf(value); return at < 0 ? LIST_SORT_FIRST.length : at; };
+  return sorts.map((value, index) => ({ value, index })).sort((a, b) => rank(a.value) - rank(b.value) || a.index - b.index).map((entry) => entry.value);
+}
+export const listSortOptions = <S extends ListSortKey>(sorts: readonly S[]) => orderListSorts(sorts).map((value) => ({ value, label: LIST_SORT_LABEL[value] }));
+
+/**
+ * Statusfilter with Alla (n) last (Enhetlighet, släpp C: as Arbetsordrar's Öppna … Utgått, Alla). The shared chips put the choice
+ * `all` last whatever order a list keeps its filters in – a list's default filter and its address values are unchanged.
+ */
+export function chipsAllLast<C extends { value: string }>(chips: readonly C[]): C[] {
+  return [...chips.filter((chip) => chip.value !== "all"), ...chips.filter((chip) => chip.value === "all")];
+}
+
+/**
+ * The search field's text: it begins with "Sök" and does not end with three
+ * dots. "" when the text follows the rule, else why not – read by the shared list test (tests/list-standard.test.ts).
+ */
+export function searchPlaceholderProblem(text: string): string {
+  if (!/^Sök(\s|$)/.test(text)) return `börjar inte med "Sök": ${text}`;
+  if (/(…|\.\.\.)\s*$/.test(text)) return `slutar med tre punkter: ${text}`;
+  return "";
+}
 
 /** A sort from the address or the device's memory, kept only when the list offers it; else the list's first. */
 export function parseListSort<S extends string>(raw: string | null | undefined, allowed: readonly S[]): S {

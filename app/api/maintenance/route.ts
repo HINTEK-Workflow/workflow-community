@@ -9,12 +9,13 @@ import { partMachineEvents, partMachineKeyFigures } from "@/lib/maintenance/mach
 import { parseKeyFigurePeriod } from "@/lib/machine/key-figures-server";
 import { maintenanceAccess } from "@/lib/maintenance/model";
 import { machineAlarmsOverview } from "@/lib/maintenance/machine-alarms-server";
-import { activateOrder, createPlan, deletePlan, listAllPlans, listPlans, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
+import { activateOrder, createPlan, deletePlan, listAllPlans, listPlans, planFormData, planRemovalCheck, partPlansChanged, planItemChanged, planningMaintenance, postponeOrder, updatePlan } from "@/lib/maintenance/plan-server";
 import { answerArticles, workOrderArticles } from "@/lib/maintenance/plan-articles-server";
 import { FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_PAGE } from "@/lib/maintenance/plan-list";
 import { pageRequest } from "@/lib/paged-list";
 import { followUpRows, partHistory, planFollowUpOf } from "@/lib/maintenance/follow-up-server";
 import { deleteImageMap, imageMapOf, imageMapOwnerOf, imageMapOwnerSchema, saveImageMap } from "@/lib/maintenance/image-map-server";
+import { saveCompanySymbols } from "@/lib/maintenance/map-symbols-server";
 import {
   callerOf, createItem, createPart, createPartFromTemplate, deleteItem, deletePart, getItem, getPart, itemsOfWorkOrder, jobPartCard, listParts, ownerChoices, partRemovalCheck, removeImage, reportFault, setMainImage, updateItem, updatePart,
 } from "@/lib/maintenance/server";
@@ -64,9 +65,12 @@ export async function GET(request: Request) {
       case "item": return json({ item: await getItem(caller, param("id")) });
       case "work_order": return json(await itemsOfWorkOrder(caller, param("id")));
       case "plans": return json(await listPlans(caller, param("id")));
+      // Ny underhållsplan / Ändra underhållsplan as a page (release B, 2026-12-07): &id= the plan (edit), or &partId= the chosen part (new).
+      case "plan_form": return json(await planFormData(caller, { id: url.searchParams.get("id") ? param("id") : null, partId: url.searchParams.get("partId") ? param("partId") : null }));
       // Intervall › Underhållsplaner (ärende #25): every plan of the company with its next job, searchable.
       // Visa fler (2026-12-05): &filter=all|active|paused &q= &cursor= – a page at a time with the chips' counts (lib/paged-list.ts).
-      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter"), page: pageRequest(url.searchParams, PLAN_LIST_PAGE) }));
+      // Sortera (släpp C): &sort=due|updated|title, Närmaste datum when missing.
+      case "all_plans": return json(await listAllPlans(caller, { q: url.searchParams.get("q") ?? "", filter: url.searchParams.get("filter"), sort: url.searchParams.get("sort"), page: pageRequest(url.searchParams, PLAN_LIST_PAGE) }));
       // Förrådsartiklar (ärende #25): the plan's suggested articles on a work order and the answers so far.
       case "order_articles": return json(await workOrderArticles(caller, param("id")));
       case "planning": return json(await planningMaintenance(caller, url.searchParams.get("from") ?? "", url.searchParams.get("to") ?? ""));
@@ -134,6 +138,8 @@ const requestSchema = z.discriminatedUnion("action", [
   // Bildkarta (2026-12-05): the whole map on Spara (`version` null for a new one), and Börja om.
   z.object({ action: z.literal("save_image_map"), owner: imageMapOwnerSchema, version: z.number().int().min(1).nullable(), map: z.unknown() }),
   z.object({ action: z.literal("delete_image_map"), owner: imageMapOwnerSchema, version: z.number().int().min(1) }),
+  // Egna symboler (2026-12-07): the company's whole list; the drawings are checked again in lib/maintenance/map-symbols.ts.
+  z.object({ action: z.literal("save_map_symbols"), version: z.number().int().min(0), symbols: z.unknown() }),
   z.object({ action: z.literal("answer_articles"), workOrderId: id, answers: z.unknown() }),
 ]);
 
@@ -192,6 +198,7 @@ export async function POST(request: Request) {
       case "postpone_order": return json(await postponeOrder(caller, input.id, input.day));
       case "save_image_map": { const { version, removedFiles } = await saveImageMap(caller, input.owner, input.version, input.map); for (const file of removedFiles) await remove(file); return json({ version }); }
       case "delete_image_map": { const { removedFiles } = await deleteImageMap(caller, input.owner, input.version); for (const file of removedFiles) await remove(file); return json({ ok: true }); }
+      case "save_map_symbols": return json(await saveCompanySymbols(caller, input.version, input.symbols));
       // Förrådsartiklar (ärende #25): "Hur många användes?" answered on the work order – drawn once (lib/maintenance/plan-articles-server.ts).
       case "answer_articles": return json(await answerArticles(caller, input.workOrderId, input.answers));
     }

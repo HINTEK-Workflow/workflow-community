@@ -163,7 +163,7 @@ export function EditorHeader({
     };
     return <div className={cn("editor-header space-y-4", className)} data-standard-header="" data-editor-in-bar="">
       {createPortal(<>
-        {sheetRows.length ? <button type="button" className="native-top-bar-button" data-kind="save" data-plain="" data-icon="" aria-label="Fler åtgärder" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={(event) => { event.stopPropagation(); setSheetOpen(true); }} data-testid={`${moreTestId}-open`}>
+        {sheetRows.length ? <button type="button" className="native-top-bar-button" data-kind="save" data-plain="" data-icon="" aria-label="Mer" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={(event) => { event.stopPropagation(); setSheetOpen(true); }} data-testid={`${moreTestId}-open`}>
           <span><MoreHorizontal aria-hidden="true" className="size-5 shrink-0" /></span>
         </button> : null}
         {primaryAction}

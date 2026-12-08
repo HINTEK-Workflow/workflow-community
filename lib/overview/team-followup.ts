@@ -68,14 +68,16 @@ export const awaitsBooking = (order: BookableOrder, today: string) =>
 
 /** The most rows the list Att boka reads; the total says when there are more. */
 export const TO_BOOK_LIMIT = 200;
-export type ToBookOrder = BookableOrder & { id: string; title: string; assignedToUserId: string | null; assignedToName: string; customerName: string; projectId: string | null; projectName: string };
-export type ToBookRow = Pick<ToBookOrder, "id" | "title" | "plannedStartDate" | "dueDate" | "assignedToUserId" | "assignedToName" | "customerName" | "projectId" | "projectName"> & { lateStart: boolean; href: string };
+export type ToBookOrder = BookableOrder & { id: string; title: string; assignedToUserId: string | null; assignedToName: string; customerName: string; projectId: string | null; projectName: string;
+  /** Grupper (släpp C): the group the work order is for (Planering's Ansvariga can choose it). */
+  assignedGroupId?: string | null };
+export type ToBookRow = Pick<ToBookOrder, "id" | "title" | "plannedStartDate" | "dueDate" | "assignedToUserId" | "assignedToName" | "assignedGroupId" | "customerName" | "projectId" | "projectName"> & { lateStart: boolean; href: string };
 
 /** The work orders of Att boka, the soonest first (Start, else Klart senast). The same in Cloud, the demo and Local. */
 export function workToBook(input: { workOrders: readonly ToBookOrder[]; today: string }): { total: number; rows: ToBookRow[] } {
   const rows = input.workOrders.filter((order) => awaitsBooking(order, input.today)).map((order): ToBookRow => ({
     id: order.id, title: order.title, plannedStartDate: order.plannedStartDate, dueDate: order.dueDate, assignedToUserId: order.assignedToUserId, assignedToName: order.assignedToName,
-    customerName: order.customerName, projectId: order.projectId, projectName: order.projectName,
+    ...(order.assignedGroupId ? { assignedGroupId: order.assignedGroupId } : {}), customerName: order.customerName, projectId: order.projectId, projectName: order.projectName,
     lateStart: Boolean(order.plannedStartDate && order.plannedStartDate < input.today), href: `/?view=workflow_task&taskId=${encodeURIComponent(order.id)}&taskType=WORK_ORDER`,
   })).sort((a, b) => (a.plannedStartDate || a.dueDate).localeCompare(b.plannedStartDate || b.dueDate) || a.title.localeCompare(b.title, "sv"));
   return { total: rows.length, rows };

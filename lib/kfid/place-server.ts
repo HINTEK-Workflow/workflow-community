@@ -36,7 +36,9 @@ export async function openWorkOrderCounts(ctx: Context, facilityIds: string[]) {
 
 type ScheduleView = Awaited<ReturnType<typeof loadScheduleViews>>[number];
 const placeRoundRow = (schedule: ScheduleView) => ({ id: schedule.id, title: schedule.title, templateId: schedule.templateId, templateName: schedule.templateName, workOrderId: schedule.holder?.id ?? null, workOrderTitle: schedule.holder?.title ?? "", facilityId: schedule.holder?.facilityId ?? null, facilityName: schedule.holder?.facilityName ?? "", tempPlace: schedule.holder?.tempPlace ?? null, active: schedule.active, ruleText: schedule.ruleText,
-  assignedToUserId: schedule.assignedToUserId ?? null, assignedToName: schedule.assignedToName ?? "", templateMissing: Boolean(schedule.templateMissing), templateUnpublished: Boolean(schedule.templateUnpublished), current: schedule.overview.current ?? null, next: schedule.overview.next ?? null, started: schedule.overview.started });
+  assignedToUserId: schedule.assignedToUserId ?? null, assignedToName: schedule.assignedToName ?? "", templateMissing: Boolean(schedule.templateMissing), templateUnpublished: Boolean(schedule.templateUnpublished), current: schedule.overview.current ?? null, next: schedule.overview.next ?? null, started: schedule.overview.started,
+  // Vid användning (2026-12-07): a scan of the place offers today's check while the control is valid.
+  usage: schedule.overview.usage ? { open: schedule.overview.usage.open, workOrderId: schedule.overview.usage.workOrderId } : null });
 
 /**
  * A place's page (2026-10-04, Platser etapp 3; 2026-10-06 in tabs, Underhåll stage 3): the place with its whole

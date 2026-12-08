@@ -509,7 +509,7 @@ export function SiteMapView({ data }: { data: SitemapData }) {
     </p>
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" aria-expanded={legendOpen} onClick={() => setLegendOpen((open) => !open)} data-testid="sitemap-legend-toggle">Linjer och filter</Button>
-      <Input type="search" value={search} placeholder="Sök sida, vy, fil …" aria-label="Sök i kartan" className="w-48 min-w-0 flex-1 sm:flex-none" data-testid="sitemap-search"
+      <Input type="search" value={search} placeholder="Sök sida, vy, fil" aria-label="Sök i kartan" className="w-48 min-w-0 flex-1 sm:flex-none" data-testid="sitemap-search"
         onChange={(event) => { setSearch(event.target.value); matchAt.current = -1; }}
         onKeyDown={(event) => { if (event.key === "Enter" && matches?.length) { matchAt.current = (matchAt.current + 1) % matches.length; select(matches[matchAt.current], true); } }} />
       {/* On a phone the choices scroll sideways inside their own row, never the page. */}

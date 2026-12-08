@@ -2,6 +2,7 @@
 
 import { api } from "@/features/kfid/api";
 import type { ImageMap, MapAbove, MapOwner, RoundPoint, StoredImageMap } from "@/lib/maintenance/image-map";
+import type { CompanySymbol } from "@/lib/maintenance/map-symbols";
 import { maintenanceGet, maintenancePost } from "../maintenance-api";
 
 /** Bildkarta: the answer of ?part=image_map (lib/maintenance/image-map-server.ts imageMapOf). */
@@ -12,6 +13,9 @@ export type ImageMapAnswer = {
   owners: string[];
   rounds: RoundPoint[];
   canEdit: boolean;
+  /** Egna symboler: the company's own symbols and their list's version. */
+  symbols: CompanySymbol[];
+  symbolsVersion: number;
 };
 
 const ownerQuery = (owner: MapOwner) => owner.kind === "all" ? "scope=all" : `scope=${owner.kind}&id=${encodeURIComponent(owner.id)}`;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SYMBOL_AI_DESCRIPTION_MAX, SYMBOL_AI_TASK } from "@/lib/maintenance/map-symbols";
 import { ALIAS_INSTRUCTION } from "@/lib/ai/alias";
 import { TOOL_CATALOG } from "@/lib/tools/catalog";
 import { evaluateForm, type FormDocument, type FormValues } from "@/lib/workflow/form-document";
@@ -9,7 +10,8 @@ import { evaluateForm, type FormDocument, type FormValues } from "@/lib/workflow
  * created, against the input schema of the ordinary tool that creates it. Nothing is created or changed until the
  * person has confirmed, and what was created can be undone. Pure: no database, no provider.
  */
-export const PROPOSAL_KINDS = ["SUMMARY", "WORK_ORDER", "RISK_MEASURES", "PROJECT_PLANNING"] as const;
+// MAP_SYMBOL (2026-12-07): Egna symboler → Skapa med AI on the Bildkarta (lib/maintenance/map-symbols.ts).
+export const PROPOSAL_KINDS = ["SUMMARY", "WORK_ORDER", "RISK_MEASURES", "PROJECT_PLANNING", "MAP_SYMBOL"] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 /** What every writer run is told, first and identical (the provider's prompt cache). */
@@ -26,6 +28,7 @@ const TASK_INSTRUCTIONS: Record<ProposalKind, string> = {
   SUMMARY: "Uppgift: skriv sammanfattningen utifrån draft. 3–8 meningar: avvikelser och vad som ska åtgärdas först, därefter det som är godkänt och en slutsats. Ta varje antal och varje bedömning från regelsammanställningen överst i draft och upprepa dem aldrig från anteckningen; nämn raderna som inte är godkända med namn. Svara enbart med texten i fältet text, utan rubrik.",
   WORK_ORDER: "Uppgift: föreslå en arbetsorder som åtgärdar avvikelserna i underlaget. title: vad som ska göras, högst 80 tecken, utan ordet Åtgärd först. description: vad som ska åtgärdas som korta punkter (en rad per åtgärd, börja varje rad med •), i den ordning arbetet bör göras; ta bara med det underlaget visar. dueInDays: null om underlaget inte säger när, annars antal dagar från idag.",
   RISK_MEASURES: "Uppgift: föreslå en skyddsåtgärd för varje risk i risks. measure: en konkret åtgärd som minskar just den risken, högst två meningar. Ange inte sannolikhet eller konsekvens och bedöm inte kvarvarande risk – det gör personen som godkänner riskbedömningen. Använd riskens key oförändrad.",
+  MAP_SYMBOL: SYMBOL_AI_TASK,
   PROJECT_PLANNING: "Uppgift: föreslå när projektets oplanerade uppgifter i tasks ska göras. En rad per uppgift, med uppgiftens key oförändrad. day: en vardag från firstDay till och med lastDay, i den ordning arbetet rimligen görs (förberedande arbete först, mätning och kontroll sist). startHour: 7–15. hours: 1–8, din bästa uppskattning av arbetstiden. Lägg inte två uppgifter på samma tid samma dag. note: en mening om hur du har tänkt, eller tom.",
 };
 
@@ -196,6 +199,7 @@ const createSchema = z.discriminatedUnion("kind", [
   z.object({ action: z.literal("create"), kind: z.literal("WORK_ORDER"), sourceTaskId: id }).strict(),
   z.object({ action: z.literal("create"), kind: z.literal("RISK_MEASURES"), sourceTaskId: id.optional(), title: z.string().trim().max(200), risks: riskInputSchema }).strict(),
   z.object({ action: z.literal("create"), kind: z.literal("PROJECT_PLANNING"), projectId: id }).strict(),
+  z.object({ action: z.literal("create"), kind: z.literal("MAP_SYMBOL"), description: z.string().trim().min(2, "Beskriv symbolen.").max(SYMBOL_AI_DESCRIPTION_MAX) }).strict(),
 ]);
 const decideSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("apply"), id, edits: workOrderEditsSchema.optional(), selected: z.array(z.number().int().min(0).max(50)).max(30).optional() }).strict(),

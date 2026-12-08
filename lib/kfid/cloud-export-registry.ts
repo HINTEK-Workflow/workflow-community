@@ -218,7 +218,7 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   MaintenancePlace: archive("underhallsplatser", "The maintenance place tree."),
   MachinePartImage: archive("maskinbilder", "Pictures of machines, with the files.", { files: true }),
   // Bildkarta (2026-12-05): the maps in the maintenance tree and their uploaded backgrounds.
-  MaintenanceImageMap: archive("bildkartor", "Picture maps of places, machines and parts: the background chosen and the buttons, areas, lines and symbols on it."),
+  MaintenanceImageMap: archive("bildkartor", "Picture maps of places, machines and parts: the background chosen, the buttons, areas, lines and symbols on it, and the drawn floor plan with its scale."),
   MaintenanceMapImage: archive("bildkartor-bilder", "Background pictures uploaded for the picture maps, with the files.", { files: true }),
   // Dokument på maskinen (0.98.0): files filed directly on a machine (an infected one has none).
   MachineDocument: archive("maskindokument", "Documents filed on machines: name, machine, virus-scan status and who uploaded them, with the files.", { files: true }),

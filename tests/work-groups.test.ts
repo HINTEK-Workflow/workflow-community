@@ -3,8 +3,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  assigneeChoices, assigneeValue, groupValue, handOutRefusal, isMineByGroup, openGroupJob, parseAssigneeValue, reminderLead, resolveAssignment, takeRefusal, workGroupInputSchema, workGroupProblem,
+  assigneeChoices, assigneeFilterMatches, assigneeValue, groupValue, handOutRefusal, isMineByGroup, openGroupJob, parseAssigneeValue, reminderLead, resolveAssignment, takeRefusal, UNALLOCATED_CHOICE, workGroupInputSchema, workGroupProblem,
 } from "../lib/workflow/work-groups";
+import { readFileSync } from "node:fs";
+
+test("Planering's Ansvariga (släpp C): a group can be chosen and shows the jobs that are the group's", () => {
+  const groupJob = { userIds: [null], groupId: "g1" };
+  const takenGroupJob = { userIds: ["u2"], groupId: "g1" };
+  const personJob = { userIds: ["u1"], groupId: null };
+  const nobody = { userIds: [] as string[], groupId: null, name: "" };
+  const external = { userIds: [] as string[], groupId: null, name: "Elfirma AB" };
+  assert.ok([groupJob, personJob, nobody].every((row) => assigneeFilterMatches(row, [])), "nothing chosen: everything");
+  assert.equal(assigneeFilterMatches(groupJob, [groupValue("g1")]), true, "the group chosen: the group's job");
+  assert.equal(assigneeFilterMatches(takenGroupJob, [groupValue("g1")]), true, "also when a member has taken it");
+  assert.equal(assigneeFilterMatches(personJob, [groupValue("g1")]), false, "a person's job is not the group's");
+  assert.equal(assigneeFilterMatches(groupJob, [groupValue("g2")]), false, "another group");
+  assert.equal(assigneeFilterMatches(groupJob, ["u1"]), false, "a person chosen: not the group's job nobody has taken");
+  assert.equal(assigneeFilterMatches(takenGroupJob, ["u2"]), true, "the person who took the group's job");
+  assert.equal(assigneeFilterMatches(personJob, ["u1", groupValue("g1")]), true, "a person and a group together");
+  assert.equal(assigneeFilterMatches(nobody, [UNALLOCATED_CHOICE]), true, "Ingen ansvarig");
+  assert.equal(assigneeFilterMatches(groupJob, [UNALLOCATED_CHOICE]), false, "a group's job has an Ansvarig");
+  assert.equal(assigneeFilterMatches(external, [UNALLOCATED_CHOICE]), false, "a booking with a name has an Ansvarig");
+  // Planering offers the groups among Ansvariga and filters bookings, rounds, maintenance jobs and Att boka with the one rule.
+  const page = readFileSync("features/kfid/workflow-projects.tsx", "utf8");
+  assert.match(page, /planningGroups\.groups\.map\(\(group\) => \(\{ id: groupValue\(group\.id\)/);
+  assert.equal(page.match(/assigneeFilterMatches\(/g)?.length, 4, "bookings, maintenance, rounds and Att boka");
+});
 
 test("the picker: a person keeps the bare id, a group gets the prefix, and both read back", () => {
   assert.equal(assigneeValue({ assignedToUserId: "u1", assignedGroupId: "g1" }), "u1", "taken: the person");

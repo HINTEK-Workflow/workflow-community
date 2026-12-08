@@ -92,6 +92,24 @@ export function assigneeChoices(people: readonly { id: string; name: string }[],
   return { options, labels };
 }
 
+/** Planering's pseudo-choice "Ingen ansvarig" among the Ansvariga. */
+export const UNALLOCATED_CHOICE = "unallocated";
+
+/**
+ * Planering's filter Ansvariga (Enhetlighet, släpp C, 2026-12-07: "filtret för ansvarig ska också kunna välja en Grupp"): the
+ * chosen people (their ids), groups (`group:<id>`, as the pickers write a group) and "Ingen ansvarig". Nothing chosen shows everything.
+ * A booking, round, maintenance job or job to book is shown when one of its people is chosen, or when its group is – the job is the
+ * group's, whoever in it does it. "Ingen ansvarig" is a job with no person, no group and no name. Display only: the server has already
+ * decided what the person may read.
+ */
+export function assigneeFilterMatches(row: { userIds: readonly (string | null | undefined)[]; groupId?: string | null; name?: string | null }, chosen: readonly string[]): boolean {
+  if (!chosen.length) return true;
+  const userIds = row.userIds.filter((id): id is string => Boolean(id));
+  if (chosen.includes(UNALLOCATED_CHOICE) && !userIds.length && !row.groupId && !row.name) return true;
+  if (userIds.some((id) => chosen.includes(id))) return true;
+  return Boolean(row.groupId && chosen.includes(groupValue(row.groupId)));
+}
+
 // ---------- the rules ----------
 
 export type GroupJob = { assignedToUserId: string | null; assignedGroupId: string | null };

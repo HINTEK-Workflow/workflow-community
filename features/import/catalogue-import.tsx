@@ -560,7 +560,7 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
               <Tags className="size-4 text-primary" />
               <span className="min-w-0 flex-1 truncate font-medium">{supplier.name}{supplier.wholesaler && !supplier.name.toLowerCase().includes(WHOLESALER_LABELS[supplier.wholesaler].toLowerCase()) ? <span className="ml-2 text-xs font-normal text-muted-foreground">{WHOLESALER_LABELS[supplier.wholesaler]}</span> : null}{supplier.customerNumber ? <span className="ml-2 text-xs font-normal text-muted-foreground">kundnr {supplier.customerNumber}</span> : null}</span>
               <span className="text-xs text-muted-foreground">{supplier.wholesaler && !data.gateReasons?.[supplier.wholesaler] ? `${supplier.articles} ${supplier.articles === 1 ? "kopplad artikel" : "kopplade artiklar"} mot prisfil` : `${supplier.articles} ${supplier.articles === 1 ? "artikel" : "artiklar"}`}</span>
-              {canEdit ? <><IconButton label={`Ändra ${supplier.name}`} disabled={busy} onClick={() => setEditing({ id: supplier.id, name: supplier.name, customerNumber: supplier.customerNumber, wholesaler: supplier.wholesaler ?? null })}><Pencil /></IconButton>
+              {canEdit ? <><IconButton label={`Redigera ${supplier.name}`} disabled={busy} onClick={() => setEditing({ id: supplier.id, name: supplier.name, customerNumber: supplier.customerNumber, wholesaler: supplier.wholesaler ?? null })}><Pencil /></IconButton>
                 <RemoveButton label={`Ta bort ${supplier.name}`} disabled={busy} onClick={() => void removeSupplier(supplier)} /></> : null}
             </>}
           </li>)}</ul>
@@ -574,7 +574,7 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
         </details> : null}
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-48 flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Sök benämning, artikelnummer eller E-nummer…" className="pl-9" aria-label="Sök i katalogen" /></div>
+            <div className="relative min-w-48 flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Sök benämning, artikelnummer eller E-nummer" className="pl-9" aria-label="Sök i katalogen" /></div>
             <select className="form-select w-auto" value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPage(1); }} aria-label="Visa leverantör"><option value="">Alla leverantörer</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>
             <select className="form-select w-auto" value={filter} onChange={(event) => { setFilter(event.target.value as typeof filter); setPage(1); }} aria-label="Visa artiklar" data-testid="catalogue-filter">
               <option value="">Alla artiklar</option>

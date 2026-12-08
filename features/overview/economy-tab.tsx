@@ -13,6 +13,7 @@ import { isoWeek } from "@/lib/workflow/schedule";
 import { listHref } from "@/lib/url-filters";
 import { creditSummaryLines } from "@/lib/credits/wallet-summary";
 import { QUOTE_STATUS_LABELS } from "@/lib/quotes/model";
+import { quoteListAmount } from "@/lib/quotes/native";
 import { FIGURE_KIND_LABEL, expiresText, hoursText, monthShort, type EconomyTabData, type FigureKind, type UnbilledRow } from "@/lib/overview/economy-model";
 import { UNBILLED_LATE_DAYS, economyFigures, economySentence, invoicedStatus, invoicedTimeShare, materialRowsText } from "@/lib/overview/economy-headline";
 import { Figure } from "@/features/overview/viz";
@@ -152,11 +153,11 @@ function Quotes({ data, level }: { data: EconomyTabData; level: Level }) {
     {items.length ? <RowList testId="economy-quotes">
       {items.map((item) => item.kind === "won" ? <Row key={`won:${item.row.id}`} columns pillColumn={false} area="quote" icon={FileText}
         row={{ id: item.row.id, title: `${item.row.label} · ${item.row.title || "Utan rubrik"}`, href: item.row.href,
-          detail: [item.row.customerName, item.row.decidedOn ? `Accepterad ${day(item.row.decidedOn)}` : "", prices && item.row.net !== null ? `${kr(item.row.net)} exkl. moms` : ""].filter(Boolean).join(" · ") }}
+          detail: [item.row.customerName, item.row.decidedOn ? `Accepterad ${day(item.row.decidedOn)}` : "", prices && item.row.net !== null ? quoteListAmount({ net: item.row.net }) : ""].filter(Boolean).join(" · ") }}
         meta={<QuoteMeta status="ACCEPTED" text="Arbetsorder saknas" tone="warning" />} />
         : <Row key={`exp:${item.row.id}`} columns pillColumn={false} area="quote" icon={CalendarClock}
           row={{ id: item.row.id, title: `${item.row.label} · ${item.row.title || "Utan rubrik"}`, href: quoteHref(item.row.id), late: item.row.days <= 3,
-            detail: [item.row.customer, item.row.net !== null ? `${kr(item.row.net)} exkl. moms` : "", `giltig t.o.m. ${day(item.row.validUntil)}`].filter(Boolean).join(" · ") }}
+            detail: [item.row.customer, item.row.net !== null ? quoteListAmount({ net: item.row.net }) : "", `giltig t.o.m. ${day(item.row.validUntil)}`].filter(Boolean).join(" · ") }}
           meta={<QuoteMeta status="SENT" text={expiresText(item.row.days)} tone={item.row.days <= 3 ? "warning" : undefined} />} />)}
     </RowList> : total ? <EmptyNote compact icon={FileText} title={`${plural(total, "offert", "offerter")} att följa upp`} text="De visas för den som får läsa offerter." />
       : <Calm text="Inga vunna offerter utan arbetsorder och inga som går ut inom 14 dagar" />}

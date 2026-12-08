@@ -175,7 +175,7 @@ export type EditorMenuItem = { label: string; onSelect: () => void; disabled?: b
  * list or tree (Anläggningar, 2026-10-15): `label` names it for screen readers ("Åtgärder för Elcentral"), `triggerClassName`
  * sizes the button to the row, and an item may carry its icon.
  */
-export function EditorMoreMenu({ items, footer, label = "Fler åtgärder", triggerClassName = EDITOR_ICON_BUTTON, testId }: { items: EditorMenuItem[]; footer?: ReactNode; label?: string; triggerClassName?: string; testId?: string }) {
+export function EditorMoreMenu({ items, footer, label = "Mer", triggerClassName = EDITOR_ICON_BUTTON, testId }: { items: EditorMenuItem[]; footer?: ReactNode; label?: string; triggerClassName?: string; testId?: string }) {
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild><IconButton label={label} className={triggerClassName} data-testid={testId}><MoreHorizontal /></IconButton></DropdownMenu.Trigger>
     <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 shadow-lg">

@@ -1,6 +1,7 @@
 import { formDocumentSchema, type FormDocument } from "./form-document";
 import { formMetaSchema } from "./form-publish";
 import type { BuiltinForm } from "./builtin-forms";
+import { BUILTIN_ROUND_USAGE, type UsageMode } from "./form-schedule";
 
 /**
  * New Workflow controls (2026-09-28, phase 4): Skyddsrond for systematic work environment management, and the rounds
@@ -313,6 +314,14 @@ const truckDaily = (() => {
     ]),
   ], b.limits, { report: { title: "Daglig tillsyn – truck", code: "", taskFacts: true } });
 })();
+
+/**
+ * Vid användning (release B, 2026-12-07): Daglig tillsyn – truck is the driver's check before the truck is used for the
+ * day, so Ny driftrond suggests "Vid användning › En gång per användningsdag" when it is chosen (the suggestion lives with the
+ * rule engine, lib/workflow/form-schedule.ts BUILTIN_ROUND_USAGE, so the page does not load every built-in form).
+ */
+export const TRUCK_DAILY_FORM_ID = "hintek-truck-daglig";
+export const truckDailyUsage: UsageMode = BUILTIN_ROUND_USAGE[TRUCK_DAILY_FORM_ID]!;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fem mallar för återkommande tillsyn och kontroll (2026-11-30, utredningens punkt 4, 5, 7, 8 och 9)

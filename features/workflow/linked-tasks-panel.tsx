@@ -96,7 +96,7 @@ export function LinkedTasksPanel({ workOrder, local, localRounds, canCreate = tr
     actions={canCreate ? completed
       ? <span className="text-xs text-muted-foreground" data-testid="linked-tasks-closed">Återöppna arbetsordern för att lägga till uppgifter.</span>
       : <>
-        {round?.href ? <Button asChild><Link href={round.href} data-testid="round-order-start"><Play />Starta ronden{round.occurrence ? ` ${round.occurrence}${round.round?.time ? ` kl. ${round.round.time}` : ""}` : ""}</Link></Button>
+        {round?.href ? <Button asChild><Link href={round.href} data-testid="round-order-start"><Play />{round.round?.usage ? "Starta kontroll" : `Starta ronden${round.occurrence ? ` ${round.occurrence}${round.round?.time ? ` kl. ${round.round.time}` : ""}` : ""}`}</Link></Button>
           : round?.notice ? <span className="text-xs text-muted-foreground" data-testid="round-order-notice">{round.notice}</span> : null}
         {addButton}
       </> : undefined}>

@@ -13,7 +13,8 @@ import {
 } from "@/lib/overview/customers-model";
 import type { CustomerRow, CustomersTabData } from "@/lib/overview/customers-server";
 import { Calm, HeadlineCard, Progression, Row, RowList, rowLook } from "./rows";
-import { MoreNote, TabSkeleton, day, kronor } from "./team-customers-parts";
+import { quoteListAmount } from "@/lib/quotes/native";
+import { MoreNote, TabSkeleton, day } from "./team-customers-parts";
 
 /**
  * Översikt – Kunder (2026-10-28, 0.29.0; reworked 2026-10-29 with the same rows as Jag and Teamet): the situation at
@@ -48,7 +49,7 @@ const openButton = (href: string, title: string, text: string) => <Button asChil
 /** One row of Kräver åtgärd, the same row as Teamet's (progression, the pill and the button in fixed columns). */
 function ActionRow({ row, today, prices }: { row: CustomerActionRow; today: string; prices: boolean }) {
   if (row.reason === "quote") return <Row columns area="quote" icon={FileText}
-    row={{ id: row.key, title: row.title, href: row.href, detail: [row.customerName, quoteDaysText(row.day, today), prices && typeof row.net === "number" ? `${kronor(row.net)} exkl. moms` : ""].filter(Boolean).join(" · ") }}
+    row={{ id: row.key, title: row.title, href: row.href, detail: [row.customerName, quoteDaysText(row.day, today), prices && typeof row.net === "number" ? quoteListAmount({ net: row.net }) : ""].filter(Boolean).join(" · ") }}
     pill={<Pill tone="warning" className="whitespace-nowrap">Går ut snart</Pill>} action={openButton(row.href, row.title, "Följ upp")} />;
   if (row.reason === "deviation") return <Row columns area="tools" icon={OctagonAlert}
     row={{ id: row.key, title: row.title, href: row.href, late: true, detail: [row.customerName, `Förfallen ${day(row.day)}`].join(" · ") }}

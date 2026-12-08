@@ -62,7 +62,7 @@ export function SignalRules({ signal, rules, onChanged, notify }: { signal: { id
       <span className="min-w-0 [overflow-wrap:anywhere]">{rule.summary}{" "}
         {!rule.isActive ? <Badge variant="outline" className={indicatorBadge("neutral")}>Pausad</Badge> : rule.active ? <Badge variant="outline" className={indicatorBadge("danger")} data-testid="machine-rule-struck">Har slagit till</Badge> : null}</span>
       <span className="flex gap-1">
-        <IconButton label="Ändra regeln" title="Ändra" disabled={busy} onClick={() => setEditing({ rule })} data-testid="machine-rule-edit"><Pencil /></IconButton>
+        <IconButton label="Redigera regeln" title="Redigera" disabled={busy} onClick={() => setEditing({ rule })} data-testid="machine-rule-edit"><Pencil /></IconButton>
         <IconButton label={rule.isActive ? "Pausa regeln" : "Slå på regeln"} title={rule.isActive ? "Pausa" : "Slå på"} disabled={busy} onClick={() => void toggle(rule)} data-testid="machine-rule-toggle">{rule.isActive ? <Pause /> : <Play />}</IconButton>
         <RemoveButton label="Ta bort regeln" title="Ta bort" disabled={busy} onClick={() => void remove(rule)} data-testid="machine-rule-remove" />
       </span>

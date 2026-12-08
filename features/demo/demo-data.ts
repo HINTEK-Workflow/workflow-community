@@ -422,6 +422,11 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
       dueDate: dayKey(304), created: -60, updated: lastMonday,
       data: { ...workOrder({}), riskStep: true, riskCheck: { level: "simplified", answers: { deenergized: "yes", competence: "yes", height: "yes", others: "yes", special: "yes" }, confirmedBy: name("demo-elon"), confirmedAt: rel(-60, 8) } } as DemoTaskData }),
       plannedStartDate: dayKey(-60), roundScheduleId: "demo-schedule-reservkraft" },
+    // Daglig tillsyn – truck vid användning (release B, 2026-12-07): one work order at Truck 2 holds the control for its
+    // validity; each check the driver makes is registered in it. Nothing is made ahead, and no day the truck stands is missed.
+    { ...task("rond-truck2", { kind: "WORK_ORDER", title: `Daglig tillsyn – Truck 2 ${dayKey(-30)}–${dayKey(334)}`, status: "PLANNED", projectId: null, customerId: null, assignedToUserId: "demo-elis",
+      dueDate: dayKey(334), created: -30, updated: -30, data: workOrder({}) }),
+      plannedStartDate: dayKey(-30), roundScheduleId: "demo-schedule-truck2", machinePartId: "demo-part-truck2" },
   );
   const inOrder: Record<string, string> = {
     "garage-risk": "garage-matare", "kfid-garage": "garage-laddboxar", "kfid-stallverk": "stallverk-brytare", "planering-stallverk": "stallverk-brytare",
@@ -616,6 +621,11 @@ export function createDemoDatabase(now = new Date()): DemoDatabase {
       // "Upprepa kontrollen" used on the completed Fortlöpande kontroll: the form's interval (6 months) from the day it was done.
       { ...repeatScheduleDraft({ ...recurring, data: recurring.data as Extract<DemoTaskData, { kind: "FORM" }> }, dayKey(-5)), id: "demo-schedule-fortlopande", version: 1,
         templateName: formById("hintek-fortlopande-kontroll").meta.displayName || formById("hintek-fortlopande-kontroll").meta.name },
+      // Vid användning (release B, 2026-12-07): the driver's check of Truck 2, once per day of use – the truck stands some days,
+      // and those days are never missed. The same choice fits a lift, a crane or a vehicle; each company picks its own rhythm.
+      { id: "demo-schedule-truck2", version: 1, title: "Daglig tillsyn – Truck 2", templateId: "hintek-truck-daglig", templateName: formById("hintek-truck-daglig").meta.displayName || formById("hintek-truck-daglig").meta.name,
+        assignedToUserId: "demo-elis", assignedToName: name("demo-elis"), active: true,
+        rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: dayKey(-30), endDate: "", usage: "PER_USE_DAY", durationMinutes: 10 }, reminders: { bell: false, email: false } },
     ],
     adminEvents: [
       { id: id("admin"), action: "member_invite", detail: "Elin Kopparlund lades till som arbetsledare med behörigheten Läsa och rapportera, och med Teamet.", createdAt: rel(-40, 10) },

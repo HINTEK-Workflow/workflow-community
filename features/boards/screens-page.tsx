@@ -105,7 +105,7 @@ export function ScreensPage({ access }: { access: BoardsAccess }) {
           { label: "Koppla igen", icon: MonitorSmartphone, onSelect: () => setConnect({ screen: item }) },
           { label: "Ta bort", icon: Trash2, danger: true, onSelect: async () => { if (await confirm({ title: `Ta bort ${item.name}?`, message: "Skärmen försvinner ur listan.", confirmLabel: "Ta bort", tone: "danger" })) void act({ action: "delete_screen", id: item.id }, "Skärmen är borttagen."); } },
         ] : [
-          { label: "Ändra", icon: Pencil, onSelect: () => setEditing(item) },
+          { label: "Redigera", icon: Pencil, onSelect: () => setEditing(item) },
           { label: "Ladda om", icon: RotateCw, onSelect: () => void act({ action: "screen_command", id: item.id, command: "reload" }, "Skärmen laddar om inom en minut.") },
           { label: "Identifiera", icon: Eye, onSelect: () => void act({ action: "screen_command", id: item.id, command: "identify" }, "Skärmen visar sitt namn en stund.") },
           { label: "Spärra", icon: Ban, danger: true, onSelect: async () => { if (await confirm({ title: `Spärra ${item.name}?`, message: "Skärmen slutar visa tavlan vid nästa hämtning. Du kan koppla den igen med en ny kod.", confirmLabel: "Spärra", tone: "danger" })) void act({ action: "revoke_screen", id: item.id }, "Skärmen är spärrad."); } },
@@ -244,7 +244,7 @@ function PlaylistsPanel({ access }: { access: BoardsAccess }) {
         <span className="min-w-0 flex-1"><span className="block truncate font-medium">{playlist.name}</span>
           <span className="block truncate text-xs text-muted-foreground">{playlist.items.map((item) => `${boardName(item.boardId)} (${item.seconds} s)`).join(" · ")}</span></span>
         {access.publish ? <>
-          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(playlist)}><Pencil aria-hidden="true" />Ändra</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(playlist)}><Pencil aria-hidden="true" />Redigera</Button>
           <RemoveButton label={`Ta bort ${playlist.name}`} onClick={async () => {
             if (!(await confirm({ title: `Ta bort ${playlist.name}?`, message: "Skärmar och länkar som visar spellistan visar inget förrän de får något annat.", confirmLabel: "Ta bort", tone: "danger" }))) return;
             try { await boardsPost({ action: "delete_playlist", id: playlist.id }); void options.reloadPlaylists(); } catch (error) { announce(error instanceof Error ? error.message : "Det gick inte.", true); }

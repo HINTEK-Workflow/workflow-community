@@ -418,8 +418,12 @@ export const INVOICE_LIST_FILTERS = ["all", "UNPAID", "OVERDUE", "PAID", "CREDIT
 export type InvoiceListFilter = (typeof INVOICE_LIST_FILTERS)[number];
 export const INVOICE_LIST_FILTER_LABELS: Record<InvoiceListFilter, string> = { all: "Alla", UNPAID: "Obetalda", OVERDUE: "Förfallna", PAID: "Betalda", CREDIT: "Kreditfakturor" };
 export const INVOICE_PAGE_SIZE = 25;
-/** The list's sorts (Lika är rätt, 2026-11-13: the same toppvisning as Fakturaunderlag): the newest number first, the nearest due day, or the title. */
-export const INVOICE_LIST_SORTS = ["number", "due", "title"] as const satisfies readonly ListSortKey[];
+/**
+ * The list's sorts (Lika är rätt, 2026-11-13: the same toppvisning as Fakturaunderlag): the newest number first, the nearest due day,
+ * or the title; Senast ändrad since släpp C (Enhetlighet, 2026-12-07: "Kontrollera särskilt Senast ändrad i Fakturor") – the
+ * invoice's latest event (sent, paid, credited …) or when it was issued. Nummer stays the first choice.
+ */
+export const INVOICE_LIST_SORTS = ["number", "due", "title", "updated"] as const satisfies readonly ListSortKey[];
 export type InvoiceListSort = (typeof INVOICE_LIST_SORTS)[number];
 
 export type InvoiceListItem = { id: string; kind: InvoiceKind; number: number; label: string; title: string; buyerName: string; issuedOn: string; dueOn: string | null; toPay: number; state: InvoicePaymentState; paidOn: string | null };

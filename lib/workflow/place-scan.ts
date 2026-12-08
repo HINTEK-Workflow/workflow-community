@@ -26,6 +26,11 @@ export type ScanRound = {
   assignedToUserId?: string | null; assignedToName?: string;
   /** The work order that holds the round today (at the scanned place): the protocol of today's occurrence is started in it. */
   workOrderId?: string | null;
+  /**
+   * Vid användning (2026-12-07): a usage control – a scan offers today's check while it is valid (`open`), in the work order that
+   * holds today. Absent: a calendar round.
+   */
+  usage?: { open: boolean; workOrderId: string | null } | null;
 };
 
 /** Whether the work order holds the round on the day: a period that holds it, or (0.24.0) made for exactly that day; not cancelled. */
@@ -41,9 +46,10 @@ export function roundAtPlaceToday(holder: (Pick<RoundOrderRef, "status" | "occur
 export type ScanJob = { roundId: string; title: string; date: string; taskId: string; href: string };
 /** A round at the place to start after a scan: its occurrence, whether it is planned today, and the protocol's new address. */
 export type ScanStart = { roundId: string; title: string; date: string; today: boolean; href: string;
+  /** Vid användning (2026-12-07): a check before use – the question says Starta kontrollen. */ usage?: boolean;
   /** 2026-10-24: the round's form is not published (or removed) – the question shows this instead of Starta, and href is empty. */
   formNotice?: string | null };
-export type ScanOutcome = { kind: "open"; job: ScanJob } | { kind: "choose"; jobs: ScanJob[] } | { kind: "start"; starts: ScanStart[] } | { kind: "none" };
+export type ScanOutcome = { kind: "open"; job: ScanJob } | { kind: "choose"; jobs: ScanJob[]; /** Vid användning: a new check beside the ones going. */ start?: ScanStart } | { kind: "start"; starts: ScanStart[] } | { kind: "none" };
 /** The new protocol's address marks that the person pressed Starta after a scan: the page creates it at once and records the scan. */
 export const SCAN_START_PARAM = "scanStart";
 
@@ -69,7 +75,17 @@ export function scanJobs(rounds: readonly ScanRound[], placeId: string): ScanJob
 export function scanStarts(rounds: readonly ScanRound[], placeId: string, today: string): ScanStart[] {
   const starts: ScanStart[] = [];
   for (const round of rounds) {
-    if (!round.active || round.started?.length) continue;
+    if (!round.active) continue;
+    // Vid användning (2026-12-07): today's check while the control is valid – never a planned day; also while another check is
+    // going (several checks a day, each its own protocol).
+    if (round.usage) {
+      if (!round.usage.open || !today) continue;
+      const formNotice = roundFormNotice(round);
+      if (formNotice) { starts.push({ roundId: round.id, title: round.title, date: today, today: true, href: "", formNotice, usage: true }); continue; }
+      starts.push({ roundId: round.id, title: round.title, date: today, today: true, usage: true, href: `${roundHref(round, { date: today, workOrderId: round.usage.workOrderId }, placeId)}&${SCAN_START_PARAM}=1` });
+      continue;
+    }
+    if (round.started?.length) continue;
     const date = round.current && !round.current.taskId && round.current.state !== "done" ? round.current.date : !round.current ? round.next ?? null : null;
     if (!date) continue;
     // A round whose form is not published is still asked about, with the warning and no Starta (2026-10-24).
@@ -84,7 +100,8 @@ export function scanStarts(rounds: readonly ScanRound[], placeId: string, today:
 }
 
 /** The question for one round to start: planned today, or an extra round. */
-export function scanStartQuestion(start: Pick<ScanStart, "title" | "today">): string {
+export function scanStartQuestion(start: Pick<ScanStart, "title" | "today"> & Partial<Pick<ScanStart, "usage">>): string {
+  if (start.usage) return `${start.title}: kontrollera före användning. Starta kontrollen?`;
   return start.today ? `${start.title} ska göras i dag. Starta ronden?` : "Starta en extra rond?";
 }
 
@@ -127,6 +144,8 @@ export function scanPoint(document: { blocks: FormBlock[] }, values: Pick<FormVa
 export type RoundScanOutcome = ScanOutcome | { kind: "paused" } | { kind: "blocked"; notice: string };
 export const ROUND_SCAN_PAUSED = "Ronden är pausad. Den startas igen under Intervall › Driftronder.";
 export const ROUND_SCAN_NONE = "Ronden har inga fler tillfällen.";
+/** Vid användning (2026-12-07): the control is outside its validity today. */
+export const ROUND_SCAN_USAGE_CLOSED = "Kontrollen gäller inte i dag.";
 export function roundScanOutcome(round: ScanRound, today: string): RoundScanOutcome {
   // A removed form makes the round count as paused (rounds-server); the label then says why rather than "pausad".
   if (!round.active) {
@@ -134,9 +153,13 @@ export function roundScanOutcome(round: ScanRound, today: string): RoundScanOutc
     return notice ? { kind: "blocked", notice } : { kind: "paused" };
   }
   const jobs = scanJobs([round], "");
+  const start = today ? scanStarts([round], "", today)[0] : undefined;
+  // Vid användning (2026-12-07): a check going today is offered beside a new one – two people may check at the same time.
+  if (round.usage && jobs.length) return { kind: "choose", jobs, ...(start && !start.formNotice ? { start } : {}) };
   if (jobs.length === 1) return { kind: "open", job: jobs[0]! };
   if (jobs.length) return { kind: "choose", jobs };
-  const start = today ? scanStarts([round], "", today)[0] : undefined;
   if (start?.formNotice) return { kind: "blocked", notice: start.formNotice };
+  // Vid användning (2026-12-07): outside the control's validity the label says so, not "no more occurrences".
+  if (!start && round.usage && !round.usage.open) return { kind: "blocked", notice: ROUND_SCAN_USAGE_CLOSED };
   return start ? { kind: "start", starts: [start] } : { kind: "none" };
 }

@@ -202,3 +202,66 @@ test("the tab is real: no dev flag, no Förslag badge, no made-up points, and th
   for (const match of server.matchAll(/\.(maintenanceImageMap|maintenanceMapImage|machinePartImage)\.(findFirst|findMany|count|updateMany|deleteMany)\(\{ where: ([^\n]*)/g))
     assert.match(match[3], /organizationId|ownerWhere\(/, `${match[1]}.${match[2]} is bound to the company`);
 });
+
+// ---------- 2026-12-07: the drawn floor plan, the new symbols, a machine dragged onto the map, zoom ----------
+
+test("a map may hold a drawn plan, alone or on a picture; an old map without one opens as it was", async () => {
+  const { rectanglePlan } = await import("../lib/maintenance/floor-plan");
+  const { plan, aspect } = rectanglePlan(12_000, 8000);
+  const parsed = imageMapInputSchema.safeParse({ background: { kind: "plan" }, aspect, elements: [], plan });
+  assert.ok(parsed.success);
+  assert.equal(parsed.data.plan?.walls.length, 4);
+  const old = imageMapInputSchema.parse({ background: { kind: "sample" }, aspect: 1.6, elements: [] });
+  assert.equal(old.plan, null, "a map saved before has no plan");
+  assert.ok(!imageMapInputSchema.safeParse({ background: { kind: "plan" }, aspect, elements: [], plan: { ...plan, openings: [{ id: "o", wallId: "nope", kind: "door", offset: 1, width: 900 }] } }).success, "a door on no wall");
+});
+
+test("the symbol for a machine dragged from the tree comes from its type or name, else Maskin", async () => {
+  const { symbolForType, SYMBOLS, SYMBOL } = await import("../lib/maintenance/image-map");
+  assert.equal(symbolForType("Elcentral A1"), "panel");
+  assert.equal(symbolForType("Ställverk"), "panel");
+  assert.equal(symbolForType("Pump P2"), "pump");
+  assert.equal(symbolForType("Fläkt FTX"), "fan");
+  assert.equal(symbolForType("Ventilationsaggregat"), "fan", "ventilation is a fan, not a valve");
+  assert.equal(symbolForType("Kulventil"), "valve");
+  assert.equal(symbolForType("Kompressor"), "compressor", "not a pressure sensor");
+  assert.equal(symbolForType("Laddbox"), "charger");
+  assert.equal(symbolForType("Press 4"), "machine");
+  assert.equal(symbolForType("Nätstation N12"), "substation");
+  assert.equal(symbolForType("Kopplingsstation"), "substation");
+  assert.equal(symbolForType("Transformatorstation"), "substation", "a station, not the transformer in it");
+  assert.equal(symbolForType("Transformator T1"), "transformer");
+  assert.equal(symbolForType("Trafo 2"), "transformer");
+  // Every symbol has a name; the old fifteen keys are all still there (a saved map never loses its symbol).
+  for (const kind of SYMBOLS) assert.ok(SYMBOL[kind].label && SYMBOL[kind].short, kind);
+  for (const kind of ["sensor", "temperature", "pressure", "level", "flow", "valve", "pump", "fan", "motor", "panel", "generator", "filter", "extinguisher", "alarm", "store"]) assert.ok((SYMBOLS as readonly string[]).includes(kind), kind);
+});
+
+test("Rityta: a new sheet size keeps the elements where they stood in the room", async () => {
+  const { withSheet } = await import("../lib/maintenance/image-map");
+  const map: ImageMap = { background: { kind: "plan" }, aspect: 2, elements: [{ id: "b", type: "button", label: "", x: 50, y: 50, target: null }], plan: { mmPerWidth: 20_000, walls: [], openings: [], rooms: [] } };
+  const bigger = withSheet(map, 40_000, 20_000);
+  assert.equal(bigger.plan?.mmPerWidth, 40_000);
+  assert.equal(bigger.aspect, 2);
+  const button = bigger.elements[0];
+  assert.deepEqual(button.type === "button" ? [button.x, button.y] : null, [25, 25], "10 m in and 5 m down, as before");
+  assert.ok(withSheet(map, 100_000, 1000).aspect <= 5, "the aspect stays within the map's limits");
+});
+
+test("zoom and pan stay inside the sheet: never smaller than the viewport, the point under the pointer stays put", async () => {
+  const { clampView, zoomedAt, MAX_ZOOM } = await import("../features/maintenance/image-map/use-map-view");
+  const size = { w: 800, h: 500 };
+  assert.deepEqual(clampView({ z: 0.5, x: 10, y: 10 }, size), { z: 1, x: 0, y: 0 });
+  const zoomed = zoomedAt({ z: 1, x: 0, y: 0 }, 2, 400, 250, size);
+  assert.deepEqual(zoomed, { z: 2, x: -400, y: -250 }, "zoomed round the middle");
+  assert.equal(zoomedAt(zoomed, 1000, 0, 0, size).z, MAX_ZOOM);
+  assert.deepEqual(clampView({ z: 2, x: -5000, y: 100 }, size), { z: 2, x: -800, y: 0 }, "panned no further than the sheet's edge");
+});
+
+test("the minimap's click puts that point of the sheet in the middle, kept inside the sheet", async () => {
+  const { centeredAt } = await import("../features/maintenance/image-map/use-map-view");
+  const size = { w: 800, h: 500 };
+  assert.deepEqual(centeredAt({ z: 4, x: 0, y: 0 }, 0.5, 0.5, size), { z: 4, x: -1200, y: -750 });
+  assert.deepEqual(centeredAt({ z: 4, x: 0, y: 0 }, 0, 0, size), { z: 4, x: 0, y: 0 }, "a corner stays at the edge");
+  assert.deepEqual(centeredAt({ z: 1, x: 0, y: 0 }, 0.9, 0.9, size), { z: 1, x: 0, y: 0 }, "at full view nothing moves");
+});

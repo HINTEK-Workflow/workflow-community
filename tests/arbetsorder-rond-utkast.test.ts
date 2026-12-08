@@ -198,9 +198,12 @@ test("demo: a draft is linked later; the standby round is held by one work order
   assert.equal(holder.roundScheduleId, "demo-schedule-reservkraft");
   assert.equal(holder.roundOccurrence ?? null, null, "a holder, not a work order per day");
   assert.equal(db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.roundScheduleId === "demo-schedule-reservkraft").length, 1);
+  // The demo's round work orders: the standby round's and (release B) the truck check's at Truck 2 for its validity.
+  const before = db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.roundScheduleId).length;
+  assert.equal(before, 2);
   const rounds = await call("GET", "/api/form-schedules");
   assert.equal(rounds.status, 200);
-  assert.equal(db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.roundScheduleId).length, 1, "reading Driftronder makes no work order");
+  assert.equal(db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.roundScheduleId).length, before, "reading Driftronder makes no work order");
   const summary = await call("GET", `/api/form-schedules?roundOrder=${encodeURIComponent(holder.id)}`);
   const round = summary.json.round as { round: { title: string }; period: { from: string; to: string } };
   assert.equal(round.round.title, "Tillsyn reservkraft");

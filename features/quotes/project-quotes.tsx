@@ -13,7 +13,7 @@ import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { quoteStatusTone } from "@/features/quotes/quotes-list";
 import { QuoteComparisonView } from "@/features/quotes/quote-comparison";
 import { cn } from "@/lib/utils";
-import { formatSek } from "@/lib/workflow/expenses";
+import { quoteListAmount } from "@/lib/quotes/native";
 import { QUOTE_STATUS_LABELS } from "@/lib/quotes/model";
 import type { ProjectQuoteSummary } from "@/lib/quotes/flow-server";
 
@@ -55,7 +55,7 @@ export function ProjectQuotes({ projectId }: { projectId: string }) {
         {summary.quotes.map((quote) => <li key={quote.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3.5 py-2.5 text-sm" data-testid="project-quote">
           <Link className="min-w-0 font-medium hover:text-primary hover:underline" href={`/?view=quote&quoteId=${encodeURIComponent(quote.id)}`}>{quote.label} · {quote.title}{quote.changeOfVersion ? <span className="font-normal text-muted-foreground"> (ÄTA)</span> : null}</Link>
           <span className="flex items-center gap-3">
-            <span className="tabular-nums">{formatSek(quote.net)} kr</span>
+            <span className="tabular-nums" data-testid="project-quote-sum">{quoteListAmount(quote)}</span>
             <span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", indicatorBadge(quoteStatusTone(quote.status)))}>{QUOTE_STATUS_LABELS[quote.status]}</span>
           </span>
         </li>)}

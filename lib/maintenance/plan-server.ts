@@ -6,7 +6,7 @@ import { moduleOnWhere, organizationModuleOn } from "@/lib/workflow/modules";
 import { addDays, daysBetween, isDayKey } from "@/lib/workflow/schedule";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { itemInputSchema, maintenanceAccess, PART_LIMIT, rootOf, type MaintenanceCaller } from "./model";
-import { PLAN_LIST_PAGE, planListFilter, planListQuery, type PlanListFilter, type PlanListRow } from "./plan-list";
+import { PLAN_LIST_PAGE, planListFilter, planListQuery, planListSort, type PlanListFilter, type PlanListRow } from "./plan-list";
 import { pageRequest, type PageRequest } from "@/lib/paged-list";
 import {
   checklistRows, dormantProblem, firstRunHours, holderForDay, intervalModeOf, intervalText, isDormant, itemOccurrenceState, itemPlanOrder, occurrenceState, PLAN_LIMIT_PER_PART, planFill, planInputSchema, planOrderTitle,
@@ -492,11 +492,13 @@ export async function partPaths(organizationId: string, partIds: readonly string
  * database, and so are the chips' counts; only the page's plans are read in full. For whoever reads Underhåll; Ny underhållsplan
  * for whoever edits it (the same rights as on the machine's card) – the form's choices come with the first page only.
  */
-export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string; filter?: string | null; page?: PageRequest } = {}) {
+export async function listAllPlans(caller: MaintenanceCaller, options: { q?: string; filter?: string | null; sort?: string | null; page?: PageRequest } = {}) {
   const access = requireMaintenance(caller, "read");
   const organizationId = caller.organizationId;
   const page = options.page ?? pageRequest(null, PLAN_LIST_PAGE);
   const filter = planListFilter(options.filter);
+  // Sortera (släpp C): Närmaste datum as before, Senast ändrad (the plan's own change) or Namn A–Ö; the id last so pages never overlap.
+  const sort = planListSort(options.sort);
   const q = planListQuery(options.q);
   const from = Prisma.sql`FROM "MaintenancePlan" p
     JOIN "MachinePart" m ON m.id = p."partId" AND m."organizationId" = p."organizationId"
@@ -508,17 +510,17 @@ export async function listAllPlans(caller: MaintenanceCaller, options: { q?: str
   const chosen = filter === "active" ? Prisma.sql`AND p."isActive"` : filter === "paused" ? Prisma.sql`AND NOT p."isActive"` : Prisma.empty;
   const [found, [counted]] = await Promise.all([
     prisma.$queryRaw<{ id: string }[]>`SELECT p.id ${from} ${search} ${chosen}
-      ORDER BY LEAST(
+      ORDER BY ${sort === "title" ? Prisma.sql`p.name ASC, p.id ASC` : sort === "updated" ? Prisma.sql`p."updatedAt" DESC, p.name ASC, p.id ASC` : Prisma.sql`LEAST(
         (SELECT MIN(t."maintenanceDue") FROM "WorkflowTask" t WHERE t."organizationId" = p."organizationId" AND t."maintenancePlanId" = p.id AND t.status NOT IN ('COMPLETED', 'CANCELLED')),
         (SELECT MIN(i."planDue") FROM "MaintenanceItem" i WHERE i."organizationId" = p."organizationId" AND i."maintenancePlanId" = p.id AND i.status = 'OPEN')
-      ) ASC NULLS LAST, p.name ASC, p.id ASC
+      ) ASC NULLS LAST, p.name ASC, p.id ASC`}
       OFFSET ${page.skip} LIMIT ${page.take}`,
     prisma.$queryRaw<{ all: bigint; active: bigint; paused: bigint }[]>`SELECT COUNT(*) AS "all", COUNT(*) FILTER (WHERE p."isActive") AS active, COUNT(*) FILTER (WHERE NOT p."isActive") AS paused ${from} ${search}`,
   ]);
   const counts: Record<PlanListFilter, number> = { all: Number(counted?.all ?? 0), active: Number(counted?.active ?? 0), paused: Number(counted?.paused ?? 0) };
   const ids = found.slice(0, page.size).map((row) => row.id);
   const plans = ids.length ? await prisma.maintenancePlan.findMany({ where: { organizationId, id: { in: ids } },
-    select: { id: true, partId: true, name: true, unit: true, every: true, isActive: true, assignedToName: true, nextRunHours: true, roundSchedule: { select: { title: true, deletedAt: true } }, _count: { select: { articles: true } } } }) : [];
+    select: { id: true, partId: true, name: true, unit: true, every: true, isActive: true, assignedToName: true, nextRunHours: true, updatedAt: true, roundSchedule: { select: { title: true, deletedAt: true } }, _count: { select: { articles: true } } } }) : [];
   const open = { notIn: [...CLOSED] };
   const [orders, items, paths] = ids.length ? await Promise.all([
     prisma.workflowTask.groupBy({ by: ["maintenancePlanId"], where: { organizationId, maintenancePlanId: { in: ids }, status: open }, _min: { maintenanceDue: true } }),
@@ -537,6 +539,7 @@ export async function listAllPlans(caller: MaintenanceCaller, options: { q?: str
       intervalText: intervalText(plan.unit as PlanUnit, plan.every), isActive: plan.isActive, assignedToName: plan.assignedToName,
       next: nextOf.get(plan.id) ?? null, nextRunHours: (plan.unit as PlanUnit) === "RUN_HOURS" ? plan.nextRunHours : null,
       round: plan.roundSchedule && !plan.roundSchedule.deletedAt ? plan.roundSchedule.title || "Driftrond" : null, articles: plan._count.articles,
+      updatedAt: plan.updatedAt.toISOString(),
     }];
   });
   // Ny underhållsplan from the list: the same choices as on the machine's card (Ansvarig, groups, Var görs det) – with the first page.
@@ -548,6 +551,40 @@ export async function listAllPlans(caller: MaintenanceCaller, options: { q?: str
   ]) : [[], [], []];
   return { items: rows, next: found.length > page.size ? String(page.skip + page.size) : null, total: counts[filter], counts, canEdit: access.edit,
     ...(first ? { members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })), rounds, groups: groups.map((group) => ({ id: group.id, name: group.name })) } : {}) };
+}
+
+/**
+ * Ny underhållsplan and Ändra underhållsplan as a page of their own (Enhetlighet, release B, 2026-12-07: "samma princip som
+ * Ny driftrond"): the plan by its id in the address – read as the machine's card reads it, all its fields – the machine or part it
+ * is for (its whole way), the part's drifttimmar, and the form's choices (people, groups, rounds). A new plan may come with the
+ * part already chosen (from the machine's card). Only the company's own plan and part (404 otherwise); for whoever edits Underhåll.
+ */
+export async function planFormData(caller: MaintenanceCaller, input: { id: string | null; partId: string | null }) {
+  const access = requireMaintenance(caller, "read");
+  if (!access.edit) throw new ApiError(403, "Du får inte ändra underhållsplaner.");
+  const organizationId = caller.organizationId;
+  let plan: PlanView | null = null;
+  let partId = input.partId;
+  if (input.id) {
+    const row = await prisma.maintenancePlan.findFirst({ where: { id: input.id, organizationId }, select: { partId: true } });
+    if (!row) throw new ApiError(404, NOT_FOUND);
+    plan = (await listPlans(caller, row.partId)).plans.find((item) => item.id === input.id) ?? null;
+    if (!plan) throw new ApiError(404, NOT_FOUND);
+    partId = row.partId;
+  }
+  const part = partId ? await prisma.machinePart.findFirst({ where: { id: partId, organizationId }, select: { id: true, runHours: true } }) : null;
+  if (partId && !part) throw new ApiError(404, "Delen hittades inte.");
+  const [members, rounds, groups, paths] = await Promise.all([
+    prisma.organizationMember.findMany({ where: { organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, take: 500, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    roundChoices(organizationId),
+    listWorkGroups(organizationId),
+    part ? partPaths(organizationId, [part.id]) : new Map<string, string[]>(),
+  ]);
+  return {
+    plan, partId: part?.id ?? null, partPath: part ? paths.get(part.id) ?? [] : [], runHours: part?.runHours ?? null,
+    members: members.map((member) => ({ id: member.userId, name: member.user.name || member.user.email || "" })),
+    groups: groups.map((group) => ({ id: group.id, name: group.name })), rounds, canEdit: access.edit,
+  };
 }
 
 /** The round a plan names must be the company's own and not removed. */
@@ -727,12 +764,12 @@ export async function planningMaintenance(caller: MaintenanceCaller, from: strin
   const rows = await prisma.workflowTask.findMany({
     where: { organizationId: caller.organizationId, kind: "WORK_ORDER", maintenancePlanId: { not: null }, maintenanceDue: { gte: from, lte: to > addDays(from, 400) ? addDays(from, 400) : to } },
     orderBy: [{ maintenanceDue: "asc" }, { title: "asc" }], take: PLANNING_MAINTENANCE_LIMIT + 1,
-    select: { id: true, title: true, status: true, maintenancePlanId: true, maintenanceDue: true, maintenanceActivatedAt: true, assignedToUserId: true, assignedToName: true, projectId: true, machinePart: { select: { name: true } } },
+    select: { id: true, title: true, status: true, maintenancePlanId: true, maintenanceDue: true, maintenanceActivatedAt: true, assignedToUserId: true, assignedToName: true, assignedGroupId: true, projectId: true, machinePart: { select: { name: true } } },
   });
   return {
     occurrences: rows.slice(0, PLANNING_MAINTENANCE_LIMIT).map((row): PlanningMaintenance => ({
       id: row.id, title: row.title, partName: row.machinePart?.name ?? "", date: row.maintenanceDue ?? "", state: occurrenceState(row, today), assignedToUserId: row.assignedToUserId,
-      assignedToName: row.assignedToName, projectId: row.projectId,
+      assignedToName: row.assignedToName, projectId: row.projectId, assignedGroupId: row.assignedGroupId,
     })),
     truncated: rows.length > PLANNING_MAINTENANCE_LIMIT,
   };

@@ -9,8 +9,7 @@ import { api } from "@/features/kfid/api";
 import { Empty, Panel, ShowMore } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { cn } from "@/lib/utils";
-import { formatSek } from "@/lib/workflow/expenses";
-import { formatKronor } from "@/lib/quotes/native";
+import { quoteListAmount } from "@/lib/quotes/native";
 import { QUOTE_STATUS_LABELS, type QuoteListItem } from "@/lib/quotes/model";
 import { quoteStatusTone } from "./quote-status";
 
@@ -51,11 +50,11 @@ export function CustomerQuotes({ customerId, summary, native = false, limit }: {
   const visible = limit && !all ? shown.slice(0, limit) : shown;
 
   if (native) return <>
-    <ListGroup testId="customer-quotes" footer="Summor inklusive moms." alignPills>
+    <ListGroup testId="customer-quotes" footer="Summor exklusive moms." alignPills>
       {error ? <ListEmpty>{error}</ListEmpty>
         : !items ? <ListEmpty>Hämtar offerterna…</ListEmpty>
         : shown.length ? shown.map((quote) => <ListRow key={quote.id} type="quote" title={quote.title || quote.label} href={quoteHref(quote)} testId="customer-quote"
-          subtitle={[quote.label, `${formatKronor(quote.gross ?? quote.net)} kr`].join(" · ")} pill={{ label: QUOTE_STATUS_LABELS[quote.status], tone: quoteStatusTone(quote.status) }} />)
+          subtitle={[quote.label, quoteListAmount(quote)].join(" · ")} pill={{ label: QUOTE_STATUS_LABELS[quote.status], tone: quoteStatusTone(quote.status) }} />)
         : <ListEmpty>Kunden har inga offerter ännu.</ListEmpty>}
       {page?.hasMore ? <ListRow title={<span className="text-primary">{busy ? "Hämtar…" : "Visa fler"}</span>} chevron={false} onClick={busy ? undefined : () => void load(page.page + 1)} testId="customer-quotes-more" /> : null}
     </ListGroup>
@@ -73,7 +72,7 @@ export function CustomerQuotes({ customerId, summary, native = false, limit }: {
           <p className="text-xs text-muted-foreground">{[quote.projectName, quote.validUntil ? `Giltig till ${quote.validUntil}` : ""].filter(Boolean).join(" · ") || "Inget projekt"}</p>
         </div>
         <span className="flex items-center gap-3">
-          <span className="text-sm tabular-nums">{formatSek(quote.net)} kr</span>
+          <span className="text-sm tabular-nums" data-testid="customer-quote-sum">{quoteListAmount(quote)}</span>
           <span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", indicatorBadge(quoteStatusTone(quote.status)))}>{QUOTE_STATUS_LABELS[quote.status]}</span>
         </span>
       </li>)}</ul>

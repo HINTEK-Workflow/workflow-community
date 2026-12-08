@@ -236,7 +236,7 @@ export function LocalRecordArchive({
             <Input
               className="pl-10"
               aria-label="Sök lokala kunder"
-              placeholder="Sök namn, adress eller kontaktuppgift…"
+              placeholder="Sök namn, adress eller kontaktuppgift"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />

@@ -44,3 +44,30 @@ test("formatKronor gives whole kronor with the Swedish thousands space", () => {
   assert.equal(formatKronor(-1234567.4), "-1 234 567");
   assert.equal(formatKronor(Number.NaN), "–");
 });
+
+test("quoteListAmount is the net sum excl. VAT with öre, the same for the computer's rows and the phone's", async () => {
+  const { quoteListAmount } = await import("../lib/quotes/native");
+  const nbsp = " ";
+  assert.equal(quoteListAmount({ net: 259246.2 }), `259${nbsp}246,20 kr exkl. moms`);
+  assert.equal(quoteListAmount({ net: 259246.2 }, true), `259${nbsp}246,20 kr`);
+  // A quote's whole totals (with VAT and ROT) still give the sum excl. VAT: the editor passes `totals` as it is.
+  assert.equal(quoteListAmount({ net: 1000, gross: 1250, toPay: 950 } as { net: number }), `1${nbsp}000,00 kr exkl. moms`);
+});
+
+test("every internal view shows a quote's sum excl. VAT with quoteListAmount (2026-12-07), never the sum incl. VAT", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = (path: string) => readFile(path, "utf8");
+  for (const path of ["features/quotes/quotes-list.tsx", "features/quotes/native-quotes.tsx", "features/quotes/customer-quotes.tsx", "features/quotes/project-quotes.tsx",
+    "features/quotes/quote-editor.tsx", "features/overview/customers-tab.tsx", "features/overview/economy-tab.tsx"]) {
+    assert.match(await source(path), /quoteListAmount\(/, `${path} uses quoteListAmount`);
+  }
+  const card = await source("features/quotes/customer-quotes.tsx");
+  assert.doesNotMatch(card, /\.gross\b|inklusive moms/i, "the customer card (computer and phone) has no sum incl. VAT");
+  const editor = await source("features/quotes/quote-editor.tsx");
+  assert.match(editor, /title="Summa" subtitle="Exklusive moms" value=\{quoteListAmount\(totals, true\)\}[^\n]*testId="native-quote-sum-row"/, "the phone's quote menu: Summa excl. VAT");
+  assert.match(editor, /\{ icon: Package, label: quoteListAmount\(totals\) \}/, "the editor's facts: the sum excl. VAT, for private customers too");
+  // The customer's own quote keeps both sums.
+  const customer = await source("features/quotes/customer-quote.tsx");
+  assert.match(customer, /Summa exklusive moms/);
+  assert.match(customer, /inklusive moms/);
+});

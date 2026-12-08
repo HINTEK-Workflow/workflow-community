@@ -89,7 +89,7 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
               {(object.responsible && !object.responsible.name) || (object.deputy && !object.deputy.name)
                 ? <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300" data-testid="machine-alarm-missing">En vald person får inte längre läsa arbetsordrar och hoppas över.</p> : null}
             </div>
-            {editing !== object.id ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(object.id)} data-testid="machine-alarm-edit"><Pencil />Ändra</Button> : null}
+            {editing !== object.id ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setEditing(object.id)} data-testid="machine-alarm-edit"><Pencil />Redigera</Button> : null}
           </div>
           {editing === object.id ? <ContactEditor object={object} people={data.people} busy={busy} onDirty={setContactDirty} onCancel={() => setEditing(null)}
             onSave={async (responsibleUserId, deputyUserId) => { if (await send({ action: "set_alarm_contacts", partId: object.id, responsibleUserId, deputyUserId }, "Larmansvaret är sparat.")) setEditing(null); }} /> : null}

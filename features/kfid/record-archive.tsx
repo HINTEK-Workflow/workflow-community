@@ -14,10 +14,10 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { invoiceCountsOf, type ArchiveAction } from "./customer-removal";
-import { useWorkspaceData } from "./use-workspace-data";
+import { keepLoadedPages, useWorkspaceData } from "./use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { archiveOutcomeMessage, bulkOutcomeMessage, customerRemovalWarning, selectedLabel, selectionState, toggleAllOnPage, toggleOne, type BulkAction, type BulkOutcome } from "@/lib/kfid/bulk-selection";
-import { Panel, Empty } from "./ui";
+import { Panel, Empty, ShowMore } from "./ui";
 import type { CustomerItem } from "./types";
 import { CustomerAccordionList } from "./customer-accordion-list";
 import { CustomerCreateDialog, CustomerInlineEdit } from "./customer-register-forms";
@@ -254,8 +254,19 @@ export function RecordArchive({
   }, [ready, key, filter]);
   // Steg 7 (stabil sidladdning): the page of customers through the workspace's memory cache – Bakåt from a customer shows
   // the rows at once and reads them again; a new search or page keeps the old rows (aria-busy) until its answer comes.
-  const recordsKey = ready ? `/api/records?${new URLSearchParams({ kind: "customers", ...Object.fromEntries(Object.entries(filter).map(([k, v]) => [k, String(v)])), trash: String(trash), archived: String(archived), ...(trash || archived ? {} : { ...customerSortQuery(prefs.sort), type, counts: "1" }) })}` : null;
-  const read = useWorkspaceData<Result>(recordsKey, (signal) => api<Result>(recordsKey!, { signal }), { keepPrevious: true, delayMs: 200 });
+  const recordsQuery = (page: number, counts: boolean) => new URLSearchParams({ kind: "customers", ...Object.fromEntries(Object.entries({ ...filter, page }).map(([k, v]) => [k, String(v)])), trash: String(trash), archived: String(archived), ...(trash || archived ? {} : { ...customerSortQuery(prefs.sort), type, ...(counts ? { counts: "1" } : {}) }) });
+  const recordsKey = ready ? `/api/records?${recordsQuery(filter.page, true)}` : null;
+  // Visa fler (släpp C, Arbetsordrar is the model): the computer's list adds the next page under the rows it shows; Bakåt keeps them.
+  const read = useWorkspaceData<Result>(recordsKey, (signal) => api<Result>(recordsKey!, { signal }), { keepPrevious: true, delayMs: 200, merge: keepLoadedPages });
+  const [moreBusy, setMoreBusy] = useState(false);
+  const showMore = async () => {
+    if (!read.data) return;
+    setMoreBusy(true);
+    try {
+      const next = await api<Result>(`/api/records?${recordsQuery(read.data.page + 1, false)}`);
+      read.mutate((current) => current ? { ...next, counts: current.counts, items: [...current.items, ...next.items.filter((item) => !current.items.some((seen) => seen.id === item.id))] } : next);
+    } catch (cause) { notify((cause as Error).message, true); } finally { setMoreBusy(false); }
+  };
   const data = read.data ?? null;
   const loading = read.fetching;
   const error = read.error;
@@ -407,7 +418,7 @@ export function RecordArchive({
         filter={{ chips: customerChips(data?.counts), value: type, onChange: chooseType }}
         sort={{ value: prefs.sort, onChange: chooseSort }}
         view={{ value: prefs.view, onChange: prefs.setView }}
-        footer={data && data.pages > 1 ? pager : undefined} />
+        footer={data ? <ShowMore shown={data.items.length} total={data.total} busy={moreBusy} onMore={() => void showMore()} testId="customers-more" className="mt-0" /> : undefined} />
     </div>;
   }
   return (
@@ -444,7 +455,7 @@ export function RecordArchive({
               <Input
                 aria-label="Sök kunder"
                 className="pl-10"
-                placeholder="Sök namn, företag, adress eller kontaktuppgifter…"
+                placeholder="Sök namn, företag, adress eller kontaktuppgifter"
                 value={filter.q}
                 onChange={(e) => update({ q: e.target.value })}
               />

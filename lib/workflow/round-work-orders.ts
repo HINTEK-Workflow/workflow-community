@@ -1,4 +1,4 @@
-import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, ruleDayText, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, type FormSchedule, type FormScheduleRule, type RoundOrderRef } from "./form-schedule";
+import { addDays, addMonths, lastLateDay, occurrenceLastDay, occurrenceOn, roundFormNotice, roundHref, roundOrderForDay, ruleDayText, scheduleOccurrences, scheduleRuleText, scheduleTempPlace, usageDayOpen, usageStatus, usageValidityText, type FormSchedule, type FormScheduleRule, type RoundOrderRef, type ScheduleView, type UsageState } from "./form-schedule";
 import { z } from "zod";
 import { tempPlaceOf, withTempPlace, type TempPlace } from "./temp-place";
 import type { RoundNotDone } from "./round-outcome";
@@ -246,7 +246,7 @@ export function roundHolderSaveError(input: { roundScheduleId: string | null; fr
 
 export type RoundOrderSummary = {
   /** `time`: the round's klockslag ("07:00", 2026-10-28), shown with the occurrence Starta ronden starts; null: the whole day. */
-  round: { id: string; title: string; ruleText: string; time: string | null } | null;
+  round: { id: string; title: string; ruleText: string; time: string | null; /** Vid användning (2026-12-07): Starta kontroll instead of Starta ronden. */ usage?: boolean } | null;
   period: RoundPeriod | null;
   /** The occurrence Starta ronden starts now: today's, else the latest late one, else the next in the period. */
   occurrence: string | null;
@@ -275,6 +275,17 @@ export function roundOrderSummary(order: { id: string; status: string; roundSche
   const link = (date: string) => formNotice || closed ? null : roundHref(round, { date, workOrderId: order.id });
   const holder = roundHolderOf(order);
   const period = holder ? { from: holder.from, to: holder.to } : { from: order.roundOccurrence ?? "", to: order.roundOccurrence ?? "" };
+  // Vid användning (2026-12-07): a new check can be started any day of the period within the control's validity – several a day,
+  // each its own protocol; nothing is ever late and a signed check never closes the work order.
+  if (round.rule.usage) {
+    const open = Boolean(holder) && !closed && period.from <= today && today <= period.to && usageDayOpen(round.rule, today);
+    return {
+      round: { id: round.id, title: round.title, ruleText: scheduleRuleText(round.rule), time: null, usage: true },
+      period, occurrence: open ? today : null, late: [], notDone: [],
+      notice: formNotice ?? (closed || open ? null : "Kontrollen kan inte startas i dag: dagen ligger utanför arbetsorderns eller kontrollens giltighet."),
+      href: open ? link(today) : null,
+    };
+  }
   const marked = notDone.filter((item) => period.from <= item.occurrence && item.occurrence <= period.to).sort((a, b) => b.occurrence.localeCompare(a.occurrence));
   const started = new Set([...registered, ...marked.map((item) => item.occurrence)]);
   const late = holder ? lateOccurrencesInPeriod(round.rule, period, started, today, 20, now) : [];
@@ -298,8 +309,17 @@ export function roundOrderSummary(order: { id: string; status: string; roundSche
  * next one. Null when the round is paused, ended or its form cannot be started.
  */
 export function roundStartAction(schedule: Pick<FormSchedule, "id" | "templateId" | "title" | "active" | "templateMissing"> & Partial<Pick<FormSchedule, "assignedToUserId" | "assignedToName" | "legacyPlace">>
-  & { overview: { current: { date: string; taskId?: string; workOrderId?: string } | null; next: string | null; nextTaskId: string | null; upcoming: { date: string; workOrderId?: string }[] } }): { href: string; label: string; kind: "continue" | "start" | "create"; /** The occurrence it is for. */ date: string } | null {
+  & { overview: { current: { date: string; taskId?: string; workOrderId?: string } | null; next: string | null; nextTaskId: string | null; upcoming: { date: string; workOrderId?: string }[]; usage?: UsageState | null } }): { href: string; label: string; kind: "continue" | "start" | "create"; /** The occurrence it is for. */ date: string } | null {
   if (!schedule.active || schedule.templateMissing) return null;
+  // Vid användning (2026-12-07): today's check – continue one that is going, else a new one in the work order holding today.
+  const usage = schedule.overview.usage;
+  if (usage) {
+    if (!usage.open) return null;
+    const going = usage.started.at(-1);
+    if (going) return { href: roundHref(schedule, { date: going.day, taskId: going.taskId }), label: "Fortsätt kontroll", kind: "continue", date: going.day };
+    if (!usage.workOrderId) return { href: newRoundHolderHref(schedule, usage.today), label: "Skapa arbetsorder för ronden", kind: "create", date: usage.today };
+    return { href: roundHref(schedule, { date: usage.today, workOrderId: usage.workOrderId }), label: "Starta kontroll", kind: "start", date: usage.today };
+  }
   const current = schedule.overview.current;
   const target = current ? { date: current.date, taskId: current.taskId ?? null, workOrderId: current.workOrderId ?? null }
     : schedule.overview.next ? { date: schedule.overview.next, taskId: schedule.overview.nextTaskId, workOrderId: schedule.overview.upcoming.find((item) => item.date === schedule.overview.next)?.workOrderId ?? null } : null;
@@ -307,6 +327,30 @@ export function roundStartAction(schedule: Pick<FormSchedule, "id" | "templateId
   if (target.taskId) return { href: roundHref(schedule, target), label: "Fortsätt rond", kind: "continue", date: target.date };
   if (!target.workOrderId) return { href: newRoundHolderHref(schedule, target.date), label: "Skapa arbetsorder för ronden", kind: "create", date: target.date };
   return { href: roundHref(schedule, target), label: current ? "Starta rond" : "Starta nu", kind: "start", date: target.date };
+}
+
+/**
+ * A usage control as the machine's card shows it (Kontroller vid användning, release B): its state, its validity in words, what
+ * Starta does now and Ny kontroll while one is going. The same for Cloud and the demo. Null for a calendar round.
+ */
+export function machineCheckOf(view: ScheduleView) {
+  const usage = view.overview.usage;
+  if (!usage) return null;
+  return {
+    id: view.id, title: view.title, ruleText: view.ruleText, active: view.active, templateMissing: Boolean(view.templateMissing),
+    status: view.active ? usageStatus(usage) : { label: "Pausad", tone: "neutral" as const }, text: view.active ? usageValidityText(usage) : "",
+    action: roundStartAction(view), newCheck: usage.started.length ? usageNewCheckHref(view) : null,
+  };
+}
+
+/**
+ * Ny kontroll (Vid användning, 2026-12-07): a further check today while one is going – several checks a day are allowed, each its
+ * own protocol. Null when the control cannot be started now or no work order holds today (then the main action makes it).
+ */
+export function usageNewCheckHref(schedule: Pick<FormSchedule, "id" | "templateId" | "title" | "active" | "templateMissing"> & Partial<Pick<FormSchedule, "assignedToUserId" | "assignedToName">> & { overview: { usage?: UsageState | null } }) {
+  const usage = schedule.overview.usage;
+  if (!schedule.active || schedule.templateMissing || !usage?.open || !usage.workOrderId) return null;
+  return roundHref(schedule, { date: usage.today, workOrderId: usage.workOrderId });
 }
 
 /**
@@ -325,8 +369,10 @@ export function roundRunningReason(rows: readonly { status: string; occurrence?:
  * occurrence's day – for "Någon dag under veckan" to the week's Sunday – and never into another work order of the round
  * (`others`, its work orders), so the periods never overlap.
  */
-export function startedRoundPeriod(rule: Pick<FormScheduleRule, "frequency" | "anyDay">, occurrence: string, others: readonly RoundOrderRef[] = []): RoundPeriod {
-  let to = occurrenceLastDay(rule, occurrence);
+export function startedRoundPeriod(rule: Pick<FormScheduleRule, "frequency" | "anyDay"> & Partial<Pick<FormScheduleRule, "usage" | "endDate">>, occurrence: string, others: readonly RoundOrderRef[] = []): RoundPeriod {
+  // Vid användning (2026-12-07): one period-carrying work order for the control's validity (Tills vidare: the longest period a
+  // work order may have), so every check is started in the same work order – never a work order per day or per check.
+  let to = rule.usage ? roundValidityPeriod(occurrence, { mode: "open" }, rule.endDate).to : occurrenceLastDay(rule, occurrence);
   for (const order of others) if (order.status !== "CANCELLED" && !order.occurrence && order.from && order.from > occurrence && order.from <= to) to = addDays(order.from, -1);
   return { from: occurrence, to };
 }

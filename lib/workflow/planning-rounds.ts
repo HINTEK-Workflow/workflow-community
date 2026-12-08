@@ -39,6 +39,8 @@ export type PlanningRound = {
   projectName: string;
   assignedToUserId: string | null;
   assignedToName: string;
+  /** Grupper (släpp C): the round's group, so Planering's Ansvariga can choose the group. */
+  assignedGroupId?: string | null;
 };
 
 /** At most this many days and occurrences are computed per request, so a daily round never makes an unbounded list. */
@@ -93,7 +95,7 @@ export function planningRounds(schedules: FormSchedule[], tasks: { id: string; s
         href: formNotice && !going ? "/?view=rounds" : roundHref(schedule, { date, taskId: going?.taskId ?? null, workOrderId: order?.id ?? null }), formNotice,
         // Where the occurrence is done: its work order's place (2026-10-27 kväll), with a temporary place marked "Tillfällig:".
         facilityName: roundWhereLabel(order), customerName: order?.customerName ?? "", projectId: order?.projectId ?? null, projectName: order?.projectName ?? "",
-        assignedToUserId: schedule.assignedToUserId ?? null, assignedToName: schedule.assignedToName ?? "",
+        assignedToUserId: schedule.assignedToUserId ?? null, assignedToName: schedule.assignedToName ?? "", ...(schedule.assignedGroupId ? { assignedGroupId: schedule.assignedGroupId } : {}),
       });
     }
   }

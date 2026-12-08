@@ -11,6 +11,9 @@ import {
   imageMapInputSchema, imageMapTargetProblem, mapAbove, ownerChain, ownerExists, ownerKey, roundTargets, subtreePartIds, subtreeTargets, targetKey,
   type ImageMap, type MapAbove, type MapBackground, type MapElement, type MapOwner, type MapTree, type RoundPoint, type StoredImageMap,
 } from "./image-map";
+import { floorPlanSchema, type FloorPlan } from "./floor-plan";
+import { companySymbolsOf } from "./map-symbols-server";
+import type { CompanySymbol } from "./map-symbols";
 
 /**
  * Bildkarta on the server (2026-12-05; the rules: ./image-map.ts). One optional map per node of Underhåll's tree, kept in
@@ -45,7 +48,17 @@ export function imageMapOwnerOf(scope: string | null, id: string | null): MapOwn
   return parsed.data;
 }
 
-type Row = Prisma.MaintenanceImageMapGetPayload<object>;
+/**
+ * `plan` (migration 20261207120000_maintenance_image_map_plan): the drawn floor plan and the scale as JSON, null for a map without.
+ * Read through this type so the code also compiles against a client generated before the column (the build generates it).
+ */
+type Row = Prisma.MaintenanceImageMapGetPayload<object> & { plan?: unknown };
+/** A stored plan, or null when there is none or it cannot be read (the map then opens without it). */
+const planOf = (raw: unknown): FloorPlan | null => {
+  if (raw === null || raw === undefined) return null;
+  const parsed = floorPlanSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+};
 const ownerWhere = (organizationId: string, owner: MapOwner): Prisma.MaintenanceImageMapWhereInput =>
   owner.kind === "all" ? { organizationId, scope: "ALL" } : owner.kind === "place" ? { organizationId, scope: "PLACE", placeId: owner.id } : { organizationId, scope: "PART", partId: owner.id };
 const rowOwner = (row: Pick<Row, "scope" | "placeId" | "partId">): MapOwner =>
@@ -75,9 +88,10 @@ async function viewsOf(organizationId: string, rows: readonly Row[]): Promise<Ma
     const parsed = imageMapInputSchema.shape.elements.safeParse(row.elements);
     const background: MapBackground = row.backgroundKind === "part_image" && row.partImageId ? { kind: "image", imageId: row.partImageId, name: names.get(row.partImageId) ?? "" }
       : row.backgroundKind === "upload" && row.mapImageId ? { kind: "upload", imageId: row.mapImageId, name: names.get(row.mapImageId) ?? "" }
+      : row.backgroundKind === "plan" ? { kind: "plan" }
       : row.backgroundKind === "site" ? { kind: "sample", drawing: "site" } : { kind: "sample" };
     const gone = (background.kind === "image" || background.kind === "upload") && !names.has(background.imageId);
-    out.set(ownerKey(rowOwner(row)), { background, aspect: row.aspect, elements: parsed.success ? parsed.data as MapElement[] : [], version: row.version, backgroundGone: gone });
+    out.set(ownerKey(rowOwner(row)), { background, aspect: row.aspect, elements: parsed.success ? parsed.data as MapElement[] : [], plan: planOf(row.plan), version: row.version, backgroundGone: gone });
   }
   return out;
 }
@@ -131,6 +145,9 @@ export type ImageMapAnswer = {
   /** The driftronder done on the node's subtree, with their status. */
   rounds: RoundPoint[];
   canEdit: boolean;
+  /** Egna symboler (2026-12-07): the company's own symbols and their list's version (./map-symbols-server.ts). */
+  symbols: CompanySymbol[];
+  symbolsVersion: number;
 };
 
 /** A node's Bildkarta: its own map, else the nearest map above that draws it; for whoever may read Underhåll. */
@@ -147,11 +164,12 @@ export async function imageMapOf(caller: MaintenanceCaller, owner: MapOwner): Pr
   const views = await viewsOf(caller.organizationId, rows);
   const own = views.get(ownerKey(owner)) ?? null;
   const found = own ? null : mapAbove(owner, tree, (node) => views.get(ownerKey(node)) ?? null);
-  const [rounds, aboveRounds] = await Promise.all([
+  const [rounds, aboveRounds, symbols] = await Promise.all([
     roundsOf(caller, roundPartsOf(owner, tree)),
     found ? roundsOf(caller, roundPartsOf(found.owner, tree)) : Promise.resolve([]),
+    companySymbolsOf(caller.organizationId),
   ]);
-  return { map: own, above: found ? { ...found, rounds: aboveRounds } : null, owners, rounds, canEdit: access.edit };
+  return { map: own, above: found ? { ...found, rounds: aboveRounds } : null, owners, rounds, canEdit: access.edit, symbols: symbols.symbols, symbolsVersion: symbols.version };
 }
 /**
  * Spara (the map's editor): the whole map at once. `version` is the one the editor started from, null for a new map. The background
@@ -193,10 +211,12 @@ export async function saveImageMap(caller: MaintenanceCaller, owner: MapOwner, v
   if (problem) throw new ApiError(422, problem);
 
   const data = {
-    backgroundKind: background.kind === "sample" ? (background.drawing === "site" ? "site" : "sample") : background.kind === "image" ? "part_image" : "upload",
+    backgroundKind: background.kind === "sample" ? (background.drawing === "site" ? "site" : "sample") : background.kind === "plan" ? "plan" : background.kind === "image" ? "part_image" : "upload",
     partImageId: background.kind === "image" ? background.imageId : null,
     mapImageId: background.kind === "upload" ? background.imageId : null,
     aspect: input.aspect, elements: input.elements as unknown as Prisma.InputJsonValue, updatedById: caller.userId,
+    // The floor plan and the scale (checked by the schema: walls, doors and gates on existing walls, room names); DbNull for none.
+    plan: input.plan ? input.plan as unknown as Prisma.InputJsonValue : Prisma.DbNull,
   };
   const scope = owner.kind === "all" ? "ALL" : owner.kind === "place" ? "PLACE" : "PART";
   const next = await prisma.$transaction(async (tx) => {

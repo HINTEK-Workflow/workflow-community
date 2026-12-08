@@ -94,7 +94,10 @@ test("Ny maskin and Redigera are a page of their own, the map beside the fields;
   assert.match(page, /<FormPage title=\{formTitle\}/);
   assert.match(page, /setQuery\(\{ machine: mode \}, true\)/, "the form has its own address (&machine=)");
   assert.doesNotMatch(page, /function PartDialog/);
-  assert.match(page, /machine && "lg:grid-cols-2"/, "the map beside the fields on a wide screen");
+  // The standard form page (2026-12-07): Mall, Uppgifter and Position as cards, the map pin in a card of its own.
+  assert.match(page, /<FormPanel title="Mall"/);
+  assert.match(page, /<FormPanel title="Uppgifter"/);
+  assert.match(page, /<FormPanel title="Position"[\s\S]*?<MachinePositionFields /, "the map pin in a card of its own");
   assert.match(page, /<InPageTabs label="Delens flikar"/);
   assert.match(page, /"Dokument"/);
   assert.match(page, /<DocumentsSection customerId=\{machine\.customerId\}/, "documents are the customer's, stored once");

@@ -30,7 +30,7 @@ export function NativePurchasesList({ items, total, hasMore, busy, error, canEdi
   useNativeTopBar({ title: "Inköp", save: canEdit ? { label: "Nytt inköp", onClick: () => router.push("/?view=purchase") } : null });
   const groups = items ? GROUPS.map((group) => ({ ...group, items: items.filter((item) => item.status === group.status) })).filter((group) => group.items.length) : [];
   return <NativePage testId="native-purchases">
-    <NativeSearch value={query} onChange={onQuery} label="Sök inköp" placeholder="Namn, projekt eller nummer" />
+    <NativeSearch value={query} onChange={onQuery} label="Sök inköp" placeholder="Sök namn, projekt eller nummer" />
     <NativeSegmented label="Mina eller alla" testId="purchases-scope" value={scope} onChange={onScope} options={[["mine", "Mina"], ["all", "Alla"]]} />
     <ListGroup testId="native-purchases-filter">
       <NativePickerRow label="Filter" display={PURCHASE_FILTER_LABELS[filter]}>

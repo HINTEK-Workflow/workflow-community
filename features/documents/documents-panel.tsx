@@ -12,6 +12,7 @@ import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Empty, Field, Modal, Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { announce } from "@/lib/workflow/toast";
+import { DropHint, dropAreaClass, useFileDrop } from "@/components/file-drop";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import {
@@ -130,7 +131,7 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
   const [all, setAll] = useState(false);
   const shown = variant === "panel" && !all ? items.slice(0, DOCUMENT_PREVIEW) : items;
 
-  const upload = async (files: FileList | null) => {
+  const upload = async (files: FileList | readonly File[] | null) => {
     if (!files?.length) return;
     setBusy(true);
     try { await uploadDocuments([...files], owner); }
@@ -157,6 +158,9 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
     finally { await load(); }
   };
 
+  // Dra och släpp (2026-12-07): the same drop as the pictures' picker (components/file-drop.tsx), on a computer only.
+  const { over, dropProps } = useFileDrop({ closed: !canEdit || busy, onDrop: (files) => { if (canEdit && !busy) void upload(files); } });
+  const dropHint = canEdit && !busy ? <DropHint over={over} what="filer" testId="document-drop-hint" /> : null;
   const picker = <input ref={chooser} type="file" multiple accept={DOCUMENT_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Välj filer att ladda upp" data-testid="document-file-input"
     onChange={(event) => { const files = event.target.files; void upload(files).then(() => { if (chooser.current) chooser.current.value = ""; }); }} />;
   const uploadButton = canEdit ? <Button type="button" variant="outline" size={variant === "inline" ? "sm" : "default"} disabled={busy} onClick={() => chooser.current?.click()} data-testid="document-upload"><Upload aria-hidden="true" />{busy ? "Laddar upp…" : "Ladda upp"}</Button> : null;
@@ -173,7 +177,7 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
   if (variant === "native") return <div data-testid="documents-section">
     {confirmElement}{picker}{rename}
     {canEdit ? <ListGroup title={nativeTitle}><ListRow type="new" icon={Upload} title={busy ? "Laddar upp…" : "Ladda upp"} chevron={false} onClick={() => { if (!busy) chooser.current?.click(); }} testId="document-upload" /></ListGroup> : null}
-    <ListGroup testId="documents-list" title={canEdit ? undefined : nativeTitle} footer={listing?.scan === "off" ? "Virussökning är inte påslagen. Filerna märks Inte virussökt." : "En fil kan laddas ner när virussökningen är klar."}>
+    <ListGroup testId="documents-list" title={canEdit ? undefined : nativeTitle} footer={[description ?? "", listing?.scan === "off" ? "Virussökning är inte påslagen. Filerna märks Inte virussökt." : "En fil kan laddas ner när virussökningen är klar."].filter(Boolean).join(" ")}>
       {error && !listing ? <ListEmpty><span className="text-destructive" role="alert">{error}</span></ListEmpty>
         : !listing ? <ListEmpty>Hämtar dokumenten…</ListEmpty>
         : items.length ? items.map((item) => <ListRow key={item.id} type="customer" icon={FileText} title={item.name} twoLines subtitle={documentMeta(item, { place: !placeId })} testId={`document-row-${item.id}`}
@@ -209,9 +213,10 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
     {listing && (variant !== "panel" || all) ? <ShowMore shown={items.length} total={listing.total} onMore={more} testId="documents-more" /> : null}
   </>;
 
-  if (variant === "inline") return <section aria-label={title} data-testid="documents-section" className="space-y-1.5">
+  if (variant === "inline") return <section aria-label={title} data-testid="documents-section" className={dropAreaClass(over, !canEdit || busy, "-m-1.5 space-y-1.5 p-1.5")} data-drag-over={over ? "" : undefined} {...(canEdit ? dropProps : {})}>
     {confirmElement}{picker}{rename}
-    <div className="flex items-center justify-between gap-2"><h4 className="text-xs font-semibold text-muted-foreground">{title}{listing?.total ? ` (${listing.total})` : ""}</h4>{uploadButton}</div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-xs font-semibold text-muted-foreground">{title}{listing?.total ? ` (${listing.total})` : ""}</h4><span className="flex items-center gap-2">{dropHint}{uploadButton}</span></div>
+    {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
     {list}{footer}{items.length ? scanOff : null}
   </section>;
   return <div data-testid="documents-section">

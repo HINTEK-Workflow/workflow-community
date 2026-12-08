@@ -9,11 +9,13 @@ import { ListGroup, ListRow, NativePickerRow, NativeSearch, NativeSegmented } fr
 import { NativeSheet } from "@/components/native/sheet";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { indicatorBadge, type IndicatorTone } from "@/features/workflow/indicator-tone";
 import { ListToolbar } from "@/components/page-shell";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { cn } from "@/lib/utils";
 import { deviceClass } from "@/lib/workflow/detail-level";
-import { listChipText, listPrefKey, parseListPrefs } from "@/lib/list-filter";
+import { chipsAllLast, listChipText, listPrefKey, parseListPrefs } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
 import { defaultWorkListView, resolveWorkListScope, WORK_LIST_SCOPE_LABEL, WORK_LIST_VIEW_LABEL, WORK_LIST_VIEWS, type WorkListScope, type WorkListView } from "@/lib/workflow/work-list";
 
@@ -52,6 +54,36 @@ export function RegisterRow({ href, onOpen, label, icon, title, subtitle, aside,
 /** The frame of a register's rows (Kunder's list): a card with dividers; `label` names the list. */
 export function RegisterRows({ label, testId, busy, children }: { label: string; testId?: string; busy?: boolean; children: ReactNode }) {
   return <section aria-label={label} className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs" data-testid={testId}><ul className="divide-y" aria-busy={busy}>{children}</ul></section>;
+}
+
+/** A column of a list's table: its heading, the heading's classes (where it shows: "hidden xl:block"), and `srOnly` for Öppna. */
+export type ListTableColumn = { label: string; className?: string; srOnly?: boolean };
+/** A row of a list's table: the grid's gaps and padding, the hover colour – the row adds its own columns (the table's `grid`). */
+export const LIST_TABLE_ROW = "grid items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm transition-colors hover:bg-[var(--surface-hover)]";
+
+/**
+ * Rader in a list (Enhetlighet, släpp C, 2026-12-07: "Använd gemensam tabellkomponent med kolumnrubriker", Arbetsordrar is the
+ * model): a frame with the heading row in the table's grey – from md, where the columns stand – and the rows under it with dividers.
+ * The first column is named after the item (Arbetsorder, Offert, Kund), the last is Öppna (read by screen readers only). `grid` is the
+ * columns from md, the same classes on the heading and on every row (LIST_TABLE_ROW).
+ */
+export function ListTable({ label, testId, busy, grid, columns, children, className }: {
+  label: string; testId?: string; busy?: boolean; grid: string; columns: readonly ListTableColumn[]; children: ReactNode; className?: string;
+}) {
+  return <div role="table" aria-label={label} aria-busy={busy} data-testid={testId} data-list-table="" className={cn("overflow-hidden rounded-lg border bg-card", className)}>
+    <div role="row" data-list-table-head="" className={cn("hidden gap-x-3 border-b bg-[var(--table-head)] px-4 py-2 text-xs font-semibold text-muted-foreground md:grid", grid)}>
+      {columns.map((column) => <span key={column.label} role="columnheader" className={column.className}>{column.srOnly ? <span className="sr-only">{column.label}</span> : column.label}</span>)}
+    </div>
+    <div role="rowgroup" className="divide-y">{children}</div>
+  </div>;
+}
+
+/**
+ * The priority mark of a row or card (Arbetsordrar's Prioritet, 2026-10-06; Avvikelsernas Allvarlighetsgrad since släpp C): a
+ * soft pill, red and bold for Akut, amber for Hög, grey otherwise – never a tinted whole row. Without a priority a dash in a column.
+ */
+export function PriorityBadge({ priority, testId = "work-priority", className }: { priority: { label: string; tone: IndicatorTone } | null | undefined; testId?: string; className?: string }) {
+  return priority ? <Badge variant="outline" data-testid={testId} className={cn("max-w-full shrink-0", indicatorBadge(priority.tone), priority.tone === "danger" && "font-semibold", className)}>{priority.label}</Badge> : <span className="text-xs text-muted-foreground">–</span>;
 }
 
 /**
@@ -98,7 +130,9 @@ export type ListChip<F extends string> = { value: F; label: string; count: numbe
  * sidladdning (2026-10-23): the count has its place before it is known – an invisible "(0)" in the same tabular digits – so
  * the chips wrap the same way before and after the list is read. `counts={false}`: a list that never counts keeps no place.
  */
-export function StatusChips<F extends string>({ label, chips, value, onChange, testId, counts = true }: { label: string; chips: readonly ListChip<F>[]; value: F; onChange: (value: F) => void; testId?: string; counts?: boolean }) {
+export function StatusChips<F extends string>({ label, chips: given, value, onChange, testId, counts = true }: { label: string; chips: readonly ListChip<F>[]; value: F; onChange: (value: F) => void; testId?: string; counts?: boolean }) {
+  // Alla (n) last in every list (Enhetlighet, släpp C), on the computer and in the phone's drop-down alike.
+  const chips = chipsAllLast(given);
   return <>
     <div className="hidden min-w-0 flex-1 flex-wrap gap-1 tabular-nums sm:flex" role="group" aria-label={label} data-testid={testId}>
       {chips.map((chip) => <Button key={chip.value} type="button" size="sm" variant={value === chip.value ? "secondary" : "ghost"} aria-pressed={value === chip.value} onClick={() => onChange(chip.value)}>
@@ -215,7 +249,7 @@ function NativeListFilterBar<F extends string, S extends string>(props: ListFilt
   const chipsRow = (group: NonNullable<ListFilterBarProps<F, S>["chips"]> | NonNullable<ListFilterBarProps<F, S>["moreChips"]>, current: ListChip<string> | undefined) =>
     <NativePickerRow label={group.label} display={current ? (group.counts === false ? current.label : listChipText(current.label, current.count)) : ""} testId={group.testId}>
       <select aria-label={group.label} value={group.value} onChange={(event) => (group.onChange as (value: string) => void)(event.target.value)}>
-        {group.chips.map((item) => <option key={item.value} value={item.value}>{group.counts === false ? item.label : listChipText(item.label, item.count)}</option>)}
+        {chipsAllLast(group.chips).map((item) => <option key={item.value} value={item.value}>{group.counts === false ? item.label : listChipText(item.label, item.count)}</option>)}
       </select>
     </NativePickerRow>;
   return <div className="native-list-filter" role="search" aria-label={props.label ?? "Sök och filter"} data-testid={`${props.testId}-native-filter`}>

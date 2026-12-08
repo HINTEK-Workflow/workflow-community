@@ -162,3 +162,17 @@ test("Visa som Medarbetare shows what a real worker sees: Jag only, no Kunder; t
   assert.deepEqual(shownOverviewTabs(narrowedTabs(real, overviewTabs(member))), ["me"]);
   assert.deepEqual(shownOverviewTabs(narrowedTabs(overviewTabs({ admin: false, workflowPermissions: { version: 1, grants: [] } }), overviewTabs(viewAsViewer("owner")))), ["me"], "never opens a tab");
 });
+
+test("Dagens tidslinje: the round's protocol and its work order never share the same words for different targets", () => {
+  const items = buildPlan({
+    range: planMonth("2026-10", "2026-10-28"), today: "2026-10-28", user: { id: "me", admin: false },
+    workOrders: [{ id: "wo-r", title: "Rond r1", status: "PLANNED", dueDate: "2026-10-30", plannedStartDate: "2026-10-28" }],
+    activities: [],
+    rounds: [round({ id: "r1", overview: { history: [{ date: "2026-10-05", state: "done", taskId: "form1" }, { date: "2026-10-12", state: "done", workOrderId: "wo-r" }], today: null, upcoming: [], notDone: 0 } as unknown as ScheduleView["overview"] })],
+    projects: [],
+  });
+  assert.equal(items.find((item) => item.id === "round:r1:2026-10-05")?.openLabel, "Gör dagens rond", "the protocol");
+  assert.equal(items.find((item) => item.id === "round:r1:2026-10-12")?.openLabel, "Öppna rondens arbetsorder", "the round's work order");
+  assert.equal(items.find((item) => item.id === "work-order:wo-r")?.openLabel, "Öppna rondens arbetsorder", "the work order's own post says the same");
+  assert.equal(items.find((item) => item.id === "round:r1:2026-10-19")?.openLabel, undefined, "no job, no Öppna");
+});

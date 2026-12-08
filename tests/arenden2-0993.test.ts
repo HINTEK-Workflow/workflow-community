@@ -115,9 +115,11 @@ test("#39 Ny plan: Intervall 0 is said in the dialog, under the field", () => {
   assert.deepEqual(planNumberProblems({ ...base, every: "6" }), {});
   assert.match(planNumberProblems({ ...base, every: "6", estimatedMinutes: "-5" }).estimatedMinutes ?? "", /heltal/);
   assert.match(planNumberProblems({ ...base, unit: "RUN_HOURS", every: "500", firstRunHours: "x" }).firstRunHours ?? "", /tal/);
-  const dialog = read("features/maintenance/maintenance-plans.tsx");
-  assert.match(dialog, /id="plan-every" label="Intervall" value=\{draft\.every\} error=\{shown\.every\}/);
-  assert.match(dialog, /data-testid="maintenance-plan-error"/, "a refusal from the server is said in the dialog too");
+  // Since release B (2026-12-07) Ny plan and Ändra are a page with the shared Hur ofta: the interval's problem stands under it.
+  const dialog = read("features/maintenance/plan-page.tsx");
+  assert.match(dialog, /data-testid="plan-every-error">\{shown\.every\}/);
+  assert.match(dialog, /id="plan-every" label="Var … drifttimme" value=\{runEvery\} error=\{shown\.every\}/);
+  assert.match(dialog, /data-testid="maintenance-plan-error"/, "a refusal from the server is said on the page too");
 });
 
 // ---------- #39 (3) Förrådet: Artiklar ----------

@@ -1,3 +1,5 @@
+import { sameAddress } from "./history-stack";
+
 /**
  * Visning 1 (2026-10-12): navigation without floating arrows. The pure rules behind the top bar's "‹ <previous>"
  * and the edge swipe; the pieces that draw them are in components/native/top-bar.tsx and components/history-nav.tsx.
@@ -54,8 +56,11 @@ export function isTabRootTrail(trail: readonly TrailItem[]): boolean {
  */
 export function backLabelForAddress(address: string | null | undefined, viewLabels: Readonly<Record<string, string>>): string | null {
   if (!address) return null;
-  let params: URLSearchParams;
-  try { params = new URL(address, "http://local").searchParams; } catch { return null; }
+  let url: URL;
+  try { url = new URL(address, "http://local"); } catch { return null; }
+  // The workspace lives at /; another page (a shared link, a round's QR page) is not named after a view it does not have.
+  if (url.pathname !== "/") return null;
+  const params = url.searchParams;
   const view = params.get("view") ?? "stats";
   if (view === "stats") return "Hem";
   // Every kind of job is "Jobbet" (2026-10-14): one short word in the definite form, so the title keeps its room and the
@@ -65,6 +70,7 @@ export function backLabelForAddress(address: string | null | undefined, viewLabe
   if (view === "customers" && params.get("customerId")) return "Kunden";
   if (view === "place" && params.get("placeId")) return "Platsen";
   if (view === "quote" && params.get("quoteId")) return "Offerten";
+  if (view === "customer_invoices" && params.get("invoice")) return "Fakturan";
   const label = viewLabels[view];
   return label ? shortPageName(label) : null;
 }
@@ -72,21 +78,43 @@ export function backLabelForAddress(address: string | null | undefined, viewLabe
 const viewOf = (address: string): string | null => { try { return new URL(address, "http://local").searchParams.get("view") ?? "stats"; } catch { return null; } };
 
 /**
- * The back button's name, from the same source as its target (2026-10-12): the visit before this one when back goes there
- * (so "Hem", "Inställningar" or "Platser" is whatever the person really returns to), but a page's own name for a screen of
- * itself (a job's step goes back to "Jobbet", a quote's line to "Rader") when the visit before is the same page; otherwise
- * the page above in the breadcrumb trail.
+ * Where a back button leads and what it is called – one answer for both (ärende #48, 2026-12-07: "Tillbaka till
+ * Instrument" opened Mer). The name is always the name of `href`, the address the press goes to:
+ * - `via: "history"`: a step back in the tab's own visits, to `previous` (history-stack.ts `backStep`). Named after that page
+ *   (so "Hem", "Inställningar" or "Platser" is whatever the person really returns to, 2026-10-12); a screen of the same page
+ *   keeps the page's own name (a job's step goes back to "Jobbet", a quote's line to "Rader"); opened from the Mer sheet,
+ *   which the step reopens over that page, it says Mer.
+ * - `via: "open"`: nothing to go back to (opened directly, a reload of the tab's first page): `fallback` – the page above – is
+ *   opened. Named by the page's own word, or the breadcrumb's parent when that is the address, or the address itself.
+ * `label` is null when the target's name is not known: the button then just says Tillbaka, never another page's name.
+ * Null when there is nowhere to go (no visit, no page above, or the page above is this address).
  */
-export function resolveBackLabel(input: { own?: string; previous: string | null | undefined; here: string; trailBack?: string; viewLabels: Readonly<Record<string, string>>;
+export type BackTarget = { via: "history" | "open"; href: string; label: string | null };
+export function resolveBackTarget(input: {
+  /** The address the tab's own step back lands on (`backStep(state).url`), or null. */
+  previous: string | null | undefined;
+  /** Without such a visit: the page above to open (`returnTo`, a screen's page, the breadcrumb's parent), or null. */
+  fallback?: string | null;
+  here: string;
+  /** The page's own name for the page above / its own page (a top bar's `back.label`). */
+  own?: string;
+  /** The breadcrumb's parent: its address and short name. */
+  parent?: { href: string | null; label: string } | null;
+  viewLabels: Readonly<Record<string, string>>;
   /** The page was opened from the Mer sheet, which lay over the visit before (2026-10-12): back reopens Mer, so it says Mer. */
-  openedFrom?: "more" | null }): string {
-  if (input.openedFrom === "more" && input.previous) return "Mer";
-  const fromHistory = backLabelForAddress(input.previous, input.viewLabels);
-  if (fromHistory) {
-    const samePage = input.previous ? viewOf(input.previous) === viewOf(input.here) : false;
-    return backLabelFor(samePage ? input.own : undefined, fromHistory);
+  openedFrom?: "more" | null;
+}): BackTarget | null {
+  const own = input.own?.trim() || undefined;
+  if (input.previous) {
+    if (input.openedFrom === "more") return { via: "history", href: input.previous, label: "Mer" };
+    const named = backLabelForAddress(input.previous, input.viewLabels);
+    const samePage = viewOf(input.previous) === viewOf(input.here);
+    return { via: "history", href: input.previous, label: named ? backLabelFor(samePage ? own : undefined, named) : null };
   }
-  return backLabelFor(input.own, input.trailBack);
+  const fallback = input.fallback && !sameAddress(input.fallback, input.here) ? input.fallback : null;
+  if (!fallback) return null;
+  const parent = input.parent?.href && sameAddress(input.parent.href, fallback) ? input.parent.label.trim() || null : null;
+  return { via: "open", href: fallback, label: own ?? parent ?? backLabelForAddress(fallback, input.viewLabels) };
 }
 
 /**

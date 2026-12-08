@@ -2468,6 +2468,9 @@ model WorkspaceSettings {
   accessReviewReminder Boolean   @default(false)
   accessReviewedAt     DateTime?
   accessReviewedById   String?
+  /// Egna symboler på bildkartan (2026-12-07, lib/maintenance/map-symbols.ts): { version, symbols } – the company's own
+  /// drawings, sanitised path data only. Read and written by lib/maintenance/map-symbols-server.ts.
+  mapSymbols           Json      @default("{}")
 }
 
 /// Supportåtkomst med medgivande (K2.3, 2026-11-28): the company's admin lets the installation's support (superadmin) read the
@@ -6079,7 +6082,7 @@ model MachinePartImage {
 /// eller skiss) med knappar, rutor, linjer och symboler som pekar in i underhållsträdet. Valfri per nod: Alla platser (scope ALL,
 /// huvudkartan, högst en per företag – partiellt unikt index), en plats (PLACE) eller en maskin eller del (PART). Ägaren nås genom
 /// [id, organizationId], så en karta kan aldrig höra till ett annat företags plats eller del. `elements` är JSON enligt
-/// imageMapElementsSchema (servern kontrollerar varje mål mot ägarens underträd). backgroundKind: sample | site | part_image | upload
+/// imageMapElementsSchema (servern kontrollerar varje mål mot ägarens underträd). backgroundKind: sample | site | plan | part_image | upload
 /// (CHECK); partImageId är en av företagets delbilder (kontrolleras vid sparande och läsning), mapImageId en uppladdad bakgrund.
 model MaintenanceImageMap {
   id             String               @id @default(cuid())
@@ -6094,6 +6097,8 @@ model MaintenanceImageMap {
   /// Bakgrundens bredd / höjd.
   aspect         Float                @default(1.6)
   elements       Json                 @default("[]")
+  /// Planritningen och skalan (väggar, dörrar, portar, rumsnamn i mm; lib/maintenance/floor-plan.ts), null utan.
+  plan           Json?
   version        Int                  @default(1)
   createdById    String
   updatedById    String

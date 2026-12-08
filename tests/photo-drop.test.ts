@@ -42,10 +42,16 @@ test("only a drag that carries files is a drop of pictures", () => {
 
 test("the shared picker takes drops, marks the area and says what was refused; a phone keeps Ta foto and Välj bilder", () => {
   const source = readFileSync("features/self-inspection/deviation-photos.tsx", "utf8");
-  for (const handler of ["onDragEnter", "onDragOver", "onDragLeave", "onDrop"]) assert.match(source, new RegExp(handler), handler);
+  // The drop itself is shared with the documents since 2026-12-07: components/file-drop.tsx.
+  const drop = readFileSync("components/file-drop.tsx", "utf8");
+  for (const handler of ["onDragEnter", "onDragOver", "onDragLeave", "onDrop"]) assert.match(drop, new RegExp(handler), handler);
+  assert.match(drop, /dragHasFiles\(event\.dataTransfer\.types\)/, "only a drag that carries files");
+  assert.match(source, /useFileDrop\(/, "the picker uses the shared drop");
   assert.match(source, /acceptPhotos\(/, "the same checks for Välj bilder and a drop");
   assert.match(source, /data-testid="deviation-photo-refused"/);
-  assert.match(source, /\[@media\(pointer:fine\)\]:inline/, "the drop hint only where there is a mouse");
+  assert.match(drop, /\[@media\(pointer:fine\)\]:inline/, "the drop hint only where there is a mouse");
+  assert.match(source, /<DropHint /);
+  assert.match(readFileSync("features/documents/documents-panel.tsx", "utf8"), /useFileDrop\(/, "the documents take drops the same way");
   assert.match(source, /Ta foto/);
   assert.match(source, /Välj bilder/);
   for (const page of ["features/maintenance/maintenance-page.tsx", "features/self-inspection/deviations.tsx", "features/operator/report-view.tsx"]) assert.match(readFileSync(page, "utf8"), /<PhotoPicker /, `${page} uses the shared picker`);

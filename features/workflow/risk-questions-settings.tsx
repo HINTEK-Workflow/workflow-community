@@ -121,14 +121,14 @@ function TaskTypeBanks({ view, busy }: { view: RiskQuestionsView; busy: boolean 
       {view.banks.length ? <ul className="divide-y rounded-lg border text-sm" data-testid="risk-banks">
         {view.banks.map((bank) => <li key={bank.family} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2" data-testid="risk-bank-row">
           <span className="min-w-0 flex-1"><span className="font-medium [overflow-wrap:anywhere]">{bank.name}</span> <span className="text-xs text-muted-foreground">{bank.questions.length} frågor</span></span>
-          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(bank.family)} data-testid="risk-bank-open"><Pencil />{view.canEdit ? "Ändra" : "Visa"}</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(bank.family)} data-testid="risk-bank-open"><Pencil />{view.canEdit ? "Redigera" : "Visa"}</Link></Button>
         </li>)}
       </ul> : <p className="text-sm text-muted-foreground">Ingen uppgiftstyp har egna frågor. Alla använder företagets frågor.</p>}
       {view.off.length ? <div className="space-y-1.5" data-testid="risk-off-list">
         <p className="text-xs font-medium text-muted-foreground">Ingen riskbedömning</p>
         <ul className="divide-y rounded-lg border text-sm">{view.off.map((item) => <li key={item.family} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
           <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{item.name}</span>
-          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(item.family)}><Pencil />{view.canEdit ? "Ändra" : "Visa"}</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(item.family)}><Pencil />{view.canEdit ? "Redigera" : "Visa"}</Link></Button>
         </li>)}</ul>
       </div> : null}
       {view.canEdit && free.length ? <div className="flex flex-wrap items-end gap-2">
@@ -189,7 +189,7 @@ function BankList({ questions, busy, canEdit, onSave, testId }: { questions: Ris
         {canEdit ? <span className="flex shrink-0">
           <IconButton label={`Flytta upp ${riskQuestionLabel(question)}`} disabled={busy || index === 0} onClick={() => move(index, -1)}><ArrowUp /></IconButton>
           <IconButton label={`Flytta ned ${riskQuestionLabel(question)}`} disabled={busy || index === questions.length - 1} onClick={() => move(index, 1)}><ArrowDown /></IconButton>
-          <IconButton label={`Ändra ${riskQuestionLabel(question)}`} disabled={busy} onClick={() => setEditing({ question, index })}><Pencil /></IconButton>
+          <IconButton label={`Redigera ${riskQuestionLabel(question)}`} disabled={busy} onClick={() => setEditing({ question, index })}><Pencil /></IconButton>
           <RemoveButton label={`Ta bort ${riskQuestionLabel(question)}`} disabled={busy || questions.length <= 1} disabledReason={questions.length <= 1 ? "Minst en fråga behövs." : undefined} onClick={() => void remove(index)} />
         </span> : null}
       </li>)}

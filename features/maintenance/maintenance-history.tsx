@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ClipboardList, Route, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ListGroup, ListRow } from "@/components/native/list";
-import { RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { Empty, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { TabTop } from "./part-tab";
 import { usePagedList } from "@/features/kfid/use-paged-list";
 import { ChangeHistorySection } from "@/features/traceability/change-history";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -50,16 +51,17 @@ export function PartHistoryTab({ partId }: { partId: string }) {
   const changes = <div className="border-t pt-3"><ChangeHistorySection type="MACHINE" id={partId} /></div>;
   if (list.error && !entries?.length) return <p role="alert" className="notice text-destructive">{list.error}</p>;
   if (!entries) return <RowsSkeleton rows={4} label="Hämtar historiken…" />;
-  if (!entries.length) return <div className="space-y-3"><p className="text-sm text-muted-foreground" data-testid="maintenance-history-empty">Ingen historik än. Arbetsordrar, underhållsposter, avvikelser och brister från ronden på delen hamnar här.</p>{native ? null : changes}</div>;
-  const foot = <p className="text-xs text-muted-foreground">Delen och allt under den. Bilder och filer finns i arbetsordrarna och under Bilder.</p>;
+  if (!entries.length) return <div className="space-y-3"><div data-testid="maintenance-history-empty"><Empty title="Ingen historik än" description="Arbetsordrar, underhållsposter, avvikelser och brister från ronder på delen hamnar här." /></div>{native ? null : changes}</div>;
+  const top = <TabTop help="Delen och allt under den, senaste först. Bilder och filer finns i arbetsordrarna." />;
   const more = <ShowMore shown={entries.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} native={native} testId="maintenance-history-more" />;
   if (native) return <div className="space-y-3" data-testid="maintenance-history">
+    {top}
     <ListGroup>{entries.map((entry) => <ListRow key={`${entry.kind}:${entry.id}`} type="maintenance" icon={ICONS[entry.kind]} title={entry.title}
       subtitle={[day(entry.at), entry.status, entry.line, entry.kind === "finding" ? entry.comment : ""].filter(Boolean).join(" · ")} href={href(entry)} testId="maintenance-history-row" />)}</ListGroup>
     {more}
-    {foot}
   </div>;
   return <div className="space-y-3" data-testid="maintenance-history">
+    {top}
     <ul className="-mx-4 divide-y border-y text-sm" aria-busy={list.busy}>{entries.map((entry) => {
       const Icon = ICONS[entry.kind];
       return <li key={`${entry.kind}:${entry.id}`}>
@@ -73,7 +75,6 @@ export function PartHistoryTab({ partId }: { partId: string }) {
       </li>;
     })}</ul>
     {more}
-    {foot}
     {changes}
   </div>;
 }

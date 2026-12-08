@@ -1199,7 +1199,7 @@ export function Workspace({
       canReadArea={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "read")} />;
   // Intervall › Underhållsplaner (ärende #25, 2026-12-04): every maintenance plan of the company; Underhåll's own rule.
   else if (view === "rounds" && overview && intervalTabOf(searchParams.get("tab")) === "plans" && !localMode && intervalPlansAllowed)
-    content = <MaintenancePlanList />;
+    content = <MaintenancePlanList personId={user?.id ?? ""} />;
   // Driftronder (2026-09-28): recurring rounds; the server filters by the forms the member may read.
   else if (view === "rounds" && overview)
     content = <FormRounds personId={user?.id ?? ""} />;

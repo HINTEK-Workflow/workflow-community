@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeCheck, CheckCircle2, FilePlus2, FileText, History, ListOrdered, RotateCcw, Send, Sigma, Undo2 } from "lucide-react";
+import { BadgeCheck, CheckCircle2, FileDown, FilePlus2, FileText, History, ListOrdered, RotateCcw, Send, Sigma, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
@@ -17,6 +17,8 @@ import { announce } from "@/lib/workflow/toast";
 import { formatPrice } from "@/lib/workflow/expenses";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { invoiceEventWord, PAID_DAY_LATER, paidDayProblem, sentToOf, signedSek, vatRowLabel, type InvoiceView } from "@/lib/customer-invoice/model";
+import { INVOICE_PAGE_KEY } from "@/lib/customer-invoice/address";
+import { basisHref } from "@/lib/invoice-basis/address";
 import { PaymentPill } from "./invoices-list";
 
 /**
@@ -24,7 +26,10 @@ import { PaymentPill } from "./invoices-list";
  * Skicka, Markera som betald (with Ångra) and Kreditera; after a credit, a new basis to correct. The identity number is only
  * ever masked here; it stands in full on the document alone.
  */
-export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onOpen }: { id: string; /** Right after issuing: the send dialog opens by itself, with the customer's address. */ startSend?: boolean; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
+export function InvoiceViewPage({ id, address, startSend = false, onClose, onChanged, onOpen }: { id: string;
+  /** What the address carries while the invoice is open (its id, lib/customer-invoice/address.ts), so a reload opens it again. */
+  address?: Readonly<Record<string, string>>;
+  /** Right after issuing: the send dialog opens by itself, with the customer's address. */ startSend?: boolean; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
   const router = useRouter();
   const [invoice, setInvoice] = useState<InvoiceView | null>(null);
   const [error, setError] = useState("");
@@ -61,7 +66,7 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
   // On a computer and a tablet the shared editor top (EditorHeader, as the fakturaunderlag): title, status, the buttons top right
   // and at most four of them (Högst fyra knappar, 2026-11-14), the seldom used ones under Mer. The app view keeps its screen: the
   // title in the top bar, Stäng there, and the invoice's buttons as a row under the cards.
-  const page = (body: React.ReactNode, header?: { detail?: React.ReactNode; actions?: MaybeHeaderAction[]; more?: EditorMenuItem[] }) => <DialogPage open onOpenChange={(value) => { if (!value) onClose(); }} title={title} pageKey="fakturan" size="view" panelTitle={false} header={native ? undefined : false} guardBack={false} untracked>
+  const page = (body: React.ReactNode, header?: { detail?: React.ReactNode; actions?: MaybeHeaderAction[]; more?: EditorMenuItem[] }) => <DialogPage open onOpenChange={(value) => { if (!value) onClose(); }} title={title} pageKey={INVOICE_PAGE_KEY} address={address} size="view" panelTitle={false} header={native ? undefined : false} guardBack={false} untracked>
     {confirmDialog}<div className="space-y-5" data-testid="invoice-view">
       {native ? null : <EditorHeader title={title} pageHeading={false} detail={header?.detail} actions={header?.actions ?? []} moreActions={header?.more} moreTestId="invoice-more"
         primaryAction={<DialogActions className="contents" cancel={{ label: "Stäng", onClick: onClose }} />} />}
@@ -118,9 +123,10 @@ export function InvoiceViewPage({ id, startSend = false, onClose, onChanged, onO
   ];
   // Högst fyra knappar (2026-11-14): PDF, Skicka and Markera som betald (or Ångra betald) stay in sight; Kreditera, Nytt underlag
   // att rätta and Öppna kreditfakturan are seldom used and always live under Mer (moreActions).
-  const correct = () => void post<{ basisId: string }>({ action: "correct", id }, () => { announce("Ett nytt underlag är skapat."); router.push("/?view=invoice_bases"); });
+  // The new basis opens at its own address (lib/invoice-basis/address.ts, 2026-12-07), over the list Fakturaunderlag.
+  const correct = () => void post<{ basisId: string }>({ action: "correct", id }, (result) => { announce("Ett nytt underlag är skapat."); router.push(basisHref(result.basisId)); });
   const headerActions: MaybeHeaderAction[] = [
-    { key: "pdf", node: <Button type="button" variant="outline" onClick={() => void downloadExport(`/api/customer-invoices?id=${encodeURIComponent(id)}&format=pdf`, `faktura-${invoice.label}.pdf`).catch((cause: Error) => announce(cause.message, true))} data-testid="invoice-pdf"><FileText />Ladda ner PDF</Button> },
+    { key: "pdf", node: <Button type="button" variant="outline" onClick={() => void downloadExport(`/api/customer-invoices?id=${encodeURIComponent(id)}&format=pdf`, `faktura-${invoice.label}.pdf`).catch((cause: Error) => announce(cause.message, true))} data-testid="invoice-pdf"><FileDown />PDF</Button> },
     invoice.canEdit ? { key: "send", node: <Button type="button" variant={lastSent ? "outline" : "default"} disabled={busy} onClick={() => openDialog("send")} data-testid="invoice-send"><Send />Skicka</Button> } : null,
     invoice.canEdit && isInvoice && !credited && !invoice.paidOn ? { key: "paid", node: <Button type="button" variant="outline" disabled={busy} onClick={() => openDialog("paid")} data-testid="invoice-paid"><CheckCircle2 />Markera som betald</Button> } : null,
     invoice.canEdit && isInvoice && !credited && invoice.paidOn ? { key: "unpaid", node: <Button type="button" variant="outline" disabled={busy} onClick={() => void undoPaid()} data-testid="invoice-unpaid"><Undo2 />Ångra betald</Button> } : null,

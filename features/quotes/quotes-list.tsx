@@ -5,24 +5,24 @@ import { RowChevron } from "@/components/row-chevron";
 import { useModuleOn } from "@/features/workflow/use-modules";
 import Link from "next/link";
 import { useState } from "react";
-import { CalendarClock, FileText, LoaderCircle, Plus, Receipt, Wallet } from "lucide-react";
+import { CalendarClock, FileText, Plus, Receipt, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
-import { Empty } from "@/features/kfid/ui";
+import { Empty, ShowMore } from "@/features/kfid/ui";
 import { indicatorBadge, PILL_FIXED_WIDTH_MD } from "@/features/workflow/indicator-tone";
 import { cn } from "@/lib/utils";
-import { formatSek } from "@/lib/workflow/expenses";
+import { quoteListAmount } from "@/lib/quotes/native";
 import { QUOTE_FILTER_LABELS, QUOTE_FILTERS, QUOTE_SORTS, QUOTE_STATUS_LABELS, type QuoteFilter, type QuoteListItem } from "@/lib/quotes/model";
 import { PageHeader } from "@/components/page-shell";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { QuotesBulkExport } from "@/features/quotes/quote-export";
 import { quoteStatusTone } from "@/features/quotes/quote-status";
 import { NativeQuotesList } from "@/features/quotes/native-quotes";
 import { isDenied, NoAccess } from "@/features/quotes/no-access";
-import { useNativeMode, useNativeReduced } from "@/features/workflow/use-detail-level";
+import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { allowedFilter } from "@/lib/url-filters";
 import { listSortOptions } from "@/lib/list-filter";
@@ -39,6 +39,8 @@ type Page = { items: QuoteListItem[]; total: number; page: number; hasMore: bool
 const DENIED: Page = { items: [], total: 0, page: 1, hasMore: false, canEdit: false, denied: true };
 const SCOPES: readonly WorkListScope[] = ["mine", "all"];
 const SORT_OPTIONS = listSortOptions(QUOTE_SORTS);
+/** Rader's columns from md: Offert, Status, Giltig till, Summa exkl. moms, Öppna. */
+const QUOTE_GRID = "md:grid-cols-[minmax(0,1fr)_9rem_8rem_8rem_2.5rem]";
 
 export { quoteStatusTone };
 
@@ -57,8 +59,6 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
   // The search is kept per history entry, so Bakåt from a quote shows the same list.
   const [query, setQuery] = useEntryState("quotes.q", "");
   const native = useNativeMode();
-  // Visa mer on a phone (A2): the app's list keeps its look and gets Exportera offerter.
-  const reduced = useNativeReduced();
   // Steg 7 (stabil sidladdning): the first page through the workspace's memory cache (Bakåt shows the rows at once, with the
   // pages Visa fler added), read again meanwhile; a new choice keeps the old rows (aria-busy) until its answer comes. The
   // first page also asks for the chips' counts (the server decides whether they are given).
@@ -87,7 +87,7 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
   // Nivå 1 på mobil (2026-10-10): the same list as the phone's settings, grouped by what the quote waits for.
   if (native) return <NativeQuotesList items={items} total={meta.total} hasMore={meta.hasMore} busy={busy} error={error} canEdit={meta.canEdit}
     scope={scope} onScope={prefs.setScope} filter={filter} onFilter={setFilter} query={query} onQuery={setQuery} onMore={() => void more()}
-    exportMenu={reduced ? undefined : <QuotesBulkExport items={items} />} />;
+    exportMenu={<QuotesBulkExport items={items} />} />;
   return <div className="space-y-5" data-testid="quotes-list" data-view={prefs.view} data-scope={scope}>
     <PageHeader title="Offerter" description="Företagets offerter, med belopp exklusive moms. En skickad offert är låst. Vill du ändra den gör du en ny version."
       actions={<>{invoicingOn ? <Button asChild variant="outline"><Link href="/?view=invoice_bases" data-testid="quotes-invoice-bases"><Receipt />Fakturaunderlag</Link></Button> : null}
@@ -97,7 +97,7 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
     <ListFilterBar testId="quotes"
       scope={{ value: scope, scopes: SCOPES, onChange: prefs.setScope }}
       chips={{ label: "Status", chips: QUOTE_FILTERS.map((value) => ({ value, label: QUOTE_FILTER_LABELS[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök offert", placeholder: "Rubrik, kund, projekt eller nummer (O-12)…", value: query, onChange: setQuery }}
+      search={{ label: "Sök offert", placeholder: "Sök rubrik, kund, projekt eller nummer (O-12)", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {/* The rows' grey shape in the list's frame while the first page is read (steg 6). */}
@@ -111,14 +111,11 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
           badges={<QuoteStatusPill item={item} />}
           facts={[
             { icon: CalendarClock, label: "Giltig till", value: item.validUntil ? `Giltig till ${item.validUntil}` : "Inget giltighetsdatum" },
-            { icon: Wallet, label: "Summa exkl. moms", value: <span className="tabular-nums">{formatSek(item.net)} kr exkl. moms{item.unpriced ? ` · ${item.unpriced} utan pris` : ""}</span> },
+            { icon: Wallet, label: "Summa exkl. moms", value: <span className="tabular-nums">{quoteListAmount(item)}{item.unpriced ? ` · ${item.unpriced} utan pris` : ""}</span> },
           ]} />)}</ListCardGrid>
-        : <div role="table" aria-label="Offerter" aria-busy={busy} className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="quotes-table">
-          <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_9rem_8rem_8rem_2.5rem]">
-            <span role="columnheader">Offert</span><span role="columnheader">Status</span><span role="columnheader">Giltig till</span><span role="columnheader" className="text-right">Summa exkl. moms</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-          </div>
-          <div role="rowgroup" className="divide-y">{items.map((item) => <Link key={item.id} role="row" href={quoteHref(item)} data-testid="quote-row"
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm transition-colors hover:bg-secondary/50 max-sm:px-4 md:grid-cols-[minmax(0,1fr)_9rem_8rem_8rem_2.5rem]">
+        : <ListTable label="Offerter" busy={busy} testId="quotes-table" grid={QUOTE_GRID}
+          columns={[{ label: "Offert" }, { label: "Status" }, { label: "Giltig till" }, { label: "Summa exkl. moms", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={quoteHref(item)} data-testid="quote-row"
+            className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", QUOTE_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="quote" icon={FileText} />
               <span className="min-w-0"><span className="block truncate font-semibold">{item.title}</span>
@@ -126,14 +123,11 @@ export function QuotesList({ personId, canEditHint }: { personId: string; canEdi
             </span>
             <span role="cell" className="max-md:order-3"><QuoteStatusPill item={item} column /></span>
             <span role="cell" className="text-xs text-muted-foreground max-md:order-4 max-md:text-right md:text-sm">{item.validUntil ? <><span className="md:hidden">Giltig till </span>{item.validUntil}</> : "–"}</span>
-            <span role="cell" className="text-right tabular-nums max-md:order-2">{formatSek(item.net)} kr{item.unpriced ? <span className="block text-xs text-muted-foreground">{item.unpriced} utan pris</span> : null}</span>
+            <span role="cell" className="text-right tabular-nums max-md:order-2">{quoteListAmount(item, true)}{item.unpriced ? <span className="block text-xs text-muted-foreground">{item.unpriced} utan pris</span> : null}</span>
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-          </Link>)}</div>
-        </div>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-          <span>Visar {items.length} av {meta.total}</span>
-          {meta.hasMore ? <Button type="button" variant="outline" disabled={busy} onClick={() => void more()} data-testid="quotes-more">{busy ? <LoaderCircle className="animate-spin" /> : null}Visa fler</Button> : null}
-        </div>
+          </Link>)}</ListTable>}
+        {/* Visa fler (släpp C): the one footer of every list, "Visar X av N" and the button (ShowMore), as Arbetsordrar. */}
+        <ShowMore shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="quotes-more" />
       </>}
   </div>;
 }

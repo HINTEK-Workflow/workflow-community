@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Ban, CalendarClock, Clapperboard, ExternalLink, Film, ImagePlus, Plug, Plus, RotateCcw, Save, Send, Trash2, Upload, X } from "lucide-react";
+import { Ban, CalendarClock, Clapperboard, ExternalLink, Film, Image as ImageIcon, ImagePlus, Plug, Plus, RotateCcw, Save, Send, Trash2, Upload, X } from "lucide-react";
 import { PageHeader, SplitPane, SplitPaneNav } from "@/components/page-shell";
 import { ListFilterBar } from "@/components/list-filter-bar";
 import { Button } from "@/components/ui/button";
+import { FileButton } from "@/components/ui/file-button";
 import { Input } from "@/components/ui/input";
 import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
@@ -278,7 +279,7 @@ function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, o
 
     <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Panel title="Filmfilen" description="En färdig film i formatet MP4, MOV eller WebM. Den laddas upp till Workflow först och därifrån till YouTube.">
+        <Panel icon={Clapperboard} title="Filmfilen" description="En färdig film i formatet MP4, MOV eller WebM. Den laddas upp till Workflow först och därifrån till YouTube.">
           <div className="space-y-3" data-testid="video-file">
             {video.file.ready ? <p className="text-sm" data-testid="video-file-ready"><Clapperboard className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />{video.file.name ?? "Filmen"} · {sizeText(video.file.size ?? 0)}</p>
               : <p className="text-sm text-muted-foreground">Ingen filmfil ännu. Den får vara högst {sizeText(maxBytes)}.</p>}
@@ -287,22 +288,16 @@ function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, o
               <p className="text-xs text-muted-foreground" data-testid="video-file-progress">{Math.round(sending * 100)} % uppladdat. Låt sidan vara öppen tills filen är uppladdad.</p>
               {notice ? <p className="text-xs text-muted-foreground" role="status" data-testid="video-file-notice">{notice}</p> : null}
             </div> : null}
-            {!video.youtube && !uploading ? <label className={cn("inline-flex", (busy || sending !== null) && "pointer-events-none opacity-60")}>
-              <input type="file" accept={ACCEPT_VIDEO} className="sr-only" disabled={busy || sending !== null} onChange={(event) => { void chooseFile(event.target.files?.[0] ?? null); event.target.value = ""; }} data-testid="video-file-input" />
-              <span className="inline-flex h-[var(--control-h)] cursor-pointer items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-[var(--surface-hover)]"><Upload className="size-4" aria-hidden="true" />{video.file.ready ? "Byt filmfil" : "Välj filmfil"}</span>
-            </label> : null}
+            {!video.youtube && !uploading ? <div><FileButton accept={ACCEPT_VIDEO} disabled={busy || sending !== null} inputTestId="video-file-input" onFiles={([file]) => void chooseFile(file ?? null)}><Upload />{video.file.ready ? "Byt filmfil" : "Välj filmfil"}</FileButton></div> : null}
           </div>
         </Panel>
-        <Panel title="Omslagsbild" description="Visas på YouTube innan filmen spelas. En egen bild eller en bildruta ur filmen, JPEG eller PNG, högst 2 MB.">
+        <Panel icon={ImageIcon} title="Omslagsbild" description="Visas på YouTube innan filmen spelas. En egen bild eller en bildruta ur filmen, JPEG eller PNG, högst 2 MB.">
           <div className="space-y-3" data-testid="video-thumbnail">
             {/* eslint-disable-next-line @next/next/no-img-element -- the film's own cover picture from the app's own server. */}
             {thumbnailUrl ? <img src={thumbnailUrl} alt="Omslagsbilden" className="aspect-video w-full max-w-md rounded-md border object-cover" data-testid="video-thumbnail-image" />
               : <div className="flex aspect-video w-full max-w-md items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">Ingen omslagsbild. YouTube väljer då en bildruta själv.</div>}
             <div className="flex flex-wrap gap-2">
-              <label className={cn("inline-flex", (busy || uploading) && "pointer-events-none opacity-60")}>
-                <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy || uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadThumbnail(file, "own"); event.target.value = ""; }} data-testid="video-thumbnail-input" />
-                <span className="inline-flex h-[var(--control-h)] cursor-pointer items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-[var(--surface-hover)]"><ImagePlus className="size-4" aria-hidden="true" />Ladda upp bild</span>
-              </label>
+              <FileButton accept="image/jpeg,image/png" disabled={busy || uploading} inputTestId="video-thumbnail-input" onFiles={([file]) => { if (file) void uploadThumbnail(file, "own"); }}><ImagePlus />Ladda upp bild</FileButton>
               <Button type="button" variant="outline" disabled={busy || uploading} onClick={() => setFraming(true)} data-testid="video-frame"><Film />Välj bildruta</Button>
               {video.thumbnail ? <Button type="button" variant="ghost" className="text-destructive" disabled={busy || uploading} onClick={() => void (async () => { if (await confirm({ title: "Ta bort omslagsbilden?", message: "Bilden tas bort från filmen i Workflow. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" })) await act({ action: "thumbnail-remove" }, "Omslagsbilden är borttagen."); })()} data-testid="video-thumbnail-remove"><Trash2 />Ta bort bilden</Button> : null}
             </div>
@@ -385,8 +380,7 @@ function FrameDialog({ open, file, onFile, onClose, onChosen }: { open: boolean;
     <div className="space-y-3" data-testid="video-frame-dialog">
       {!file ? <>
         <p className="text-sm text-muted-foreground">Välj filmfilen på din dator. Den visas bara här i webbläsaren och laddas inte upp igen.</p>
-        <label className="inline-flex"><input type="file" accept={ACCEPT_VIDEO} className="sr-only" onChange={(event) => { const chosen = event.target.files?.[0]; if (chosen) onFile(chosen); }} data-testid="video-frame-file" />
-          <span className="inline-flex h-[var(--control-h)] cursor-pointer items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-[var(--surface-hover)]"><Upload className="size-4" aria-hidden="true" />Välj filmfil</span></label>
+        <div><FileButton accept={ACCEPT_VIDEO} inputTestId="video-frame-file" onFiles={([chosen]) => { if (chosen) onFile(chosen); }}><Upload />Välj filmfil</FileButton></div>
       </> : <>
         {src ? <video ref={player} src={src} muted playsInline preload="auto" className="aspect-video w-full rounded-md border bg-black object-contain" onLoadedMetadata={(event) => { setDuration(event.currentTarget.duration || 0); event.currentTarget.currentTime = Math.min(1, (event.currentTarget.duration || 0) / 2); }} data-testid="video-frame-player" /> : null}
         <div className="field-stack"><label htmlFor="video-frame-at" className="text-xs font-medium">Tidpunkt</label>

@@ -4,10 +4,10 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronLeft, Plus, Users, X } from "lucide-react";
 import { useAppForm } from "@/features/workflow/use-detail-level";
-import { backTargetUrl, openedFromSheet, requestSheet, useBackFallback, useVisitHistory } from "@/components/history-nav";
+import { requestSheet, useBackFallback, useVisitHistory } from "@/components/history-nav";
 import { useBreadcrumbTrail } from "@/components/page-shell";
 import { confirmLeave } from "@/lib/workflow/leave-guard";
-import { isTabRootTrail, resolveBackLabel, screenParent, shortPageName, standardBarFor } from "@/lib/workflow/native-nav";
+import { backLabelFor, isTabRootTrail, resolveBackTarget, screenParent, shortPageName, standardBarFor } from "@/lib/workflow/native-nav";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
 import { shortActionLabel } from "@/lib/workflow/dialog-mode";
 
@@ -196,9 +196,28 @@ function useTitleOnce(title: string | undefined, also?: string) {
   }, [title, also]);
 }
 
+/**
+ * Every page has one h1 (2026-12-07, uniformity A): a list drawn in the app with only the bar's title (Kunder, Avvikelser,
+ * Offerter, Inköp) had no h1 on a phone. True while the open page has none of its own; the bar's title is then the h1. A page that
+ * draws one (NativeLargeTitle, an ordinary page's sr-only h1) keeps it, and the bar says level 2 as before. Display only.
+ */
+function useBarIsH1(title: string | undefined): boolean {
+  const [needed, setNeeded] = useState(false);
+  useEffect(() => {
+    const main = document.querySelector(".workspace-main");
+    if (!title || !main) return;
+    const look = () => setNeeded(!main.querySelector("h1:not(.native-top-bar *)"));
+    look();
+    const observer = new MutationObserver(look);
+    observer.observe(main, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [title]);
+  return needed;
+}
+
 export function NativeTopBar({ override }: { override: NativeTopBarConfig | null }) {
   const trail = useBreadcrumbTrail();
-  const { canBack, back } = useVisitHistory();
+  const { backUrl, backFromSheet, back } = useVisitHistory();
   const router = useRouter();
   const searchParams = useSearchParams();
   const standard = standardBarFor(trail);
@@ -213,30 +232,35 @@ export function NativeTopBar({ override }: { override: NativeTopBarConfig | null
   const title = override?.title ?? (overviewTab ? (searchParams.get("tab") === "team" ? "Teamet" : "Översikt") : standard ? (root ? shortPageName(standard.title) : standard.title) : undefined);
   // A screen of a page (`step`, a row's `item`, a form's `part`) has the page itself above it (2026-10-13): a job's step
   // opened from a notice goes back to the job's menu, not to the list the breadcrumb names.
-  const parent = overviewTab ? "/?view=stats" : screenParent(searchParams) ?? (trail.length >= 2 ? trail[trail.length - 2]!.href : null);
+  const trailParent = overviewTab ? { href: "/?view=stats", label: "Hem" } : standard && trail.length >= 2 ? { href: trail[trail.length - 2]!.href, label: standard.backLabel } : null;
+  const parent = overviewTab ? "/?view=stats" : screenParent(searchParams) ?? trailParent?.href ?? null;
   // Opened from the Mer sheet (2026-10-12): back says "Mer" and brings the sheet back on the page it returns to.
-  const fromSheet = canBack ? openedFromSheet() : null;
+  // The name and the press come from one target (ärende #48): the visit back, or else the page above.
+  const here = `/?${searchParams.toString()}`;
+  const target = resolveBackTarget({ own: override?.back?.label, previous: backUrl, fallback: parent, here, parent: trailParent, viewLabels: VIEW_LABEL, openedFrom: backFromSheet });
   const goBack = () => {
-    if (canBack) { if (fromSheet) requestSheet(fromSheet); back(); }
-    else if (parent) void confirmLeave().then((ok) => { if (ok) router.push(parent); });
+    if (target?.via === "history") { if (backFromSheet) requestSheet(backFromSheet); back(); }
+    else if (target) { const href = target.href; void confirmLeave().then((ok) => { if (ok) router.push(href); }); }
   };
   // The edge swipe follows the same way when nothing is there to go back to (only where the bar shows its back).
-  useBackFallback(title && !canBack && parent && !override?.cancel && !root && override?.back !== null ? () => void confirmLeave().then((ok) => { if (ok) router.push(parent); }) : null);
+  const openAbove = target?.via === "open" ? target.href : null;
+  useBackFallback(title && openAbove && !override?.cancel && !root && override?.back !== null ? () => void confirmLeave().then((ok) => { if (ok) router.push(openAbove); }) : null);
   // Teamet's bar says Teamet; the page's own large "Översikt" under it would be a second title (appkänsla 2026-11-22).
   useTitleOnce(title, overviewTab && title === "Teamet" ? "Översikt" : undefined);
   const slot = useContext(SlotContext);
+  const barIsH1 = useBarIsH1(title);
   if (!title) return null;
   // In the pane beside a list (surfplattans appvy) the list is already there to the left: back only for steps taken inside the pane.
-  const showBack = !override?.cancel && !root && override?.back !== null && (canBack || (Boolean(parent) && !pane));
-  // The label says what the button does (2026-10-12): the visit before this one when back goes there, otherwise the page above.
-  const here = `/?${searchParams.toString()}`;
-  const label = resolveBackLabel({ own: override?.back?.label, previous: canBack ? backTargetUrl() : null, here, trailBack: overviewTab ? "Hem" : standard?.backLabel, viewLabels: VIEW_LABEL, openedFrom: fromSheet });
+  const showBack = !override?.cancel && !root && override?.back !== null && Boolean(target) && (target?.via === "history" || !pane);
+  // The label says what the button does (2026-10-12): the name of the page the press goes to, never another one.
+  const label = backLabelFor(target?.label ?? undefined, undefined);
   // One line, cut with … when it does not fit (2026-10-17); the heading's name is always the whole title.
-  const heading = <div className="native-top-bar-title" role="heading" aria-level={2} aria-label={title} data-testid="native-top-title">{title}</div>;
+  const heading = barIsH1 ? <h1 className="native-top-bar-title" aria-label={title} data-testid="native-top-title">{title}</h1>
+    : <div className="native-top-bar-title" role="heading" aria-level={2} aria-label={title} data-testid="native-top-title">{title}</div>;
   return <NativeBar follow
     heading={override?.status ? <div className="native-top-bar-heading">{heading}<NativeBarStatus status={override.status} /></div> : heading}
     left={override?.cancel ? { label: override.cancel.label ?? "Avbryt", onClick: override.cancel.onClick }
-      : showBack ? { label, onClick: goBack, ariaLabel: `Tillbaka till ${label}` } : null}
+      : showBack ? { label, onClick: goBack, ariaLabel: target?.label ? `Tillbaka till ${label}` : "Tillbaka" } : null}
     leftKind={override?.cancel ? "cancel" : "back"}
     right={override?.save ? { label: shortActionLabel(override.save.label ?? "Spara"), ariaLabel: override.save.label ?? "Spara", onClick: override.save.onClick, busy: override.save.busy, disabled: override.save.disabled, strong: true, plain: override.save.plain } : null}
     add={override?.add ? { label: override.add.label, onClick: override.add.onClick, testId: override.add.testId } : null}

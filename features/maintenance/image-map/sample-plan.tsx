@@ -44,7 +44,7 @@ export function SamplePlan({ className }: { className?: string }) {
 export function SampleSite({ className }: { className?: string }) {
   const line = { stroke: "currentColor", fill: "none" };
   const toPx = (box: { x: number; y: number; w: number; h: number }) => ({ x: box.x * 16, y: box.y * 10, width: box.w * 16, height: box.h * 10 });
-  return <svg viewBox="0 0 1600 1000" preserveAspectRatio="none" className={className} role="img" aria-label="Exempelritning: översikt över området med fyra byggnader">
+  return <svg viewBox="0 0 1600 1000" preserveAspectRatio="none" className={className} role="img" aria-label="Exempelritning: objektsritning med fyra byggnader">
     <rect x="0" y="0" width="1600" height="1000" className="fill-card" />
     <g className="text-muted-foreground">
       {/* The road along the bottom, with its centre line. */}

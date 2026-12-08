@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveBackLabel, backLabelFor, backLabelForAddress, isTabRootTrail, screenChangeFor, screenParent, shortPageName, EDGE_SWIPE, flowBarModel, isEdgeSwipeBack, standardBarFor } from "../lib/workflow/native-nav";
+import { resolveBackTarget, backLabelFor, backLabelForAddress, isTabRootTrail, screenChangeFor, screenParent, shortPageName, EDGE_SWIPE, flowBarModel, isEdgeSwipeBack, standardBarFor } from "../lib/workflow/native-nav";
 import { monthGrid, monthStart } from "../lib/workflow/month-grid";
 
 // Skärmbyte med riktning (appkänsla 2026-11-22): further in from the right, the way back from the left, a tab only fades.
@@ -116,31 +116,35 @@ test("back label: short names, never Översikt/Verktyg/Mina projekt; tab roots h
 });
 
 test("back label follows the real target: the visit before, a page's own name only for its own screens", () => {
-  const labels = { settings: "Inställningar", places: "Platser", help: "Hjälp" } as const;
+  const labels = { settings: "Inställningar", places: "Platser", help: "Hjälp", rounds: "Intervall", tools: "Mer" } as const;
+  const label = (input: Parameters<typeof resolveBackTarget>[0]) => resolveBackTarget(input)?.label;
+  const hem = { href: "/?view=stats", label: "Hem" };
   // Hjälp opened from Inställningar says Inställningar, not the static "Hem".
-  assert.equal(resolveBackLabel({ own: "Hem", previous: "/?view=settings", here: "/?view=help", trailBack: "Hem", viewLabels: labels }), "Inställningar");
+  assert.equal(label({ own: "Hem", previous: "/?view=settings", here: "/?view=help", parent: hem, viewLabels: labels }), "Inställningar");
   // Plats opened from the Platser list says Platser, not "Kunden".
-  assert.equal(resolveBackLabel({ own: "Kunden", previous: "/?view=places", here: "/?view=place&placeId=1", trailBack: "Kunden", viewLabels: labels }), "Platser");
+  assert.equal(label({ own: "Kunden", previous: "/?view=places", here: "/?view=place&placeId=1", viewLabels: labels }), "Platser");
   // A customer card reached after Avbryt: the visit before is Hem.
-  assert.equal(resolveBackLabel({ previous: "/?view=stats", here: "/?view=customers&customerId=1", trailBack: "Kunder", viewLabels: labels }), "Hem");
+  assert.equal(label({ previous: "/?view=stats", here: "/?view=customers&customerId=1", viewLabels: labels }), "Hem");
   // A job's step goes back to the job: the visit before is the same page, so its own name stands.
-  assert.equal(resolveBackLabel({ own: "Jobbet", previous: "/?view=workflow_task&taskId=1", here: "/?view=workflow_task&taskId=1&step=2", viewLabels: labels }), "Jobbet");
-  // Nothing before: own name, then the trail, then Tillbaka.
-  assert.equal(resolveBackLabel({ own: "Hem", previous: null, here: "/?view=rounds", trailBack: "Verktyg", viewLabels: labels }), "Hem");
-  assert.equal(resolveBackLabel({ previous: null, here: "/?view=rounds", trailBack: "Mer", viewLabels: labels }), "Mer");
+  assert.equal(label({ own: "Jobbet", previous: "/?view=workflow_task&taskId=1", here: "/?view=workflow_task&taskId=1&step=2", viewLabels: labels }), "Jobbet");
+  // Nothing before: the page above is opened, named by the page's own word, then the trail, then the address itself.
+  assert.deepEqual(resolveBackTarget({ own: "Hem", previous: null, fallback: "/?view=stats", here: "/?view=rounds", viewLabels: labels }), { via: "open", href: "/?view=stats", label: "Hem" });
+  assert.equal(label({ previous: null, fallback: "/?view=tools", here: "/?view=rounds", parent: { href: "/?view=tools", label: "Mer" }, viewLabels: labels }), "Mer");
+  assert.equal(label({ previous: null, fallback: "/?view=rounds", here: "/?view=help", viewLabels: labels }), "Intervall");
 });
 
 test("back label from the Mer sheet: Mer when Mer was opened over the page before, otherwise that page (2026-10-12)", () => {
   const labels = { notifications: "Notiser", project_planning: "Planering", self_inspection: "Egenkontroll" } as const;
+  const label = (input: Parameters<typeof resolveBackTarget>[0]) => resolveBackTarget(input)?.label;
   // Planering → Mer → Notiser: the sheet lay over Planering, so back says Mer (and reopens it), not "Planering".
-  assert.equal(resolveBackLabel({ previous: "/?view=project_planning", here: "/?view=notifications", trailBack: "Hem", viewLabels: labels, openedFrom: "more" }), "Mer");
+  assert.equal(label({ previous: "/?view=project_planning", here: "/?view=notifications", viewLabels: labels, openedFrom: "more" }), "Mer");
   // Egenkontroll → Mer → Planering likewise.
-  assert.equal(resolveBackLabel({ previous: "/?view=self_inspection", here: "/?view=project_planning", trailBack: "Hem", viewLabels: labels, openedFrom: "more" }), "Mer");
+  assert.equal(label({ previous: "/?view=self_inspection", here: "/?view=project_planning", viewLabels: labels, openedFrom: "more" }), "Mer");
   // Opened by a link or a row, not from Mer: the page before as usual.
-  assert.equal(resolveBackLabel({ previous: "/?view=project_planning", here: "/?view=notifications", trailBack: "Hem", viewLabels: labels, openedFrom: null }), "Planering");
-  assert.equal(resolveBackLabel({ previous: "/?view=project_planning", here: "/?view=notifications", trailBack: "Hem", viewLabels: labels }), "Planering");
-  // Nothing to go back to (the page opened directly): Mer cannot be reopened, so the trail names the page above.
-  assert.equal(resolveBackLabel({ previous: null, here: "/?view=notifications", trailBack: "Hem", viewLabels: labels, openedFrom: "more" }), "Hem");
+  assert.equal(label({ previous: "/?view=project_planning", here: "/?view=notifications", viewLabels: labels, openedFrom: null }), "Planering");
+  assert.equal(label({ previous: "/?view=project_planning", here: "/?view=notifications", viewLabels: labels }), "Planering");
+  // Nothing to go back to (the page opened directly): Mer cannot be reopened, so the page above is named.
+  assert.equal(label({ previous: null, fallback: "/?view=stats", here: "/?view=notifications", parent: { href: "/?view=stats", label: "Hem" }, viewLabels: labels, openedFrom: "more" }), "Hem");
 });
 
 // Toppnavigeringen (2026-10-13): a screen opened directly goes back to its page, not to the list the breadcrumb names.

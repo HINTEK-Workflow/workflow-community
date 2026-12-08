@@ -65,7 +65,7 @@ export function MachineSignalsPage({ source, open, onClose, notify }: { source: 
                   `senast sedd ${when(signal.lastSeenAt)}`,
                 ].filter(Boolean).join(" · ")}</p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(signal.id)} data-testid="machine-signal-edit"><Pencil />Ändra</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditing(signal.id)} data-testid="machine-signal-edit"><Pencil />Redigera</Button>
             </div>}
           {signal.status !== "ignored" ? <SignalRules signal={signal} rules={data.rules.filter((rule) => rule.signalId === signal.id)} onChanged={load} notify={notify} /> : null}
         </li>)}</ul>}

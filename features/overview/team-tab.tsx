@@ -199,8 +199,9 @@ function FollowUp({ data, level, onHandle }: { data: TeamTabData; level: Level; 
       const sorted = [...rows[group]].sort((x, y) => x.order.localeCompare(y.order));
       const shown = expanded[group] ? sorted : sorted.slice(0, limit);
       return <div key={group} id={`team-group-${group}`} className="min-w-0 scroll-mt-6" data-testid={`team-group-${group}`}>
+        {/* The parts beside the figure wrap within 20rem (2026-12-08: three parts of Ej startat made Hem wider than a 1024 px tablet). */}
         <Box title={TEAM_GROUP_TITLE[group]} area="work-order" icon={icon} action={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="flex flex-wrap items-baseline gap-x-3">{links[group]}</span>
+          <span className="flex max-w-[20rem] flex-wrap items-baseline justify-end gap-x-3">{links[group]}</span>
           <Pill tone={counts[group] ? tone : "neutral"} className="min-w-7 justify-center tabular-nums" data-testid={`team-group-count-${group}`}>{counts[group]}</Pill>
         </span>}>
           <RowList testId={`team-group-rows-${group}`}>{shown.map((row) => row.node)}</RowList>

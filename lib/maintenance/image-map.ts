@@ -1,12 +1,13 @@
 import { z } from "zod";
+import { floorPlanSchema, type FloorPlan } from "./floor-plan";
 
 /**
  * Bildkarta (2026-12-04, made real 2026-12-05): the rules of a picture map in Underhåll without a database – shared by the
  * server (./image-map-server.ts), the tab (features/maintenance/image-map/) and the unit tests.
  *
  * A background picture with buttons, areas, lines and symbols; every button, area and symbol points at something that exists in
- * Workflow (a place, machine or part in the tree, Förråd, a driftrond) – never a free address. Kept small on purpose: no layers,
- * no scale, no CAD. Positions are per cent of the picture (0–100 across, 0–100 down), so the map follows the picture at any width.
+ * Workflow (a place, machine or part in the tree, Förråd, a driftrond) – never a free address. Kept small on purpose: no CAD; since
+ * 2026-12-07 a map may also hold a drawn floor plan with a scale in mm (./floor-plan.ts). Positions are per cent of the picture (0–100 across, 0–100 down), so the map follows the picture at any width.
  *
  * Every node of the tree may have a map of its own: Alla platser (the main map, Huvudkarta), each place, each machine and each
  * part. A map may only point at what lies in its own node's subtree – the main map at anything, a place at what is under it, a
@@ -16,13 +17,18 @@ import { z } from "zod";
  */
 
 /** What an element points at. `all` (the main map) only from a Gå till; `round` is a driftrond (its schedule's id). */
-export type MapTarget = { kind: "part"; id: string } | { kind: "place"; id: string } | { kind: "all" } | { kind: "store" } | { kind: "round"; id: string };
+export type MapTarget = { kind: "part"; id: string; floor?: string } | { kind: "place"; id: string; floor?: string } | { kind: "all"; floor?: string } | { kind: "store" } | { kind: "round"; id: string };
 
 /**
  * The symbols (2026-12-05: Material Symbols from Google, downloaded – features/maintenance/image-map/symbols.tsx), in the
  * order the chooser shows them. The keys are what a saved map holds; the picture behind a key may change, the key never does.
  */
-export const SYMBOLS = ["sensor", "temperature", "pressure", "level", "flow", "valve", "pump", "fan", "motor", "panel", "generator", "filter", "extinguisher", "alarm", "store"] as const;
+export const SYMBOLS = [
+  "sensor", "temperature", "pressure", "level", "flow", "alarm", "smoke",
+  "machine", "motor", "pump", "fan", "valve", "filter", "compressor", "conveyor", "hoist",
+  "panel", "substation", "transformer", "outlet", "light", "generator", "charger", "heating", "cooling", "water",
+  "door", "gate", "estop", "extinguisher", "store",
+] as const;
 export type SymbolKind = (typeof SYMBOLS)[number];
 /** Each symbol's name, and a short one for the chooser's tiles. */
 export const SYMBOL: Record<SymbolKind, { label: string; short: string }> = {
@@ -41,7 +47,66 @@ export const SYMBOL: Record<SymbolKind, { label: string; short: string }> = {
   extinguisher: { label: "Brandsläckare", short: "Släckare" },
   alarm: { label: "Larm", short: "Larm" },
   store: { label: "Förråd", short: "Förråd" },
+  // More symbols for drift and underhåll in el, VVS, ventilation, fastighet and industri (2026-12-07).
+  machine: { label: "Maskin", short: "Maskin" },
+  estop: { label: "Nödstopp", short: "Nödstopp" },
+  door: { label: "Dörr", short: "Dörr" },
+  gate: { label: "Port", short: "Port" },
+  outlet: { label: "Eluttag", short: "Eluttag" },
+  light: { label: "Belysning", short: "Belysning" },
+  heating: { label: "Värme", short: "Värme" },
+  cooling: { label: "Kyla", short: "Kyla" },
+  water: { label: "Vatten och avlopp", short: "Vatten" },
+  hoist: { label: "Kran och lyft", short: "Lyft" },
+  conveyor: { label: "Transportband", short: "Band" },
+  compressor: { label: "Tryckluft", short: "Tryckluft" },
+  smoke: { label: "Brandlarm", short: "Brandlarm" },
+  charger: { label: "Laddplats", short: "Laddplats" },
+  substation: { label: "Nätstation", short: "Nätstation" },
+  transformer: { label: "Transformator", short: "Trafo" },
 };
+/**
+ * The symbol for a machine dragged from the tree onto the map (2026-12-07): from its type, else its name – an Elcentral for a
+ * central, a Pump for a pump … – and the plain Maskin when nothing matches. Only a picture; the person can change it.
+ */
+const TYPE_SYMBOLS: [RegExp, SymbolKind][] = [
+  [/nödstopp/i, "estop"],
+  [/brandlarm|rökdetektor|branddetektor/i, "smoke"],
+  [/släckare/i, "extinguisher"],
+  [/laddbox|laddstolpe|laddplats|laddpunkt/i, "charger"],
+  [/generator|reservkraft|elverk/i, "generator"],
+  // Before the central: "Kopplingsstation" and "Nätstation" are stations, not cabinets.
+  [/nätstation|kopplingsstation|transformatorstation|nätstn/i, "substation"],
+  [/transformator|trafo/i, "transformer"],
+  [/elcentral|central|ställverk|elskåp|apparatskåp|kopplingsskåp|tavla/i, "panel"],
+  [/uttag/i, "outlet"],
+  [/belysning|armatur|lampa/i, "light"],
+  [/kyl|frys/i, "cooling"],
+  [/värme|panna|radiator/i, "heating"],
+  [/fläkt|ventilation|luftbehandling/i, "fan"],
+  [/kompressor|tryckluft/i, "compressor"],
+  [/pump/i, "pump"],
+  [/vattenkran|vatten|avlopp|tappvatten/i, "water"],
+  [/transportband|transportör|conveyor/i, "conveyor"],
+  [/kran|lyft|hiss|travers|truck/i, "hoist"],
+  [/ventil/i, "valve"],
+  [/filter/i, "filter"],
+  [/motor/i, "motor"],
+  [/temperatur|termometer/i, "temperature"],
+  [/tryck/i, "pressure"],
+  [/nivå/i, "level"],
+  [/flöde/i, "flow"],
+  [/larm/i, "alarm"],
+  [/givare|sensor|mätare/i, "sensor"],
+  [/port/i, "gate"],
+  [/dörr/i, "door"],
+  [/förråd|lager/i, "store"],
+];
+export const symbolForType = (text: string): SymbolKind => TYPE_SYMBOLS.find(([pattern]) => pattern.test(text))?.[1] ?? "machine";
+/** Egna symboler (lib/maintenance/map-symbols.ts): a company symbol's key on the map is "custom:<id>"; a built-in key has no colon. */
+export const CUSTOM_SYMBOL_PREFIX = "custom:";
+export type CustomSymbolKey = `custom:${string}`;
+export const isCustomSymbol = (key: string): key is CustomSymbolKey => /^custom:[a-z0-9-]{1,32}$/.test(key);
 /** A saved symbol's kind; one this version does not know (a map saved by another version) is shown as a plain Givare. */
 export const symbolOf = (kind: string): SymbolKind => (SYMBOLS as readonly string[]).includes(kind) ? kind as SymbolKind : "sensor";
 
@@ -49,11 +114,13 @@ export const LINE_STYLES = ["pipe", "cable", "other"] as const;
 export type LineStyle = (typeof LINE_STYLES)[number];
 export const LINE_STYLE_LABEL: Record<LineStyle, string> = { pipe: "Rör", cable: "Kabel", other: "Annat" };
 
-type Base = { id: string; label: string };
+/** `floor`: the floor the element lies on when not the first (./floors.ts). */
+type Base = { id: string; label: string; floor?: string };
 export type MapButton = Base & { type: "button"; x: number; y: number; target: MapTarget | null };
 export type MapArea = Base & { type: "area"; x: number; y: number; w: number; h: number; target: MapTarget | null };
 export type MapLine = Base & { type: "line"; x1: number; y1: number; x2: number; y2: number; style: LineStyle };
-export type MapSymbol = Base & { type: "symbol"; x: number; y: number; symbol: SymbolKind; target: MapTarget | null };
+/** `symbol`: a built-in symbol, or one of the company's own ("custom:<id>"). */
+export type MapSymbol = Base & { type: "symbol"; x: number; y: number; symbol: SymbolKind | CustomSymbolKey; target: MapTarget | null };
 /**
  * Gå till (2026-12-05: "oavsett nivå måste man kunna välja genvägsknapp till en annan nivå"): a shortcut to any node of the
  * whole tree – the main map, a place, a machine or a part – the one stated exception from the subtree rule.
@@ -64,11 +131,16 @@ export type ElementType = MapElement["type"];
 export const ELEMENT_LABEL: Record<ElementType, string> = { button: "Knapp", area: "Ruta", line: "Linje", symbol: "Symbol", goto: "Gå till" };
 
 /**
- * The background: one of the two example drawings (the room plan, or the site plan with `drawing: "site"`), one of the company's
- * part pictures (Bilder), or a picture uploaded for maps. Never an address.
+ * The background: one of the two example drawings (Rumsritning, or Objektsritning with `drawing: "site"`), one of the company's
+ * part pictures (Bilder), a picture uploaded for maps, or none but the drawn floor plan (`plan`). Never an address.
  */
-export type MapBackground = { kind: "sample"; drawing?: "site" } | { kind: "image"; imageId: string; name: string } | { kind: "upload"; imageId: string; name: string };
-export type ImageMap = { background: MapBackground; /** Width / height of the background. */ aspect: number; elements: MapElement[] };
+export type MapBackground = { kind: "sample"; drawing?: "site" } | { kind: "image"; imageId: string; name: string } | { kind: "upload"; imageId: string; name: string } | { kind: "plan" };
+/**
+ * A map: its background, its proportions, its elements and – since 2026-12-07 – its drawn floor plan and scale (./floor-plan.ts):
+ * walls, doors, gates and room names in mm, drawn alone (`background.kind === "plan"`) or on top of a picture. A map saved before has
+ * no plan and opens as it was.
+ */
+export type ImageMap = { background: MapBackground; /** Width / height of the background. */ aspect: number; elements: MapElement[]; plan?: FloorPlan | null };
 /** A map as the server keeps it: `version` for the optimistic lock (a save with an older one is refused). */
 export type StoredImageMap = ImageMap & { version: number };
 
@@ -83,27 +155,30 @@ const id = z.string().trim().min(1).max(100);
 const percent = z.number().finite().min(0).max(100);
 const label = z.string().max(LABEL_MAX).default("");
 const targetSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("part"), id }), z.object({ kind: z.literal("place"), id }), z.object({ kind: z.literal("all") }),
+  // `floor`: a Gå till to one floor of the node's map (2026-12-07).
+  z.object({ kind: z.literal("part"), id, floor: id.optional() }), z.object({ kind: z.literal("place"), id, floor: id.optional() }), z.object({ kind: z.literal("all"), floor: id.optional() }),
   z.object({ kind: z.literal("store") }), z.object({ kind: z.literal("round"), id }),
 ]).nullable().default(null);
-const point = { id, label, x: percent, y: percent, target: targetSchema };
+const point = { id, label, x: percent, y: percent, target: targetSchema, floor: id.optional() };
 export const imageMapElementSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("button"), ...point }),
   z.object({ type: z.literal("goto"), ...point }),
-  // A symbol this version does not know is kept as a Givare (symbolOf), never refused.
-  z.object({ type: z.literal("symbol"), ...point, symbol: z.string().max(40).transform(symbolOf) }),
-  z.object({ type: z.literal("area"), id, label, x: percent, y: percent, w: z.number().finite().min(1).max(100), h: z.number().finite().min(1).max(100), target: targetSchema }),
-  z.object({ type: z.literal("line"), id, label, x1: percent, y1: percent, x2: percent, y2: percent, style: z.enum(LINE_STYLES).catch("other") }),
+  // A symbol this version does not know is kept as a Givare (symbolOf), never refused; a company's own symbol keeps its key.
+  z.object({ type: z.literal("symbol"), ...point, symbol: z.string().max(40).transform((value): SymbolKind | CustomSymbolKey => isCustomSymbol(value) ? value : symbolOf(value)) }),
+  z.object({ type: z.literal("area"), id, label, x: percent, y: percent, w: z.number().finite().min(1).max(100), h: z.number().finite().min(1).max(100), target: targetSchema, floor: id.optional() }),
+  z.object({ type: z.literal("line"), id, label, x1: percent, y1: percent, x2: percent, y2: percent, style: z.enum(LINE_STYLES).catch("other"), floor: id.optional() }),
 ]);
 export const imageMapBackgroundSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("sample"), drawing: z.literal("site").optional() }),
   z.object({ kind: z.literal("image"), imageId: id, name: z.string().max(200).default("") }),
   z.object({ kind: z.literal("upload"), imageId: id, name: z.string().max(200).default("") }),
+  z.object({ kind: z.literal("plan") }),
 ]);
 export const imageMapInputSchema = z.object({
   background: imageMapBackgroundSchema,
   aspect: z.number().finite().min(0.2).max(5),
   elements: z.array(imageMapElementSchema).max(MAX_ELEMENTS, `Högst ${MAX_ELEMENTS} saker på en bildkarta.`),
+  plan: floorPlanSchema.nullable().default(null),
 }).superRefine((value, context) => {
   const seen = new Set<string>();
   for (const element of value.elements) {
@@ -135,7 +210,12 @@ export const MAIN_MAP_NAME = "Huvudkarta";
 /** The tree as the page and the server have it. A machine is a part without a parent; its place is `placeId`. */
 export type MapTree = {
   places: readonly { id: string; parentId: string | null; name: string }[];
-  parts: readonly { id: string; parentId: string | null; placeId: string | null; name: string }[];
+  parts: readonly { id: string; parentId: string | null; placeId: string | null; name: string;
+    /** The machine's type (Typ): the symbol a machine dragged onto the map gets. Only the page's tree has it. */
+    partType?: string;
+    /** What is wrong on it or under it (Felanmäld, Ur drift: danger; Service snart: warning): the dot on a linked symbol. Only the page's tree has it. */
+    alert?: "danger" | "warning" | null;
+  }[];
 };
 export const sameOwner = (a: MapOwner, b: MapOwner) => a.kind === b.kind && (a.kind === "all" || a.id === (b as { id: string }).id);
 /** The node a target opens, or null for Förråd and a driftrond. */
@@ -222,7 +302,7 @@ export function elementText(element: MapElement, targets: readonly TargetPart[])
   if (element.type === "line") return LINE_STYLE_LABEL[element.style] ?? ELEMENT_LABEL.line;
   const name = targetName(element.target, targets);
   if (element.type === "goto") return name ? `Gå till ${name}` : ELEMENT_LABEL.goto;
-  return name ?? (element.type === "symbol" ? SYMBOL[symbolOf(element.symbol)].label : ELEMENT_LABEL[element.type]);
+  return name ?? (element.type === "symbol" ? (isCustomSymbol(element.symbol) ? "Egen symbol" : SYMBOL[symbolOf(element.symbol)].label) : ELEMENT_LABEL[element.type]);
 }
 /**
  * What an element may point at: a Gå till the whole tree (`everything`: subtreeTargets of the main map), every other element only
@@ -401,3 +481,30 @@ export function legacyMap(raw: unknown): ImageMap | null {
 }
 /** The prototype's key of a node's map in this browser. */
 export const legacyStorageKey = (owner: MapOwner) => `workflow.bildkarta-forslag.${owner.kind === "all" ? "all" : owner.kind === "place" ? `place.${owner.id}` : owner.id}`;
+
+// ---------- The drawn plan's sheet ----------
+
+/**
+ * Rityta (a map drawn without a picture, 2026-12-07): the sheet gets a new real size in mm. The drawn walls keep their place in
+ * mm and the elements – kept in per cent of the sheet – are moved so they too stay where they stood in the room. The aspect stays
+ * within the map's 0.2–5; what falls outside a smaller sheet is kept at its edge.
+ */
+export function withSheet(map: ImageMap, widthMm: number, heightMm: number): ImageMap {
+  const aspect = Math.min(5, Math.max(0.2, widthMm / heightMm));
+  const width = Math.round(widthMm);
+  const height = width / aspect;
+  const oldWidth = map.plan?.mmPerWidth ?? width;
+  const oldHeight = oldWidth / (map.aspect || 1);
+  const fx = oldWidth / width, fy = oldHeight / height;
+  const x = (value: number) => round1(clamp(value * fx));
+  const y = (value: number) => round1(clamp(value * fy));
+  const elements = map.elements.map((element): MapElement => {
+    if (element.type === "line") return { ...element, x1: x(element.x1), y1: y(element.y1), x2: x(element.x2), y2: y(element.y2) };
+    if (element.type === "area") {
+      const left = x(element.x), top = y(element.y);
+      return { ...element, x: left, y: top, w: round1(clamp(element.w * fx, MIN_AREA, 100 - left)), h: round1(clamp(element.h * fy, MIN_AREA, 100 - top)) };
+    }
+    return { ...element, x: x(element.x), y: y(element.y) };
+  });
+  return { ...map, aspect: Math.round(aspect * 1000) / 1000, elements, plan: { ...(map.plan ?? { walls: [], openings: [], rooms: [] }), mmPerWidth: width } };
+}

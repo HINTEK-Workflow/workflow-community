@@ -106,7 +106,7 @@ export function CustomerPicker({
             className="pl-10"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Sök hela kundregistret…"
+            placeholder="Sök hela kundregistret"
           />
         </div>
         <Button variant="outline" onClick={() => setCreate((v) => !v)}>

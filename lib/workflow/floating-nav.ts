@@ -1,4 +1,5 @@
 import { sameAddress } from "./history-stack";
+import type { BackTarget } from "./native-nav";
 
 /**
  * Flytande navigering (2026-10-27, beslut 5–7; docs/ui-system.md "Flytande navigering"): a separate complement to the
@@ -80,6 +81,22 @@ export function floatingNavModel(input: FloatingNavInput): FloatingNavModel {
   if (input.save && input.wide && !input.headerInView) buttons.push("save");
   const idle = (["back", "forward"] as const).filter((button) => !buttons.includes(button));
   return { buttons, idle, assistant: Boolean(input.assistant), placement, compact };
+}
+
+/**
+ * What the floating Tillbaka does on this page and what it is called – one decision, so the tooltip and aria-label always name
+ * the page the press goes to (ärende #48, 2026-12-07). In order: the page's own way back ("Tillbaka till arbetsordern",
+ * which names itself), the page's Avbryt while editing (the page decides where that leads, so no page is named), the visit
+ * back, or – opened directly – the page above (`resolveBackTarget`, lib/workflow/native-nav.ts).
+ */
+export type FloatingNavBack =
+  | { kind: "own" | "cancel" | "none"; aria: string; href: null }
+  | { kind: "history" | "open"; aria: string; href: string };
+export function floatingNavBack(input: { ownBack: string | null; cancel: boolean; target: BackTarget | null }): FloatingNavBack {
+  if (input.ownBack) return { kind: "own", aria: input.ownBack, href: null };
+  if (input.cancel) return { kind: "cancel", aria: floatingNavLabel("back").aria, href: null };
+  if (input.target) return { kind: input.target.via, aria: floatingNavLabel("back", input.target.label).aria, href: input.target.href };
+  return { kind: "none", aria: floatingNavLabel("back").aria, href: null };
 }
 
 /** The words and tooltips of the buttons (aria-label always, also when only the symbol is drawn). */

@@ -17,7 +17,7 @@ import {
 import { scheduleRuleText } from "@/lib/workflow/form-schedule";
 import { plantTemplate, plantTemplateNotes } from "@/lib/maintenance/plant-templates";
 import { PART_CHILDREN_REFUSAL } from "@/lib/maintenance/removal";
-import { comparePlanRows, FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_FILTERS, PLAN_LIST_PAGE, planListFilter, planListQuery, planMatchesFilter, planMatchesQuery, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
+import { comparePlanRowsBy, FOLLOW_UP_PAGE, HISTORY_PAGE, PLAN_LIST_FILTERS, PLAN_LIST_PAGE, planListFilter, planListQuery, planListSort, planMatchesFilter, planMatchesQuery, type PlanListFilter, type PlanListRow } from "@/lib/maintenance/plan-list";
 import { pageOf, pageRequest } from "@/lib/paged-list";
 import { itemsAtLocations, listStoreItems, STORE_FILTERS, STORE_LOG_PAGE, STORE_PAGE, STORE_SORTS, type StoreFilter, type StoreSort } from "@/lib/maintenance/store-list";
 import { allowedFilter } from "@/lib/url-filters";
@@ -461,6 +461,24 @@ function plansAnswer(ctx: MaintenanceContext, s: State, partId: string) {
   };
 }
 
+/** The plan page in the demo (release B), in the server's shape (lib/maintenance/plan-server.ts planFormData). */
+function planFormAnswer(ctx: MaintenanceContext, s: State, planId: string | null, chosenPart: string | null) {
+  if (!ctx.can("maintenance", "edit")) return fail(403, "Du får inte ändra underhållsplaner.");
+  const plan = planId ? s.plans.find((row) => row.id === planId) : null;
+  if (planId && !plan) return fail(404, "Underhållsplanen hittades inte.");
+  const partId = plan?.partId ?? chosenPart;
+  const part = partId ? s.parts.find((row) => row.id === partId) : null;
+  if (partId && !part) return fail(404, "Delen hittades inte.");
+  const listed = part ? plansAnswer(ctx, s, part.id) as ReturnType<typeof plansAnswer> & { plans: { id: string }[] } : null;
+  const pathOf = (id: string) => { const names: string[] = []; let at = s.parts.find((row) => row.id === id); while (at) { names.unshift(at.name); at = at.parentId ? s.parts.find((row) => row.id === at!.parentId) : undefined; } return names; };
+  const schedules = ctx.db.schedules ?? [];
+  return {
+    plan: plan ? listed?.plans.find((row) => row.id === plan.id) ?? null : null, partId: part?.id ?? null, partPath: part ? pathOf(part.id) : [], runHours: part?.runHours ?? null,
+    members: ctx.db.users.map((user) => ({ id: user.id, name: user.name })), groups: [],
+    rounds: schedules.map((schedule) => ({ id: schedule.id, title: schedule.title, ruleText: scheduleRuleText(schedule.rule), active: schedule.active })), canEdit: true,
+  };
+}
+
 /** Intervall › Underhållsplaner in the demo: the plans of every part, in the server's shape (lib/maintenance/plan-server.ts listAllPlans). */
 function allPlansAnswer(ctx: MaintenanceContext, s: State, params: URLSearchParams) {
   const pathOf = (partId: string) => { const names: string[] = []; let at = s.parts.find((part) => part.id === partId); while (at) { names.unshift(at.name); at = at.parentId ? s.parts.find((part) => part.id === at!.parentId) : undefined; } return names; };
@@ -475,7 +493,7 @@ function allPlansAnswer(ctx: MaintenanceContext, s: State, params: URLSearchPara
   const page = pageRequest(params, PLAN_LIST_PAGE);
   const edit = ctx.can("maintenance", "edit");
   const schedules = ctx.db.schedules ?? [];
-  return { ...pageOf(searched.filter((row) => planMatchesFilter(row, filter)).sort(comparePlanRows), page), counts, canEdit: edit,
+  return { ...pageOf(searched.filter((row) => planMatchesFilter(row, filter)).sort(comparePlanRowsBy(planListSort(params.get("sort")))), page), counts, canEdit: edit,
     ...(page.skip === 0 ? { members: edit ? ctx.db.users.map((user) => ({ id: user.id, name: user.name })) : [], groups: [],
       rounds: edit ? schedules.map((schedule) => ({ id: schedule.id, title: schedule.title, ruleText: scheduleRuleText(schedule.rule), active: schedule.active })) : [] } : {}) };
 }
@@ -1053,6 +1071,8 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
       case "detail": return detailAnswer(ctx, s, id);
       case "item": return itemAnswer(ctx, s, id);
       case "plans": return plansAnswer(ctx, s, id);
+      // Ny underhållsplan / Ändra underhållsplan as a page (release B): the plan by its id, or the chosen part, and the choices.
+      case "plan_form": return planFormAnswer(ctx, s, id || null, params.get("partId"));
       // Intervall › Underhållsplaner (ärende #25): every demo plan with its machine and next job, as the server's listAllPlans.
       case "all_plans": return allPlansAnswer(ctx, s, params);
       // Förrådsartiklar (ärende #25): the demo's plans suggest none.

@@ -15,11 +15,11 @@ import { Empty, DialogActions, FormPage, FormPanel, NoPermission, Panel, ShowMor
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { cn } from "@/lib/utils";
 import { formatSwedish, swedishDayKey } from "@/lib/swedish-time";
-import { defaultScheduleReminders, formScheduleInputSchema, occurrenceHandled, occurrenceOverdue, ruleAnyDay, roundWhereLabel, type FormScheduleInput, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
+import { BUILTIN_ROUND_USAGE, applySchedulePreset, defaultScheduleReminders, formScheduleInputSchema, occurrenceHandled, occurrenceOverdue, ruleAnyDay, roundWhereLabel, usageStatus, usageValidityText, type FormScheduleInput, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
 import { indicatorBadge, indicatorText } from "./indicator-tone";
 import { PlaceMap, useMapStatus } from "./map-view";
 import { occurrenceChipDate, roundFormNotice, roundHref } from "@/lib/workflow/form-schedule";
-import { ROUND_VALIDITY, roundPeriodError, roundStartAction, roundValidityPeriod, type RoundHolderInput, type RoundValidity } from "@/lib/workflow/round-work-orders";
+import { ROUND_VALIDITY, roundPeriodError, roundStartAction, roundValidityPeriod, usageNewCheckHref, type RoundHolderInput, type RoundValidity } from "@/lib/workflow/round-work-orders";
 import type { WhereValue } from "@/lib/workflow/work-order-where";
 import type { CustomerItem } from "@/features/kfid/types";
 import { useCustomerOptions } from "@/features/kfid/customer-options";
@@ -317,7 +317,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
     <ListFilterBar testId="rounds"
       scope={prefs.scope ? { value: prefs.scope, scopes: ROUND_SCOPES, onChange: prefs.setScope } : undefined}
       chips={{ label: "Urval", chips: ROUND_FILTERS.map((value) => ({ value, label: ROUND_FILTER_LABEL[value], count: listing?.counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "round-filter" }}
-      search={{ label: "Sök rond", placeholder: "Rond, formulär, plats eller ansvarig…", value: query, onChange: setQuery }}
+      search={{ label: "Sök rond", placeholder: "Sök rond, formulär, plats eller ansvarig", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: ROUND_SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     <Panel title="Ronder" description={data ? `I dag ${day(data.today)}.` : "Hämtar ronder…"} icon={Repeat}>
@@ -375,6 +375,7 @@ function RoundReadOnly({ schedule, action, labels, paper = null, notice, notDone
     <ListGroup>
       <ListFact label="Formulär">{schedule.templateName}</ListFact>
       <ListFact label="Hur ofta">{schedule.ruleText}</ListFact>
+      {schedule.overview.usage && schedule.active ? <ListFact label="Gäller">{usageValidityText(schedule.overview.usage)}</ListFact> : null}
       <ListFact label="Plats">{roundWhereLabel(schedule.holder)}</ListFact>
       {schedule.assignedToName ? <ListFact label="Ansvarig">{schedule.assignedToName}</ListFact> : null}
     </ListGroup>
@@ -399,6 +400,8 @@ function RoundLabelsRow({ href }: { href: string }) {
 
 /** A round's status as the card and the phone's row show it. */
 function roundStatus(schedule: ScheduleView): { label: string; tone: "success" | "warning" | "danger" | "neutral" } {
+  // Vid användning (2026-12-07): the control's own state – godkänd i dag, underkänd, påbörjad or no check – never missed or late.
+  if (schedule.overview.usage) return schedule.active ? usageStatus(schedule.overview.usage) : { label: "Pausad", tone: "neutral" };
   const current = schedule.overview.current;
   const today = schedule.overview.today;
   // Någon dag under veckan (issue #12): the occurrence is the week's, so the words say "denna vecka" instead of "i dag".
@@ -421,14 +424,16 @@ const roundAction = (schedule: ScheduleView, auto = false) => {
   const action = roundStartAction(schedule);
   // Ronden är arbetsordern (2026-12-01, issue #12; Cloud): Starta rond makes the round's work order for the day itself
   // ("auto"), so the round starts at once – no separate "Skapa arbetsorder för ronden" first.
-  return auto && action?.kind === "create" ? { ...action, kind: "auto" as const, label: schedule.overview.current ? "Starta rond" : "Starta nu" } : action;
+  return auto && action?.kind === "create" ? { ...action, kind: "auto" as const, label: schedule.overview.usage ? "Starta kontroll" : schedule.overview.current ? "Starta rond" : "Starta nu" } : action;
 };
+/** The round's main button is filled (to do now): today's or a missed occurrence, or a usage control's check (always at hand). */
+const actionNow = (schedule: ScheduleView) => Boolean(schedule.overview.current || schedule.overview.usage);
 type RoundActionView = NonNullable<ReturnType<typeof roundAction>>;
 
 /** Starta rond for an occurrence without a work order (Cloud): a button that makes the work order and opens the protocol. */
 function AutoStartButton({ action, onStart, schedule }: { action: RoundActionView; onStart: (date: string) => void; schedule: ScheduleView }) {
-  return <Button type="button" size="sm" className="min-w-[15rem]" variant={schedule.overview.current ? "default" : "outline"} onClick={() => onStart(action.date)}
-    data-testid={schedule.overview.current ? "round-start" : "round-start-now"}><Play />{action.label}</Button>;
+  return <Button type="button" size="sm" className="min-w-[15rem]" variant={actionNow(schedule) ? "default" : "outline"} onClick={() => onStart(action.date)}
+    data-testid={actionNow(schedule) ? "round-start" : "round-start-now"}><Play />{action.label}</Button>;
 }
 
 function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = null, paper = null, onNotDone, onRevokeNotDone, onStart }: { schedule: ScheduleView; canPlan: boolean; todayKey: string; onEdit: () => void; onRemove: () => void;
@@ -443,6 +448,8 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
   const today = schedule.overview.today;
   const status = roundStatus(schedule);
   const action = roundAction(schedule, Boolean(onStart));
+  const usage = schedule.overview.usage;
+  const newCheck = usage ? usageNewCheckHref(schedule) : null;
   const notDoneFor = onNotDone ? notDoneTarget(schedule) : null;
   // The occurrences recorded as Ej utfört in the window, the latest first: reason, who and when (the history).
   const notDoneItems = [...(today?.state === "not_done" ? [today] : []), ...schedule.overview.history.filter((item) => item.state === "not_done")].flatMap((item) => item.notDone ? [{ date: item.date, ...item.notDone }] : []).slice(0, 5);
@@ -458,6 +465,8 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
         <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">{action && action.kind !== "create" && action.kind !== "auto" ? <Link href={action.href} className="hover:underline underline-offset-4" data-testid="round-open">{schedule.title}</Link> : schedule.title}<Badge variant="outline" className={indicatorBadge(status.tone)} data-testid="round-status">{status.label}</Badge></h3>
         <p className="mt-1 text-xs text-muted-foreground" data-testid="round-where-line">{schedule.templateMissing ? <span className={cn("font-medium", indicatorText("warning"))} data-testid="round-form-missing">{roundFormNotice(schedule)}.{canPlan ? <> <button type="button" className="underline underline-offset-4" onClick={onEdit}>Välj ett nytt formulär</button></> : ""}</span> : schedule.templateName}{where ? ` · ${where}` : ""}</p>
         <p className="mt-1 text-xs text-muted-foreground">{schedule.ruleText}{schedule.assignedToName ? ` · Ansvarig ${schedule.assignedToName}` : ""}</p>
+        {/* Vid användning (2026-12-07): what holds now and the latest check – never "missad": the system does not know the use. */}
+        {usage && schedule.active ? <p className="mt-1 text-xs text-foreground" data-testid="round-usage-validity">{usageValidityText(usage)}</p> : null}
       </div>
       {/* Prydliga rader (2026-11-04): the main button has one width and every icon its own place, so the rows line up. */}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2" data-testid="round-actions">
@@ -466,9 +475,12 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
             a work order that holds the day (2026-10-27, punkt 3) the button makes it first – a year from the day by default; the
             work order chooses its customer and place (an older round's stored ones are the suggestion). */}
         {action?.kind === "auto" && onStart ? <AutoStartButton action={action} onStart={onStart} schedule={schedule} />
-          : action ? <Button asChild size="sm" className="min-w-[15rem]" variant={action.kind === "start" && !schedule.overview.current ? "outline" : "default"}><Link href={action.href}
-          data-testid={action.kind === "create" ? "round-create-order" : action.kind === "continue" ? (schedule.overview.current ? "round-start" : "round-continue") : schedule.overview.current ? "round-start" : "round-start-now"}>
+          : action ? <Button asChild size="sm" className="min-w-[15rem]" variant={action.kind === "start" && !actionNow(schedule) ? "outline" : "default"}><Link href={action.href}
+          data-testid={action.kind === "create" ? "round-create-order" : action.kind === "continue" ? (schedule.overview.current ? "round-start" : "round-continue") : actionNow(schedule) ? "round-start" : "round-start-now"}>
           {action.kind === "continue" ? <CircleDashed /> : action.kind === "create" ? <ClipboardList /> : <Play />}{action.label}</Link></Button> : null}
+        {/* Several checks a day (Vid användning): while one is going, another person can start their own. */}
+        {usage?.started.length && newCheck ? <Button asChild size="sm" variant="outline"><Link href={newCheck} data-testid="round-new-check"><Play />Ny kontroll</Link></Button>
+          : usage?.started.length && onStart && usage.open ? <Button type="button" size="sm" variant="outline" onClick={() => onStart(usage.today)} data-testid="round-new-check"><Play />Ny kontroll</Button> : null}
         {/* Ej utfört (2026-10-28): the occurrence to do now will not be done – a required reason, no protocol. */}
         {notDoneFor ? <Button type="button" size="sm" variant="outline" onClick={() => onNotDone!(notDoneFor.date)} data-testid="round-not-done"><CircleSlash />Ej utfört</Button> : null}
         <div className="flex shrink-0 items-center gap-2">
@@ -477,7 +489,7 @@ function RoundCard({ schedule, canPlan, todayKey, onEdit, onRemove, labels = nul
         {labels ? <Button asChild size="icon" variant="ghost" aria-label={`QR-etiketter för ${schedule.title}`} title="QR-etiketter"><Link href={labels} data-testid="round-labels"><QrCode /></Link></Button> : <span aria-hidden="true" className="size-8 shrink-0" data-testid="round-labels-place" />}
         {/* Rondprotokoll på papper (0.92.0): the round's points to tick by hand when the service cannot be reached. */}
         {paper ? <Button asChild size="icon" variant="ghost" aria-label={`Rondprotokoll på papper för ${schedule.title}`} title="Rondprotokoll på papper"><Link href={paper} data-testid="round-paper"><Printer /></Link></Button> : <span aria-hidden="true" className="size-8 shrink-0" data-testid="round-paper-place" />}
-        {canPlan ? <IconButton label={`Ändra ${schedule.title}`} onClick={onEdit}><Pencil /></IconButton> : null}
+        {canPlan ? <IconButton label={`Redigera ${schedule.title}`} onClick={onEdit}><Pencil /></IconButton> : null}
         {canPlan ? <RemoveButton label={`Ta bort ${schedule.title}`} onClick={onRemove} /> : null}
         </div>
       </div>
@@ -552,6 +564,8 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     ? { id: schedule.id, version: schedule.version, title: schedule.title, templateId: schedule.templateId, assignedToUserId: schedule.assignedToUserId, assignedToName: schedule.assignedToName, assignedGroupId: schedule.assignedGroupId ?? null, active: schedule.active, rule: schedule.rule, reminders: schedule.reminders }
     : initial ? { ...initial } : { title: "", templateId: "", assignedToUserId: null, assignedToName: "", active: true, rule: { frequency: "DAILY", interval: 1, weekdays: [], startDate: today, endDate: "" }, reminders: { ...defaultScheduleReminders } });
   const [error, setError] = useState("");
+  // Whether the person has chosen in Hur ofta themselves (then a form's suggestion never overrides it).
+  const [ruleTouched, setRuleTouched] = useState(false);
   const [templateError, setTemplateError] = useState("");
   const [busy, setBusy] = useState(false);
   // Var and Gäller (2026-12-02): where the round's work order is done and how long it holds – from the round's first day.
@@ -604,7 +618,15 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
     <div className={native ? "grid gap-4" : "space-y-5"} data-testid="round-dialog">
       {section("ronden", <>
       <label className={cn(label, "sm:col-span-2")}>Formulär<select id={ROUND_TEMPLATE_FIELD} className="form-select" value={draft.templateId} aria-invalid={templateError ? true : undefined} aria-describedby={templateError ? `${ROUND_TEMPLATE_FIELD}-error` : undefined}
-        onChange={(event) => { if (event.target.value) setTemplateError(""); setDraft({ ...draft, templateId: event.target.value, title: draft.title || forms.find((form) => form.id === event.target.value)?.name || "" }); }}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select>
+        onChange={(event) => {
+          if (event.target.value) setTemplateError("");
+          // Vid användning (release B): a built-in check before use suggests it in Hur ofta, until the person has chosen a rhythm themselves.
+          const usage = BUILTIN_ROUND_USAGE[event.target.value];
+          const { usage: _suggested, ...calendar } = draft.rule;
+          void _suggested;
+          const rule = schedule || ruleTouched ? draft.rule : usage ? applySchedulePreset({ ...draft.rule, usage }, "usage") : calendar;
+          setDraft({ ...draft, templateId: event.target.value, title: draft.title || forms.find((form) => form.id === event.target.value)?.name || "", rule });
+        }}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select>
         {/* The field's own problem under it in red, as the shared Field shows it (features/kfid/ui.tsx). */}
         {templateError ? <span id={`${ROUND_TEMPLATE_FIELD}-error`} className="text-xs leading-5 font-normal text-destructive" data-testid={`${ROUND_TEMPLATE_FIELD}-error`}>{templateError}</span> : null}</label>
       <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="T.ex. Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
@@ -620,7 +642,7 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
         {workGroups.groups.length ? <optgroup label="Grupper">{workGroups.groups.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{planOthers === false ? <span className="font-normal" data-testid="round-own-only">Du planerar ronder åt dig själv. Ronder åt andra planeras av en administratör eller projektansvarig.</span> : null}</label>
       </>)}
       {section("hur-ofta", <div className="grid gap-4 sm:col-span-2">
-        <RoundRuleFields rule={draft.rule} today={today} onChange={(rule) => setDraft((current) => ({ ...current, rule }))}
+        <RoundRuleFields rule={draft.rule} today={today} onChange={(rule) => { setRuleTouched(true); setDraft((current) => ({ ...current, rule })); }}
           holder={schedule?.holder && !schedule.holder.occurrence ? schedule.holder : null} />
       </div>)}
       {/* Var och Gäller (2026-12-02): the round's work order is made with the round – where it is done (a customer's place
@@ -640,9 +662,11 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
           Aktiv stands first: a paused round sends none. */}
       {section("paminnelser", <div className="grid gap-2 sm:col-span-2">
         <CheckboxRow className="inline-flex touch:min-h-11" checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} label="Aktiv" />
+        {/* Vid användning (2026-12-07): no planned days, so nothing to remind about – the check is made when the equipment is to be used. */}
+        {draft.rule.usage ? <p className="text-xs text-muted-foreground" data-testid="round-usage-reminders">En kontroll vid användning har inga påminnelser. Den görs när utrustningen ska användas och missas aldrig de dagar den inte används.</p> : <>
         <CheckboxRow className="inline-flex" checked={reminders.bell} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, bell: value === true } })} label="Notis i klockan när ronden ska göras och om den missas" />
         <CheckboxRow className="inline-flex" checked={reminders.email} onCheckedChange={(value) => setDraft({ ...draft, reminders: { ...reminders, email: value === true } })} label="E-post samma morgon som ronden ska göras" />
-        <p className="text-xs text-muted-foreground">Går till {draft.assignedToName || "företagets administratörer, eftersom ingen ansvarig är vald"}.</p>
+        <p className="text-xs text-muted-foreground">Går till {draft.assignedToName || "företagets administratörer, eftersom ingen ansvarig är vald"}.</p></>}
       </div>)}
     </div>
     {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p> : null}

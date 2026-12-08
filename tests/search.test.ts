@@ -277,7 +277,7 @@ test("Cloud SQL: always inside the company, and only the kinds the person may re
 // #35 (2026-12-05): Ctrl K found no invoices, standalone bases, purchases or issues.
 test("an invoice, a purchase, a basis of its own and an issue are found by their numbers and titles and open their own page", () => {
   const invoice = invoiceCandidate({ id: "i 1", kind: "INVOICE", label: "3", title: "Testfaktura", buyerName: "Anna Ek", issuedOn: "2026-12-01", dueOn: "2026-12-31", paidOn: null, basisLabel: "F-0002", today: "2026-12-05" }, null);
-  assert.equal(invoice.href, "/?view=customer_invoices&invoice=i%201");
+  assert.equal(invoice.href, "/?view=customer_invoices&invoice=i+1&page=fakturan", "the invoice's own address (2026-12-07)");
   assert.equal(invoice.subtitle, "Faktura 3 · Obetald · Anna Ek");
   assert.equal(invoice.state, "open");
   for (const query of ["Testfaktura", "faktura 3", "anna ek"]) assert.ok(scoreCandidate(parseSearchQuery(query), invoice), query);
@@ -288,7 +288,7 @@ test("an invoice, a purchase, a basis of its own and an issue are found by their
   assert.equal(purchase.subtitle, "I-0002 · Beställd · Villa Ek");
   for (const query of ["I-0002", "i0002", "inköp kabel"]) assert.ok(scoreCandidate(parseSearchQuery(query), purchase), query);
   const own = invoiceBasisCandidate({ id: "b9", number: 2, title: "Konsulttimmar", status: "DRAFT" }, null);
-  assert.equal(own.href, "/?view=invoice_bases&basis=b9", "a basis without job and project opens on Fakturaunderlag");
+  assert.equal(own.href, "/?view=invoice_bases&basis=b9&page=fakturaunderlag", "a basis without job and project opens on Fakturaunderlag, at its own address");
   assert.ok(scoreCandidate(parseSearchQuery("F-0002"), own));
   const issue = issueCandidate({ number: 26, title: "Översikt räknar inte av kreditfakturor", statusText: "Sorterat", open: true, mine: true, href: "/?view=issues&issue=26" });
   for (const query of ["#26", "26", "ärende 26", "kreditfakturor"]) assert.ok(scoreCandidate(parseSearchQuery(query), issue), query);

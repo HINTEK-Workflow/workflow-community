@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { formatSwedish } from "@/lib/swedish-time";
+import { formatSwedish, swedishClock, swedishDayKey } from "@/lib/swedish-time";
 import { formDocumentSchema, formLeafBlocks, formRowsWithoutOrder, formValuesSchema, type FormFieldBlock } from "./form-document";
+import { protocolFindings } from "./round-follow-up";
 import { listPlaceLabel, tempPlaceOf, tempPlacePosition, type TempPlace } from "./temp-place";
 import type { RoundNotDone } from "./round-outcome";
 
@@ -33,6 +34,22 @@ export const ROUND_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const ROUND_DURATION_MAX = 1440;
 /** The quick choices of Beräknad tid, in minutes. */
 export const ROUND_DURATION_CHOICES = [15, 30, 60, 120] as const;
+/**
+ * Vid användning (2026-12-07, release B): a usage-driven control instead of a calendar rhythm – e.g. the daily check of a
+ * truck that is only used on some days. "Före varje användning": every use is checked first, so a check holds for that use only.
+ * "En gång per användningsdag": a passed check holds for the rest of that Swedish calendar day. The system never knows whether
+ * the equipment was used, so such a round has no planned occurrences: nothing is ever missed, late or reminded about, and no
+ * work orders or protocols are made ahead. Per arbetsskift is left out by decision (2026-12-07).
+ */
+export const USAGE_MODES = ["BEFORE_EACH_USE", "PER_USE_DAY"] as const;
+export type UsageMode = (typeof USAGE_MODES)[number];
+export const USAGE_MODE_LABEL: Record<UsageMode, string> = { BEFORE_EACH_USE: "Före varje användning", PER_USE_DAY: "En gång per användningsdag" };
+/**
+ * The built-in forms that are a check before use (lib/workflow/builtin-rounds.ts) suggest Vid användning in Ny driftrond when they
+ * are chosen – only a suggestion: each company sets its own rhythm after the equipment, its instructions and its needs, so nothing
+ * is fixed per kind of equipment. Daglig tillsyn – truck: the driver's check before the truck is used for the day.
+ */
+export const BUILTIN_ROUND_USAGE: Readonly<Record<string, UsageMode>> = { "hintek-truck-daglig": "PER_USE_DAY" };
 
 export const formScheduleRuleSchema = z.object({
   frequency: z.enum(SCHEDULE_FREQUENCIES).default("DAILY"),
@@ -63,8 +80,15 @@ export const formScheduleRuleSchema = z.object({
    * and due on the Sunday; it is late only once the week has ended. The weekdays are then not used. Absent: as before.
    */
   anyDay: z.boolean().optional(),
+  /**
+   * Vid användning (2026-12-07): the round is done when the equipment is used, not on calendar days. Its start date and end
+   * date are the control's validity; frequency, interval, weekdays and klockslag are not used (kept, so a change back to a
+   * calendar choice finds them). Absent: a calendar round, exactly as before.
+   */
+  usage: z.enum(USAGE_MODES).optional(),
 }).refine((rule) => !rule.endDate || rule.endDate >= rule.startDate, { message: "Slutdatum kan inte vara före startdatum.", path: ["endDate"] })
-  .refine((rule) => (rule.monthWeek === undefined) === (rule.monthWeekday === undefined), { message: "Ange både vilken vecka och vilken veckodag.", path: ["monthWeek"] });
+  .refine((rule) => (rule.monthWeek === undefined) === (rule.monthWeekday === undefined), { message: "Ange både vilken vecka och vilken veckodag.", path: ["monthWeek"] })
+  .refine((rule) => !rule.usage || rule.count === undefined, { message: "En kontroll vid användning gäller tills vidare eller till ett datum.", path: ["count"] });
 export type FormScheduleRule = z.infer<typeof formScheduleRuleSchema>;
 
 /**
@@ -191,7 +215,8 @@ function monthWeekdayDay(year: number, month: number, week: MonthWeek, weekday: 
 /** The occurrences of a rule without its count, from `start` to `end` (both included and already clipped), at most `limit`. */
 function occurrencesBetween(rule: FormScheduleRule, start: string, end: string, limit: number): string[] {
   const out: string[] = [];
-  if (start > end) return out;
+  // Vid användning (2026-12-07): no planned occurrences – the control is there every day of its validity instead (usageDayOpen).
+  if (start > end || rule.usage) return out;
   if (rule.frequency === "DAILY") {
     const offset = Math.round((toTime(start) - toTime(rule.startDate)) / DAY);
     let day = addDays(rule.startDate, Math.ceil(offset / rule.interval) * rule.interval);
@@ -312,7 +337,13 @@ export function roundDayLine(rule: FormScheduleRule, day: string) {
   return [head, rule.time ? `kl. ${rule.time}` : "hela dagen", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
 }
 
-export type ScheduleRound = { taskId: string; status: string; occurrence: string; /** Deviation rows still without a work order (2026-10-02: a round with a fault looked fine). */ openDeviations?: number };
+export type ScheduleRound = { taskId: string; status: string; occurrence: string; /** Deviation rows still without a work order (2026-10-02: a round with a fault looked fine). */ openDeviations?: number;
+  /**
+   * Vid användning (2026-12-07): when the protocol was färdigställt (ISO; else when it was made), who has it, and whether the check
+   * failed – a brist left on the equipment (not Åtgärdad direkt) or the verdict Ej godkänt. Unknown (undefined) where only the
+   * round marker was read; a calendar round never reads them.
+   */
+  at?: string | null; byName?: string; failed?: boolean };
 /**
  * An occurrence's state (2026-10-28, etapp 5): planerat (upcoming, due), försenat (missed), utfört (done), påbörjat
  * (started), ej utfört (not_done: recorded with a reason, lib/workflow/round-outcome.ts) and utgått (cancelled: its only
@@ -375,6 +406,129 @@ function dayProtocols(rounds: readonly ScheduleRound[]) {
   return byDay;
 }
 
+// ---------- Vid användning (2026-12-07, release B) ----------
+
+/** Whether a rule is a control at use ("Vid användning") and which. */
+export const ruleUsage = (rule: Partial<Pick<FormScheduleRule, "usage">>): UsageMode | null => rule.usage ?? null;
+
+/** Whether a usage control is there on a day: within its validity (Från – Slut). Never for a calendar rule. */
+export function usageDayOpen(rule: Pick<FormScheduleRule, "startDate" | "endDate"> & Partial<Pick<FormScheduleRule, "usage">>, day: string) {
+  return Boolean(rule.usage) && day >= rule.startDate && (!rule.endDate || day <= rule.endDate);
+}
+
+/**
+ * Whether a round may be started for a day: a calendar round on one of its occurrences, a usage control on any day of its
+ * validity. The server's Starta rond asks this (lib/kfid/rounds-server.ts).
+ */
+export function roundStartableOn(rule: FormScheduleRule, day: string) {
+  return rule.usage ? usageDayOpen(rule, day) : scheduleOccurrences(rule, day, day, 1).length > 0;
+}
+
+/** One check of a usage control as the views show it. `day` is the Swedish day it counts for: the day it was färdigställt. */
+export type UsageCheck = { taskId: string; day: string; at: string | null; done: boolean; failed: boolean | null; byName: string };
+/**
+ * The state of a usage control now (2026-12-07):
+ * - valid: En gång per användningsdag, passed today – valid for the rest of the day;
+ * - per_use: Före varje användning, the latest check passed – it held for that use only, so a new one is made before the next;
+ * - failed: the latest check that counts (today's for a use day) failed – underkänd, never confused with a missing one;
+ * - missing: no check (today, for a use day) – saknas, which is no fault: the equipment may simply not be used;
+ * - not_started / ended: today lies before or after the validity (or the round is paused).
+ */
+export type UsageValidity = "valid" | "per_use" | "failed" | "missing" | "not_started" | "ended";
+export type UsageState = {
+  mode: UsageMode; today: string;
+  /** The validity's first day (Från). */
+  from: string;
+  /** The control can be started today: the round is on and today lies within its validity. */
+  open: boolean;
+  validity: UsageValidity;
+  /** The latest färdigställd check (any day), and the one the validity stands on. */
+  latest: UsageCheck | null;
+  /** Checks started and not färdigställda yet today (a scan opens one; Fortsätt kontroll). */
+  started: UsageCheck[];
+  /** Färdigställda checks today. */
+  doneToday: number;
+  /** The round's work order that holds today: a new check is started in it. */
+  workOrderId: string | null;
+};
+
+const usageCheckOf = (round: ScheduleRound): UsageCheck => {
+  const done = round.status === "COMPLETED";
+  // A check counts for the day it was färdigställt (Swedish time); one still going for the day it was started.
+  const day = done && round.at ? swedishDayKey(round.at) : round.occurrence;
+  return { taskId: round.taskId, day, at: round.at ?? null, done, failed: done ? round.failed ?? null : null, byName: round.byName ?? "" };
+};
+const checkOrder = (a: UsageCheck, b: UsageCheck) => a.day.localeCompare(b.day) || String(a.at ?? "").localeCompare(String(b.at ?? "")) || a.taskId.localeCompare(b.taskId);
+
+/**
+ * A usage control's state from its protocols (Utgår ones never count). Pure: Cloud, Local, the demo and the tests read the same.
+ * `active` false (paused) closes it like a day outside the validity.
+ */
+export function usageState(rule: FormScheduleRule, rounds: readonly ScheduleRound[], today: string, options: { active?: boolean; orders?: readonly Omit<RoundOrderRef, "scheduleId">[] } = {}): UsageState | null {
+  const mode = ruleUsage(rule);
+  if (!mode) return null;
+  const checks = rounds.filter((round) => round.status !== "CANCELLED").map(usageCheckOf).sort(checkOrder);
+  const done = checks.filter((check) => check.done);
+  const latest = done.at(-1) ?? null;
+  const todays = done.filter((check) => check.day === today);
+  const within = usageDayOpen(rule, today);
+  const open = within && (options.active ?? true);
+  const order = roundOrderForDay((options.orders ?? []).map((item) => ({ ...item, scheduleId: "" })), "", today);
+  let validity: UsageValidity;
+  if (!open) validity = today < rule.startDate ? "not_started" : "ended";
+  else if (mode === "PER_USE_DAY") validity = !todays.length ? "missing" : todays.at(-1)!.failed ? "failed" : "valid";
+  else validity = !latest ? "missing" : latest.failed ? "failed" : "per_use";
+  return {
+    mode, today, from: rule.startDate, open, validity, latest,
+    started: checks.filter((check) => !check.done && check.day === today),
+    doneToday: todays.length,
+    workOrderId: order && order.status !== "COMPLETED" ? order.id : null,
+  };
+}
+
+/** "07:12" – when a check was made, or "" when it is not known. */
+const checkClock = (check: Pick<UsageCheck, "at">) => check.at ? swedishClock(check.at) : "";
+/** "i dag kl. 07:12" or "6 dec 2026 kl. 07:12". */
+function checkWhen(check: UsageCheck, today: string) {
+  const clock = checkClock(check);
+  return `${check.day === today ? "i dag" : ruleDayText(check.day)}${clock ? ` kl. ${clock}` : ""}`;
+}
+
+/** The control's state as a short pill (the round's card and row) – never "försenad": a missing check is no fault. */
+export function usageStatus(state: UsageState): { label: string; tone: "success" | "warning" | "danger" | "neutral" } {
+  if (state.validity === "not_started") return { label: `Gäller från ${ruleDayText(state.from)}`, tone: "neutral" };
+  if (state.validity === "ended") return { label: "Gäller inte nu", tone: "neutral" };
+  if (state.validity === "failed") return { label: "Underkänd", tone: "danger" };
+  if (state.validity === "valid") return { label: "Godkänd i dag", tone: "success" };
+  if (state.started.length) return { label: "Påbörjad", tone: "warning" };
+  return { label: state.mode === "PER_USE_DAY" ? "Ingen kontroll i dag" : "Kontrollera före användning", tone: "neutral" };
+}
+
+/**
+ * The control's validity in words (the card, the machine, a scan): what holds now and the latest check. It never says the
+ * equipment was used – the system does not know.
+ */
+export function usageValidityText(state: UsageState) {
+  const latest = state.latest;
+  const last = latest ? `Senaste kontroll ${checkWhen(latest, state.today)}${latest.byName ? ` av ${latest.byName}` : ""}${latest.failed ? ", underkänd" : latest.failed === false ? ", godkänd" : ""}.` : "Ingen kontroll gjord än.";
+  if (state.validity === "not_started") return `Kontrollen gäller från ${ruleDayText(state.from)}.`;
+  if (state.validity === "ended") return `Kontrollen gäller inte nu. ${last}`;
+  if (state.validity === "valid") return `Godkänd ${checkWhen(state.latest!, state.today)}. Gäller resten av dagen.`;
+  if (state.validity === "failed") return `Underkänd ${checkWhen(latest!, state.today)}. Åtgärda bristen och gör en ny kontroll före användning.`;
+  if (state.validity === "per_use") return `${last} Den gällde för den användningen – gör en ny kontroll före nästa.`;
+  // Saknas: no check (the views read the last 45 days) – said as what to do, never as a fault or a use.
+  return `${state.mode === "PER_USE_DAY" ? "Ingen kontroll i dag. Gör kontrollen innan utrustningen används." : "Gör kontrollen före varje användning."}${latest ? ` ${last}` : ""}`;
+}
+
+/** What an overview of a schedule holds (the same for a calendar round and a usage control). */
+export type ScheduleOverview = {
+  today: ScheduleOccurrenceState | null; upcoming: ScheduleOccurrenceState[]; history: ScheduleOccurrenceState[];
+  missed: number; notDone: number; openDeviations: number; current: ScheduleOccurrenceState | null; next: string | null; nextTaskId: string | null;
+  started: { date: string; taskId: string }[];
+  /** Vid användning (2026-12-07): the control's state; null for a calendar round. */
+  usage: UsageState | null;
+};
+
 /**
  * An overview of one schedule: the recent past (done, started, missed, not done or cancelled), today and the next
  * occurrences. "Missed" is a past occurrence without a protocol; an occurrence with a protocol that is not completed is
@@ -384,8 +538,21 @@ function dayProtocols(rounds: readonly ScheduleRound[]) {
  * `active`; roundPausedOn) is never missed or late – it is left out unless it has a protocol or an Ej utfört of its own.
  */
 export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[], today: string, options: { pastDays?: number; upcoming?: number; /** Swedish "HH:MM": today's occurrence is missed once the round's klockslag has passed (2026-10-28). */ now?: string | null; notDone?: readonly RoundNotDone[];
-  /** The round's pauses and whether it is on now (left out: on, never paused). */ pauses?: readonly RoundPause[]; active?: boolean } = {}, orders: readonly Omit<RoundOrderRef, "scheduleId">[] = []) {
-  const paused = (day: string) => roundPausedOn(day, options.pauses ?? [], options.active ?? true);
+  /** The round's pauses and whether it is on now (left out: on, never paused). */ pauses?: readonly RoundPause[]; active?: boolean } = {}, orders: readonly Omit<RoundOrderRef, "scheduleId">[] = []): ScheduleOverview {
+  // Vid användning (2026-12-07): no occurrences, so nothing is due, missed, late, upcoming or reminded about; the control's own
+  // state instead. Its brister without a work order still count, from the protocols within the window.
+  const usage = usageState(rule, rounds, today, { active: options.active, orders });
+  if (usage) {
+    const since = addDays(today, -(options.pastDays ?? 30));
+    return {
+      today: null, upcoming: [], history: [], missed: 0, notDone: 0, current: null, next: null, nextTaskId: null,
+      openDeviations: rounds.filter((round) => round.status === "COMPLETED" && round.occurrence >= since).reduce((sum, round) => sum + (round.openDeviations ?? 0), 0),
+      // A scan opens a check that is going today; one left from an earlier day is no job to open (a new check is started instead).
+      started: usage.started.map((check) => ({ date: check.day, taskId: check.taskId })),
+      usage,
+    };
+  }
+  const paused =(day: string) => roundPausedOn(day, options.pauses ?? [], options.active ?? true);
   /** A paused day's occurrence: nothing to do, unless something was done or recorded on it. */
   const unlessPaused = (item: ScheduleOccurrenceState): ScheduleOccurrenceState | null => !paused(item.date) ? item
     : item.state === "missed" || item.state === "due" ? null : item.state === "cancelled" ? { ...item, late: false } : item;
@@ -442,6 +609,7 @@ export function scheduleOverview(rule: FormScheduleRule, rounds: ScheduleRound[]
     // Read from the protocols themselves (an occurrence may have more than one), within the same past window; a cancelled one is no job to open.
     started: rounds.filter((round) => round.status !== "COMPLETED" && round.status !== "CANCELLED" && round.occurrence >= addDays(today, -(options.pastDays ?? 30)))
       .map((round) => ({ date: round.occurrence, taskId: round.taskId })).sort((a, b) => a.date.localeCompare(b.date)),
+    usage: null,
   };
 }
 
@@ -455,6 +623,8 @@ export function scheduleRuleText(rule: FormScheduleRule) {
   const every = (unit: string, plural: string) => rule.interval === 1 ? unit : `Var ${rule.interval}:${rule.interval % 10 === 1 || rule.interval % 10 === 2 ? "a" : "e"} ${plural}`;
   const names = ["mån", "tis", "ons", "tors", "fre", "lör", "sön"];
   // Klockslag and beräknad tid (2026-10-28) follow the rhythm: "Veckovis mån kl. 07:00, ca 30 min".
+  // Vid användning (2026-12-07): "Vid användning, en gång per användningsdag, ca 15 min" – no klockslag, no count.
+  if (rule.usage) return `Vid användning, ${USAGE_MODE_LABEL[rule.usage].toLowerCase()}${rule.durationMinutes ? `, ca ${roundDurationText(rule.durationMinutes)}` : ""}`;
   const clock = roundTimeText(rule) ? ` ${roundTimeText(rule)}` : "";
   const times = `${clock}${rule.count ? `, ${rule.count} gånger` : ""}`;
   if (rule.frequency === "DAILY") return every("Dagligen", "dag") + times;
@@ -494,6 +664,8 @@ export function monthWeekOf(day: string): MonthWeek {
 export function scheduleRuleSentence(rule: FormScheduleRule) {
   const every = (unit: string) => rule.interval === 1 ? `varje ${unit}` : rule.interval === 2 ? `varannan ${unit}` : `var ${swedishOrdinal(rule.interval)} ${unit}`;
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  // Vid användning (2026-12-07): "En gång per användningsdag, ca 15 min, från 7 dec 2026, tills vidare" – the validity.
+  if (rule.usage) return `${USAGE_MODE_LABEL[rule.usage]}${rule.durationMinutes ? `, ca ${roundDurationText(rule.durationMinutes)},` : ""} från ${ruleDayText(rule.startDate)}${rule.endDate ? ` till ${ruleDayText(rule.endDate)}` : ", tills vidare"}`;
   let what: string;
   if (rule.frequency === "DAILY") what = capital(every("dag"));
   else if (ruleAnyDay(rule)) what = `Någon dag ${every("vecka")}`;
@@ -521,11 +693,14 @@ export function upcomingOccurrences(rule: FormScheduleRule, from: string, count 
 export const SCHEDULE_PRESETS = [
   { id: "day", label: "Varje dag" }, { id: "weekday", label: "Varje vardag" }, { id: "week", label: "Varje vecka" }, { id: "biweekly", label: "Varannan vecka" },
   { id: "month", label: "Varje månad" }, { id: "year", label: "Varje år" }, { id: "custom", label: "Eget" },
+  // Vid användning (2026-12-07): beside the calendar choices; offered where the caller says so (the rounds).
+  { id: "usage", label: "Vid användning" },
 ] as const;
 export type SchedulePreset = (typeof SCHEDULE_PRESETS)[number]["id"];
 
 /** The quick choice a rule reads as (a saved rule opens on it), or Eget. */
 export function schedulePresetOf(rule: FormScheduleRule): SchedulePreset {
+  if (rule.usage) return "usage";
   if (rule.frequency === "DAILY") return rule.interval === 1 ? "day" : "custom";
   if (rule.frequency === "WEEKLY") return rule.interval === 1 ? (!rule.anyDay && ruleWeekdays(rule).join() === "1,2,3,4,5" ? "weekday" : "week") : rule.interval === 2 ? "biweekly" : "custom";
   return rule.interval === 1 ? "month" : rule.interval === 12 && rule.monthWeek === undefined ? "year" : "custom";
@@ -533,8 +708,10 @@ export function schedulePresetOf(rule: FormScheduleRule): SchedulePreset {
 
 /** A rule with a quick choice applied: the start date and the end stay; a weekly choice keeps the chosen weekdays. */
 export function applySchedulePreset(rule: FormScheduleRule, preset: Exclude<SchedulePreset, "custom">): FormScheduleRule {
-  const { anyDay: _anyDay, ...fixedDays } = rule;
-  void _anyDay;
+  // Vid användning keeps the calendar fields as they are (a change back finds them); it has no klockslag and no count.
+  if (preset === "usage") { const { count: _count, time: _time, ...rest } = rule; void _count; void _time; return { ...rest, usage: rule.usage ?? "PER_USE_DAY" }; }
+  const { anyDay: _anyDay, usage: _usage, ...fixedDays } = rule;
+  void _anyDay; void _usage;
   const base = { ...fixedDays, monthWeek: undefined, monthWeekday: undefined };
   const weekdays = rule.frequency === "WEEKLY" && ruleWeekdays(rule).join() !== "1,2,3,4,5" ? ruleWeekdays(rule) : [isoWeekday(rule.startDate)];
   if (preset === "day") return { ...base, frequency: "DAILY", interval: 1, weekdays: [] };
@@ -550,14 +727,29 @@ export function applySchedulePreset(rule: FormScheduleRule, preset: Exclude<Sche
  * the protocol is färdigställt (2026-12-06: the counts must agree) – the same moment Avvikelser gets an entry for each
  * (lib/self-inspection/protocol-deviations.ts), so "Brister utan arbetsorder" never shows a brist that Avvikelser does not have yet.
  */
-export function taskRound(task: { id: string; status: string; data: unknown }): (ScheduleRound & { scheduleId: string }) | null {
+export function taskRound(task: { id: string; status: string; data: unknown; /** Vid användning: when it was made and färdigställt, and who has it (when read). */ createdAt?: Date | string | null; completedAt?: Date | string | null; assignedToName?: string | null }): (ScheduleRound & { scheduleId: string }) | null {
   const round = (task.data as { details?: { values?: { round?: { scheduleId?: unknown; occurrence?: unknown } | null } } } | null)?.details?.values?.round;
   if (!round || typeof round.scheduleId !== "string" || typeof round.occurrence !== "string") return null;
-  if (task.status !== "COMPLETED") return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: 0 };
+  const iso = (value: Date | string | null | undefined) => value ? new Date(value).toISOString() : null;
+  // Vid användning (2026-12-07): when and by whom, only where the caller read them (a calendar round's views never need them).
+  const when = task.completedAt !== undefined || task.createdAt !== undefined ? { at: iso(task.status === "COMPLETED" ? task.completedAt ?? task.createdAt : task.createdAt) } : {};
+  const who = task.assignedToName !== undefined ? { byName: task.assignedToName ?? "" } : {};
+  if (task.status !== "COMPLETED") return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: 0, ...when, ...who };
   const details = (task.data as { details?: { document?: unknown; values?: unknown } } | null)?.details;
   const document = formDocumentSchema.safeParse(details?.document);
   const values = formValuesSchema.safeParse(details?.values);
-  return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: document.success && values.success ? formRowsWithoutOrder(document.data, values.data) : 0 };
+  if (!document.success || !values.success) return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: 0, ...when, ...who };
+  return { scheduleId: round.scheduleId, occurrence: round.occurrence, taskId: task.id, status: task.status, openDeviations: formRowsWithoutOrder(document.data, values.data), ...when, ...who,
+    ...("at" in when ? { failed: protocolFailed(task.data, values.data.finalVerdict?.choice) } : {}) };
+}
+
+/**
+ * Underkänd (Vid användning, 2026-12-07): a färdigställt protocol failed when a brist is left on the equipment – a brist that was not
+ * Åtgärdad direkt (one with a work order is still a brist until it is done) – or the final verdict is Ej godkänt. The same brister
+ * as Avvikelser and Driftronder read (lib/workflow/round-follow-up.ts protocolFindings).
+ */
+export function protocolFailed(data: unknown, verdict?: string | null) {
+  return verdict === "REJECTED" || protocolFindings(data).some((finding) => !finding.fixedOnSite);
 }
 
 export type ScheduleView = FormSchedule & { overview: ReturnType<typeof scheduleOverview>; ruleText: string;

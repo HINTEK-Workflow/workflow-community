@@ -56,7 +56,7 @@ export function CustomerInvoiceLinkView({ token, initial }: { token: string; ini
           {facts.map(([label, value]) => <div key={label} className="flex min-w-0 flex-wrap gap-x-1.5"><dt className="text-muted-foreground">{label}:</dt><dd className="min-w-0 font-medium break-words">{value}</dd></div>)}
         </dl>
       </Panel>
-      <div className="flex flex-wrap items-center gap-3"><DownloadButton type="button" busy={busy} onClick={() => void download()} data-testid="customer-invoice-download">Ladda ner som PDF</DownloadButton></div>
+      <div className="flex flex-wrap items-center gap-3"><DownloadButton type="button" busy={busy} onClick={() => void download()} data-testid="customer-invoice-download">PDF</DownloadButton></div>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </> : null}
   </main>;

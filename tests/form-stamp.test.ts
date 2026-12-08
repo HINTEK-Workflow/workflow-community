@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkFormStamp, issueFormStamp, MIN_FILL_MS } from "../lib/security/form-stamp";
 import { checkStamp, issueStamp } from "../lib/mail/newsletter-subscribers";
-import { issueReportDetail, issueReportNotice, parseIssueReport } from "../lib/workflow/issue-report-notice";
+import { issuePageHref, issueReportDetail, issueReportNotice, parseIssueReport, repoOfIssueUrl } from "../lib/workflow/issue-report-notice";
 import { noticeKindsOf, availableNoticeKinds } from "../lib/workflow/notice-channels";
 import { RATE_RULES } from "../lib/security/rate-limit";
 
@@ -36,8 +36,17 @@ test("a report's notice: the number, the kind and GitHub's address only; anythin
   const notice = issueReportNotice({ id: "e1", detail, createdAt: new Date("2026-11-13T10:00:00Z") })!;
   assert.equal(notice.title, "Ny felrapport #12");
   assert.equal(notice.kind, "ISSUE_REPORT");
+  // Sent without signing in: kept only on GitHub, and the notice says so.
   assert.equal(notice.href, "https://github.com/owner/repo/issues/12");
+  assert.equal(notice.detail, "Skickat utan inloggning. Ärendet finns bara på GitHub.");
   assert.equal(notice.dueDate, "2026-11-13");
+  // Ärende 47b (2026-12-07): kept in Workflow, the notice opens the issue's page there, never GitHub's private list.
+  const inWorkflow = issueReportNotice({ id: "e1", detail, createdAt: new Date("2026-11-13T10:00:00Z") }, true)!;
+  assert.equal(inWorkflow.href, "/?view=issues&issue=12");
+  assert.equal(inWorkflow.href, issuePageHref(12));
+  assert.equal(inWorkflow.detail, "Öppna ärendet i Workflow.");
+  assert.equal(repoOfIssueUrl("https://github.com/owner/repo/issues/12"), "owner/repo");
+  assert.equal(repoOfIssueUrl("https://github.com/owner/repo/pull/12"), null);
   assert.equal(issueReportNotice({ id: "e2", detail: issueReportDetail({ number: 3, kind: "forbattring", url: "https://github.com/o/r/issues/3" }), createdAt: new Date() })!.title, "Nytt förslag #3");
   for (const bad of ["#12 fel https://evil.example/x", "#12 annat https://github.com/o/r/issues/12", "12 fel https://github.com/o/r/issues/12", "#12 fel javascript:alert(1)"])
     assert.equal(parseIssueReport(bad), null, bad);

@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, FileCheck2, FileText, House, Send, Sigma } from "lucide-react";
+import { Eye, FileCheck2, FileDown, FileText, House, Send, Sigma } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { CheckField, DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { saveResponse } from "@/lib/download";
+import { invoiceHref } from "@/lib/customer-invoice/address";
 import { announce } from "@/lib/workflow/toast";
 import { formatPrice } from "@/lib/workflow/expenses";
 import { buildInvoice, INVOICE_PAYMENT_LABELS, invoiceDetailsSchema, signedSek, vatRowLabel, type InvoiceBasisState, type InvoiceDetails, type InvoicePrepare } from "@/lib/customer-invoice/model";
@@ -29,14 +30,14 @@ export function InvoiceFromBasis({ basisId, dirty, blocked = null, onChanged }: 
     return () => { live = false; };
   }, [basisId]);
   if (!state) return null;
-  if (state.invoice) return <Button asChild variant="outline"><Link href={`/?view=customer_invoices&invoice=${encodeURIComponent(state.invoice.id)}`} data-testid="invoice-from-basis-open"><FileText />Faktura {state.invoice.label}</Link></Button>;
+  if (state.invoice) return <Button asChild variant="outline"><Link href={invoiceHref(state.invoice.id)} data-testid="invoice-from-basis-open"><FileText />Faktura {state.invoice.label}</Link></Button>;
   if (!state.canIssue) return null;
   return <>
     <Button type="button" disabledReason={state.refusal || blocked || (dirty ? "Spara ändringarna först." : null)} onClick={() => setOpen(true)} data-testid="invoice-from-basis"><FileCheck2 />Skapa faktura</Button>
     {open ? <IssueInvoice basisId={basisId} onClose={() => setOpen(false)} onIssued={(id) => {
       // Closing the page steps back in the history: the invoice opens once that step is done, or the step would undo the move.
       let moved = false;
-      const go = () => { if (!moved) { moved = true; router.push(`/?view=customer_invoices&invoice=${encodeURIComponent(id)}&send=1`); } };
+      const go = () => { if (!moved) { moved = true; router.push(invoiceHref(id, { send: true })); } };
       window.addEventListener("popstate", go, { once: true });
       window.setTimeout(go, 600);
       setOpen(false); onChanged();
@@ -54,13 +55,12 @@ export function InvoiceOfBasisStatus({ basisId }: { basisId: string }) {
   }, [basisId]);
   const invoice = state?.invoice;
   if (!invoice) return null;
-  const href = `/?view=customer_invoices&invoice=${encodeURIComponent(invoice.id)}`;
   return <div className="px-3.5 pb-2.5 text-sm" data-testid="invoice-of-basis" data-sent={invoice.sentOn ? "true" : "false"}>
-    <Link href={href} className="font-medium text-primary underline-offset-2 hover:underline">Faktura {invoice.label}</Link>
+    <Link href={invoiceHref(invoice.id)} className="font-medium text-primary underline-offset-2 hover:underline">Faktura {invoice.label}</Link>
     <span className="text-muted-foreground"> är {INVOICE_PAYMENT_LABELS[invoice.state].toLocaleLowerCase("sv")}.</span>
     {invoice.sentOn
       ? <p className="text-xs text-muted-foreground">Skickad {invoice.sentOn}{invoice.sentTo ? ` till ${invoice.sentTo}` : ""}.</p>
-      : <p className="text-xs text-muted-foreground">Fakturan är inte skickad än. <Link href={`${href}&send=1`} className="font-medium text-primary underline-offset-2 hover:underline">Skicka</Link></p>}
+      : <p className="text-xs text-muted-foreground">Fakturan är inte skickad än. <Link href={invoiceHref(invoice.id, { send: true })} className="font-medium text-primary underline-offset-2 hover:underline">Skicka</Link></p>}
   </div>;
 }
 
@@ -201,7 +201,7 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
       <div className="space-y-3" data-testid="invoice-proforma">
         <p className="text-sm">Kunden kan lägga en inköpsorder på beloppet. Den är inget betalningskrav, får inget fakturanummer och bokförs inte.</p>
         <Field id="invoice-proforma-email" type="email" label="E-post" value={proformaEmail} onChange={setProformaEmail} />
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void proformaPdf()} data-testid="invoice-proforma-pdf"><FileText />Ladda ner PDF</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void proformaPdf()} data-testid="invoice-proforma-pdf"><FileDown />PDF</Button>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
       <DialogActions cancel={{ label: "Avbryt", onClick: () => setProformaOpen(false) }} primary={{ label: "Skicka", icon: <Send />, onClick: () => void proformaSend(), busy, busyLabel: "Skickar…", disabledReason: proformaEmail.trim() ? null : "Skriv en e-postadress.", testId: "invoice-proforma-send" }} />

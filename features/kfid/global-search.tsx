@@ -309,7 +309,7 @@ export function GlobalSearch({ localMode = false, user, importAvailable = false 
             aria-activedescendant={rows.length ? optionId(active) : undefined}
             aria-label="Sök i Workflow"
             aria-describedby={`${listId}-status`}
-            placeholder="Sök uppgift, kund, plats…"
+            placeholder="Sök uppgift, kund, plats"
             value={q}
             onChange={(event) => { setQ(event.target.value); setExpand(null); }}
             onKeyDown={onKeyDown}

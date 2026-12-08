@@ -100,7 +100,9 @@ for (const now of days) {
     const view = (id: string) => views.find((item) => item.id === id)!;
     assert.ok(view("demo-schedule-reservkraft").overview.history.some((item) => item.state === "done"), "a done standby round");
     assert.ok(view("demo-schedule-skyddsrond").overview.history.some((item) => item.state === "missed"), "an overdue round");
-    assert.ok(views.every((item) => item.overview.next && item.overview.next >= today), "every round has a coming occasion");
+    assert.ok(views.filter((item) => !item.rule.usage).every((item) => item.overview.next && item.overview.next >= today), "every calendar round has a coming occasion");
+    // Vid användning (release B): the truck check has no planned occasion – it is there to start, never missed.
+    assert.deepEqual([view("demo-schedule-truck2").overview.next, view("demo-schedule-truck2").overview.missed, view("demo-schedule-truck2").overview.usage?.open], [null, 0, true]);
     const repeated = db.schedules.find((item) => item.id === "demo-schedule-fortlopande")!;
     assert.deepEqual([repeated.rule.frequency, repeated.rule.interval, repeated.legacyPlace ?? null, repeated.title], ["MONTHLY", 6, null, task("demo-task-fortlopande-kontor").title], "the round is the time rules; its place comes with its work order");
     assert.equal(task("demo-task-fortlopande-kontor").status, "COMPLETED");

@@ -27,6 +27,46 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.7",
+    date: "2026-12-08",
+    summary: "Listorna ser likadana ut överallt, offertsummor visas exklusive moms och fakturaunderlag har en egen adress.",
+    items: [
+      "Listorna har samma rubrikrad, samma ordning i Sortera, Alla sist bland filtren och Visa fler längst ner, som Arbetsordrar.",
+      "Underhållsplanerna kan sorteras och visas som rader eller kort. Avvikelser visar allvarlighetsgraden med samma märke som arbetsordrarnas prioritet.",
+      "I Planering kan du välja en grupp som ansvarig och se allt som är tilldelat gruppen.",
+      "Offertens summa visas exklusive moms överallt i Workflow, i listor, på kundkortet och i mobilen. Kunden ser fortfarande både exklusive och inklusive moms.",
+      "Ett fakturaunderlag har en egen adress. Du kan ladda om sidan, öppna det i en ny flik eller skicka länken till en kollega.",
+      "Har en film en YouTube-länk kan du välja Se på YouTube under Dela, och nätverken visas med sina egna ikoner.",
+    ],
+  },
+  {
+    version: "0.99.6",
+    date: "2026-12-08",
+    summary: "Bildkartan blir en riktig planritning, underhållsplaner har en egen sida och driftronder kan göras vid användning.",
+    items: [
+      "I Bildkarta ritar du lokalen med väggar, dörrar, portar, fönster och rum i millimeter, med skala och zoom. Stora hallar får en översiktskarta, och flera våningar ligger i egna flikar.",
+      "Dra en maskin från trädet till kartan så blir den en symbol, eller en plats så blir den en Gå till-länk. Du kan markera flera symboler och flytta, justera eller ta bort dem tillsammans.",
+      "Bildkartan kan läsa in en DXF-fil från ett ritprogram som planritning och skrivas ut på A4 eller A3, eller sparas som PDF.",
+      "Symbolerna har fått ett nytt, enhetligt utseende, och Nätstation och Transformator är nya. Företaget kan också skapa egna symboler, med ett paket för en annan AI, genom import eller med Skapa med AI.",
+      "Ny underhållsplan och Ändra underhållsplan är en egen sida med samma Hur ofta som driftronderna. Du kan ladda om sidan eller dela länken.",
+      "En driftrond kan göras vid användning: före varje användning eller en gång per användningsdag. Maskinsidan visar vilka kontroller som gäller nu, och du kan starta kontrollen direkt därifrån.",
+      "Maskinsidan har knapparna samlade vid maskinens namn, kortare nyckeltal och en tydlig text på varje tom flik. Ny maskin visar mallarna i ett vanligt rutnät.",
+      "Bilder och dokument kan dras och släppas på maskinen, och alla knappar för att välja en fil ser likadana ut.",
+    ],
+  },
+  {
+    version: "0.99.5",
+    date: "2026-12-07",
+    summary: "Tillbaka går dit den säger, varje faktura har en egen adress och samma ord betyder samma sak överallt.",
+    items: [
+      "Tillbaka-knappen visar alltid namnet på sidan den faktiskt öppnar, även efter flera sidbyten och efter omladdning.",
+      "En öppnad faktura har en egen adress. Du kan ladda om sidan, öppna fakturan i en ny flik eller skicka länken till en kollega.",
+      "Offertlistan visar samma summa exklusive moms på dator och i telefonen. Exportera ligger under listan, och Visa fler laddar bara fler offerter.",
+      "Samma handling heter samma sak överallt: Redigera, PDF, Exportera, Mer och Spara, och sökfälten börjar med Sök. I Dagens tidslinje skiljer Gör dagens rond och Öppna rondens arbetsorder på vad som öppnas.",
+      "Sidfoten på startsidan har fått YouTube.",
+    ],
+  },
+  {
     version: "0.99.4",
     date: "2026-12-07",
     summary: "Nya filmer om hur Workflow fungerar och hur du kommer igång, och en lugnare filmspelare i telefonen.",

@@ -226,7 +226,7 @@ export const MODULE_ROUTES: Record<ModuleKey, { write: readonly string[]; read: 
   rounds: { write: ["form-schedules"], read: [] },
   // Dokument på maskinen (0.98.0): a machine's own files; the list and the download (GET) stay open with the module off, as the customers'.
   // Bildkarta (2026-12-05): a map's uploaded background is written like a part's picture and read like one.
-  upkeep: { write: ["maintenance", "maintenance/images", "maintenance/map-images", "maintenance/documents", "maintenance/documents/[id]", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]", "maintenance/map-images/[id]"] },
+  upkeep: { write: ["maintenance", "maintenance/images", "maintenance/map-images", "maintenance/documents", "maintenance/documents/[id]", "machine-sources", "ingest/v1/events", "ingest/v1/raw"], read: ["maintenance/images/[id]", "maintenance/map-images/[id]", "maintenance/symbol-ai-package"] },
   time: { write: ["workflow-time", "time-periods", "payroll", "absence"], read: [] },
   quotes: { write: ["quotes", "quotes/export", "customer-quote", "ai/quote"], read: ["quotes/[id]/pdf", "customer-quote/pdf"] },
   invoicing: { write: ["invoice-bases", "invoice-bases/export"], read: [] },

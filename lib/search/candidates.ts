@@ -1,5 +1,7 @@
 import { DEVIATION_TYPES, deviationType, isIncidentType } from "@/lib/self-inspection/incidents";
 import { userPersonHref } from "@/lib/workflow/users-list";
+import { invoiceHref } from "@/lib/customer-invoice/address";
+import { basisHref } from "@/lib/invoice-basis/address";
 import { PLACE_KIND_LABELS, placeKindOf, placeName } from "@/lib/workflow/customer-facility";
 import { archiveKindLabel } from "@/lib/workflow/report-archive";
 import type { SearchCandidate, SearchField, SearchState } from "./types";
@@ -109,7 +111,7 @@ export function invoiceBasisCandidate(basis: InvoiceBasisSearchInput, me: string
   const invoiced = basis.status === "INVOICED";
   // A basis of its own (Ny faktura, 2026-11-14) has no job or project: it opens on Fakturaunderlag (#35, 2026-12-05).
   const href = basis.taskId ? `/?view=workflow_task&taskId=${e(basis.taskId)}&taskType=${e(basis.taskKind || "WORK_ORDER")}`
-    : basis.projectId ? `/?view=project&projectId=${e(basis.projectId)}` : `/?view=invoice_bases&basis=${e(basis.id)}`;
+    : basis.projectId ? `/?view=project&projectId=${e(basis.projectId)}` : basisHref(basis.id);
   return {
     type: "invoice_basis", id: basis.id, title: basis.title || number,
     subtitle: join(number, invoiced ? "Fakturerat" : "Utkast", basis.customerName, basis.taskTitle || basis.projectName),
@@ -141,7 +143,7 @@ export function invoiceCandidate(invoice: InvoiceSearchInput, me: string | null)
   return {
     type: "invoice", id: invoice.id, title: invoice.title || `${word} ${invoice.label}`,
     subtitle: join(`${word} ${invoice.label}`, status, invoice.buyerName || invoice.customerName),
-    href: `/?view=customer_invoices&invoice=${e(invoice.id)}`,
+    href: invoiceHref(invoice.id),
     fields: [
       field("Rubrik", invoice.title, "title"), field("Nummer", `${invoice.label} ${word.toLowerCase()} ${invoice.label}`, "code"), field("Typ", credit ? "kreditfaktura faktura" : "faktura", "meta"),
       field("Köpare", invoice.buyerName, "meta"), field("Kund", invoice.customerName, "meta"), field("Fakturaunderlag", invoice.basisLabel, "code"),

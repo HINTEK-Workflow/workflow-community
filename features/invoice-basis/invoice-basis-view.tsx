@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { BookOpenCheck, CheckCircle2, ChevronsUpDown, ClipboardList, FileSpreadsheet, FileText, FolderKanban, ListOrdered, Plus, Receipt, Search, Send, Sigma, Trash2, Users } from "lucide-react";
+import { BookOpenCheck, CheckCircle2, ChevronsUpDown, ClipboardList, FileDown, FileSpreadsheet, FolderKanban, ListOrdered, Plus, Receipt, Search, Send, Sigma, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
@@ -17,6 +17,7 @@ import { customerFromProject, DealBasicsFields, SharedBasicsPanel } from "@/feat
 import type { CustomerPlaceChange } from "@/features/workflow/customer-field";
 import { FirstChangeSave } from "@/lib/workflow/use-first-change-save";
 import { DialogPage } from "@/features/kfid/dialog-page";
+import { BASIS_PAGE_KEY, BASIS_PARAM } from "@/lib/invoice-basis/address";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { ExportMenu } from "@/features/workflow/export-menu";
 import { FortnoxDialog } from "@/features/quotes/fortnox-dialog";
@@ -209,8 +210,13 @@ const NO_LIST_ARROW = "[&::-webkit-calendar-picker-indicator]:hidden";
  * The basis as a view. `target` opens it straight on a basis or on the proposal of a new one; without it (level 1, with
  * `summary` and `subject`) the job's or project's bases come first and a basis opens from there.
  */
-export function InvoiceBasisModal({ target, open, onClose, onChanged, native = false, summary, subject, projects }: {
+export function InvoiceBasisModal({ target, open, onClose, onChanged, native = false, summary, subject, projects, addressed = false }: {
   target: InvoiceBasisTarget | null;
+  /**
+   * Opened from the list Fakturaunderlag (Adresser, 2026-12-07): the address carries the basis's id while it is open
+   * (lib/invoice-basis/address.ts), also once a new one is saved, so a reload, a direct link and a new tab open the same basis.
+   */
+  addressed?: boolean;
   open: boolean;
   onClose: () => void;
   /** Something was created, saved, marked or deleted: the panel reads its list again. */
@@ -228,7 +234,8 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
   const [lineStart, setLineStart] = useState<InvoiceBasisLine | null>(null);
   // A new target from outside (the panel opened another basis) replaces the one shown.
   const [lastTarget, setLastTarget] = useState(targetKey(target));
-  if (targetKey(target) !== lastTarget) { setLastTarget(targetKey(target)); setCurrent(target); setLineId(null); }
+  // The same basis named again (the address took the id of a new basis just saved) keeps the view as it is.
+  if (targetKey(target) !== lastTarget) { setLastTarget(targetKey(target)); if (targetKey(target) !== targetKey(current)) { setCurrent(target); setLineId(null); } }
   const state = useInvoiceBasis(open ? current : null, onChanged);
   // Kund och plats (Grunduppgifter, 2026-11-14): the company's customers, read once for every editor.
   const customers = useCustomerOptions(open && !native);
@@ -244,7 +251,7 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
   // Avbryt, a link and Hem ask through the page (changed below, 2026-12-01: they threw the changes away without asking).
   useBrowserBackGuard(open && state.dirty, {
     // The view is the page "fakturaunderlag"; a page opened from it (Lägg till artiklar) is waited for.
-    page: "fakturaunderlag",
+    page: BASIS_PAGE_KEY,
     ask: () => confirm(DISCARD_QUESTION),
     onLeave: () => { state.reset(); leave(); },
     skip: () => closing.current,
@@ -257,7 +264,8 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
     : isNewTarget(current) || proposal || state.basis?.blank ? (native ? "Nytt underlag" : "Nytt fakturaunderlag")
     : state.basis ? (native ? `Underlag ${state.basis.label}` : `Fakturaunderlag ${state.basis.label}`) : "Fakturaunderlag";
   const created = (id: string) => setCurrent({ id });
-  return <DialogPage pageKey="fakturaunderlag" width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Jobbet" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
+  const address = addressed && current && "id" in current ? { [BASIS_PARAM]: current.id } : undefined;
+  return <DialogPage pageKey={BASIS_PAGE_KEY} address={address} width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Jobbet" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
     <div className="space-y-5" data-testid="invoice-basis-view">
       {confirmElement}
       {!current ? <NativeBasisList summary={summary ?? null} onOpen={(next) => setCurrent({ id: next })} onCreate={subject ? () => setCurrent({ proposal: subject }) : undefined} />
@@ -383,7 +391,7 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
   const sieHint = basis.status !== "INVOICED" ? "SIE görs när underlaget är markerat som fakturerat." : unpricedHint;
   const exportMenu = unsaved ? null : <ExportMenu testId="invoice-basis-export" title={`Exportera ${basis.label}`} disabled={Boolean(blockedReason) || state.busy} description={exportDescription}
     formats={[
-      { id: "invoice-basis-pdf", label: "PDF", icon: FileText, run: () => downloadExport(`/api/invoice-bases/export?format=pdf&id=${encodeURIComponent(basis.id)}`, `fakturaunderlag-${basis.label}.pdf`) },
+      { id: "invoice-basis-pdf", label: "PDF", icon: FileDown, run: () => downloadExport(`/api/invoice-bases/export?format=pdf&id=${encodeURIComponent(basis.id)}`, `fakturaunderlag-${basis.label}.pdf`) },
       { id: "invoice-basis-csv", label: "CSV", icon: FileSpreadsheet, primary: true, run: () => downloadExport(`/api/invoice-bases/export?format=csv&id=${encodeURIComponent(basis.id)}`, `fakturaunderlag-${basis.label}.csv`) },
       { id: "invoice-basis-sie", label: "SIE (bokföring)", icon: BookOpenCheck, disabled: Boolean(sieHint), hint: sieHint, run: () => downloadExport(`/api/invoice-bases/export?format=sie&id=${encodeURIComponent(basis.id)}`, `fakturaunderlag-${basis.label}.si`) },
       // Fortnox only for a draft the person may change: an invoiced basis is never sent again.

@@ -75,7 +75,7 @@ export function CustomerQuoteView({ token, initial }: { token: string; initial: 
 
     {quote ? <QuoteContents quote={quote} /> : null}
     {quote ? <div className="flex flex-wrap items-center gap-3" data-testid="customer-quote-download">
-      <DownloadButton onClick={() => void download()} data-testid="customer-quote-pdf" busy={downloading} busyLabel="Hämtar…">Ladda ner som PDF</DownloadButton>
+      <DownloadButton onClick={() => void download()} data-testid="customer-quote-pdf" busy={downloading} busyLabel="Hämtar…">PDF</DownloadButton>
       <span className="text-xs text-muted-foreground">Samma dokument som företaget skickar.</span>
       {error && page.state !== "open" ? <p role="alert" className="w-full text-sm text-destructive" data-testid="customer-quote-error">{error}</p> : null}
     </div> : null}

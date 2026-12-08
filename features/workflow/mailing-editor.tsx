@@ -6,6 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { MAILING_BLOCK_LABELS, newMailingBlock, renderMailing, type MailingBlock, type MailingBlockType, type MailingDocument } from "@/lib/mail/mailing-document";
+import { FileButton } from "@/components/ui/file-button";
 import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 
@@ -175,10 +176,9 @@ export function MailingEditor({ document, onChange, name, newsletter, notify }: 
               <label className={field}>Adress<Input value={block.url} placeholder="https://" onChange={(event) => update(block.id, { url: event.target.value })} /></label>
             </> : null}
             {block.type === "image" ? <>
-              <label className={cn(field, "cursor-pointer")}>Bild (PNG, JPG, GIF eller WebP, högst 2 MB)
-                <span className="flex h-10 items-center justify-center gap-2 rounded-md border border-dashed text-sm font-medium text-foreground hover:bg-secondary/40"><Upload className="size-4" />{uploading ? "Laddar upp…" : block.src ? "Byt bild" : "Välj bild"}</span>
-                <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" className="sr-only" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(block.id, file); event.target.value = ""; }} />
-              </label>
+              <div className={field}>Bild (PNG, JPG, GIF eller WebP, högst 2 MB)
+                <div><FileButton accept="image/png,image/jpeg,image/gif,image/webp" busy={uploading} busyLabel="Laddar upp…" onFiles={([file]) => { if (file) void upload(block.id, file); }}><Upload />{block.src ? "Byt bild" : "Välj bild"}</FileButton></div>
+              </div>
               <label className={field}>Beskrivning (visas om bilden inte laddas)<Input value={block.alt} maxLength={200} onChange={(event) => update(block.id, { alt: event.target.value })} /></label>
               <label className={field}>Länk när man klickar på bilden (valfritt)<Input value={block.link} placeholder="https://" onChange={(event) => update(block.id, { link: event.target.value })} /></label>
             </> : null}

@@ -355,7 +355,7 @@ test("the competence tab: Sparas till, the in-app confirmation (never the browse
   assert.match(tab, /title: "Ta bort kompetenskortet\?"/);
   assert.match(tab, /const \[confirm, confirmElement\] = useConfirm\(\)/);
   assert.doesNotMatch(tab, /window\.confirm|\bconfirm\(["'`]|alert\(/);
-  assert.match(tab, /\{!left && <IconButton label=\{`Ändra/);
+  assert.match(tab, /\{!left && <IconButton label=\{`Redigera/);
   assert.match(tab, /files && view\.canEdit && !left/);
   assert.match(text("features/self-inspection/self-inspection-page.tsx"), /\/api\/self-inspection\/credential-files/);
   // The help texts say what happens.

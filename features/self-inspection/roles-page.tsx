@@ -93,7 +93,7 @@ export function RolesPart({ view, busy, run }: PartProps) {
     <Empty title="Inget program ännu" description="Skapa programmet från mallen under Program. Då får du Workflows förslag på roller att utgå från." />
   </section>;
   const filterBar = <ListFilterBar testId="roles" label="Sök och sortera roller" chips={{ label: "Visa", chips, value: filter, onChange: setFilter, testId: "roles-filter" }}
-    search={{ label: "Sök roll", placeholder: "Sök på namn eller beskrivning…", value: query, onChange: setQuery, testId: "roles-search" }}
+    search={{ label: "Sök roll", placeholder: "Sök på namn eller beskrivning", value: query, onChange: setQuery, testId: "roles-search" }}
     sort={{ value: prefs.sort, options: ROLE_SORT_OPTIONS, onChange: prefs.setSort }} view={{ value: prefs.view, onChange: prefs.setView }} />;
   // The phone's app view (as Kunder): the list's own rows under the search and Filter, Ny in the top bar, the rest under the list.
   if (native) return <section className="space-y-3" data-testid="self-inspection-roles">

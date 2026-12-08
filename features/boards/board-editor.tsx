@@ -255,7 +255,7 @@ function Editor({ initial }: { initial: BoardDetail }) {
   const others = CARDS.filter((card) => !named.has(card.type)).map((card) => card.type);
   const groups: EditorRibbonGroup[] = [
     ...RIBBON_GROUPS.map((group) => ({ label: group.label, items: group.types.filter((type) => CARDS.some((card) => card.type === type)).map(ribbonItem) })),
-    ...(others.length ? [{ label: "Fler", items: others.map(ribbonItem) }] : []),
+    ...(others.length ? [{ label: "Mer", items: others.map(ribbonItem) }] : []),
   ];
 
   if (phone) return <div className="space-y-4">

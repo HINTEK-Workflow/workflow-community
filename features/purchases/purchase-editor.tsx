@@ -400,7 +400,7 @@ function ToWorkOrderDialog({ open, onOpenChange, busy, linked, projectId, onConf
   const shown = [...(linked ? [{ id: linked.id, title: linked.title, projectName: "", customerName: "", projectId: null }] : []), ...(orders ?? []).filter((order) => order.id !== linked?.id)];
   return <Modal open={open} onOpenChange={onOpenChange} title="Lägg som material" size="compact">
     <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (target) onConfirm(target); }} data-testid="purchase-to-work-order-dialog">
-      <Input type="search" aria-label="Sök arbetsorder" placeholder="Sök arbetsorder, kund eller projekt…" value={query} onChange={(event) => setQuery(event.target.value)} />
+      <Input type="search" aria-label="Sök arbetsorder" placeholder="Sök arbetsorder, kund eller projekt" value={query} onChange={(event) => setQuery(event.target.value)} />
       <fieldset className="grid max-h-[45vh] gap-2 overflow-y-auto" aria-label="Arbetsorder">
         {orders === null ? <p className="text-xs text-muted-foreground" role="status">Hämtar arbetsordrar…</p>
           : !shown.length ? <p className="text-sm text-muted-foreground">Ingen öppen arbetsorder matchar.</p>

@@ -339,7 +339,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     </Panel>
     : entries.length || focusedTask ? <Panel className="@container" icon={History} title="Rapporterad tid" description="Filtrera, redigera eller flytta rapporterad tid mellan arbetsordrar och projekt.">
       <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
-        <label className="text-xs font-medium text-muted-foreground">Sök<Input aria-label="Sök i rapporterad tid" className="mt-1" type="search" value={reportSearch} onChange={(event) => { setReportSearch(event.target.value); setReportLimit(REPORTED_PAGE); }} placeholder="Arbetsorder, projekt eller anteckning" /></label>
+        <label className="text-xs font-medium text-muted-foreground">Sök<Input aria-label="Sök i rapporterad tid" className="mt-1" type="search" value={reportSearch} onChange={(event) => { setReportSearch(event.target.value); setReportLimit(REPORTED_PAGE); }} placeholder="Sök arbetsorder, projekt eller anteckning" /></label>
         <label className="text-xs font-medium text-muted-foreground">Tidsperiod<select aria-label="Tidsperiod" className="form-select mt-1" value={reportScope} onChange={(event) => setReportScope(event.target.value as "all" | "visible")}><option value="all">Alla datum</option><option value="visible">Visad kalenderperiod</option></select></label>
         <label className="text-xs font-medium text-muted-foreground">Projekt<select aria-label="Projekt" className="form-select mt-1" value={reportProject} onChange={(event) => { setReportProject(event.target.value); setReportTask(""); }}><option value="">Alla projekt</option>{reportProjects.map((project) => <option key={project} value={project}>{project}</option>)}</select></label>
         <label className="text-xs font-medium text-muted-foreground">Arbetsorder<select aria-label="Arbetsorder" className="form-select mt-1" value={reportTask} onChange={(event) => setReportTask(event.target.value)}><option value="">Alla arbetsordrar och projekt</option>{reportTasks.map((task) => <option key={task.id} value={task.id}>{timeSourceLabel(task)}</option>)}</select></label>
@@ -633,7 +633,7 @@ function NativeReported({ entries, taskById, total, limit, onMore, older, screen
   const summary = [filter.scope === "visible" ? "Kalenderns period" : "", filter.project, taskName].filter(Boolean).join(" · ");
   const groups = entriesByDay(entries.slice(0, limit), (entry) => dateKey(entry.startedAt));
   return <NativePage testId="native-time-reported">
-    <NativeSearch value={search} onChange={onSearch} label="Sök i rapporterad tid" placeholder="Uppgift, projekt eller anteckning" />
+    <NativeSearch value={search} onChange={onSearch} label="Sök i rapporterad tid" placeholder="Sök uppgift, projekt eller anteckning" />
     <ListGroup testId="native-time-filter">
       <ListRow type="neutral" icon={SlidersHorizontal} title="Filter" value={summary || "Alla"} onClick={() => setShowFilter((open) => !open)} chevron={false}
         ariaLabel={showFilter ? "Dölj filter" : "Visa filter"} testId="native-time-filter-toggle" />

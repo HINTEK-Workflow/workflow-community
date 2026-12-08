@@ -240,7 +240,7 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
           {onlyPerson && view.canEdit && !left ? <Button size="sm" variant="outline" onClick={() => newCredential(person.personId)} data-testid="credential-add"><Plus />Lägg till</Button> : null}
           {onlyPerson && !view.canEdit && person.personId === view.me.id ? <Button size="sm" variant="outline" onClick={() => setSuggesting(card?.suggestion ?? "")} data-testid="competence-suggest-open"><MessageSquarePlus />Föreslå ändring</Button> : null}
           {history ? <Button size="sm" variant="outline" aria-label={`Historik för ${person.name}`} data-testid="competence-history-open" onClick={() => void openHistory(person.personId, person.name)}><History />Historik</Button> : null}
-          {view.canEdit && !left && !onlyPerson ? <Button size="sm" variant="outline" aria-label={`Ändra körkort, språk och grupper för ${person.name}`} onClick={() => openCard(person.personId, true)}><Pencil />Ändra</Button> : null}
+          {view.canEdit && !left && !onlyPerson ? <Button size="sm" variant="outline" aria-label={`Redigera körkort, språk och grupper för ${person.name}`} onClick={() => openCard(person.personId, true)}><Pencil />Redigera</Button> : null}
           {view.canEdit ? <Button size="sm" variant="outline" disabled={busy} aria-label={`Ta bort kompetenskortet för ${person.name}`} data-testid="credential-card-remove" onClick={() => void removeCard(person.personId, person.name, left)}><Trash2 />Ta bort kortet</Button> : null}
         </div>}>
         {left ? <p className="notice mb-4 flex flex-wrap items-center gap-2" data-testid="credential-saved-until"><Tag tone="warning">Har lämnat företaget</Tag><span>Sparas till {siDate(person.savedUntil)}. Därefter raderas kortet automatiskt{view.canEdit ? ", eller så tar du bort det tidigare" : ""}.</span></p> : null}
@@ -269,7 +269,7 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
           <div className="flex items-center gap-1">
             <StateBadge state={item.state} />
             {view.canEdit && <>
-              {!left && <IconButton label={`Ändra ${item.title}`} onClick={() => setDraft(lineDraft(item))}><Pencil /></IconButton>}
+              {!left && <IconButton label={`Redigera ${item.title}`} onClick={() => setDraft(lineDraft(item))}><Pencil /></IconButton>}
               <RemoveButton label={`Ta bort ${item.title}`} disabled={busy} onClick={() => void remove(item)} />
             </>}
           </div>
@@ -454,7 +454,7 @@ export function GroupsModal({ view, busy, run, onClose }: { view: SelfInspection
             <p className="text-xs text-muted-foreground">{[group.description, `${members(group.id)} ${members(group.id) === 1 ? "person" : "personer"}`].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="flex shrink-0 gap-1">
-            <IconButton label={`Ändra ${group.name}`} onClick={() => setEditing({ id: group.id, name: group.name, description: group.description })}><Pencil /></IconButton>
+            <IconButton label={`Redigera ${group.name}`} onClick={() => setEditing({ id: group.id, name: group.name, description: group.description })}><Pencil /></IconButton>
             <RemoveButton label={`Ta bort ${group.name}`} disabled={busy} onClick={async () => {
               if (!await confirm({ title: "Ta bort gruppen?", message: `${group.name} tas bort och försvinner från ${members(group.id) === 1 ? "en persons kompetenskort" : `${members(group.id)} personers kompetenskort`}. Korten behåller den i sin historik.`, confirmLabel: "Ta bort", tone: "danger" })) return;
               await run({ action: "remove_competence_group", id: group.id }, "Gruppen är borttagen.");

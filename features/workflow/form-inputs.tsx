@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { announce } from "@/lib/workflow/toast";
 import { Camera, ImageIcon, LoaderCircle, MessageSquarePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FileButton } from "@/components/ui/file-button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -100,10 +101,7 @@ export function ImagePicker({ label, accept, selected, attachments, media, readO
       {!readOnly ? <button type="button" className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-xs hover:text-destructive" aria-label={`Ta bort ${item.filename} från ${label}`} onClick={() => onChange(selected.filter((id) => id !== item.id))}><X className="size-3" /></button> : null}
     </li>)}</ul> : readOnly ? <span className="text-xs text-muted-foreground">Inga valda.</span> : null}
     {!readOnly ? <div className="flex flex-wrap items-center gap-1.5">
-      {media?.upload ? <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium hover:border-primary/40 hover:bg-secondary", compact ? "h-8" : "h-9", busy && "pointer-events-none opacity-60")}>
-        {busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}{busy ? "Laddar upp…" : accept === "files" ? "Lägg till fil" : compact ? "Bild" : "Ta bild eller välj fil"}
-        <input className="sr-only" type="file" aria-label={`Lägg till ${accept === "files" ? "fil" : "bild"}: ${label}`} accept={accept === "files" ? "image/jpeg,image/png,image/webp,application/pdf,text/plain,.docx,.xlsx" : "image/jpeg,image/png,image/webp"} disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} />
-      </label> : null}
+      {media?.upload ? <FileButton size={compact ? "sm" : "default"} busy={busy} busyLabel="Laddar upp…" accept={accept === "files" ? "image/jpeg,image/png,image/webp,application/pdf,text/plain,.docx,.xlsx" : "image/jpeg,image/png,image/webp"} inputLabel={`Lägg till ${accept === "files" ? "fil" : "bild"}: ${label}`} onFiles={([file]) => { if (file) void upload(file); }}><Camera />{accept === "files" ? "Lägg till fil" : compact ? "Bild" : "Ta bild eller välj fil"}</FileButton> : null}
       {others.length ? <Button type="button" size="sm" variant="ghost" className={compact ? "h-8 px-2" : undefined} aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}><ImageIcon />{choosing ? "Stäng" : `Välj bland bilagor (${others.length})`}</Button> : null}
       {!media?.upload && !others.length ? <span className="text-xs text-muted-foreground">{accept === "files" ? "Lägg till filer" : "Lägg till bilder"} under Bilder och dokument och välj dem här.</span> : null}
     </div> : null}

@@ -74,6 +74,11 @@ export type PlaceTreeDrag<T> = {
   /** Over this row: "ok" lights it up, "refused" says it will not do, "same" shows nothing. */
   verdict: (target: T) => "ok" | "refused" | "same";
   drop: (target: T) => void;
+  /**
+   * More for the drag's data (type → text), e.g. the node for Underhåll's Bildkarta (2026-12-07: a machine dragged from the tree
+   * onto the map). Under its own type, so nothing else takes it for a file or a text.
+   */
+  data?: (place: T) => Record<string, string> | null;
 };
 
 /**
@@ -85,7 +90,7 @@ export type PlaceTreeDrag<T> = {
  * (`.place-row[data-selected]` in app/globals.css); the icon keeps a tone per level (address blue, object turquoise,
  * sub-object amber).
  */
-export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, onFoldAll, selected, onOpen, testId = "place-tree", icon = placeIcon, line: lineOf = placeTreeLine, label = "Kundens adresser och objekt", drag, compare }: {
+export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, onFoldAll, selected, onOpen, testId = "place-tree", icon = placeIcon, line: lineOf = placeTreeLine, label = "Kundens adresser och objekt", drag, compare, rail = false }: {
   places: readonly T[];
   /** The order among siblings when it is not by name (Egenkontroll's roles keep the company's own order, 2026-11-24). */
   compare?: (a: T, b: T) => number;
@@ -107,6 +112,11 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
   label?: string;
   /** Rows can be dragged (only with a mouse: never given on the phone). */
   drag?: PlaceTreeDrag<T>;
+  /**
+   * The narrow rail of a tree folded to the side (2026-12-07: "ikonerna ska synas kvar"): only each folded-out row's icon, in the
+   * tree's order, with its name as the tooltip and accessible name; a click opens it and a drag works as in the whole tree.
+   */
+  rail?: boolean;
 }) {
   const forest = useMemo(() => placeForest(places, compare), [places, compare]);
   const [over, setOver] = useState<string | null>(null);
@@ -124,12 +134,24 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
     const verdict = drag && over === place.id ? drag.verdict(place) : null;
     const dragProps = drag ? {
       draggable: draggable || undefined,
-      onDragStart: draggable ? (event: DragEvent<HTMLDivElement>) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", placeName(place)); drag.start(place); } : undefined,
+      onDragStart: draggable ? (event: DragEvent<HTMLElement>) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", placeName(place));
+        for (const [type, value] of Object.entries(drag.data?.(place) ?? {})) event.dataTransfer.setData(type, value);
+        drag.start(place);
+      } : undefined,
       onDragEnd: () => { setOver(null); drag.end(); },
-      onDragOver: (event: DragEvent<HTMLDivElement>) => { if (!drag.active()) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; if (over !== place.id) setOver(place.id); },
-      onDragLeave: (event: DragEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => current === place.id ? null : current); },
-      onDrop: (event: DragEvent<HTMLDivElement>) => { if (!drag.active()) return; event.preventDefault(); setOver(null); drag.drop(place); },
+      onDragOver: (event: DragEvent<HTMLElement>) => { if (!drag.active()) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; if (over !== place.id) setOver(place.id); },
+      onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => current === place.id ? null : current); },
+      onDrop: (event: DragEvent<HTMLElement>) => { if (!drag.active()) return; event.preventDefault(); setOver(null); drag.drop(place); },
     } : {};
+    if (rail) return <li key={place.id} className="place-node" data-level={level} data-testid="place-node" data-place-id={place.id} data-depth={depth} role="treeitem" aria-level={depth + 1} aria-selected={chosen}>
+      <button type="button" className="place-rail-button" onClick={() => onOpen(place)} aria-current={chosen ? "true" : undefined} aria-label={placeName(place)} title={placeName(place)}
+        data-selected={chosen ? "" : undefined} data-drop={verdict && verdict !== "same" ? verdict : undefined} data-testid="place-rail-button" {...dragProps}>
+        <span className="place-icon" data-level={level} aria-hidden="true"><Icon /></span>
+      </button>
+      {isOpen && foldable ? <ul className="place-children" role="group">{node.children.map((child) => render(child, depth + 1))}</ul> : null}
+    </li>;
     return <li key={place.id} className="place-node" data-level={level} data-testid="place-node" data-place-id={place.id} data-depth={depth}
       role="treeitem" aria-level={depth + 1} aria-expanded={foldable ? isOpen : undefined} aria-selected={chosen}>
       <div className="place-row" style={{ "--depth": depth } as CSSProperties} data-selected={chosen ? "" : undefined} data-paused={place.isActive ? undefined : ""} data-drop={verdict && verdict !== "same" ? verdict : undefined} {...dragProps}>
@@ -156,6 +178,6 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
       <button type="button" className="place-tool" onClick={() => onFoldAll(parents)} disabled={parents.every((id) => open.has(id))} title="Fäll ut alla" aria-label="Fäll ut alla" data-testid="place-tree-open-all"><ChevronsUpDown aria-hidden="true" /></button>
       <button type="button" className="place-tool" onClick={() => onFoldAll([])} disabled={!parents.some((id) => open.has(id))} title="Fäll ihop alla" aria-label="Fäll ihop alla" data-testid="place-tree-fold-all"><ChevronsDownUp aria-hidden="true" /></button>
     </div> : null}
-    {forest.length ? <ul className="place-tree" role="tree" aria-label={label}>{forest.map((node) => render(node, 0))}</ul> : null}
+    {forest.length ? <ul className={cn("place-tree", rail && "place-tree-rail")} role="tree" aria-label={label}>{forest.map((node) => render(node, 0))}</ul> : null}
   </div>;
 }

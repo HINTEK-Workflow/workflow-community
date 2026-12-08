@@ -185,6 +185,25 @@ export const FIGURE_REASON_TEXT: Record<FigureReason, string> = {
 
 const decimal = (value: number) => value.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
 
+/**
+ * Nothing from the machine in the period (2026-12-07: "tungt och repetitivt"): no events, summaries or alarm orders, so
+ * every figure that is counted says "Inga data än". The card then says it once for the block instead of on every figure. Only a
+ * period without data gives that reason; with data a figure says "För lite data" or names what is missing.
+ */
+export function keyFiguresHaveNoData(rows: readonly { value: string; missing: boolean }[]) {
+  return rows.some((row) => row.missing && row.value === FIGURE_REASON_TEXT.no_data);
+}
+
+/** The period in a sentence: "de senaste 90 dagarna", "de senaste 12 månaderna". */
+export function keyFigurePeriodText(days: number) {
+  return days % 365 === 0 ? `de senaste ${(days / 365) * 12} månaderna` : `de senaste ${days} dagarna`;
+}
+
+/** The one line of a block without data. */
+export function keyFiguresEmptyText(days: number) {
+  return `Inga händelser från maskinen ${keyFigurePeriodText(days)}. Nyckeltalen fylls i när den skickar larm eller driftläge.`;
+}
+
 /** Raderna som sidan visar: etikett, värde (eller skälet) och en förklaring av hur talet räknas. */
 export function keyFigureRows(figures: KeyFigures): { key: string; label: string; value: string; hint: string; missing: boolean }[] {
   const show = (item: Figure, format: (value: number) => string) => item.value === null ? FIGURE_REASON_TEXT[item.reason ?? "no_data"] : format(item.value);

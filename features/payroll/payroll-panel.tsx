@@ -4,7 +4,7 @@ import { plural } from "@/lib/plural";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadEffect } from "@/lib/use-load-effect";
-import { ArrowUp, Clock, Download, Eye, FileSpreadsheet, FileText, History, ListChecks, Plus, Trash2, Users, Workflow } from "lucide-react";
+import { ArrowUp, Clock, Download, Eye, FileDown, FileSpreadsheet, History, ListChecks, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
@@ -126,7 +126,7 @@ export function PayrollExportPanel() {
       <h3 className="text-sm font-semibold">Löneunderlag</h3>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => void showBasis()} data-testid="payroll-basis-show"><Eye />Visa underlaget</Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void basisFile("pdf")} data-testid="payroll-basis-pdf"><FileText />PDF</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void basisFile("pdf")} data-testid="payroll-basis-pdf"><FileDown />PDF</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={() => void basisFile("csv")} data-testid="payroll-basis-csv"><Download />CSV</Button>
       </div>
       {basis ? <BasisSummary basis={basis} level={level} /> : null}

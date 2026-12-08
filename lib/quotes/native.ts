@@ -1,4 +1,4 @@
-import { formatPrice, parseAmount } from "@/lib/workflow/expenses";
+import { formatPrice, formatSek, parseAmount } from "@/lib/workflow/expenses";
 import { QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, type QuoteLineKind, type QuoteStatus } from "./model";
 
 /**
@@ -49,4 +49,12 @@ export function formatKronor(value: number): string {
   if (!Number.isFinite(value)) return "–";
   const rounded = Math.round(value);
   return `${rounded < 0 ? "-" : ""}${String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")}`;
+}
+
+/**
+ * The sum shown for a quote in the list, the same on every width (2026-12-07, uniformity A): the net amount excl. VAT with
+ * öre ("259 246,20 kr exkl. moms"), as the desktop rows always showed it. `plain` leaves out the label for a column headed with it.
+ */
+export function quoteListAmount(item: { net: number }, plain = false): string {
+  return plain ? `${formatSek(item.net)} kr` : `${formatSek(item.net)} kr exkl. moms`;
 }

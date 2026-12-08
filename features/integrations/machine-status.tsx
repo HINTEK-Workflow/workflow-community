@@ -2,13 +2,14 @@
 import { useCallback, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { Empty, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { ContextHelp } from "@/features/workflow/context-help";
 import { api } from "@/features/kfid/api";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { MACHINE_SEVERITY_LABELS, MACHINE_SEVERITY_TONE, machineEventLine, type MachineStatus } from "@/lib/machine/place-status";
-import { DEFAULT_KEY_FIGURE_PERIOD, KEY_FIGURE_PERIODS, type KeyFigurePeriod } from "@/lib/machine/key-figures";
+import { DEFAULT_KEY_FIGURE_PERIOD, KEY_FIGURE_PERIODS, keyFiguresEmptyText, keyFiguresHaveNoData, type KeyFigurePeriod } from "@/lib/machine/key-figures";
 
 /**
  * Integrationsmotorn E1 (2026-10-24, "status … och en flik Händelser"): the status row for the machines and their
@@ -51,7 +52,7 @@ export function PartMachineEvents({ partId }: { partId: string }) {
     {data?.status ? <MachineStatusRow status={data.status} /> : null}
     {error ? <p role="alert" className="notice mt-1.5 text-destructive" data-testid="part-events-error">{error}</p>
       : !data ? <RowsSkeleton rows={2} dense label="Hämtar händelserna…" />
-      : !data.events.length ? <p className="mt-1 text-sm text-muted-foreground" data-testid="part-events-empty">Inga händelser från maskinkopplingen. Koppla en källa eller signal till delen under Kopplingar → Maskiner.</p>
+      : !data.events.length ? <div data-testid="part-events-empty"><Empty title="Inga händelser än" description="Händelserna kommer när en källa eller signal är kopplad till delen under Kopplingar › Maskiner." /></div>
       : <ul className="mt-1.5 divide-y" data-testid="part-events">{data.events.map((event) => <li key={event.id} className="grid gap-1 py-2 text-sm sm:grid-cols-[8.5rem_5.5rem_minmax(0,1fr)] sm:items-start" data-testid="part-event">
         <span className="tabular-nums text-xs text-muted-foreground">{when(event.occurredAt)}</span>
         <span><Badge variant="outline" className={indicatorBadge(MACHINE_SEVERITY_TONE[event.severity] ?? "neutral")}>{MACHINE_SEVERITY_LABELS[event.severity] ?? event.severity}</Badge></span>
@@ -80,7 +81,9 @@ export function PartMachineKeyFigures({ partId }: { partId: string }) {
     catch (cause) { setError((cause as Error).message); }
   }, [partId, period]);
   useLoadEffect(load);
-  return <section aria-label="Nyckeltal" data-testid="part-figures-section">
+  // Compact (2026-12-07): the values in rows, each figure's explanation behind its (i), and a period without data said once.
+  const empty = data ? keyFiguresHaveNoData(data.rows) : false;
+  return <section aria-label="Nyckeltal" className="@container" data-testid="part-figures-section">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h4 className="text-xs font-semibold text-muted-foreground">Nyckeltal</h4>
       <select className="form-select h-8 w-auto text-xs" aria-label="Period" value={period} onChange={(event) => setPeriod(Number(event.target.value) as KeyFigurePeriod)} data-testid="part-figures-period">
@@ -89,12 +92,14 @@ export function PartMachineKeyFigures({ partId }: { partId: string }) {
     </div>
     {error ? <p role="alert" className="notice mt-1.5 text-destructive" data-testid="part-figures-error">{error}</p>
       : !data ? <RowsSkeleton rows={2} dense label="Räknar nyckeltalen…" />
+      : empty ? <p className="mt-1.5 text-sm text-muted-foreground" data-testid="part-figures-empty">{keyFiguresEmptyText(period)}</p>
       : <>
-        <dl className="mt-1.5 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-testid="part-figures">
-          {data.rows.map((row) => <div key={row.key} className="min-w-0" data-testid="part-figure">
-            <dt className="text-xs text-muted-foreground">{row.label}</dt>
-            <dd className={row.missing ? "text-muted-foreground" : "font-medium tabular-nums"} data-testid={`part-figure-${row.key}`}>{row.value}</dd>
-            <dd className="text-[11px] text-muted-foreground">{row.hint}</dd>
+        <dl className="mt-1 grid gap-x-6 text-sm @2xl:grid-cols-2" data-testid="part-figures">
+          {data.rows.map((row) => <div key={row.key} className="flex min-h-9 min-w-0 items-center gap-2 border-b py-1" data-testid="part-figure">
+            <dt className="min-w-0 flex-1 truncate text-muted-foreground" title={row.label}>{row.label}</dt>
+            <dd className={row.missing ? "text-xs text-muted-foreground" : "font-medium tabular-nums"} data-testid={`part-figure-${row.key}`}>{row.value}</dd>
+            {/* Upward: the last rows sit at the foot of a phone's group, which clips what hangs below it. */}
+            <dd><ContextHelp label={row.label} text={row.hint} side="top" /></dd>
           </div>)}
         </dl>
         {data.figures.partialPeriod ? <p className="mt-1.5 text-xs text-muted-foreground" data-testid="part-figures-partial">Underlaget är {data.figures.coverageDays.toLocaleString("sv-SE")} dagar, kortare än perioden.</p> : null}

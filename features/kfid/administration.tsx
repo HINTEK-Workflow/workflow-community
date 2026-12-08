@@ -374,7 +374,7 @@ export function Administration({
           {/* Only with more than one company to choose among (D9, UX punkt 8: an empty field with nothing to find). */}
           {data.organizations.length > 1 ? <Input
             aria-label="Sök företag"
-            placeholder="Sök namn, organisationsnummer eller kontakt…"
+            placeholder="Sök namn, organisationsnummer eller kontakt"
             className="mb-5"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

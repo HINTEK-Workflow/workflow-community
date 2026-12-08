@@ -485,7 +485,7 @@ function economyTab(ctx: DemoOverviewContext): EconomyTabData {
       awaiting: moneyCount(awaiting.length, awaiting.map(net), access.prices),
       expiring: { count: expiring.length, rows: access.readQuotes ? expiring.slice(0, 8).map((quote) => ({
         id: quote.id, label: quoteLabel(quote), title: quote.title, customer: quote.sentCustomer?.name || customerName(customerOf(ctx, quote.customerId)),
-        validUntil: quote.validUntil, days: daysUntil(today, quote.validUntil), net: access.prices ? Math.round(net(quote)) : null,
+        validUntil: quote.validUntil, days: daysUntil(today, quote.validUntil), net: access.prices ? net(quote) : null,
       })) : [] },
       acceptedThisMonth: moneyCount(accepted.length, accepted.map(net), access.prices),
       winRate: { ...quoteWinRate(quotes.filter((quote) => quote.changeOfVersion === null && decidedNumbers.has(quote.number))
@@ -540,7 +540,7 @@ async function customersTab(ctx: DemoOverviewContext): Promise<CustomersTabData>
     })),
     ...expiring.map((quote): CustomerActionRow => ({
       key: `quote:${quote.id}`, reason: "quote", id: quote.id, title: `${quoteLabel(quote)} · ${quote.title || "Utan rubrik"}`, href: `/?view=quote&quoteId=${encodeURIComponent(quote.id)}`,
-      customerName: displayName(customerOf(ctx, quote.customerId)), day: quote.validUntil, net: access.prices ? Math.round(quoteTotals(quote.lines, quote.vatPercent).net) : null,
+      customerName: displayName(customerOf(ctx, quote.customerId)), day: quote.validUntil, net: access.prices ? quoteTotals(quote.lines, quote.vatPercent).net : null,
     })),
   ]);
   const lapsed = access.workOrders ? lapsedCustomers(workStats, new Set(figures.map((row) => row.customerId)), today) : null;

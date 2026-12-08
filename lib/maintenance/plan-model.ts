@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addDays, daysBetween, isDayKey } from "@/lib/workflow/schedule";
+import type { FormScheduleRule } from "@/lib/workflow/form-schedule";
 
 /**
  * Återkommande underhåll (2026-10-30): the rules of a maintenance plan without a database – shared by the server
@@ -154,6 +155,49 @@ export function planNumberProblems(input: { unit: PlanUnit; every: string; first
   return problems;
 }
 
+// ---------- Hur ofta: the plan's interval as the shared schedule (Enhetlighet, release B, 2026-12-07) ----------
+
+/**
+ * A calendar plan's interval is exactly a part of the rounds' rule (lib/workflow/form-schedule.ts): every N days, every N weeks on
+ * the start date's weekday, every N months on the start date's day (the month's last day when it is shorter) – the same days
+ * scheduleDayAfter counts. So "Hur ofta" on a plan is the rounds' component and engine (the sentence, the quick choices, the
+ * calendar and Nästa tillfälle), configured to what a plan has: no weekdays, no weekday of the month, no end, no klockslag.
+ * Drifttimmar is the plan's own way beside them. Beräknad tid is the plan's estimated time.
+ */
+const RULE_FREQUENCY: Record<CalendarUnit, FormScheduleRule["frequency"]> = { DAY: "DAILY", WEEK: "WEEKLY", MONTH: "MONTHLY" };
+const PLAN_UNIT_OF: Record<FormScheduleRule["frequency"], CalendarUnit> = { DAILY: "DAY", WEEKLY: "WEEK", MONTHLY: "MONTH" };
+
+/** The plan's interval as a rule of the shared schedule (a plan on drifttimmar: its start date, every month, for the calendar's sake). */
+export function planScheduleRule(plan: { unit: PlanUnit; every: number; startDate: string; estimatedMinutes?: number | null }): FormScheduleRule {
+  const calendar = plan.unit !== "RUN_HOURS";
+  return {
+    frequency: calendar ? RULE_FREQUENCY[plan.unit as CalendarUnit] : "MONTHLY", interval: calendar ? Math.max(1, plan.every) : 1, weekdays: [], startDate: plan.startDate, endDate: "",
+    ...(plan.estimatedMinutes && plan.estimatedMinutes > 0 ? { durationMinutes: plan.estimatedMinutes } : {}),
+  };
+}
+
+/** The plan's calendar interval from a rule of the shared schedule: unit and every, the start date, the estimated time. */
+export function planIntervalOf(rule: Pick<FormScheduleRule, "frequency" | "interval" | "startDate" | "durationMinutes">) {
+  return { unit: PLAN_UNIT_OF[rule.frequency], every: rule.interval, startDate: rule.startDate, estimatedMinutes: rule.durationMinutes ?? null };
+}
+
+/** The plan's sentence at the top of Hur ofta: the rule's own, and how the next day counts. */
+export function planScheduleSentence(ruleSentence: string, mode: IntervalMode) {
+  return `${ruleSentence}. ${mode === "FIXED" ? "Dagarna ligger fast." : "Nästa räknas från när arbetet gjordes."}`;
+}
+
+/** Drifttimmar in words for the sentence: "Var 500:e drifttimme, första vid 1 200 h" (or from the hours now). */
+export function runHoursSentence(every: number | null, first: number | null) {
+  if (!every || every < 1) return "Ange hur många drifttimmar det ska vara mellan gångerna.";
+  const firstText = first !== null && Number.isFinite(first) ? `första vid ${first.toLocaleString("sv-SE", { maximumFractionDigits: 1 })} h` : "första när delen har gått så många timmar till";
+  return `${intervalText("RUN_HOURS", every)}, ${firstText}. Nästa räknas från drifttimmarna när arbetet gjordes.`;
+}
+
+/** The plan page's addresses (Intervall › Underhållsplaner): Ny underhållsplan (with the part chosen, from its card) and Ändra. */
+export const planNewHref = (partId?: string | null) => `/?view=rounds&tab=plans&new=1${partId ? `&planPart=${encodeURIComponent(partId)}` : ""}`;
+export const planEditHref = (planId: string) => `/?view=rounds&tab=plans&planId=${encodeURIComponent(planId)}&edit=1`;
+export const PLAN_LIST_HREF = "/?view=rounds&tab=plans";
+
 // ---------- vilande ----------
 
 export type OrderDormancy = { maintenancePlanId: string | null; maintenanceDue: string | null; maintenanceActivatedAt: Date | string | null; status: string };
@@ -290,7 +334,9 @@ export function occurrenceState(order: OrderDormancy & { status: string }, today
 }
 
 /** A plan's work order in Planering → Kalender (on its day; vilande ones clearly marked). */
-export type PlanningMaintenance = { id: string; title: string; partName: string; date: string; state: PlanOccurrenceState; assignedToUserId: string | null; assignedToName: string; projectId: string | null };
+export type PlanningMaintenance = { id: string; title: string; partName: string; date: string; state: PlanOccurrenceState; assignedToUserId: string | null; assignedToName: string; projectId: string | null;
+  /** Grupper (släpp C): the group the work order is for, so Planering's Ansvariga can choose the group. */
+  assignedGroupId?: string | null };
 
 /** Planning's status filter applied to an occurrence: started is Pågår, done Slutförd, Utgått Inställd, the rest Planerad. */
 export function planningMaintenanceMatchesStatus(occurrence: Pick<PlanningMaintenance, "state">, status: "all" | "PLANNED" | "IN_PROGRESS" | "COMPLETED" | "CANCELED") {

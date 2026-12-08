@@ -68,6 +68,16 @@ export function machinePositionText(position: MachinePosition | null): string {
   return position.from === "machine" ? "Egen kartnål." : `Samma som platsen ${position.placeName}.`;
 }
 
+/**
+ * The position as a short fact on the machine's card (2026-12-07: no loose line "Visas där maskinen är."): a part
+ * stands where its machine stands, a machine has its own pin or its place's. Visa på karta stands with the card's buttons.
+ */
+export function positionFact(position: MachinePosition | null, isPart: boolean): string {
+  if (!position) return "Ingen kartnål";
+  if (isPart) return "Kartnål från maskinen";
+  return position.from === "machine" ? "Egen kartnål" : `Kartnål från ${position.placeName}`;
+}
+
 /** The machines (roots) with a position, as pins: each with its own pin or its place's. */
 export function machinePins<T extends Positioned & { id: string; parentId: string | null; placeId: string | null; name: string }>(machines: readonly T[], places: readonly PositionedPlace[]) {
   return machines.flatMap((machine) => {

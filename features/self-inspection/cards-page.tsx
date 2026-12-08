@@ -101,7 +101,7 @@ export function CardsPart({ view, busy, run, files, history, reload, namedPeople
     </Modal>}
   </>;
   const filterBar = <ListFilterBar testId="cards" label="Sök och sortera kompetenskort" chips={{ label: "Visa", value: filter, onChange: setFilter, chips, testId: "cards-filter" }}
-    search={{ label: "Sök person", placeholder: "Sök på namn, benämning eller roll…", value: query, onChange: setQuery, testId: "cards-search" }}
+    search={{ label: "Sök person", placeholder: "Sök på namn, benämning eller roll", value: query, onChange: setQuery, testId: "cards-search" }}
     sort={{ value: prefs.sort, options: CARD_SORT_OPTIONS, onChange: prefs.setSort }} view={{ value: prefs.view, onChange: prefs.setView }} />;
   const openRow = (item: Row) => setOpen({ personId: item.personId, name: item.name });
   // The phone's app view (as Kunder): the list's own rows, Ny in the top bar, the lists' own pages under the list.

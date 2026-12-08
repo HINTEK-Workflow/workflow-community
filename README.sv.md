@@ -24,7 +24,7 @@ Workflow utvecklas i Sverige av HINTEK Power Solutions AB. Community-utgåvan ex
 varje släpp och har samma funktioner som programmet vi själva driver, utom det som står under *Vad som inte ingår*.
 Vill du hellre att vi sköter driften finns HINTEK Cloud, se [hintekwork.com](https://hintekwork.com).
 
-> **Status: under aktiv utveckling.** Texten beskriver vad utgåvan innehåller i version 0.99.4. Ärenden och pull
+> **Status: under aktiv utveckling.** Texten beskriver vad utgåvan innehåller i version 0.99.7. Ärenden och pull
 > requests är välkomna: se [CONTRIBUTING.md](CONTRIBUTING.md). Namnen i programmet och deras engelska motsvarigheter
 > står i [ordlistan](GLOSSARY.md).
 

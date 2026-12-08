@@ -52,7 +52,7 @@ export function ExternalPart({ view, busy, run }: PartProps) {
   const subtitle = (person: ExternalPersonView) => [person.companyName, person.roleName, `Nivå ${person.level}`, status(person)].filter(Boolean).join(" · ");
   const chips = ([["all", "Alla"], ["in", "Ingår"], ["out", "Ingår inte"]] as const).map(([value, label]) => ({ value, label, count: people.filter((person) => matches(person, value)).length }));
   const filterBar = <ListFilterBar testId="external" label="Sök och sortera inhyrd personal" chips={{ label: "Visa", value: filter, onChange: setFilter, chips, testId: "external-filter" }}
-    search={{ label: "Sök", placeholder: "Sök på namn, företag eller roll…", value: query, onChange: setQuery, testId: "external-search" }}
+    search={{ label: "Sök", placeholder: "Sök på namn, företag eller roll", value: query, onChange: setQuery, testId: "external-search" }}
     sort={{ value: prefs.sort, options: EXTERNAL_SORT_OPTIONS, onChange: prefs.setSort }} view={{ value: prefs.view, onChange: prefs.setView }} />;
   const form = open ? <ExternalForm view={view} busy={busy} run={run} draft={open} onClose={closeOpen} /> : null;
   if (native) return <section className="space-y-3" data-testid="self-inspection-external">

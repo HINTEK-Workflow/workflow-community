@@ -39,7 +39,7 @@ export function PalettePanel() {
     <label className="relative flex-none border-b border-[var(--plc-line)] p-1">
       <span className="sr-only">Sök apparat</span>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-[var(--plc-muted)]" />
-      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Sök …" data-testid="plc-palette-search" className="plc-input w-full pl-5 pr-5 [&::-webkit-search-cancel-button]:hidden" />
+      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Sök" data-testid="plc-palette-search" className="plc-input w-full pl-5 pr-5 [&::-webkit-search-cancel-button]:hidden" />
       {query ? <button type="button" aria-label="Rensa sökningen" onClick={() => setQuery("")} className="plc-tab-close absolute right-1.5 top-1/2 -translate-y-1/2"><X aria-hidden="true" /></button> : null}
     </label>
     <div className="plc-scroll">

@@ -50,15 +50,18 @@ export function SideTreeFoldButton({ collapsed, controls, onToggle, focus = fals
 }
 
 /**
- * The folded tree: a narrow card-coloured rail with the button that opens it again, the panel's icon and its title turned on its
- * side, so one still sees what is folded away. In one column (below 44 rem) the whole tree is shown as usual instead.
+ * The folded tree: a narrow card-coloured rail with the button that opens it again and the panel's icon. With `rail` (
+ * 2026-12-07: "ikonerna ska synas kvar i trädet") the tree's rows stay as their icons under it – a click opens one, a drag works as
+ * in the whole tree – and scroll inside the rail; without it the title stands turned on its side, so one still sees what is folded
+ * away. In one column (below 44 rem) the whole tree is shown as usual instead.
  */
-export function SideTreeRail({ title, icon: Icon, controls, onToggle, focus = false, children }: { title: string; icon: LucideIcon; controls: string; onToggle: () => void; focus?: boolean; children: React.ReactNode }) {
+export function SideTreeRail({ title, icon: Icon, controls, onToggle, focus = false, rail, children }: { title: string; icon: LucideIcon; controls: string; onToggle: () => void; focus?: boolean; rail?: React.ReactNode; children: React.ReactNode }) {
   return <>
-    <div className="hidden @[44rem]:flex flex-col items-center gap-2 rounded-xl border bg-card py-2 text-muted-foreground" data-testid="side-tree-rail">
+    <div className="hidden @[44rem]:flex max-h-[calc(100dvh-var(--workspace-header-h,4rem)-2rem)] flex-col items-center gap-2 rounded-xl border bg-card py-2 text-muted-foreground" data-testid="side-tree-rail">
       <SideTreeFoldButton collapsed controls={controls} onToggle={onToggle} focus={focus} className="inline-flex" />
       <Icon className="size-4" aria-hidden="true" />
-      <span className="text-xs font-medium [writing-mode:vertical-rl]">{title}</span>
+      {rail ? <nav aria-label={title} className="min-h-0 w-full flex-1 overflow-y-auto overscroll-contain border-t pt-2" data-testid="side-tree-rail-icons">{rail}</nav>
+        : <span className="text-xs font-medium [writing-mode:vertical-rl]">{title}</span>}
     </div>
     {/* One column: the tree as usual (the fold is only for two columns). */}
     <div className="@[44rem]:hidden">{children}</div>

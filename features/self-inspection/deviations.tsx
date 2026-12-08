@@ -8,7 +8,8 @@ import { AlertTriangle, Archive, CalendarClock, Camera, CheckCircle2, ExternalLi
 import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, PriorityBadge, useListPrefs } from "@/components/list-filter-bar";
+import { RowChevron } from "@/components/row-chevron";
 import { listSortOptions } from "@/lib/list-filter";
 import { DEVIATION_SORTS } from "@/lib/self-inspection/deviation-list";
 import { DEVIATION_PAGE, deviationPageHref, deviationPageOf, type DeviationPage, type DeviationPageQuery } from "@/lib/self-inspection/deviation-page";
@@ -20,7 +21,7 @@ import { CommentThread } from "@/features/workflow/comment-thread";
 import { ChangeHistoryPanel } from "@/features/traceability/change-history";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativePage, NativePickerRow, NativeSegmented } from "@/components/native";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
-import { indicatorBadge, PILL_FIXED_WIDTH } from "@/features/workflow/indicator-tone";
+import { indicatorBadge, PILL_FIXED_WIDTH, PILL_FIXED_WIDTH_MD } from "@/features/workflow/indicator-tone";
 import { usePageTrail } from "@/components/page-shell";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { allowedFilter } from "@/lib/url-filters";
@@ -40,7 +41,7 @@ import { siDate, type Run } from "./shared";
 import { PhotoPicker, PhotoStrip, type DeviationPhotosApi } from "./deviation-photos";
 import { browserDeviationExporter, DeviationEntryExport, DeviationListExport, type DeviationExporter } from "./deviation-export-menu";
 import { deviationEntryLabel } from "@/lib/self-inspection/deviation-export";
-import { DeviationTypeIcon, ICON_ON_TINT, deviationLook, severityOf } from "./deviation-look";
+import { DeviationTypeIcon, ICON_ON_TINT, deviationLook, severityOf, severityPriority } from "./deviation-look";
 
 /**
  * Avvikelser (2026-10-30): the company's deviation log as a page of its own – Egenkontroll, Riskobservation, Tillbud
@@ -60,6 +61,8 @@ const statusTone = (status: DeviationView["status"]) => status === "DONE" ? "suc
 const orderTone = (status: string) => status === "COMPLETED" ? "success" as const : status === "CANCELLED" || status === "PLANNED" ? "neutral" as const : status === "NEEDS_ACTION" ? "danger" as const : "info" as const;
 const date = siDate;
 const DEVIATION_SORT_OPTIONS = listSortOptions(DEVIATION_SORTS);
+/** Rader's columns from md: Avvikelse, Allvarlighetsgrad, Status, Öppna. */
+const DEVIATION_GRID = "md:grid-cols-[minmax(0,1fr)_8rem_8rem_2.5rem]";
 const typeOf = (item: { type?: string | null }): StoredDeviationType => storedDeviationType(item.type);
 /** "Tillbud 4", "Avvikelse 2" (an Elinstallation entry keeps its kind's name), "Förbättring 3" – the export's own label (lib/self-inspection/deviation-export.ts). */
 export const entryLabel = (item: Pick<DeviationView, "kind" | "number"> & { type?: string | null }) => deviationEntryLabel(item);
@@ -247,7 +250,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
       {item.canHandle && item.status === "DONE" && view.deviationRetention ? <Button type="button" variant={variant} size={size} disabled={busy} onClick={() => hold(item)} data-testid="deviation-retention-hold"><Archive />{item.retentionHoldAt ? "Följ lagringstiden" : "Spara tills vidare"}</Button> : null}
       {item.canHandle && isIncidentType(item.type) && !view.canEdit && !item.personalDataRemovedAt ? <Button type="button" variant={variant} size={size} disabled={busy} onClick={() => setInvestigating(item)} data-testid="deviation-investigate"><FileSearch />Utredning</Button> : null}
       {canCreate(item) ? <Button type="button" variant={variant} size={size} disabled={busy} onClick={() => void createWorkOrder!(item.id)} data-testid="self-inspection-deviation-create-order"><ClipboardList />Skapa arbetsorder</Button> : null}
-      {view.canEdit && ghost && !item.personalDataRemovedAt ? <Button type="button" variant="ghost" onClick={() => { setNewPhotos([]); setDraft(draftOf(item)); }} data-testid="native-deviation-edit"><Pencil />Ändra</Button> : null}
+      {view.canEdit && ghost && !item.personalDataRemovedAt ? <Button type="button" variant="ghost" onClick={() => { setNewPhotos([]); setDraft(draftOf(item)); }} data-testid="native-deviation-edit"><Pencil />Redigera</Button> : null}
     </>;
   };
   const hasHandling = (item: DeviationView) => Boolean(item.canHandle || canCreate(item) || view.canEdit);
@@ -334,7 +337,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     const detailActions = <>
       {mayTake(focused) ? <Button onClick={() => take(focused)} disabled={busy} data-testid="deviation-take"><UserRoundCheck />Jag tar den</Button> : null}
       {entryExport(focused)}
-      {view.canEdit && !focused.personalDataRemovedAt ? <Button variant="outline" onClick={() => { setNewPhotos([]); setDraft(draftOf(focused)); }} data-testid="deviation-edit"><Pencil />Ändra</Button> : null}
+      {view.canEdit && !focused.personalDataRemovedAt ? <Button variant="outline" onClick={() => { setNewPhotos([]); setDraft(draftOf(focused)); }} data-testid="deviation-edit"><Pencil />Redigera</Button> : null}
     </>;
     return <>{header ? header(detailActions, { title: focused.title, description: entryLabel(focused) }) : null}
       <article id={`deviation-${focused.id}`} data-focused="" className="space-y-4 rounded-xl border bg-card p-4" data-testid="deviation-detail">
@@ -378,7 +381,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     <ListFilterBar testId="deviations"
       scope={{ value: scopeValue, scopes: DEVIATION_SCOPES, onChange: chooseScope }}
       chips={{ label: "Visa", chips: DEVIATION_STATUS_FILTERS.map((key) => ({ value: key, label: DEVIATION_FILTER_LABEL[key], count: statusCounts[key] ?? null })), value: status, onChange: chooseStatus, testId: "deviations-filter" }}
-      search={{ label: "Sök avvikelse", placeholder: "Rubrik, nummer, text eller ansvarig", value: query, onChange: setQuery, testId: "deviations-search" }}
+      search={{ label: "Sök avvikelse", placeholder: "Sök rubrik, nummer, text eller ansvarig", value: query, onChange: setQuery, testId: "deviations-search" }}
       extras={[{ key: "type", label: "Typ", testId: "deviations-type", className: "sm:w-56 sm:flex-none", value: typeFilter, onChange: (value) => setTypeFilter(value as DeviationTypeFilter),
         options: typeFilters.map((key) => ({ value: key, label: `${DEVIATION_TYPE_FILTER_LABEL[key]}${countText(typeCounts[key])}` })) }]}
       sort={{ value: prefs.sort, options: DEVIATION_SORT_OPTIONS, onChange: prefs.setSort }}
@@ -387,17 +390,17 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     {view.deviationRetention ? <p className="text-xs text-muted-foreground" data-testid="deviation-retention-rule">{DEVIATION_RETENTION_TEXT}</p> : null}
     {view.deviationRetention?.soon ? <p className="notice text-sm" data-testid="deviation-retention-soon">{view.deviationRetention.soon === 1 ? "1 post" : `${view.deviationRetention.soon} poster`} når lagringstiden inom {DEVIATION_RETENTION_WARNING_DAYS} dagar. Exportera det ni behöver, eller välj Spara tills vidare på posten.</p> : null}
     {/* The list (2026-10-30): the type's icon, the heading, severity, date and time, status and one short line – the
-        whole card opens the entry, where its text, photos and actions are. The card's faint tint is the severity. */}
-    {/* Kort: the shared register card (ListCard) – type icon, heading, number and date, severity, status and Anmälningspliktig
-        as marks, the responsible and the date as facts; the whole card opens the entry, as a row does. */}
+        whole row or card opens the entry, where its text, photos and actions are. */}
+    {/* Kort: the shared register card (ListCard) – type icon, heading, number and date, severity (Arbetsordrar's priority mark, släpp C),
+        status and Anmälningspliktig as marks, the responsible and the date as facts; the whole card opens the entry, as a row does. */}
     {listLoading ? <RowsSkeleton rows={5} label="Hämtar avvikelser…" />
     : items.length && prefs.view === "cards" ? <ListCardGrid testId="self-inspection-deviations">{items.map((item) => {
-      const severity = severityOf(item);
+      const severity = severityPriority(item);
       const late = isLate(item);
       return <ListCard key={item.id} testId="deviation-card" href={deviationHref(item.id)} urgent={late || awaitsAuthorityReport(item)}
         icon={<DeviationTypeIcon item={item} />} title={item.title} subtitle={`${entryLabel(item)} · ${whenText(item.occurredAt ?? item.createdAt)}`}
         badges={<>
-          {severity ? <span className={cn("rounded-full border px-2.5 py-0.5 text-xs", severity.badge)} data-testid="deviation-severity">{severity.label}</span> : null}
+          {severity ? <PriorityBadge priority={severity} testId="deviation-severity" /> : null}
           <span className={cn("rounded-full border px-2.5 py-0.5 text-xs", indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span>
           {awaitsAuthorityReport(item) ? <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
         </>}
@@ -406,32 +409,35 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
           item.dueDate ? { icon: CalendarClock, label: "Klart senast", value: <>Klart senast {date(item.dueDate)}{late ? <span className="font-medium text-danger"> · Förfallen</span> : null}</> } : null,
         ]} />;
     })}</ListCardGrid>
-    : items.length ? <ul className="space-y-2" aria-busy={remote.busy} data-testid="self-inspection-deviations">{items.map((item) => {
+    // Rader (släpp C, 2026-12-07; Arbetsordrar is the model): the shared table with column headings, Allvarlighetsgrad as the
+    // priority mark in its own column instead of the row's tint, and a late or reportable entry marked as an urgent work order is.
+    : items.length ? <ListTable label="Avvikelser" busy={remote.busy} testId="self-inspection-deviations" grid={DEVIATION_GRID}
+      columns={[{ label: "Avvikelse" }, { label: "Allvarlighetsgrad" }, { label: "Status" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => {
       const severity = severityOf(item);
       const late = isLate(item);
+      const urgent = late || awaitsAuthorityReport(item);
       const line = [item.responsibleName && `Ansvarig ${item.responsibleName}`, item.dueDate && `klart senast ${date(item.dueDate)}`].filter(Boolean).join(" · ");
-      return <li key={item.id} id={`deviation-${item.id}`} data-severity={item.kind === "IMPROVEMENT" ? undefined : deviationSeverity(item.severity)}>
-        <Link href={deviationHref(item.id)} data-testid="deviation-card" className={cn("flex items-center gap-3 rounded-xl border p-3 transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", severity ? severity.surface : "bg-card")} data-severity-step={severity?.step}>
-          <DeviationTypeIcon item={item} onTint={Boolean(severity)} />
+      return <Link key={item.id} role="row" id={`deviation-${item.id}`} href={deviationHref(item.id)} data-testid="deviation-card" data-severity={item.kind === "IMPROVEMENT" ? undefined : deviationSeverity(item.severity)} data-severity-step={severity?.step} data-urgent={urgent || undefined}
+        className={cn(LIST_TABLE_ROW, "tap-card grid-cols-[minmax(0,1fr)_auto] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", DEVIATION_GRID, urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
+        <span role="cell" className="flex min-w-0 items-center gap-3 max-md:col-span-2">
+          <DeviationTypeIcon item={item} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
               <span className="shrink-0 text-xs text-muted-foreground">{entryLabel(item)}</span>
-              <span className="truncate text-sm font-semibold" title={item.title}>{item.title}</span>
+              <span className="truncate font-semibold" title={item.title}>{item.title}</span>
               {/* Anmälningspliktig and not marked reported (användartest 2026-10-31, fel 3): seen in the list, not only inside. */}
               {awaitsAuthorityReport(item) ? <span className={cn("shrink-0 self-center rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted-foreground">{whenText(item.occurredAt ?? item.createdAt)}{line ? ` · ${line}` : ""}
               {late ? <span className="font-medium text-danger"> · Förfallen</span> : null}</span>
           </span>
-          {/* Two fixed columns (2026-10-30: the pills line up from card to card); a Förbättring keeps the severity column empty. */}
-          <span className="flex shrink-0 items-center gap-1.5">
-            {severity ? <span className={cn("rounded-full border px-2.5 py-0.5 text-xs", PILL_FIXED_WIDTH, severity.badge)} data-testid="deviation-severity">{severity.label}</span>
-              : <span className={PILL_FIXED_WIDTH} aria-hidden="true" />}
-            <span className={cn("rounded-full border px-2.5 py-0.5 text-xs", PILL_FIXED_WIDTH, indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span>
-          </span>
-        </Link>
-      </li>;
-    })}</ul> : <Empty title={emptyText} description={`Rapporterade avvikelser, tillbud och olycksfall visas här. ${DEVIATION_SOURCES_SENTENCE}`} />}
+        </span>
+        {/* Two fixed columns (2026-10-30: the pills line up from row to row); a Förbättring has a dash. */}
+        <span role="cell" className="min-w-0"><PriorityBadge priority={severityPriority(item)} testId="deviation-severity" className={PILL_FIXED_WIDTH_MD} /></span>
+        <span role="cell" className="min-w-0 max-md:justify-self-end"><span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs", PILL_FIXED_WIDTH_MD, indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span></span>
+        <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
+      </Link>;
+    })}</ListTable> : <Empty title={emptyText} description={`Rapporterade avvikelser, tillbud och olycksfall visas här. ${DEVIATION_SOURCES_SENTENCE}`} />}
     {remote.error && pages ? <p role="alert" className="notice text-destructive">{remote.error}</p> : null}
     <ShowMore shown={items.length} total={listed?.total} hasMore={hasMore} busy={remote.busy} onMore={showMore} testId="deviations-more" />
     {dialogs}

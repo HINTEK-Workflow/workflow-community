@@ -14,7 +14,7 @@ import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativeFlowBar, 
 import { useNativeReduced } from "@/features/workflow/use-detail-level";
 import { returnToWork, useLeavePage } from "@/components/history-nav";
 import { leaveWithoutAsking } from "@/lib/workflow/leave-guard";
-import { parseQuoteScreen, QUOTE_SCREEN_TITLE, quoteLineGroups, quoteLineSubtitle, type QuoteScreen } from "@/lib/quotes/native";
+import { parseQuoteScreen, QUOTE_SCREEN_TITLE, quoteLineGroups, quoteLineSubtitle, quoteListAmount, type QuoteScreen } from "@/lib/quotes/native";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { taskHref } from "@/features/workflow/next-steps";
 import { Button } from "@/components/ui/button";
@@ -504,7 +504,8 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
     ...(quote ? [{ icon: FileText, label: quote.label }] : []),
     { icon: Users, label: customerTitle(customers.find((customer) => customer.id === draft.customerId)) || quote?.customer?.name || "Ingen kund" },
     { icon: CalendarClock, label: draft.validUntil ? `Giltig till ${draft.validUntil}${datePassed ? " (har gått ut)" : ""}` : "Ingen giltighetstid", keep: true },
-    { icon: Package, label: draft.customerType === "PRIVATE" ? `${formatSek(totals.toPay)} kr inkl. moms${totals.rot ? " efter ROT" : ""}` : `${formatSek(totals.net)} kr exkl. moms` },
+    // Internally a quote's sum is always excl. VAT, as in the list and on the customer card (2026-12-07); the Summa panel and the customer's quote show both.
+    { icon: Package, label: quoteListAmount(totals) },
     ...(quote?.changeOfVersion ? [{ icon: Copy, label: `ÄTA till version ${quote.changeOfVersion}` }] : []),
     // Every work order made from the quote (plan 1D): one named, several counted; the panel lists them all.
     ...(quote?.workOrders.length ? [{ icon: ClipboardList, label: quote.workOrders.length === 1 ? `Arbetsorder: ${quote.workOrders[0].title}` : `${quote.workOrders.length} arbetsordrar` }] : []),
@@ -660,7 +661,6 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       : screen ? { title: screen === "rad" && line ? QUOTE_LINE_KIND_LABELS[line.kind] : QUOTE_SCREEN_TITLE[screen], ...(editing ? { cancel: { onClick: cancelScreen }, save: { busy, onClick: saveScreen } } : { back: { label: screen === "rad" ? "Rader" : "Offerten" } }) }
       : { title: draft.title.trim() || quote.title, back: { label: "Offerter" } };
     const customerName = customerTitle(customers.find((customer) => customer.id === draft.customerId)) || quote?.customer?.name || "";
-    const sumText = rotOn && totals.rot ? `${formatSek(totals.toPay)} kr` : `${formatSek(totals.gross)} kr`;
     const lockedText = quote && !editable ? (quote.superseded ? "Det här är en tidigare version. Den visas som den var." : status === "ACCEPTED" ? "Offerten är accepterad och låst. Ändringar och tillägg görs som ÄTA." : status === "DECLINED" ? "Offerten är avböjd och låst. Gör en ny version för att ändra den." : status === "EXPIRED" ? "Offerten är utgången och låst. Gör en ny version för att ändra den." : "Offerten är skickad och låst. Gör en ny version för att ändra den.") : datePassed ? DATE_PASSED_TEXT : "";
     const screenBox = (testId: string, children: React.ReactNode) => <div className="native-page native-screen space-y-1 pb-4" data-testid={testId}>{children}</div>;
     const importedNotice = imported ? <p className="notice mb-2 flex items-start gap-2" role="status" data-testid="quote-imported"><PackageOpen className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{imported}</p> : null;
@@ -691,7 +691,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
             value={amount === null ? "Inget pris" : `${formatSek(amount)} kr`} onClick={() => open("rad", item.id)} testId="native-quote-line-row" />; })}
         </ListGroup>) : <ListGroup><ListEmpty>Inga rader än.{editable ? " Lägg till material, arbete eller övrigt." : ""}</ListEmpty></ListGroup>}
         <ListGroup footer={totals.unpriced ? `${totals.unpriced} ${totals.unpriced === 1 ? "rad saknar" : "rader saknar"} à-pris och ingår inte i summan.` : "Belopp exklusive moms, med påslag."}>
-          <ListRow type="neutral" icon={Sigma} title="Summa" subtitle="Exklusive moms" value={`${formatSek(totals.net)} kr`} onClick={() => open("summa")} testId="native-quote-lines-sum" />
+          <ListRow type="neutral" icon={Sigma} title="Summa" subtitle="Exklusive moms" value={quoteListAmount(totals, true)} onClick={() => open("summa")} testId="native-quote-lines-sum" />
         </ListGroup>
       </NativePage>;
     } else if (screen === "rad") {
@@ -739,7 +739,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           <ListFact label="Nummer">{`${quote.changeOfVersion ? "ÄTA" : "Offert"} ${quote.label}`}</ListFact>
           <ListFact label="Kund">{[customerName || "Ingen kund", quote.facility?.name].filter(Boolean).join("\n")}</ListFact>
           <ListFact label="Giltig till">{draft.validUntil ? `${draft.validUntil}${datePassed ? " (har gått ut)" : ""}` : "Ingen giltighetstid"}</ListFact>
-          <ListRow type="quote" icon={Sigma} title="Summa" subtitle={rotOn && totals.rot ? "Att betala efter ROT-avdrag" : "Inklusive moms"} value={sumText} onClick={() => open("summa")} testId="native-quote-sum-row" />
+          <ListRow type="quote" icon={Sigma} title="Summa" subtitle="Exklusive moms" value={quoteListAmount(totals, true)} onClick={() => open("summa")} testId="native-quote-sum-row" />
           {quote.project ? <ListRow type="project" icon={FolderKanban} title={quote.project.name} subtitle="Projekt" href={`/?view=project&projectId=${encodeURIComponent(quote.project.id)}`} /> : null}
           {draft.description.trim() ? <ListFact label="Omfattning">{draft.description}</ListFact> : null}
         </ListGroup>

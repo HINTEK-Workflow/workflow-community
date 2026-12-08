@@ -235,7 +235,7 @@ async function quotesSection(ctx: Context, access: EconomyAccess, today: string,
       count: expiringCount,
       rows: expiring.map((quote) => ({
         id: quote.id, label: quoteLabel(quote), title: quote.title, customer: quote.sentCustomerName ?? customerName(quote.customer),
-        validUntil: quote.validUntil, days: daysUntil(today, quote.validUntil), net: access.prices ? Math.round(quoteNet(quote)) : null,
+        validUntil: quote.validUntil, days: daysUntil(today, quote.validUntil), net: access.prices ? quoteNet(quote) : null,
       })),
     },
     acceptedThisMonth: moneyCount(acceptedCount, accepted.map(quoteNet), access.prices),

@@ -232,7 +232,7 @@ function AccountsCard({ accounts, personId }: { accounts: readonly Account[]; pe
   return <Panel className={FULL} icon={Users} title="Konton" description="Ett delat konto (ett namn som Press 4) frågar efter ”Ditt namn” vid varje anmälan.">
     <ListFilterBar testId="operator-accounts" className="mb-3"
       chips={{ label: "Visa", chips: ACCOUNT_FILTERS.map((value) => ({ value, label: ACCOUNT_FILTER_LABEL[value], count: counts[value] })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök operatörskonto", placeholder: "Namn, typ eller maskin…", value: query, onChange: setQuery, testId: "operator-accounts-search" }}
+      search={{ label: "Sök operatörskonto", placeholder: "Sök namn, typ eller maskin", value: query, onChange: setQuery, testId: "operator-accounts-search" }}
       sort={{ value: prefs.sort, options: ACCOUNT_SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     <div data-testid="operator-accounts">

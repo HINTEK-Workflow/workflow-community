@@ -188,7 +188,7 @@ export function ArticleBrowser({ onAdd, onAdjust, toolbar, docName, autoFocus = 
     <ListToolbar>
       <Segmented label="Visa artiklar" value={tab} options={TABS} onChange={setTab} testId="article-browser-tabs" />
       {tab === "search" ? <div className="relative min-w-0"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input ref={field} type="search" aria-label="Sök artikel" placeholder="Benämning, artikelnummer, E-nummer, RSK eller EAN…" value={query} onChange={(event) => setQuery(event.target.value)} className="pl-9" data-testid="articles-search" />
+        <Input ref={field} type="search" aria-label="Sök artikel" placeholder="Sök benämning, artikelnummer, E-nummer, RSK eller EAN" value={query} onChange={(event) => setQuery(event.target.value)} className="pl-9" data-testid="articles-search" />
         {busy ? <LoaderCircle className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" aria-hidden="true" /> : null}
       </div> : null}
       {toolbar}

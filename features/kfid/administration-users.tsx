@@ -595,7 +595,7 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
             {!data || members ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
         <ListFilterBar testId="users"
           chips={{ label: "Visa", chips: USER_FILTERS.map((value) => ({ value, label: USER_FILTER_LABEL[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "users-filter" }}
-          search={{ label: "Sök användare", placeholder: "Namn, e-post eller roll…", value: query, onChange: setQuery, testId: "users-search" }}
+          search={{ label: "Sök användare", placeholder: "Sök namn, e-post eller roll", value: query, onChange: setQuery, testId: "users-search" }}
           sort={{ value: prefs.sort, options: USER_SORT_OPTIONS, onChange: prefs.setSort }}
           view={{ value: prefs.view, onChange: prefs.setView }} />
         <div className="mt-4" data-testid="users-list" data-view={prefs.view}>

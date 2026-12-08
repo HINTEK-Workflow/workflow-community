@@ -6,7 +6,7 @@ import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, req
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { formScheduleInputSchema, roundPausesAfter, roundPausesOf } from "@/lib/workflow/form-schedule";
-import { createRoundWithHolder, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadRoundScan, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
+import { createRoundWithHolder, loadMachineChecks, loadPlanningRounds, loadRoundLabelPlaces, loadRoundPaper, loadRoundScan, loadScheduleViews, roundOfOrder, roundPaperPdf, roundPlanStates, startRound } from "@/lib/kfid/rounds-server";
 import { roundHolderInputSchema } from "@/lib/workflow/round-work-orders";
 import { canReadRounds } from "@/lib/workflow/permissions";
 import { canPlanRounds, roundChangeRefusal, roundPlanRefusal, type RoundPlanActor } from "@/lib/workflow/round-planning";
@@ -55,6 +55,8 @@ export async function GET(request: Request) {
     // start_round below, which checks the Driftronder module.
     if (params.get("scan")) return NextResponse.json(await loadRoundScan(ctx, identifier.parse(params.get("scan"))), { headers: { "Cache-Control": "private, no-store" } });
     // A round's QR label sheet (?labels=<id>): the round and only its own places, read within the round's visibility.
+    // Kontroller vid användning on a machine (?machine=<partId>, release B): the usage controls held there today, to start from its card.
+    if (params.get("machine")) return NextResponse.json(canReadRounds(ctx.admin, ctx.workflowPermissions) ? await loadMachineChecks(ctx, identifier.parse(params.get("machine"))) : { checks: [] }, { headers: { "Cache-Control": "private, no-store" } });
     if (params.get("labels")) return NextResponse.json(await loadRoundLabelPlaces(ctx, identifier.parse(params.get("labels"))), { headers: { "Cache-Control": "private, no-store" } });
     // Rondprotokoll på papper (?paper=<id>, 0.92.0): the round, its points and its form's rows to tick, read within the round's visibility.
     // As a PDF (issue #12, 2026-12-01): the same sheets with the protocols' head and footer; `points` the chosen points.

@@ -70,7 +70,7 @@ export function TimeTypesSection({ onChanged, framed = true }: { onChanged?: () 
         {canEdit ? <span className="flex shrink-0">
           <IconButton label={`Flytta upp ${type.name}`} disabled={busy || index === 0} onClick={() => void post({ action: "time_type_move", id: type.id, step: -1 }, "Ordningen är sparad.")}><ArrowUp /></IconButton>
           <IconButton label={`Flytta ned ${type.name}`} disabled={busy || index === list.length - 1} onClick={() => void post({ action: "time_type_move", id: type.id, step: 1 }, "Ordningen är sparad.")}><ArrowDown /></IconButton>
-          <IconButton label={`Ändra ${type.name}`} disabled={busy} onClick={() => setEditing({ ...type, policy: draftPolicy(type) })}><Pencil /></IconButton>
+          <IconButton label={`Redigera ${type.name}`} disabled={busy} onClick={() => setEditing({ ...type, policy: draftPolicy(type) })}><Pencil /></IconButton>
           <RemoveButton label={`Ta bort ${type.name}`} disabled={busy || type.isDefault} disabledReason={type.isDefault ? "Standardtypen kan inte tas bort." : undefined} onClick={() => void remove(type)} />
         </span> : null}
       </li>)}

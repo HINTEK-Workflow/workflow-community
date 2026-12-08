@@ -209,7 +209,7 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
           <div className="flex items-center gap-1">
             {item.active && <StateBadge state={item.state} labels={CALIBRATION_LABEL} />}
             {canEdit && <>
-              <IconButton label={`Ändra ${item.name}`} onClick={() => openDraft({ id: item.id, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt ?? "", nextCalibrationAt: item.nextCalibrationAt ?? "", note: item.note, active: item.active })}><Pencil /></IconButton>
+              <IconButton label={`Redigera ${item.name}`} onClick={() => openDraft({ id: item.id, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt ?? "", nextCalibrationAt: item.nextCalibrationAt ?? "", note: item.note, active: item.active })}><Pencil /></IconButton>
               <RemoveButton label={`Ta bort ${item.name}`} disabled={busy} onClick={() => void remove(item)} />
             </>}
           </div>

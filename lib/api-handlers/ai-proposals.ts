@@ -22,6 +22,9 @@ import { readWholeTask, runTool, savedTaskShape } from "@/lib/tools/registry";
 import { prisma } from "@/lib/db";
 import { ApiError, body, checkOrigin, context, failure, requireModule, type Context } from "@/lib/kfid/server";
 import { assertSystemAgentOn, withExtraInstruction } from "@/lib/agents/system-agents-server";
+import { AI_SYMBOL_PATH_MAX, sanitizeSymbolPath, symbolAiCandidates, symbolAiOutputSchema } from "@/lib/maintenance/map-symbols";
+import { addCompanySymbol, removeCompanySymbol } from "@/lib/maintenance/map-symbols-server";
+import { callerOf, requireMaintenance } from "@/lib/maintenance/server";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +114,20 @@ export async function POST(request: Request) {
         const text = alias.restore(outcome.output.text);
         storeCachedResult(cacheKey, text, outcome.model);
         return NextResponse.json({ proposal: await save(ctx, "SUMMARY", source, { text }, outcome.runId), chargedCredits: outcome.chargedCredits, reused: false });
+      }
+
+      if (input.kind === "MAP_SYMBOL") {
+        // Egna symboler → Skapa med AI (2026-12-07): who may change Underhåll describes a symbol; the model gets only that text and
+        // the symbol rules (the same as the external AI package), and its drawings pass the same sanitising as an import. Nothing is
+        // saved until the person keeps one.
+        requireModule(ctx, "upkeep");
+        requireMaintenance(callerOf(ctx), "edit");
+        const outcome = await runStructuredAgent({ ...base, surface: "proposal-map-symbol", subject: { type: "MAP_SYMBOL", id: "company" }, shared: (policy) => policy.shareChatContent,
+          input: JSON.stringify({ description: input.description }), schema: symbolAiOutputSchema, schemaName: "hintek_map_symbols" });
+        if (!outcome.used) return NextResponse.json({ proposal: null, reason: outcome.reason });
+        const candidates = symbolAiCandidates(outcome.output);
+        if (!candidates.length) return NextResponse.json({ proposal: null, reason: "Ritningarna gick inte att använda. Försök igen, gärna med en kortare och tydligare beskrivning.", chargedCredits: outcome.chargedCredits });
+        return NextResponse.json({ proposal: await save(ctx, "MAP_SYMBOL", { type: "MAP_SYMBOL", id: "company" }, { description: input.description, candidates }, outcome.runId), chargedCredits: outcome.chargedCredits });
       }
 
       if (input.kind === "WORK_ORDER") {
@@ -217,6 +234,17 @@ export async function applyProposal(ctx: Context, proposal: ProposalRow, input: 
           : `Uppdraget ”${mission.name}” ligger under Agenter. Det körs ${mission.scheduleText.toLocaleLowerCase("sv")}${next ? `, första gången ${runTimeText(next)}` : ""}.`;
         return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ missionId: mission.id, url: `/?view=agents&mission=${encodeURIComponent(mission.id)}`, message })) };
       }
+      if (proposal.kind === "MAP_SYMBOL") {
+        // Behåll: the chosen drawing, sanitised once more, added to the company's own symbols by the person who may change Underhåll.
+        requireModule(ctx, "upkeep");
+        const candidates = (proposal.payload as { candidates?: { name: string; path: string }[] }).candidates ?? [];
+        const chosen = candidates[input.selected?.[0] ?? 0];
+        if (!chosen) throw new ApiError(400, "Välj en av ritningarna.");
+        const clean = sanitizeSymbolPath(chosen.path, AI_SYMBOL_PATH_MAX);
+        if ("error" in clean) throw new ApiError(422, clean.error);
+        const symbolId = await addCompanySymbol(callerOf(ctx), { name: chosen.name, path: clean.path });
+        return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ symbolId, message: `${chosen.name} finns nu bland företagets egna symboler.` })) };
+      }
       if (proposal.kind === "WORK_ORDER") {
         // The person's own changes to title, description and date; the links stay those of the source task.
         const payload = applyWorkOrderEdits(proposal.payload as WorkOrderPayload, input.edits ?? {});
@@ -297,6 +325,11 @@ export async function undoProposal(ctx: Context, proposal: ProposalRow) {
     if (proposal.kind === "ACTION") {
       const done = proposal.result as { tool: string; created: Row; before: Row | null };
       await undoAction(done.tool, done.created ?? {}, done.before, (proposal.payload as { input: Row }).input);
+      return { proposal: await decide(ctx, proposal.id, "UNDONE") };
+    }
+    if (proposal.kind === "MAP_SYMBOL") {
+      const made = proposal.result as { symbolId?: string } | null;
+      if (made?.symbolId) await removeCompanySymbol(callerOf(ctx), made.symbolId);
       return { proposal: await decide(ctx, proposal.id, "UNDONE") };
     }
     if (proposal.kind === "FORM_DRAFT") {

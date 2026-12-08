@@ -80,7 +80,7 @@ export function MachineProfilesSection({ data, reload, notify }: { data: Profile
           <p className="mt-0.5 text-xs text-muted-foreground">Version {profile.version} · {profile.sources} {profile.sources === 1 ? "källa" : "källor"}{profile.idempotency ? ` · ${profile.idempotency}` : ""}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing({ id: profile.id, name: profile.name, definition: pretty(profile.definition) })} data-testid="machine-profile-edit"><Pencil />Ändra</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setEditing({ id: profile.id, name: profile.name, definition: pretty(profile.definition) })} data-testid="machine-profile-edit"><Pencil />Redigera</Button>
           <DownloadButton size="sm" onClick={() => void exportFile(profile)} data-testid="machine-profile-export">Exportera</DownloadButton>
           <RemoveButton label={`Ta bort ${profile.name}`} title="Ta bort" onClick={() => void remove(profile)} data-testid="machine-profile-remove" />
         </div>

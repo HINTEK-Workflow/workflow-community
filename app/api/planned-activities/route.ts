@@ -235,7 +235,7 @@ async function loadWorkToBook(ctx: Awaited<ReturnType<typeof context>>) {
   };
   // The list is soonest first by Start, else Klart senast. A job with no Start sorts by its Klart senast, so each kind takes its own first
   // rows and workToBook keeps the first of them all: no job is left out because another has an empty Start.
-  const select = { id: true, title: true, status: true, plannedStartDate: true, dueDate: true, assignedToUserId: true, assignedToName: true, projectId: true, project: { select: { name: true } }, customer: { select: { name: true, company: true, customerType: true } } } satisfies Prisma.WorkflowTaskSelect;
+  const select = { id: true, title: true, status: true, plannedStartDate: true, dueDate: true, assignedToUserId: true, assignedToName: true, assignedGroupId: true, projectId: true, project: { select: { name: true } }, customer: { select: { name: true, company: true, customerType: true } } } satisfies Prisma.WorkflowTaskSelect;
   const [total, withStart, withoutStart] = await Promise.all([
     prisma.workflowTask.count({ where }),
     prisma.workflowTask.findMany({ where: { AND: [where, { plannedStartDate: { not: "" } }] }, take: TO_BOOK_LIMIT, orderBy: [{ plannedStartDate: "asc" }, { dueDate: "asc" }, { id: "asc" }], select }),

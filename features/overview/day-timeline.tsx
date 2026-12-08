@@ -10,7 +10,7 @@ import { swedishClock } from "@/lib/swedish-time";
 import { panelAreaColor } from "@/lib/workflow/panel-area";
 import { isoWeek } from "@/lib/workflow/schedule";
 import { cn } from "@/lib/utils";
-import { PLAN_KIND_INFO, PLANNING_HREF, type PlanItem } from "@/lib/overview/me";
+import { PLAN_KIND_INFO, PLANNING_HREF, ROUND_PROTOCOL_LABEL, type PlanItem } from "@/lib/overview/me";
 import { clockMinutes, outsideWindow, placeTimed, timelineStart, TIMELINE_HOURS } from "@/lib/overview/timeline";
 import { Box, EmptyNote, Pill } from "./viz";
 
@@ -82,8 +82,8 @@ function PostSide({ item, pick }: { item: PlanItem; pick: Picking }) {
         : pick.selectedId === item.id ? <Pill tone="info" className="shrink-0">Vald</Pill> : <State item={item} />}
     </span>
     {/* Text only, no arrow (2026-10-24). */}
-    <span className="flex w-14 shrink-0 justify-end" data-column="action">
-      {item.job ? <Button asChild size="sm" variant="ghost" className="tap-above relative"><Link href={item.href} aria-label={`Öppna ${item.title}`}>Öppna</Link></Button> : null}
+    <span className="flex min-w-14 shrink-0 justify-end" data-column="action">
+      {item.job ? <Button asChild size="sm" variant="ghost" className="tap-above relative"><Link href={item.href} aria-label={`${item.openLabel ?? "Öppna"} ${item.title}`} title={item.openLabel}>{item.openLabel === ROUND_PROTOCOL_LABEL ? "Gör rond" : "Öppna"}</Link></Button> : null}
     </span>
   </>;
 }

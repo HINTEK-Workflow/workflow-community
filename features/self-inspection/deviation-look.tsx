@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { BadgeCheck, CircleDot, Eye, Leaf, Lightbulb, ShieldAlert, Siren, Tag, TriangleAlert, Wrench, Zap } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { scaleBadge, scaleSurface, type ScaleStep } from "@/features/workflow/indicator-tone";
+import { scaleBadge, scaleSurface, type IndicatorTone, type ScaleStep } from "@/features/workflow/indicator-tone";
 import { DEVIATION_SEVERITIES, DEVIATION_SEVERITY_STEP, DEVIATION_TYPES, deviationSeverity, deviationType, deviationTypeLabel, type DeviationView } from "@/lib/self-inspection/model";
 import type { TypeKey } from "@/lib/workflow/native-mode";
 
@@ -42,6 +42,17 @@ export function severityOf(item: Pick<DeviationView, "kind" | "severity">): { ke
   const severity = deviationSeverity(item.severity);
   const step = DEVIATION_SEVERITY_STEP[severity];
   return { key: severity, label: DEVIATION_SEVERITIES[severity], step, badge: scaleBadge(step), surface: scaleSurface(step) };
+}
+
+/**
+ * Allvarlighetsgrad in the list as Arbetsordrar's priority mark (Enhetlighet, släpp C, 2026-12-07: "Avvikelser får
+ * prioritetsmärket som Arbetsordrar", not a tinted whole row): Akut red and bold, Hög amber, Normal and Låg grey – the same tones
+ * as a work order's Akut, Hög, Normal and Låg (features/workflow/work-list-items.ts). A Förbättring has none (null).
+ */
+export function severityPriority(item: Pick<DeviationView, "kind" | "severity">): { label: string; tone: IndicatorTone } | null {
+  const severity = severityOf(item);
+  if (!severity) return null;
+  return { label: severity.label, tone: severity.key === "ACUTE" ? "danger" : severity.key === "HIGH" ? "warning" : "neutral" };
 }
 /** The icon on a tinted card or row: its own base (a ring in the card's colour), so the common orange never blends into the tint. */
 export const ICON_ON_TINT = "ring-2 ring-card shadow-xs";

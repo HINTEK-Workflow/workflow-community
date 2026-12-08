@@ -4,16 +4,16 @@ import { AreaIcon } from "@/components/area-icon";
 import { RowChevron } from "@/components/row-chevron";
 import Link from "next/link";
 import { useState } from "react";
-import { FolderKanban, LoaderCircle, Package, PackageCheck, Plus, ShoppingCart, Truck, Wallet } from "lucide-react";
+import { FolderKanban, Package, PackageCheck, Plus, ShoppingCart, Truck, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-shell";
-import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
-import { Empty } from "@/features/kfid/ui";
+import { Empty, ShowMore } from "@/features/kfid/ui";
 import { isDenied, NoAccess } from "@/features/quotes/no-access";
 import { indicatorBadge, PILL_FIXED_WIDTH_MD } from "@/features/workflow/indicator-tone";
 import { purchaseStatusTone } from "@/features/purchases/purchase-editor";
@@ -37,6 +37,8 @@ type Page = { items: PurchaseListItem[]; total: number; page: number; hasMore: b
 const DENIED: Page = { items: [], total: 0, page: 1, hasMore: false, canEdit: false, denied: true };
 const SCOPES: readonly WorkListScope[] = ["mine", "all"];
 const SORT_OPTIONS = listSortOptions(PURCHASE_SORTS);
+/** Rader's columns from md: Inköp, Status, Har kommit, Inköp exkl. moms, Öppna. */
+const PURCHASE_GRID = "md:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem_2.5rem]";
 
 const purchaseHref = (item: PurchaseListItem) => `/?view=purchase&purchaseId=${encodeURIComponent(item.id)}`;
 const purchaseLine = (item: PurchaseListItem) => [item.title.trim() ? item.label : "", item.suppliers.join(", "), item.project?.name, item.workOrder?.title].filter(Boolean).join(" · ");
@@ -87,7 +89,7 @@ export function PurchasesList({ personId }: { personId: string }) {
     <ListFilterBar testId="purchases"
       scope={{ value: scope, scopes: SCOPES, onChange: prefs.setScope }}
       chips={{ label: "Status", chips: PURCHASE_FILTERS.map((value) => ({ value, label: PURCHASE_FILTER_LABELS[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter }}
-      search={{ label: "Sök inköp", placeholder: "Namn, projekt eller nummer (I-7)…", value: query, onChange: setQuery }}
+      search={{ label: "Sök inköp", placeholder: "Sök namn, projekt eller nummer (I-7)", value: query, onChange: setQuery }}
       sort={{ value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {/* The rows' grey shape in the list's frame while the first page is read (steg 6), the same grey as every skeleton. */}
@@ -104,12 +106,9 @@ export function PurchasesList({ personId }: { personId: string }) {
             deliveredText(item) ? { icon: PackageCheck, label: "Har kommit", value: `Har kommit ${deliveredText(item)}` } : { icon: Truck, label: "Rader", value: `${item.lines} ${item.lines === 1 ? "rad" : "rader"}` },
             amountText(item) ? { icon: Wallet, label: "Inköp exkl. moms", value: <span className="tabular-nums">{amountText(item)} exkl. moms</span> } : null,
           ]} />)}</ListCardGrid>
-        : <div role="table" aria-label="Inköp" aria-busy={busy} className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid="purchases-table">
-          <div role="row" className="hidden gap-x-3 bg-[var(--panel-header)] px-3.5 py-2.5 text-xs font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem_2.5rem]">
-            <span role="columnheader">Inköp</span><span role="columnheader">Status</span><span role="columnheader">Har kommit</span><span role="columnheader" className="text-right">Inköp exkl. moms</span><span role="columnheader"><span className="sr-only">Öppna</span></span>
-          </div>
-          <div role="rowgroup" className="divide-y">{items.map((item) => <Link key={item.id} role="row" href={purchaseHref(item)} data-testid="purchase-row"
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3.5 py-3 text-sm transition-colors hover:bg-secondary/50 md:grid-cols-[minmax(0,1fr)_8rem_7rem_8rem_2.5rem]">
+        : <ListTable label="Inköp" busy={busy} testId="purchases-table" grid={PURCHASE_GRID}
+          columns={[{ label: "Inköp" }, { label: "Status" }, { label: "Har kommit" }, { label: "Inköp exkl. moms", className: "text-right" }, { label: "Öppna", srOnly: true }]}>{items.map((item) => <Link key={item.id} role="row" href={purchaseHref(item)} data-testid="purchase-row"
+            className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", PURCHASE_GRID)}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="purchase" icon={ShoppingCart} />
               <span className="min-w-0"><span className="block truncate font-semibold">{purchaseName(item)}</span>
@@ -119,12 +118,9 @@ export function PurchasesList({ personId }: { personId: string }) {
             <span role="cell" className="text-xs text-muted-foreground max-md:order-4 max-md:text-right md:text-sm">{deliveredText(item) || "–"}</span>
             <span role="cell" className="text-right tabular-nums max-md:order-2">{item.amount === null ? <span className="text-xs text-muted-foreground" data-testid="purchase-price-hidden">Pris dolt</span> : amountText(item) || "–"}</span>
             <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-          </Link>)}</div>
-        </div>}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-          <span>Visar {items.length} av {meta.total}</span>
-          {meta.hasMore ? <Button type="button" variant="outline" disabled={busy} onClick={() => void more()} data-testid="purchases-more">{busy ? <LoaderCircle className="animate-spin" /> : null}Visa fler</Button> : null}
-        </div>
+          </Link>)}</ListTable>}
+        {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
+        <ShowMore shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="purchases-more" />
       </>}
   </div>;
 }

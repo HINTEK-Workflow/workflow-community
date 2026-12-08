@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { placeAfterCustomerChange } from "@/lib/workflow/customer-place";
-import { AlertTriangle, FileText, Archive, BarChart3, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, ChevronsUpDown, Clock3, CornerDownRight, GanttChart, History, Link2, Pencil, Play, Plus, Repeat, RotateCcw, Search, SlidersHorizontal, Trash2, UserRound, Info, TrendingUp, ScrollText, CalendarCheck, Package, ListChecks, Wrench } from "lucide-react";
+import { AlertTriangle, FileText, Archive, BarChart3, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, ChevronsUpDown, Clock3, CornerDownRight, GanttChart, History, Link2, Pencil, Play, Plus, Repeat, RotateCcw, Search, SlidersHorizontal, Trash2, UserRound, UsersRound, Info, TrendingUp, ScrollText, CalendarCheck, Package, ListChecks, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -108,6 +108,7 @@ import { DownloadButton } from "@/components/ui/download-button";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { ChatOfferSlot } from "@/features/ai/chat-offer-slot";
 import { useWorkGroups } from "@/features/workflow/use-work-groups";
+import { assigneeFilterMatches, groupValue, UNALLOCATED_CHOICE } from "@/lib/workflow/work-groups";
 
 const { PlanningProposal } = clientExtensions;
 
@@ -1125,7 +1126,8 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
     .filter((activity) => taskId === "all" || activity.workflowTaskId === taskId)
     // Grupper (2026-12-04): a group's booking nobody is booked on yet is each member's under Mina.
     .filter((activity) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && (activity.assignedToUserIds.includes(currentUserId) || (!activity.assignedToUserIds.length && Boolean(activity.assignedGroupId) && planningGroups.mine.includes(activity.assignedGroupId!))) : activity.assignedToUserIds.length > 0 || Boolean(activity.assignedGroupId)))
-    .filter((activity) => !assignedTo.length || (assignedTo.includes("unallocated") && !activity.assignedToUserIds.length && !activity.assignedToName) || activity.assignedToUserIds.some((userId) => assignedTo.includes(userId)))
+    // Ansvariga (släpp C): a person, Ingen ansvarig, or a group – then the bookings for the group (lib/workflow/work-groups.ts).
+    .filter((activity) => assigneeFilterMatches({ userIds: activity.assignedToUserIds, groupId: activity.assignedGroupId, name: activity.assignedToName }, assignedTo))
     .filter((activity) => status === "all" || activity.status === status)
     .sort((left, right) => left.startsAt.localeCompare(right.startsAt)), [activities, assignedTo, audience, currentUserId, projectId, status, taskId, planningGroups.mine]);
   const visible = useMemo(() => calendarVisible
@@ -1174,7 +1176,7 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
     .filter((occurrence) => projectId === "all" || occurrence.projectId === projectId)
     .filter((occurrence) => taskId === "all" || occurrence.id === taskId)
     .filter((occurrence) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && occurrence.assignedToUserId === currentUserId : Boolean(occurrence.assignedToUserId)))
-    .filter((occurrence) => !assignedTo.length || (assignedTo.includes("unallocated") && !occurrence.assignedToUserId) || Boolean(occurrence.assignedToUserId && assignedTo.includes(occurrence.assignedToUserId)))
+    .filter((occurrence) => assigneeFilterMatches({ userIds: [occurrence.assignedToUserId], groupId: occurrence.assignedGroupId }, assignedTo))
     .filter((occurrence) => planningMaintenanceMatchesStatus(occurrence, status)), [assignedTo, audience, currentUserId, maintenanceData, projectId, status, taskId]);
   // Beräknad tid i beläggningen (2026-10-28): a round occurrence with a beräknad tid and a responsible person loads
   // that person like a booking – not again when its work order is already booked for the person that day – through the same
@@ -1189,7 +1191,7 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
     // A round is not a planned activity of a task, so choosing one task shows only that task's planning.
     .filter(() => taskId === "all")
     .filter((round) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && round.assignedToUserId === currentUserId : Boolean(round.assignedToUserId)))
-    .filter((round) => !assignedTo.length || (assignedTo.includes("unallocated") && !round.assignedToUserId) || Boolean(round.assignedToUserId && assignedTo.includes(round.assignedToUserId)))
+    .filter((round) => assigneeFilterMatches({ userIds: [round.assignedToUserId], groupId: round.assignedGroupId }, assignedTo))
     .filter((round) => planningRoundMatchesStatus(round, status)), [assignedTo, audience, currentUserId, projectId, roundData.rounds, status, taskId]);
   const listRounds = useMemo(() => calendarRounds.filter((round) => scope === "all" || (scope === "upcoming" ? round.date >= todayKey && round.date <= addDays(todayKey, 30) : round.date < todayKey && round.date >= addDays(todayKey, -30))), [calendarRounds, scope, todayKey]);
   // The lists under the calendar start short (2026-10-09, "Planering är mycket lång") and grow by 20 with Visa fler.
@@ -1218,7 +1220,7 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
     .filter((row) => projectId === "all" || row.projectId === projectId)
     .filter((row) => taskId === "all" || row.id === taskId)
     .filter((row) => audience === "all" || (audience === "mine" ? Boolean(currentUserId) && row.assignedToUserId === currentUserId : Boolean(row.assignedToUserId)))
-    .filter((row) => !assignedTo.length || (assignedTo.includes("unallocated") && !row.assignedToUserId) || Boolean(row.assignedToUserId && assignedTo.includes(row.assignedToUserId)))
+    .filter((row) => assigneeFilterMatches({ userIds: [row.assignedToUserId], groupId: row.assignedGroupId }, assignedTo))
     .filter(() => status === "all" || status === "PLANNED"), [assignedTo, audience, currentUserId, projectId, status, taskId, toBook]);
   // Boka från jobbet (2026-11-02, `&bookTaskId=`, lib/workflow/bookings.ts): job, name, person and Start filled in. A job that is gone, finished or not this person's to book: the form opens without it and says so. The server remains the judge.
   const bookTaskId = searchParams.get("bookTaskId");
@@ -1256,7 +1258,8 @@ function PlanningOverview({ initialProjectId = "", canReadProjects = true, canRe
     <ListToolbar label="Urval för planering">
       <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="planning-assignee-filter">
         <Segmented label="Planeringsurval" value={audience} onChange={setAudience} options={[{ value: "all", label: "Alla synliga" }, { value: "mine", label: "Mina aktiviteter" }, ...(canQuickFilterTeam ? [{ value: "team" as const, label: "Teamets synliga" }] : [])]} />
-        <div role="group" aria-label="Ansvariga" className="flex flex-wrap gap-1.5">{[...members, { id: "unallocated", name: "Ingen ansvarig" }].map((member) => { const pressed = assignedTo.includes(member.id); return <button key={member.id} type="button" aria-pressed={pressed} onClick={() => toggleAssignee(member.id)} className={cn("inline-flex h-8 items-center gap-2 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", pressed ? "border-primary bg-secondary font-medium text-secondary-foreground" : "bg-card hover:border-primary/40 hover:bg-secondary hover:text-secondary-foreground")}><span aria-hidden="true" className={cn("size-2.5 rounded-full", member.id === "unallocated" ? "bg-muted-foreground/50" : personSolidTone(member.id))} />{member.name}</button>; })}</div>
+        {/* Ansvariga: the people, the groups (släpp C, 2026-12-07: a job's Ansvarig is a person or a group, Användare › Grupper) and Ingen ansvarig. */}
+        <div role="group" aria-label="Ansvariga" className="flex flex-wrap gap-1.5">{[...members.map((member) => ({ ...member, group: false })), ...planningGroups.groups.map((group) => ({ id: groupValue(group.id), name: group.name, group: true })), { id: UNALLOCATED_CHOICE, name: "Ingen ansvarig", group: false }].map((member) => { const pressed = assignedTo.includes(member.id); return <button key={member.id} type="button" aria-pressed={pressed} onClick={() => toggleAssignee(member.id)} data-testid={member.group ? "planning-assignee-group" : undefined} className={cn("inline-flex h-8 items-center gap-2 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", pressed ? "border-primary bg-secondary font-medium text-secondary-foreground" : "bg-card hover:border-primary/40 hover:bg-secondary hover:text-secondary-foreground")}>{member.group ? <UsersRound aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /> : <span aria-hidden="true" className={cn("size-2.5 rounded-full", member.id === UNALLOCATED_CHOICE ? "bg-muted-foreground/50" : personSolidTone(member.id))} />}{member.name}{member.group ? <span className="sr-only"> (grupp)</span> : null}</button>; })}</div>
         {assignedTo.length ? <Button type="button" size="sm" variant="ghost" onClick={() => setAssignedTo([])}>Visa alla ansvariga</Button> : null}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -2323,5 +2326,5 @@ function ProjectForm({ project, initialCustomerId, customers, members, busy, err
     {formError || error ? <p role="alert" className="text-sm text-destructive">{formError || error}</p> : null}
     {/* One row of buttons: while the customer choice is open its own buttons are the form's (Tillbaka returns to them). */}
     {/* Without a name the button says why, in text and as a toast when pressed (simulation 0.6.3: it was dead without a reason). */}
-    {customerChange ? null : <DialogActions cancel={onCancel ? { onClick: onCancel } : null} primary={{ label: project ? "Spara ändringar" : "Skapa projekt", type: "submit", disabledReason: name.trim() ? null : "Ange projektets namn först.", describedBy: name.trim() ? undefined : "project-save-reason", busy, testId: "project-form-save" }}><DisabledReason id="project-save-reason" reason={name.trim() ? null : "Ange projektets namn först."} className="mr-auto self-center" /></DialogActions>}</form>;
+    {customerChange ? null : <DialogActions cancel={onCancel ? { onClick: onCancel } : null} primary={{ label: project ? "Spara" : "Skapa projekt", type: "submit", disabledReason: name.trim() ? null : "Ange projektets namn först.", describedBy: name.trim() ? undefined : "project-save-reason", busy, testId: "project-form-save" }}><DisabledReason id="project-save-reason" reason={name.trim() ? null : "Ange projektets namn först."} className="mr-auto self-center" /></DialogActions>}</form>;
 }

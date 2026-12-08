@@ -3,9 +3,9 @@ import { prisma } from "@/lib/db";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
 import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import { roundPlanRefusal } from "@/lib/workflow/round-planning";
-import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundWhereLabel, scheduleOccurrences, scheduleViews, taskRound, type FormSchedule } from "@/lib/workflow/form-schedule";
+import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundStartableOn, roundWhereLabel, scheduleViews, taskRound, usageStatus, usageValidityText, type FormSchedule } from "@/lib/workflow/form-schedule";
 import type { ScanRound } from "@/lib/workflow/place-scan";
-import { roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
+import { machineCheckOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { planningRounds } from "@/lib/workflow/planning-rounds";
 import { placeName, placePath, placeSubtree, placeTree } from "@/lib/workflow/customer-facility";
@@ -178,8 +178,28 @@ export async function loadRoundScan(ctx: RoundsContext, roundId: string) {
   if (!view) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
   const round: ScanRound = { id: view.id, title: view.title, templateId: view.templateId, active: view.active, started: view.overview.started, current: view.overview.current ?? null, next: view.overview.next ?? null,
     templateMissing: Boolean(view.templateMissing), templateUnpublished: Boolean(view.templateUnpublished), assignedToUserId: view.assignedToUserId ?? null, assignedToName: view.assignedToName ?? "",
-    workOrderId: view.holder && roundOrderForDay([view.holder], view.id, today) ? view.holder.id : null };
-  return { today, round, where: view.holder ? roundWhereLabel(view.holder) : "", ruleText: view.ruleText };
+    workOrderId: view.holder && roundOrderForDay([view.holder], view.id, today) ? view.holder.id : null,
+    // Vid användning (2026-12-07): today's check while the control is valid.
+    usage: view.overview.usage ? { open: view.overview.usage.open, workOrderId: view.overview.usage.workOrderId } : null };
+  return { today, round, where: view.holder ? roundWhereLabel(view.holder) : "", ruleText: view.ruleText,
+    usage: view.overview.usage ? { status: usageStatus(view.overview.usage), text: usageValidityText(view.overview.usage) } : null };
+}
+
+/**
+ * Kontroller vid användning on a machine (release B, 2026-12-07: "starta från utrustningen"): the usage controls whose work
+ * order for today stands at the machine (Var), each with its state, its validity in words and what Starta does now – within the
+ * rounds' visibility. Only reads; Starta is the ordinary start_round. Calendar rounds keep their own ways (Driftronder, the QR label).
+ */
+export async function loadMachineChecks(ctx: RoundsContext, partId: string) {
+  const today = swedishDayKey(new Date());
+  const holders = await prisma.workflowTask.findMany({
+    where: { organizationId: ctx.organizationId, kind: "WORK_ORDER", machinePartId: partId, roundScheduleId: { not: null }, roundOccurrence: null, status: { notIn: ["CANCELLED", "COMPLETED"] }, plannedStartDate: { lte: today }, dueDate: { gte: today } },
+    select: { roundScheduleId: true }, distinct: ["roundScheduleId"], take: 50,
+  });
+  const ids = holders.flatMap((row) => row.roundScheduleId ? [row.roundScheduleId] : []);
+  if (!ids.length) return { checks: [] };
+  const views = await loadScheduleViews(ctx, today, { ids, places: false });
+  return { checks: views.flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }) };
 }
 
 /**
@@ -229,18 +249,25 @@ export async function loadScheduleViews(ctx: RoundsContext, today: string, optio
   const ofRounds = Prisma.sql`t."organizationId" = ${ctx.organizationId} and t.kind = 'FORM' and t."updatedAt" >= ${since}
     and t.data #>> '{details,values,round,scheduleId}' in (${Prisma.join(schedules.map((schedule) => schedule.id))})`;
   // Without deviations (the bell) only the round marker is read, never the whole protocol (quality check 2026-10-05, F3).
+  // Vid användning (2026-12-07): a usage control's checks also say when, by whom and – from the whole protocol – whether they failed.
+  const usageIds = new Set(schedules.filter((schedule) => schedule.rule.usage).map((schedule) => schedule.id));
+  type Row = { id: string; status: string; data: unknown; createdAt: Date; completedAt: Date | null; assignedToName: string };
+  const readRound = (task: Row) => {
+    const round = taskRound({ id: task.id, status: task.status, data: task.data });
+    return round && usageIds.has(round.scheduleId) ? taskRound(task) : round;
+  };
   if (options.deviations === false) {
-    const marked = await prisma.$queryRaw<{ id: string; status: string; round: unknown }[]>`
-      select t.id, t.status, t.data #> '{details,values,round}' as round from "WorkflowTask" t where ${ofRounds}`;
-    return scheduleViews(schedules, marked.map((task) => ({ id: task.id, status: task.status, data: { details: { values: { round: task.round } } } })), today, orders, swedishClock(), notDone);
+    const marked = await prisma.$queryRaw<{ id: string; status: string; round: unknown; createdAt: Date; completedAt: Date | null; assignedToName: string }[]>`
+      select t.id, t.status, t.data #> '{details,values,round}' as round, t."createdAt", t."completedAt", t."assignedToName" from "WorkflowTask" t where ${ofRounds}`;
+    return scheduleViews(schedules, marked.flatMap((task) => { const round = readRound({ ...task, data: { details: { values: { round: task.round } } } }); return round ? [{ round }] : []; }), today, orders, swedishClock(), notDone);
   }
   // The whole protocols, for the faults without a work order: read in batches and kept only as their round (taskRound).
   const rounds: { round: NonNullable<ReturnType<typeof taskRound>> }[] = [];
   let after = "";
   for (;;) {
-    const batch = await prisma.$queryRaw<{ id: string; status: string; data: unknown }[]>`
-      select t.id, t.status, t.data from "WorkflowTask" t where ${ofRounds} and t.id > ${after} order by t.id limit ${PROTOCOL_BATCH}`;
-    for (const task of batch) { const round = taskRound(task); if (round) rounds.push({ round }); }
+    const batch = await prisma.$queryRaw<Row[]>`
+      select t.id, t.status, t.data, t."createdAt", t."completedAt", t."assignedToName" from "WorkflowTask" t where ${ofRounds} and t.id > ${after} order by t.id limit ${PROTOCOL_BATCH}`;
+    for (const task of batch) { const round = readRound(task); if (round) rounds.push({ round }); }
     if (batch.length < PROTOCOL_BATCH) break;
     after = batch[batch.length - 1].id;
   }
@@ -276,14 +303,17 @@ export async function loadPlanningRounds(ctx: RoundsContext, period: { from: str
  * can be started and a day the rule has; making the work order needs the right to create work orders. Returns the link that
  * starts the protocol in it.
  */
-export async function startRound(ctx: Context, scheduleId: string, occurrence: string) {
+export async function startRound(ctx: Context, scheduleId: string, asked: string) {
   const today = swedishDayKey(new Date());
-  const round = (await loadScheduleViews(ctx, today, { deviations: false, places: false })).find((schedule) => schedule.id === scheduleId);
+  const round = (await loadScheduleViews(ctx, today, { deviations: false, places: false, ids: [scheduleId] })).find((schedule) => schedule.id === scheduleId);
   if (!round) throw new ApiError(404, "Ronden finns inte, eller så får du inte se den.");
   const notice = roundFormNotice(round);
   if (notice) throw new ApiError(409, `${notice}. Publicera eller byt formuläret under Intervall › Driftronder.`);
   if (!round.active) throw new ApiError(409, "Ronden är pausad.");
-  if (!scheduleOccurrences(round.rule, occurrence, occurrence, 1).length) throw new ApiError(400, "Ronden har inget tillfälle den dagen.");
+  // Vid användning (2026-12-07): a check is always today's (the server's Swedish day, so a page left open over midnight still
+  // starts today's), on any day of the control's validity; a calendar round only on one of its occurrences.
+  const occurrence = round.rule.usage ? today : asked;
+  if (!roundStartableOn(round.rule, occurrence)) throw new ApiError(400, round.rule.usage ? "Kontrollen gäller inte i dag." : "Ronden har inget tillfälle den dagen.");
   const orders = await loadRoundWorkOrders(ctx.organizationId, [round.id], occurrence, prisma, { places: false });
   const holding = roundOrderForDay(orders, round.id, occurrence);
   if (holding) return { workOrderId: holding.id, created: false, href: roundHref(round, { date: occurrence, workOrderId: holding.id }) };

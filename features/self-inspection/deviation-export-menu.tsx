@@ -1,6 +1,6 @@
 "use client";
 
-import { FileSpreadsheet, FileText } from "lucide-react";
+import { FileDown, FileSpreadsheet } from "lucide-react";
 import { ExportMenu, type ExportSelection } from "@/features/workflow/export-menu";
 import { saveBlob } from "@/lib/download";
 import {
@@ -69,7 +69,7 @@ export function DeviationListExport({ entries, scope, photos, exporter, disabled
       detail: [entry.kind === "IMPROVEMENT" ? "" : deviationTypeLabel(entry.type), DEVIATION_STATUSES[entry.status]].filter(Boolean).join(" · ") }))}
     sections={sectionsFor(entries, photos)}
     formats={[
-      { id: "deviations-pdf", label: "PDF", icon: FileText, primary: true, run: run("pdf") },
+      { id: "deviations-pdf", label: "PDF", icon: FileDown, primary: true, run: run("pdf") },
       { id: "deviations-csv", label: "CSV (Excel)", icon: FileSpreadsheet, run: run("csv") },
     ]} />;
 }
@@ -77,5 +77,5 @@ export function DeviationListExport({ entries, scope, photos, exporter, disabled
 /** Exportera for one entry: the same report with that entry alone. */
 export function DeviationEntryExport({ entry, photos, exporter, size, testId = "deviation-export" }: { entry: DeviationView; photos: boolean; exporter: DeviationExporter; size?: "sm"; testId?: string }) {
   return <ExportMenu testId={testId} size={size} title={`Exportera ${deviationEntryLabel(entry).toLowerCase()}`} description={entry.title} sections={sectionsFor([entry], photos)}
-    formats={[{ id: "deviation-pdf", label: "PDF", icon: FileText, primary: true, run: async (selection) => exporter({ format: "pdf", entries: [entry], sections: picked(selection) }) }]} />;
+    formats={[{ id: "deviation-pdf", label: "PDF", icon: FileDown, primary: true, run: async (selection) => exporter({ format: "pdf", entries: [entry], sections: picked(selection) }) }]} />;
 }

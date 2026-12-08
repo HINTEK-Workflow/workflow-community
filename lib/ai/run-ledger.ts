@@ -30,7 +30,9 @@ export type AiRunSubject =
   // Innehållsserie (2026-11-11): a post's draft text, written from the product's own facts.
   | { type: "SOCIAL_POST"; id: string }
   // Agenter (2026-11-21): a mission's run, its Provkör or the reading of its own words.
-  | { type: "AGENT_MISSION"; id: string };
+  | { type: "AGENT_MISSION"; id: string }
+  // Egna symboler (2026-12-07): a drawing for the company's map symbols, made from the person's description.
+  | { type: "MAP_SYMBOL"; id: string };
 
 function resolveSubject(input: ReserveAiRunInput): AiRunSubject {
   const subject = input.subject;

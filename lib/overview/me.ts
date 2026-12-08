@@ -18,6 +18,9 @@ export const PLAN_KIND_INFO: Record<PlanKind, { label: string; area: PanelArea }
   activity: { label: "Planerad aktivitet", area: "calendar" },
   milestone: { label: "Projektets slutdatum", area: "project" },
 };
+export const ROUND_PROTOCOL_LABEL = "Gör dagens rond";
+export const ROUND_WORK_ORDER_LABEL = "Öppna rondens arbetsorder";
+
 export type PlanState = "done" | "missed" | "not_done" | "planned";
 export type PlanItem = {
   id: string;
@@ -35,6 +38,12 @@ export type PlanItem = {
    * or – kind PROJECT – a project's own time. None for a booking without job or project, or a round day no work order holds.
    */
   job?: { id: string; kind: string };
+  /**
+   * What Öppna does when it is not the plain "Öppna" (2026-12-07, uniformity A): a round's own post opens today's protocol
+   * ("Gör dagens rond") and the work order that holds the round's period opens the work order ("Öppna rondens arbetsorder"), so two
+   * posts with the same round name never lead to different things under the same words.
+   */
+  openLabel?: string;
 };
 
 /** One time entry as Jag shows it: on what, from–to (Swedish clock), its minutes, and where it opens. */

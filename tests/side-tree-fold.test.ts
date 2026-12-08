@@ -53,3 +53,19 @@ test("Underhåll uses the fold: the button in the tree panel's head, the rail wh
   assert.match(readFileSync("app/globals.css", "utf8"), /@container \(min-width: 44rem\) \{\s*\/\*[^*]*\*\/\s*\.place-explorer \{ grid-template-columns/);
   assert.match(readFileSync("components/side-tree-fold.tsx", "utf8"), /gridClass: collapsed \? "@\[44rem\]:grid-cols-\[3\.25rem_minmax\(0,1fr\)\]!" : undefined/);
 });
+
+test("folded, the rail keeps the tree's icons (2026-12-07): each row an icon button named after it, draggable onto a map", async () => {
+  const html = renderToStaticMarkup(h(SideTreeRail, { title: "Platser och maskiner", icon: ListTree, controls: "side-tree-x", onToggle: () => undefined, rail: h("ul", { id: "icons" }, "ikoner"), children: h("nav", { id: "tree" }, "trädet") }));
+  assert.match(html, /data-testid="side-tree-rail-icons"[^>]*><ul id="icons">ikoner<\/ul>/, "the icons under the button");
+  assert.doesNotMatch(html, /writing-mode:vertical-rl/, "no turned title when the icons are there");
+  const { PlaceTreeView } = await import("../features/workflow/place-tree");
+  const row = { id: "p1", parentId: null, name: "Hall 2", customerId: "", address: "", postalCode: "", city: "", description: "", isActive: true };
+  const rail = renderToStaticMarkup(h(PlaceTreeView, { places: [row], open: new Set<string>(), onToggle: () => undefined, onOpen: () => undefined, selected: "p1", rail: true,
+    drag: { canDrag: () => true, start: () => undefined, end: () => undefined, active: () => false, verdict: () => "ok" as const, drop: () => undefined } }));
+  assert.match(rail, /class="place-tree place-tree-rail"/);
+  assert.match(rail, /aria-label="Hall 2"[^>]*title="Hall 2"[^>]*data-selected=""[^>]*draggable="true"/);
+  assert.doesNotMatch(rail, /place-name/, "no text, only the icon");
+  const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
+  assert.match(page, /rail=\{railTree\}/);
+  assert.match(page, /\[MAP_NODE_MIME\.part\]: JSON\.stringify/, "a machine dragged from the tree carries itself for the map");
+});

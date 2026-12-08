@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, MessageCircle, Save, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { backTargetUrl, subscribeHistory, useVisitHistory } from "@/components/history-nav";
+import { subscribeHistory, useVisitHistory } from "@/components/history-nav";
 import { useBreadcrumbTrail } from "@/components/page-shell";
 import { useWorkspaceActions } from "@/components/workspace-actions";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 import { confirmLeave } from "@/lib/workflow/leave-guard";
-import { ASSISTANT_FULL_SCREEN_QUERY, floatingNavLabel, floatingNavModel, usefulFallback, type FloatingNavButton } from "@/lib/workflow/floating-nav";
-import { isTabRootTrail, resolveBackLabel, screenParent, standardBarFor } from "@/lib/workflow/native-nav";
+import { ASSISTANT_FULL_SCREEN_QUERY, floatingNavBack, floatingNavLabel, floatingNavModel, type FloatingNavButton } from "@/lib/workflow/floating-nav";
+import { isTabRootTrail, resolveBackTarget, screenParent, standardBarFor } from "@/lib/workflow/native-nav";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
 import { returnOf } from "@/lib/workflow/return-link";
 import { setChatOffersHost, useAgentLevels, useChatOfferSignal } from "@/features/ai/chat-offers";
@@ -108,15 +108,19 @@ export function FloatingNav({ hidden = false, onAssistant, assistantOpen = false
   const native = useNativeMode();
   const level = useDetailLevel();
   const wide = useWide();
-  const { canBack, canForward, back, forward } = useVisitHistory();
+  const { canBack, canForward, backUrl, back, forward } = useVisitHistory();
   const actions = useWorkspaceActions();
   const trail = useBreadcrumbTrail();
   const headerInView = useHeaderActionsInView();
   const chatFillsScreen = useChatFillsScreen();
   // Without a visit to go back to (the page was opened directly): the sub-page's origin, a screen's page, or the page above.
+  // One target for the press and the name (ärende #48): the visit back, or else this page above.
+  const here = `/?${params.toString()}`;
   const returnTo = returnOf(params);
   const root = isTabRootTrail(trail);
-  const fallback = usefulFallback(returnTo ?? screenParent(params) ?? (!root && trail.length >= 2 ? trail[trail.length - 2]!.href : null), `/?${params.toString()}`);
+  const parent = !root && trail.length >= 2 ? { href: trail[trail.length - 2]!.href, label: standardBarFor(trail)!.backLabel } : null;
+  const target = resolveBackTarget({ previous: backUrl, fallback: returnTo ?? screenParent(params) ?? parent?.href ?? null, here, parent, viewLabels: VIEW_LABEL });
+  const fallback = target?.via === "open" ? target.href : null;
   const model = floatingNavModel({
     native, level, wide: Boolean(wide), covered: hidden || (assistantOpen && chatFillsScreen), canBack, canForward, fallback,
     ownBack: Boolean(actions?.back), cancel: Boolean(actions?.cancel), save: Boolean(actions?.canSave && !actions.busy), headerInView,
@@ -134,13 +138,15 @@ export function FloatingNav({ hidden = false, onAssistant, assistantOpen = false
     assistantRef.current?.focus();
   }, [assistantOpen, hidden]);
   if (wide === null || (!model.buttons.length && !model.idle.length)) return null;
-  const backTarget = actions?.back ? null : resolveBackLabel({ previous: canBack ? backTargetUrl() : null, here: `/?${params.toString()}`, trailBack: standardBarFor(trail)?.backLabel, viewLabels: VIEW_LABEL });
+  // What Tillbaka does here and what it is called, decided once (lib/workflow/floating-nav.ts): the page's own way back, the
+  // page's Avbryt, the visit back or the page above – and only the last two name a page, the one they go to.
+  const backAction = floatingNavBack({ ownBack: actions?.back?.label ?? null, cancel: Boolean(actions?.cancel), target });
   const run: Record<FloatingNavButton, () => void> = {
     back: () => {
-      if (actions?.back) actions.back.run();
-      else if (actions?.cancel) actions.cancel();
-      else if (canBack) back();
-      else if (fallback) void confirmLeave().then((ok) => { if (ok) router.replace(fallback); });
+      if (backAction.kind === "own") actions?.back?.run();
+      else if (backAction.kind === "cancel") actions?.cancel?.();
+      else if (backAction.kind === "history") back();
+      else if (backAction.kind === "open") { const href = backAction.href; void confirmLeave().then((ok) => { if (ok) router.replace(href); }); }
     },
     forward,
     cancel: () => actions?.cancel?.(),
@@ -162,9 +168,11 @@ export function FloatingNav({ hidden = false, onAssistant, assistantOpen = false
     {[...ROUND, ...model.buttons.filter((button) => !ROUND.includes(button))].map((button) => {
       const Icon = ICONS[button];
       if (!model.buttons.includes(button)) return <span key={button} aria-hidden="true" className="floating-nav-button floating-nav-round floating-nav-idle" data-kind={button} data-testid={`floating-nav-idle-${button}`}><Icon /></span>;
-      const { label, aria } = button === "back" && actions?.back ? { label: "Tillbaka", aria: actions.back.label } : floatingNavLabel(button, backTarget);
+      const { label, aria } = button === "back" ? { label: "Tillbaka", aria: backAction.aria } : floatingNavLabel(button);
       const round = ROUND.includes(button);
-      return <button key={button} type="button" className={cn("floating-nav-button", round && "floating-nav-round")} data-kind={button} onClick={run[button]} aria-label={aria} title={aria} data-testid={`floating-nav-${button}`}>
+      // data-target: the address the press goes to, for the tests that check it against the name (tests/back-target.browser.cjs).
+      return <button key={button} type="button" className={cn("floating-nav-button", round && "floating-nav-round")} data-kind={button} onClick={run[button]} aria-label={aria} title={aria} data-testid={`floating-nav-${button}`}
+        data-target={button === "back" ? backAction.href ?? undefined : undefined} data-back-kind={button === "back" ? backAction.kind : undefined}>
         <Icon aria-hidden="true" />{model.compact || round ? null : <span>{label}</span>}
       </button>;
     })}

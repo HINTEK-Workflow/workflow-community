@@ -364,7 +364,7 @@ export function CustomerCompanies() {
         </div>
         <ListFilterBar testId="customer-companies" label="Sök och filtrera kundföretag"
           chips={{ label: "Status", chips: COMPANY_FILTERS.map((value) => ({ value, label: COMPANY_FILTER_LABEL[value], count: listed?.counts?.[value] ?? null })), value: statusFilter, onChange: setStatusFilter, testId: "customer-companies-filter" }}
-          search={{ label: "Sök kundföretag", placeholder: "Namn, org.nr eller kontakt", value: query, onChange: setQuery, testId: "customer-companies-search" }}
+          search={{ label: "Sök kundföretag", placeholder: "Sök namn, org.nr eller kontakt", value: query, onChange: setQuery, testId: "customer-companies-search" }}
           sort={native ? undefined : { value: prefs.sort, options: SORT_OPTIONS, onChange: prefs.setSort }}
           view={native ? undefined : { value: prefs.view, onChange: prefs.setView }} />
         {listed && !listed.items.length ? <Empty title="Inga kundföretag" description={query || statusFilter !== "all" ? "Inga företag matchar urvalet." : "Inga företag ännu."} /> : null}

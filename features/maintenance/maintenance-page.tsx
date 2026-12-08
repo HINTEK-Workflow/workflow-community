@@ -2,11 +2,11 @@
 
 import { plural } from "@/lib/plural";
 import { useModuleOn } from "@/features/workflow/use-modules";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity, Boxes, ChevronsDownUp, ChevronsUpDown, ClipboardList, Cog, Factory, FileText, Gauge, History, ImageIcon, Layers, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Repeat, Rows3, Trash2, Wallet, type LucideIcon,
+  Activity, Boxes, ChevronsDownUp, ChevronsUpDown, ClipboardList, Cog, Factory, FileText, Gauge, History, ImageIcon, Layers, LayoutTemplate, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Repeat, Rows3, Trash2, Wallet, type LucideIcon,
 } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { IconActionBar } from "@/components/icon-action-bar";
@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components/native/list";
-import { DialogActions, Empty, Field, FormPage, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
+import { DialogActions, Empty, Field, FormPage, FormPanel, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
 import { DocumentsSection } from "@/features/documents/documents-panel";
 import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
 import { SideTreeFoldButton, SideTreeRail, useSideTreeFold } from "@/components/side-tree-fold";
@@ -51,15 +51,20 @@ import { MaintenanceItemEditor, NewItemDialog, WithdrawDialog } from "./maintena
 import { MaintenanceHeader, NEW_BUTTON_WIDTH, type MaintenanceView } from "./maintenance-header";
 import { StoreView } from "./maintenance-store";
 import { PartPlans } from "./maintenance-plans";
+import { MachineChecks } from "./machine-checks";
 import { PlanFollowUpCard } from "./maintenance-follow-up";
 import { PartHistoryTab } from "./maintenance-history";
 import { FigureBox } from "./maintenance-figures";
 import { partOptions } from "./part-picker";
 import { useSetQuery } from "./use-set-query";
 import { IMAGE_MAP_ICON, IMAGE_MAP_TAB_PARAM, IMAGE_MAP_TAB_VALUE, ImageMapTab } from "./image-map/image-map-tab";
+import { MAP_NODE_MIME } from "./image-map/image-map-canvas";
 import { ownerKey, type MapOwner, type MapTree } from "@/lib/maintenance/image-map";
 import { confirmLeave } from "@/lib/workflow/leave-guard";
-import { aboveOf, MachinePositionCard, MachinePositionFields, MachinesMap, usePositionFieldset } from "./maintenance-location";
+import { aboveOf, MachinePositionFields, useMachineMap, useMachinesMap, usePositionFieldset } from "./maintenance-location";
+import { positionFact } from "@/lib/maintenance/location";
+import { EditorMoreMenu } from "@/components/editor-ribbon";
+import { TabTop } from "./part-tab";
 
 /**
  * Underhåll (2026-10-30; the look of the proposal app/design-lab/arbetsorder-hallare, view underhall): the module's
@@ -177,12 +182,16 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   useLoadEffect(loadTree);
   const places = useMemo(() => tree?.places ?? [], [tree]);
   const parts = useMemo(() => tree?.parts ?? [], [tree]);
-  // Bildkarta: the whole tree, for what each node's map may point at and the way down to it.
-  const mapTree: MapTree = useMemo(() => ({ places, parts }), [places, parts]);
   const items = useMemo(() => parts.map(asTreeItem), [parts]);
   // Senast använda in the template picker counts the templates the company's machines already are (their Typ).
   const machineTypes = useMemo(() => parts.filter((row) => !row.parentId).map((row) => row.partType), [parts]);
   const rollups = useMemo(() => partRollups(parts), [parts]);
+  // Bildkarta: the whole tree, for what each node's map may point at and the way down to it, with each machine's type (the symbol a
+  // machine dragged onto the map gets) and what is wrong on it or under it (the dot on its symbol; 2026-12-07) – no extra reading.
+  const mapTree: MapTree = useMemo(() => ({ places, parts: parts.map((part) => {
+    const sum = rollups.get(part.id);
+    return { ...part, alert: sum && (sum.reported || sum.outOfService) ? "danger" as const : sum?.serviceSoon ? "warning" as const : null };
+  }) }), [places, parts, rollups]);
   const placeSums = useMemo(() => placeRollups(places, parts.filter((part) => !part.parentId).map((part) => ({ ...part, rollup: rollups.get(part.id) ?? { reported: 0, outOfService: 0, serviceSoon: 0, worst: "IN_SERVICE" as const } }))), [parts, places, rollups]);
   const chosen = partId && items.some((item) => item.id === partId) ? partId : null;
   const chosenItem = chosen ? items.find((item) => item.id === chosen) ?? null : null;
@@ -311,6 +320,11 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
     active: () => dragged.current !== null,
     verdict: (target) => { const plan = dropOn(target); return plan.act === "same" ? "same" : plan.act === "refuse" ? "refused" : "ok"; },
     drop: (target) => { const row = dragged.current; dragged.current = null; if (row) void moveTo(row, target); },
+    // Bildkarta (2026-12-07): the same drag onto a map being edited – a machine or part becomes a symbol or links one, a place a Gå till.
+    data: (row): Record<string, string> | null => {
+      if (row.treeKind === "machine" || row.treeKind === "part") return { [MAP_NODE_MIME.part]: JSON.stringify({ kind: "part", id: row.id, name: row.name, partType: (row as TreeItem).partType ?? "" }) };
+      return row.treeKind === "place" && row.id !== PLACE_ALL ? { [MAP_NODE_MIME.place]: JSON.stringify({ kind: "place", id: row.id, name: row.name, partType: "" }) } : null;
+    },
   } : undefined;
   // While a chosen part is read, Redigera and Ta bort wait for it: they must never fall back to the place it stands on.
   const noEdit = canEdit ? null : "Du får inte ändra i Underhåll.";
@@ -320,6 +334,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   // Level 1 (the phone): a part is a screen of its own, pushed on top of the trees (as the customer card's place); the shell's
   // back leads to them. The screen has the part's name as its heading, no view choice and no filter row.
   const partScreen = native && Boolean(partId) && (!tree || Boolean(chosen));
+  const partActions = { onEdit: () => openForm("edit"), onMove: () => setEditing({ mode: "move" }), onRemove: () => void removePart(), removeRefusal: partHasChildren ? PART_CHILDREN_REFUSAL : null } as const;
   const top = partScreen ? null : <>
     <MaintenanceHeader view="machines" action={<Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
       disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>} />
@@ -363,6 +378,12 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   const openRow = (row: WholeRow) => void confirmLeave().then((ok) => { if (!ok) return; if (row.treeKind === "machine" || row.treeKind === "part") selectPart(row.id); else selectPlace(row.id); });
   const treeSelected = chosen ?? choice;
   const treeProps = { selected: treeSelected, icon: wholeIcon, line: rowLine, onOpen: openRow, drag: treeDrag } as const;
+  // The folded tree's rail (2026-12-07): the same rows as icons, so they can still be opened and dragged onto a map.
+  const railTree = <>
+    <PlaceTreeView<WholeRow> {...treeProps} rail places={[{ ...ALL_PLACES, treeKind: "place" }]} open={EMPTY_SET} onToggle={() => undefined} label="Alla platser" testId="maintenance-rail-all" />
+    {placeRows.length ? <PlaceTreeView<WholeRow> {...treeProps} rail places={placeRows} open={treeOpen} onToggle={toggle} label="Platser, maskiner och delar" testId="maintenance-rail-places" /> : null}
+    {noneRows.length ? <PlaceTreeView<WholeRow> {...treeProps} rail places={noneRows} open={treeOpen} onToggle={toggle} label="Utan plats" testId="maintenance-rail-none" /> : null}
+  </>;
   const placeTree = <>
     <PlaceTreeView<WholeRow> {...treeProps} places={[{ ...ALL_PLACES, treeKind: "place" }]} open={EMPTY_SET} onToggle={() => undefined} label="Alla platser" testId="maintenance-place-all" />
     {placeRows.length ? <PlaceTreeView<WholeRow> {...treeProps} places={placeRows} open={treeOpen} onToggle={toggle} label="Platser, maskiner och delar" testId="maintenance-places" /> : null}
@@ -375,7 +396,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
       onSaved={async (id) => { setEditing(null); setQuery({ place: id, part: null }); await reload(); }} />
     : part ? <MovePartDialog detail={part} parts={parts} places={places} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} /> : null;
   const placePane = <PlacePane choice={choice} place={realPlace} sum={placeSums.get(choice)} name={choiceName} path={realPlace ? pathOf(realPlace.parentId) : []} native={native} empty={!places.length && !parts.length} mapTree={mapTree}
-    map={<MachinesMap key={`map-${choice}`} machines={machinesAt(parts, places, choice)} places={places} label={`Maskinerna på karta: ${choiceName}`} />} />;
+    machines={machinesAt(parts, places, choice)} places={places} />;
 
   // The tree's card beside the content; its header has the button that folds it to the side (two columns only).
   const treePanel = <div id={treeFold.controls}>
@@ -396,15 +417,15 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
       {dialog}{confirmElement}
     </div> : <div className="space-y-2" data-testid="maintenance-part-screen">
       <PageHeader title={part?.part.name ?? "Maskin"} />
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} native onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} native onChanged={reload} onOpenPart={selectPart} {...partActions} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
       {dialog}{confirmElement}
     </div>) : <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className={cn("place-explorer", treeFold.gridClass)}>
     <div className="place-explorer-bar">{bar}</div>
     <div className="place-explorer-tree">
-      {treeFold.collapsed ? <SideTreeRail title="Platser och maskiner" icon={ListTree} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus}>{treePanel}</SideTreeRail> : treePanel}
+      {treeFold.collapsed ? <SideTreeRail title="Platser och maskiner" icon={ListTree} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus} rail={railTree}>{treePanel}</SideTreeRail> : treePanel}
     </div>
     <div className="place-pane">
-      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} onChanged={reload} onOpenPart={selectPart} onEdit={() => openForm("edit")} onMove={() => setEditing({ mode: "move" })} onNewChild={() => openForm("child")} />
+      {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} onChanged={reload} onOpenPart={selectPart} {...partActions} onNewChild={() => openForm("child")} />
         : chosen ? <Panel icon={Cog} title="Hämtar delen…"><RowsSkeleton rows={4} label="Hämtar delen…" /></Panel>
         : placePane}
     </div>
@@ -528,34 +549,42 @@ function PartForm({ mode, detail, place, owners, places, machineTypes, onCancel,
       else { const made = await maintenancePost<{ id: string }>({ action: "create_part", part: body }); announce(`${level}en är skapad.`); await onSaved(made.id); }
     } catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
-  const fields = <div className="grid content-start gap-4">
-    {mode === "machine" ? <PlantTemplatePicker value={templateKey} onChange={chooseTemplate} recent={recent} /> : null}
-    <Field id="mp-name" label="Namn" required value={draft.name} placeholder={machine ? "Till exempel Press 4" : "Till exempel Hydraulpump"} onChange={(name) => setDraft({ ...draft, name })} />
-    {machine ? <Field id="mp-place" label="Plats" value={draft.placeId} options={["", ...places.map((row) => row.id)]} optionLabels={Object.fromEntries([["", "Utan plats"], ...places.map((row) => [row.id, placePath(places, row.id).join(" › ")])])} onChange={(placeId) => setDraft({ ...draft, placeId })} /> : null}
-    {/* A company without a customer register never sees the owner: its machines are its own. */}
-    {machine && !short && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
-      onChange={(customerId) => setDraft({ ...draft, customerId })} help="Kunden ser inte maskinen." /> : null}
-    {short ? <div><Button type="button" variant="outline" size="sm" onClick={() => setMore(true)} data-testid="maintenance-more-fields"><Plus />Fler uppgifter</Button></div> : null}
-    {!short && template?.facts.length ? <fieldset className="grid gap-3" data-testid="maintenance-template-facts">
-      <legend className="field-label mb-1 text-xs font-medium">Uppgifter</legend>
+  // Ny maskin, Ny del and Redigera in the standard form page (2026-12-07: "väldigt konstigt utseende"): the page's title and
+  // Avbryt/Skapa top right (FormPage, DialogActions), and the fields in cards with the grey band – Mall, Uppgifter, Position.
+  const setField = (key: keyof typeof draft) => (value: string) => setDraft((now) => ({ ...now, [key]: value }));
+  return <form className="space-y-6" onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-part-form">
+    {mode === "machine" ? <FormPanel title="Mall" icon={LayoutTemplate} description="Börja från en anläggning med delar och rondpunkter, eller välj Ensamt objekt för bara namn och plats.">
+      <PlantTemplatePicker value={templateKey} onChange={chooseTemplate} recent={recent} />
+    </FormPanel> : null}
+    <FormPanel title="Uppgifter" icon={machine ? Factory : Cog} testId="maintenance-part-fields">
       <div className="grid gap-4 sm:grid-cols-2">
-        {template.facts.map((fact, index) => <Field key={fact} id={`mp-fact-${index}`} label={fact} value={facts[fact] ?? ""} onChange={(value) => setFacts((now) => ({ ...now, [fact]: value }))} />)}
+        <Field id="mp-name" label="Namn" required value={draft.name} placeholder={machine ? "Till exempel Press 4" : "Till exempel Hydraulpump"} onChange={setField("name")} />
+        {machine ? <Field id="mp-place" label="Plats" value={draft.placeId} options={["", ...places.map((row) => row.id)]} optionLabels={Object.fromEntries([["", "Utan plats"], ...places.map((row) => [row.id, placePath(places, row.id).join(" › ")])])} onChange={setField("placeId")} /> : null}
+        {/* A company without a customer register never sees the owner: its machines are its own. */}
+        {machine && !short && (owners.length || draft.customerId) ? <Field id="mp-owner" label="Ägare" value={draft.customerId} options={["", ...owners.map((owner) => owner.id)]} optionLabels={Object.fromEntries([["", "Eget"], ...owners.map((owner) => [owner.id, owner.name])])}
+          onChange={setField("customerId")} help="Kunden ser inte maskinen." /> : null}
+        {short ? null : <>
+          <Field id="mp-type" label="Typ" value={draft.partType} placeholder="Pump, Motor, Fläkt …" suggestions={["Press", "Pump", "Motor", "Fläkt", "Kompressor", "Transportband", "Växellåda", "Ventil", "Värmeväxlare", "Transformator", "Givare"]} onChange={setField("partType")} />
+          <Field id="mp-marking" label="Märkning" value={draft.marking} placeholder="Till exempel P4-HP1" onChange={setField("marking")} />
+          <Field id="mp-status" label="Status" value={draft.status} options={[...PART_STATUSES]} optionLabels={PART_STATUS_LABELS} onChange={(status) => setDraft({ ...draft, status: status as PartStatus })}
+            help={draft.status === "DECOMMISSIONED" ? "Den ligger kvar med sin historik, och planerna skapar inga nya tillfällen." : undefined} />
+          <Field id="mp-hours" label="Drifttimmar" value={draft.runHours} type="text" placeholder="Valfritt" onChange={setField("runHours")} help={detail?.part.runHoursFeed && current ? `Följer ${detail.part.runHoursFeed.signalName}. Det du skriver gäller från nu.` : undefined} />
+        </>}
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">Skrivs först i anteckningarna. Det du lämnar tomt hoppas över.</p>
-    </fieldset> : null}
-    {short ? null : <div className="grid gap-4 sm:grid-cols-2">
-      <Field id="mp-type" label="Typ" value={draft.partType} placeholder="Pump, Motor, Fläkt …" suggestions={["Press", "Pump", "Motor", "Fläkt", "Kompressor", "Transportband", "Växellåda", "Ventil", "Värmeväxlare", "Transformator", "Givare"]} onChange={(partType) => setDraft({ ...draft, partType })} />
-      <Field id="mp-marking" label="Märkning" value={draft.marking} placeholder="Till exempel P4-HP1" onChange={(marking) => setDraft({ ...draft, marking })} />
-      <Field id="mp-status" label="Status" value={draft.status} options={[...PART_STATUSES]} optionLabels={PART_STATUS_LABELS} onChange={(status) => setDraft({ ...draft, status: status as PartStatus })}
-        help={draft.status === "DECOMMISSIONED" ? "Den ligger kvar med sin historik, och planerna skapar inga nya tillfällen." : undefined} />
-      <Field id="mp-hours" label="Drifttimmar" value={draft.runHours} type="text" placeholder="Valfritt" onChange={(runHours) => setDraft({ ...draft, runHours })} help={detail?.part.runHoursFeed && current ? `Följer ${detail.part.runHoursFeed.signalName}. Det du skriver gäller från nu.` : undefined} />
-    </div>}
-    {short ? null : <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />}
-  </div>;
-  return <form className={cn("grid gap-6", machine && "lg:grid-cols-2")} onSubmit={(event) => { event.preventDefault(); void save(); }} data-testid="maintenance-part-form">
-    {fields}
-    {machine ? <MachinePositionFields value={draft} onChange={(next) => setDraft((state) => ({ ...state, ...next }))} places={places} placeId={draft.placeId || null} name={draft.name} /> : null}
-    <DialogActions className={machine ? "lg:col-span-2" : undefined} cancel={{ onClick: onCancel }} primary={{ label: current ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…", disabledReason: draft.name.trim() ? null : "Skriv ett namn först.", testId: "maintenance-part-save" }} />
+      {short ? <div><Button type="button" variant="outline" size="sm" onClick={() => setMore(true)} data-testid="maintenance-more-fields"><Plus />Fler uppgifter</Button></div> : null}
+      {!short && template?.facts.length ? <fieldset className="grid gap-3" data-testid="maintenance-template-facts">
+        <legend className="field-label mb-1 text-xs font-medium">Från mallen</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {template.facts.map((fact, index) => <Field key={fact} id={`mp-fact-${index}`} label={fact} value={facts[fact] ?? ""} onChange={(value) => setFacts((now) => ({ ...now, [fact]: value }))} />)}
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">Skrivs först i anteckningarna. Det du lämnar tomt hoppas över.</p>
+      </fieldset> : null}
+      {short ? null : <Field id="mp-notes" label="Anteckningar" multiline value={draft.notes} onChange={setField("notes")} />}
+    </FormPanel>
+    {machine ? <FormPanel title="Position" icon={MapPin} description="Var maskinen visas på kartan.">
+      <MachinePositionFields value={draft} onChange={(next) => setDraft((state) => ({ ...state, ...next }))} places={places} placeId={draft.placeId || null} name={draft.name} />
+    </FormPanel> : null}
+    <DialogActions cancel={{ onClick: onCancel }} primary={{ label: current ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…", disabledReason: draft.name.trim() ? null : "Skriv ett namn först.", testId: "maintenance-part-save" }} />
   </form>;
 }
 
@@ -592,13 +621,15 @@ function MovePartDialog({ detail, parts, places, onClose, onSaved }: { detail: P
 }
 
 /** The place's card (Alla platser and Utan plats too): how many machines, what is wrong under it, and the cost summed upward. */
-function PlacePane({ choice, place, sum, name, path, native, empty, map, mapTree }: { choice: string; place: PlaceListItem | null; sum?: PlaceRollup; name: string; path: string[]; native: boolean; empty: boolean; map: ReactNode; mapTree: MapTree }) {
+function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, machines, places }: { choice: string; place: PlaceListItem | null; sum?: PlaceRollup; name: string; path: string[]; native: boolean; empty: boolean; mapTree: MapTree; machines: readonly PartListItem[]; places: readonly PlaceListItem[] }) {
   const [cost, setCost] = useState<Cost | null>(null);
   const [costError, setCostError] = useState("");
   const load = useCallback(async () => {
     try { setCost(await maintenanceGet<Cost>(`part=place_cost&id=${encodeURIComponent(choice)}`)); setCostError(""); } catch (cause) { setCostError((cause as Error).message); }
   }, [choice]);
   useLoadEffect(load);
+  // Visa på karta in the card's head (2026-12-07: the card's buttons together, the same words as on a machine).
+  const machineMap = useMachinesMap({ machines, places, label: `Maskinerna på karta: ${name}` });
   const badges = sum ? rollupBadges(sum) : [];
   const content = empty ? <Empty compact title="Inget här än" description={startHint(native)} /> : <div className="@container space-y-4" data-testid="maintenance-place">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -613,10 +644,10 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map, mapTree
       <FigureBox label="Ur drift" value={String(sum?.outOfService ?? 0)} />
       <FigureBox label="Kostnad" value={cost ? (cost.pricesVisible ? kronor(cost.totals.total) : hoursText(cost.totals.hours)) : "…"} hint={cost ? plural(cost.totals.orders, "arbetsorder", "arbetsordrar") : undefined} testId="maintenance-place-cost" />
     </dl>
+    {choice === PLACE_NONE ? <p className="text-xs text-muted-foreground" data-testid="maintenance-none-help">Maskiner som inte står på någon plats. Välj en och flytta den med Flytta, eller ta bort den.</p> : null}
     {place?.notes ? <p className="whitespace-pre-wrap text-sm">{place.notes}</p> : null}
-    {map}
-    {choice === PLACE_NONE ? <p className="text-sm text-muted-foreground" data-testid="maintenance-none-help">Maskiner som inte står på någon plats. Välj en och flytta den med Flytta, eller ta bort den.</p> : null}
-    {/* Its own key: the map beside it is keyed by the place too, and two siblings with one key left a map button behind on every choice (2026-12-01). */}
+    {machineMap.map}
+    {/* Its own key, the place's (2026-12-01: two siblings with one key left a map button behind on every choice). */}
     <PlanFollowUpCard key={`plan-${choice}`} scope="place" id={choice} />
     <CostBody cost={cost} error={costError} scopeText="Allt på platsen och under den." />
   </div>;
@@ -632,9 +663,10 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map, mapTree
         <select aria-label="Platsens flik" value={shown} onChange={(event) => setTab(event.target.value as PlaceTab)}>{PLACE_TABS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
       </NativePickerRow>
     </ListGroup>
+    {machineMap.button && shown === "Översikt" ? <div className="px-1">{machineMap.button}</div> : null}
     <div className="native-group p-4">{body}</div>
-  </div> : <div className="native-group p-4">{content}</div>;
-  return <Panel icon={MapPin} title={name}>{mapOwner ? <>
+  </div> : <div className="space-y-2">{machineMap.button ? <div className="px-1">{machineMap.button}</div> : null}<div className="native-group p-4">{content}</div></div>;
+  return <Panel icon={MapPin} title={name} actions={!empty && shown === "Översikt" ? machineMap.button ?? undefined : undefined}>{mapOwner ? <>
     <InPageTabs label="Platsens flikar" tabs={PLACE_TABS} current={shown} onSelect={setTab} idBase="maintenance-place" testId="maintenance-place-tabs" tabTestId={(key) => `maintenance-place-tab-${key}`} />
     <div className="min-h-80" role="tabpanel" id="maintenance-place-panel" aria-labelledby={`maintenance-place-tab-${shown}`} data-testid="maintenance-place-content">{body}</div>
   </> : content}</Panel>;
@@ -642,7 +674,8 @@ function PlacePane({ choice, place, sum, name, path, native, empty, map, mapTree
 
 // ---------- the chosen part ----------
 
-function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPart, onEdit, onMove, onNewChild }: { detail: PartDetail; parts: readonly PartListItem[]; mapTree: MapTree; native?: boolean; onChanged: () => Promise<void>; onOpenPart: (id: string) => void; onEdit: () => void; onMove: () => void; onNewChild: () => void }) {
+function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPart, onEdit, onMove, onRemove, removeRefusal, onNewChild }: { detail: PartDetail; parts: readonly PartListItem[]; mapTree: MapTree; native?: boolean; onChanged: () => Promise<void>; onOpenPart: (id: string) => void; onEdit: () => void; onMove: () => void;
+  onRemove: () => void; /** Why Ta bort cannot be done now (parts under it), said when it is chosen. */ removeRefusal: string | null; onNewChild: () => void }) {
   const [tab, setTab] = useMapTabInAddress<Tab>("Översikt", "Bildkarta");
   const [bigImage, setBigImage] = useState<PartDetail["images"][number] | null>(null);
   const [confirmImage, confirmImageElement] = useConfirm();
@@ -672,7 +705,19 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     </span>
     {part.marking ? <span>Märkning {part.marking}</span> : null}
     {!part.parentId && part.ownerName ? <span>Kund: {part.ownerName}</span> : null}
+    <span className="inline-flex items-center gap-1" data-testid="maintenance-position-text"><MapPin className="size-3.5" aria-hidden="true" />{positionFact(part.position ?? null, Boolean(part.parentId))}</span>
   </div>;
+  // The machine's own buttons (2026-12-07, "Knappar uppe till höger": the object's actions at the object): Redigera, Visa på
+  // karta and Mer with Flytta and Ta bort – in the card's head on a computer, under the facts on a phone; never loose in a tab.
+  const machineMap = useMachineMap({ position: part.position ?? null, name: part.name });
+  const actions = detail.canEdit || machineMap.button ? <div className="flex flex-wrap items-center gap-2" data-testid="maintenance-part-actions">
+    {detail.canEdit ? <Button type="button" variant="outline" size="sm" onClick={onEdit} data-testid="maintenance-part-edit"><Pencil />Redigera</Button> : null}
+    {machineMap.button}
+    {detail.canEdit ? <EditorMoreMenu label="Mer" testId="maintenance-part-more" items={[
+      { label: "Flytta", icon: Move, onSelect: onMove, testId: "maintenance-part-move" },
+      { label: "Ta bort", icon: Trash2, danger: true, onSelect: () => { if (removeRefusal) announce(removeRefusal, true); else onRemove(); }, testId: "maintenance-part-delete" },
+    ]} /> : null}
+  </div> : null;
   const mainImage = <div className="h-40 overflow-hidden rounded-lg border bg-muted/40 sm:h-52" data-testid="maintenance-main-image">
     {main ? <button type="button" className="block size-full" onClick={() => setBigImage(main)} aria-label={`Visa ${main.name}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture, read through the server's access check */}
@@ -680,7 +725,7 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     </button> : <button type="button" className="flex size-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground" onClick={() => setTab("Bilder")}>
       <ImageIcon className="size-6" aria-hidden="true" />Ingen bild – lägg till under Bilder</button>}
   </div>;
-  const content = tab === "Översikt" ? <Overview detail={detail} onEdit={onEdit} onMove={onMove} onChanged={onChanged} />
+  const content = tab === "Översikt" ? <Overview detail={detail} onChanged={onChanged} />
     : tab === "Historik" ? <PartHistoryTab partId={part.id} />
     : tab === "Delar" ? <PartsTab detail={detail} parts={parts} onOpenPart={onOpenPart} onNewChild={onNewChild} />
     : tab === "Bilder" ? <Images detail={detail} onChanged={onChanged} onOpen={setBigImage} />
@@ -710,7 +755,8 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     </div> : null}
   </Modal>;
   if (native) return <div className="space-y-2" data-testid="maintenance-part">
-    <div className="px-1">{facts}</div>
+    <div className="space-y-2 px-1">{facts}{actions}</div>
+    {machineMap.map}
     {mainImage}
     <ListGroup>
       <NativePickerRow label="Visa" display={tab} testId="maintenance-tab-picker">
@@ -722,9 +768,10 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
   </div>;
   return <Panel icon={partCardIcon(part)} title={part.name} leadingIcon={main
     // eslint-disable-next-line @next/next/no-img-element -- the company's own picture
-    ? <img src={partImageUrl(main.id)} alt="" className="size-8 shrink-0 rounded-md border object-cover" data-testid="maintenance-part-thumb" /> : undefined}>
+    ? <img src={partImageUrl(main.id)} alt="" className="size-8 shrink-0 rounded-md border object-cover" data-testid="maintenance-part-thumb" /> : undefined} actions={actions}>
     <div data-testid="maintenance-part">
       <div className="mb-3">{facts}</div>
+      {machineMap.map ? <div className="mb-4">{machineMap.map}</div> : null}
       <div className="mb-4">{mainImage}</div>
       <InPageTabs label="Delens flikar" tabs={PART_TABS} current={tab} onSelect={setTab} idBase="maintenance-part" testId="maintenance-tabs" tabTestId={(key) => `maintenance-tab-${key}`} />
       <div className="min-h-80" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
@@ -746,11 +793,13 @@ function PartsTab({ detail, parts, onOpenPart, onNewChild }: { detail: PartDetai
   const [open, setOpen] = useState<ReadonlySet<string> | null>(null);
   const shown = open ?? new Set(parents);
   const newLabel = `Ny ${childLevelName(part.depth).toLowerCase()}`;
+  const add = (top: boolean) => detail.canEdit ? <Button type="button" variant={top ? "outline" : "default"} size={top ? "sm" : "default"} onClick={onNewChild} data-testid="maintenance-part-add"><Plus />{newLabel}</Button> : null;
+  if (!items.length) return <div data-testid="maintenance-parts-tab"><Empty title="Inga delar än" description="Lägg till de delar du vill följa var för sig, till exempel en motor eller en pump.">{add(false)}</Empty></div>;
   return <div className="space-y-3" data-testid="maintenance-parts-tab">
-    {items.length ? <PlaceTreeView places={items} open={shown} onToggle={(id) => setOpen((current) => { const next = new Set(current ?? parents); if (next.has(id)) next.delete(id); else next.add(id); return next; })} icon={partIcon} label={`Delar på ${part.name}`} testId="maintenance-parts"
+    <TabTop help="Tryck på en del för att öppna den.">{add(true)}</TabTop>
+    <PlaceTreeView places={items} open={shown} onToggle={(id) => setOpen((current) => { const next = new Set(current ?? parents); if (next.has(id)) next.delete(id); else next.add(id); return next; })} icon={partIcon} label={`Delar på ${part.name}`} testId="maintenance-parts"
       line={(item, depth) => <StatusLine text={[partLevelName(part.depth + 1 + depth), item.partType, item.status !== "IN_SERVICE" ? PART_STATUS_LABELS[item.status] : ""].filter(Boolean).join(" · ")} sum={rollups.get(item.id)} />}
-      onOpen={(item) => onOpenPart(item.id)} /> : <p className="text-sm text-muted-foreground">Inga delar än. Lägg till dem om du vill följa dem var för sig.</p>}
-    {detail.canEdit ? <Button type="button" variant="outline" size="sm" onClick={onNewChild} data-testid="maintenance-part-add"><Plus />{newLabel}</Button> : null}
+      onOpen={(item) => onOpenPart(item.id)} />
   </div>;
 }
 
@@ -761,7 +810,7 @@ function hoursHint(part: PartDetail["part"]) {
   return `Från maskinen ${when(part.runHoursAt)}${part.runHoursFeed ? ` · ${part.runHoursFeed.sourceName}, ${part.runHoursFeed.signalName}` : ""}`;
 }
 
-function Overview({ detail, onEdit, onMove, onChanged }: { detail: PartDetail; onEdit: () => void; onMove: () => void; onChanged: () => Promise<void> }) {
+function Overview({ detail, onChanged }: { detail: PartDetail; onChanged: () => Promise<void> }) {
   const { part } = detail;
   const [cost, setCost] = useState<Cost | null>(null);
   const load = useCallback(async () => { try { setCost(await maintenanceGet<Cost>(`part=cost&id=${encodeURIComponent(part.id)}`)); } catch { setCost(null); } }, [part.id]);
@@ -784,11 +833,8 @@ function Overview({ detail, onEdit, onMove, onChanged }: { detail: PartDetail; o
       }}>Använd värdet</Button> : null}
     </div> : null}
     {part.notes ? <p className="whitespace-pre-wrap text-sm">{part.notes}</p> : null}
-    <MachinePositionCard position={part.position ?? null} name={part.name} isPart={Boolean(part.parentId)} />
-    {detail.canEdit ? <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" onClick={onEdit} data-testid="maintenance-part-edit"><Pencil />Redigera</Button>
-      <Button type="button" variant="outline" size="sm" onClick={onMove} data-testid="maintenance-part-move"><Move />Flytta</Button>
-    </div> : null}
+    {/* Kontroller vid användning (release B): the machine's usage controls with what holds now and Starta kontroll. the edit and move buttons and the map pin sit in the header (maskinsidan). */}
+    <MachineChecks partId={part.id} />
     <PartMachineKeyFigures partId={part.id} />
   </div>;
 }
@@ -800,16 +846,18 @@ function Images({ detail, onChanged, onOpen }: { detail: PartDetail; onChanged: 
     try { for (const file of files) await uploadPartImage(detail.part.id, file); announce(files.length === 1 ? "Bilden lades till." : `${files.length} bilder lades till.`); await onChanged(); }
     catch (cause) { announce((cause as Error).message, true); } finally { setBusy(false); }
   };
+  // Ta foto, Välj bilder and the drop are the shared picker's (the same as Avvikelser and Felanmälan); the tab's head says the rest.
+  const picker = detail.canEdit ? <PhotoPicker files={[]} onChange={(files) => void add(files)} disabled={busy} label="" /> : null;
+  if (!detail.images.length) return <div data-testid="maintenance-images"><Empty title="Inga bilder än" description={detail.canEdit ? "Ta ett foto eller välj bilder. Den första blir huvudbild." : "Ingen har lagt till bilder på delen."}>{picker}</Empty></div>;
   return <div className="space-y-4" data-testid="maintenance-images">
-    {detail.images.length ? <ul className="flex flex-wrap gap-3">{detail.images.map((image) => <li key={image.id} className="relative">
+    <TabTop help="Klicka på en bild för att se den större eller göra den till huvudbild.">{picker}</TabTop>
+    <ul className="flex flex-wrap gap-3">{detail.images.map((image) => <li key={image.id} className="relative">
       <button type="button" className="block" onClick={() => onOpen(image)} aria-label={`Visa ${image.name}`} data-testid="maintenance-image-thumb">
         {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture */}
         <img src={partImageUrl(image.id)} alt={image.name} className="size-20 rounded-md border object-cover" />
       </button>
       {image.isMain ? <Badge variant="outline" className={cn(indicatorBadge("info"), "absolute bottom-1 left-1 px-1 py-0 text-[10px]")}>Huvudbild</Badge> : null}
-    </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga bilder än.</p>}
-    {detail.canEdit ? <PhotoPicker files={[]} onChange={(files) => void add(files)} disabled={busy} label="Lägg till" /> : null}
-    <p className="text-xs text-muted-foreground">Företagets egna bilder. Klicka på en bild för att se den större.</p>
+    </li>)}</ul>
   </div>;
 }
 
@@ -824,18 +872,15 @@ function PartDocuments({ parts, partId, native }: { parts: readonly PartListItem
   const customersOn = useModuleOn("customers");
   if (!machine) return null;
   const variant = native ? "native" : "inline";
-  const customer = !machine.customerId ? <div data-testid="maintenance-documents-own">
-    <p className="text-xs text-muted-foreground">Maskinen har ingen kund som ägare. Välj kunden som Ägare under Redigera för att också se kundens dokument här.</p>
-  </div> : !customersOn ? <div data-testid="maintenance-documents-off">
-    <p className="text-xs text-muted-foreground">Kundens dokument finns i modulen Kunder, som inte är påslagen för företaget.</p>
-  </div> : <div className="space-y-2" data-testid="maintenance-documents">
-    <DocumentsSection customerId={machine.customerId} variant={variant} title={`Dokument hos ${machine.ownerName || "kunden"}`} />
-    <p className="text-xs text-muted-foreground">Samma dokument som på kundkortet. En fil som laddas upp här sparas en gång, hos kunden.</p>
-  </div>;
+  const customer = !machine.customerId ? <p className="text-xs text-muted-foreground" data-testid="maintenance-documents-own">Maskinen har ingen kund som ägare. Välj kunden som Ägare under Redigera för att också se kundens dokument här.</p>
+    : !customersOn ? <p className="text-xs text-muted-foreground" data-testid="maintenance-documents-off">Kundens dokument finns i modulen Kunder, som inte är påslagen för företaget.</p>
+    : <div data-testid="maintenance-documents">
+      <DocumentsSection customerId={machine.customerId} variant={variant} title={`Dokument hos ${machine.ownerName || "kunden"}`} description="Samma dokument som på kundkortet. En fil som laddas upp här sparas en gång, hos kunden." />
+    </div>;
   return <div className="space-y-6" data-testid="maintenance-documents-tab">
-    <div className="space-y-2" data-testid="maintenance-documents-machine">
-      <DocumentsSection key={machine.id} machinePartId={machine.id} variant={variant} title={machine.id === partId ? "Dokument på maskinen" : `Dokument på maskinen ${machine.name}`} empty="Inga dokument på maskinen ännu." />
-      <p className="text-xs text-muted-foreground">Maskinens egna filer, till exempel manualer och ritningar. De hör till maskinen och behöver ingen kund.</p>
+    <div data-testid="maintenance-documents-machine">
+      <DocumentsSection key={machine.id} machinePartId={machine.id} variant={variant} title={machine.id === partId ? "Dokument på maskinen" : `Dokument på maskinen ${machine.name}`}
+        description="Manualer, ritningar och andra filer som hör till maskinen. De behöver ingen kund." empty="Inga dokument på maskinen än." />
     </div>
     {customer}
   </div>;
@@ -859,8 +904,11 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
     if (!(await confirm({ title: `Ta bort ${spare.name} från delen?`, message: "Reservdelen finns kvar i förrådet och kan kopplas igen med Koppla reservdel.", confirmLabel: "Ta bort", tone: "danger" }))) return;
     try { await maintenancePost({ action: "unlink_spare", id: spare.linkId }); announce(`${spare.name} är borttagen från delen.`); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
   };
+  const help = "En reservdel dras från förrådet när den läggs på en arbetsorder.";
+  const add = (top: boolean) => detail.canEdit ? <Button type="button" variant={top ? "outline" : "default"} size={top ? "sm" : "default"} onClick={() => setAdding(true)} data-testid="maintenance-spare-add"><Plus />Koppla reservdel</Button> : null;
   return <div className="space-y-3">
     {confirmElement}
+    {detail.spares.length ? <TabTop help={help}>{add(true)}</TabTop> : null}
     {detail.spares.length ? <ul className="-mx-4 divide-y border-y text-sm" data-testid="maintenance-spares">{detail.spares.map((spare) => <li key={spare.linkId} className="grid gap-2 px-5 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="maintenance-spare">
       <span className="min-w-0"><span className="font-semibold">{spare.name}</span>
         {/* Ärende #39 (2026-12-06): how many one replacement takes and how many the store has, each with its own words. */}
@@ -873,9 +921,7 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
         {spare.low && canOrder ? <Button type="button" size="sm" onClick={() => void order(spare)} data-testid="maintenance-order"><Boxes />Beställ</Button> : null}
         {detail.canEdit ? <RemoveButton label={`Ta bort ${spare.name} från delen`} onClick={() => void unlink(spare)} /> : null}
       </span>
-    </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga reservdelar kopplade.</p>}
-    {detail.canEdit ? <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)} data-testid="maintenance-spare-add"><Plus />Koppla reservdel</Button> : null}
-    <p className="text-xs text-muted-foreground">Artiklar från artikelregistret. En reservdel dras från förrådet direkt när den läggs på arbetsordern.</p>
+    </li>)}</ul> : <Empty title="Inga reservdelar kopplade" description={`Koppla artiklar från artikelregistret eller förrådet. ${help}`}>{add(false)}</Empty>}
     {adding ? <LinkSpareDialog partId={detail.part.id} onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await onChanged(); }} /> : null}
     {taking ? <WithdrawDialog spare={taking} workOrders={detail.workOrders} onClose={() => setTaking(null)} onDone={async () => { setTaking(null); await onChanged(); }} /> : null}
   </div>;
@@ -908,10 +954,10 @@ function LinkSpareDialog({ partId, onClose, onSaved }: { partId: string; onClose
 function Items({ detail, onChanged }: { detail: PartDetail; onChanged: () => Promise<void> }) {
   const setQuery = useSetQuery();
   const [creating, setCreating] = useState(false);
+  const help = "En underhållspost gäller en del och ligger i en arbetsorder.";
+  const add = (top: boolean) => detail.canEdit ? <Button type="button" variant={top ? "outline" : "default"} size={top ? "sm" : "default"} onClick={() => setCreating(true)} data-testid="maintenance-item-new"><Plus />Ny underhållspost</Button> : null;
   return <div className="space-y-3">
-    {detail.items.length ? <ItemList items={detail.items} /> : <p className="text-sm text-muted-foreground">Inga underhållsposter än.</p>}
-    {detail.canEdit ? <Button type="button" variant="outline" size="sm" onClick={() => setCreating(true)} data-testid="maintenance-item-new"><Plus />Ny underhållspost</Button> : null}
-    <p className="text-xs text-muted-foreground">En underhållspost gäller en del och ligger i en arbetsorder.</p>
+    {detail.items.length ? <><TabTop help={help}>{add(true)}</TabTop><ItemList items={detail.items} /></> : <Empty title="Inga underhållsposter än" description={help}>{add(false)}</Empty>}
     {creating ? <NewItemDialog partId={detail.part.id} partName={detail.part.name} workOrders={detail.workOrders} onClose={() => setCreating(false)}
       onCreated={async (id) => { setCreating(false); await onChanged(); setQuery({ item: id }, true); }} /> : null}
   </div>;
@@ -947,7 +993,9 @@ function CostBody({ cost, error, scopeText }: { cost: Cost | null; error: string
   if (error) return <p role="alert" className="notice text-destructive">{error}</p>;
   if (!cost) return <RowsSkeleton rows={3} label="Räknar kostnaden…" />;
   const { totals } = cost;
+  const priceText = cost.pricesVisible ? (cost.hourlyRateMissing ? "Tiden räknas i kronor när företaget har ett timpris under Priser och offert." : "Räknas ut från arbetsordrar, uttag och inköp.") : "Belopp visas bara med rätt att se priser.";
   return <div className="@container space-y-3" data-testid="maintenance-cost">
+    <TabTop help={`${scopeText} ${priceText}`} />
     <dl className="grid gap-3 text-sm @lg:grid-cols-2 @3xl:grid-cols-3">
       <div className="rounded-lg border p-3"><dt className="text-xs text-muted-foreground">Tid</dt><dd className="mt-1 font-semibold tabular-nums">{hoursText(totals.hours)}{cost.pricesVisible && totals.time !== null ? ` · ${kronor(totals.time)}` : ""}</dd></div>
       {cost.pricesVisible ? <>
@@ -961,9 +1009,6 @@ function CostBody({ cost, error, scopeText }: { cost: Cost | null; error: string
     {cost.orders.length ? <ul className="-mx-4 divide-y border-y text-sm" data-testid="maintenance-cost-orders">{cost.orders.map((row) => <li key={row.orderId} className="grid gap-1 px-5 py-2 sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-center">
       <Link className="min-w-0 truncate font-medium underline-offset-2 hover:underline" href={`/?view=workflow_task&taskType=WORK_ORDER&taskId=${encodeURIComponent(row.orderId)}`}>{row.title}</Link>
       <span className="text-xs text-muted-foreground sm:text-right">{[row.label, hoursText(row.hours), cost.pricesVisible && row.material ? `Material ${kronor(row.material)}` : "", cost.pricesVisible && row.purchases ? `Inköp ${kronor(row.purchases)}` : "", row.downtimeMinutes ? `Stillestånd ${formatDowntime(row.downtimeMinutes)}` : ""].filter(Boolean).join(" · ")}</span>
-    </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga arbetsordrar här än.</p>}
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Wallet className="size-3.5" aria-hidden="true" />
-      {cost.pricesVisible ? (cost.hourlyRateMissing ? "Tiden räknas i kronor när företaget har ett timpris under Priser och offert." : "Räknas ut från arbetsordrar, uttag och inköp. Du behöver inte fylla i något.") : "Belopp visas bara med rätt att se priser."}</p>
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Gauge className="size-3.5" aria-hidden="true" />{scopeText}</p>
+    </li>)}</ul> : <p className="text-sm text-muted-foreground" data-testid="maintenance-cost-empty">Inga arbetsordrar än.</p>}
   </div>;
 }

@@ -11,11 +11,12 @@ import { useNativeTopBar } from "@/components/native";
 import { PageHeader } from "@/components/page-shell";
 import { cn } from "@/lib/utils";
 import { ruleDayText } from "@/lib/workflow/form-schedule";
-import { ROUND_SCAN_NONE, ROUND_SCAN_PAUSED, roundScanOutcome, scanStartQuestion, type ScanRound } from "@/lib/workflow/place-scan";
+import { ROUND_SCAN_NONE, ROUND_SCAN_PAUSED, ROUND_SCAN_USAGE_CLOSED, roundScanOutcome, scanStartQuestion, type ScanRound } from "@/lib/workflow/place-scan";
 import { indicatorText } from "./indicator-tone";
 import { useNativeMode } from "./use-detail-level";
 
-type RoundScanData = { today: string; round: ScanRound; where: string; ruleText: string };
+type RoundScanData = { today: string; round: ScanRound; where: string; ruleText: string;
+  /** Vid användning (2026-12-07): the control's state and validity in words. */ usage?: { status: { label: string }; text: string } | null };
 const ROUNDS_HREF = "/?view=rounds";
 
 /**
@@ -64,31 +65,38 @@ export function RoundScanPage({ roundId }: { roundId: string }) {
   if (!data || !outcome || outcome.kind === "open") return <>{header}<Panel title="Skannad rond" icon={Repeat}><p role="status" className="text-sm text-muted-foreground" data-testid="round-scan-loading">{outcome?.kind === "open" ? "Öppnar rondens protokoll…" : "Läser ronden…"}</p></Panel></>;
   const where = data.where ? <p className="text-sm text-muted-foreground" data-testid="round-scan-where">Var: {data.where}</p> : null;
   const toRounds = <Button asChild variant="outline"><Link href={ROUNDS_HREF} data-testid="round-scan-to-rounds"><Repeat />Driftronder</Link></Button>;
+  // Vid användning (2026-12-07): the control's validity and latest check stand on the page, so the person sees what holds now.
+  const validity = data.usage ? <p className="mt-1 text-sm" data-testid="round-scan-usage">{data.usage.text}</p> : null;
+  const usageStart = outcome.kind === "choose" ? outcome.start : undefined;
   return <div className="space-y-6" data-testid="round-scan">
     {header}
-    {outcome.kind === "choose" ? <Panel title="Vilket protokoll öppnar du?" icon={ClipboardList} description="Ronden har flera protokoll som inte är färdigställda.">
-      <ul className="grid gap-2" data-testid="round-scan-jobs">{outcome.jobs.map((job) => <li key={job.taskId}>
+    {outcome.kind === "choose" ? <Panel title={usageStart || data.usage ? "Fortsätt eller gör en ny kontroll" : "Vilket protokoll öppnar du?"} icon={ClipboardList} description={data.usage ? "En kontroll är påbörjad i dag. Fortsätt den, eller gör en egen." : "Ronden har flera protokoll som inte är färdigställda."}>
+      {validity}
+      <ul className="mt-2 grid gap-2" data-testid="round-scan-jobs">{outcome.jobs.map((job) => <li key={job.taskId}>
         <Button asChild variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left">
           <Link href={job.href} data-testid="round-scan-job"><ClipboardList /><span className="min-w-0"><span className="block font-medium">{job.title}</span><span className="block text-xs text-muted-foreground">{ruleDayText(job.date)}</span></span></Link>
         </Button>
       </li>)}</ul>
+      {usageStart ? <div className="mt-3"><Button type="button" disabled={starting} onClick={() => void start(usageStart.date)} data-testid="round-scan-new-check"><Play />{starting ? "Startar…" : "Ny kontroll"}</Button></div> : null}
+      {startError ? <p role="alert" className="mt-2 text-sm text-destructive" data-testid="round-scan-start-error">{startError}</p> : null}
     </Panel>
     : outcome.kind === "start" ? <Panel title={data.round.title} icon={Repeat}>
       {where}
-      <p role="status" className="mt-1 text-sm text-muted-foreground">Ingen rond är påbörjad.</p>
-      <Modal open onOpenChange={(open) => { if (!open) cancel(); }} title={outcome.starts[0]!.today ? "Starta ronden?" : "Starta en extra rond?"} size="compact" className="max-w-lg">
+      {validity ?? <p role="status" className="mt-1 text-sm text-muted-foreground">Ingen rond är påbörjad.</p>}
+      <Modal open onOpenChange={(open) => { if (!open) cancel(); }} title={outcome.starts[0]!.usage ? "Starta kontrollen?" : outcome.starts[0]!.today ? "Starta ronden?" : "Starta en extra rond?"} size="compact" className="max-w-lg">
         <div className="space-y-4" data-testid="round-scan-start">
           <p className="text-sm" data-testid="round-scan-start-question">{scanStartQuestion(outcome.starts[0]!)}</p>
           {outcome.starts[0]!.today ? null : <p className="text-sm text-muted-foreground">{data.round.title}</p>}
           {startError ? <p role="alert" className="text-sm text-destructive" data-testid="round-scan-start-error">{startError}</p> : null}
-          <DialogActions cancel={{ onClick: cancel }} primary={{ label: "Starta ronden", icon: <Play />, busy: starting, busyLabel: "Startar…", onClick: () => void start(outcome.starts[0]!.date), testId: "round-scan-start-go" }} />
+          <DialogActions cancel={{ onClick: cancel }} primary={{ label: outcome.starts[0]!.usage ? "Starta kontrollen" : "Starta ronden", icon: <Play />, busy: starting, busyLabel: "Startar…", onClick: () => void start(outcome.starts[0]!.date), testId: "round-scan-start-go" }} />
         </div>
       </Modal>
     </Panel>
     : <Panel title={data.round.title} icon={Repeat} actions={toRounds}>
       {where}
+      {validity}
       <p role={outcome.kind === "none" ? "status" : "alert"} className={cn("mt-1 text-sm", outcome.kind === "none" ? "text-muted-foreground" : cn("font-medium", indicatorText("warning")))} data-testid={`round-scan-${outcome.kind}`}>
-        {outcome.kind === "paused" ? ROUND_SCAN_PAUSED : outcome.kind === "blocked" ? `${outcome.notice}. Publicera eller byt formuläret under Intervall › Driftronder.` : ROUND_SCAN_NONE}
+        {outcome.kind === "paused" ? ROUND_SCAN_PAUSED : outcome.kind === "blocked" ? (outcome.notice === ROUND_SCAN_USAGE_CLOSED ? outcome.notice : `${outcome.notice}. Publicera eller byt formuläret under Intervall › Driftronder.`) : ROUND_SCAN_NONE}
       </p>
     </Panel>}
   </div>;

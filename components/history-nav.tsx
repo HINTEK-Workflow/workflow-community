@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { arrivalEvent, canGoBack, canStepBack, canStepForward, emptyHistory, parseHistory, recordNavigation, rememberScroll, stepsBack, stepsForward, type HistoryEvent, type HistoryState } from "@/lib/workflow/history-stack";
+import { arrivalEvent, backStep, canGoBack, canStepBack, canStepForward, emptyHistory, parseHistory, recordNavigation, rememberScroll, stepsBack, stepsForward, type HistoryEvent, type HistoryState } from "@/lib/workflow/history-stack";
 import { confirmLeave } from "@/lib/workflow/leave-guard";
 import { isEdgeSwipeBack, screenChangeFor, type TouchPoint } from "@/lib/workflow/native-nav";
 import { holdChrome } from "@/lib/workflow/shell-events";
@@ -94,12 +94,6 @@ export function previousEntryUrl(): string | null {
   return state.index > 0 ? state.entries[state.index - 1]?.url ?? null : null;
 }
 
-/** The address Tillbaka leads to (the arrows pass the steps that lead nowhere, history-stack.ts), or null. */
-export function backTargetUrl(): string | null {
-  const steps = stepsBack(state);
-  return steps ? state.entries[state.index - steps]?.url ?? null : null;
-}
-
 /**
  * A page opened from a sheet that lay over the page before (the Mer sheet at level 1, 2026-10-12): the top bar's back then
  * says "Mer" and opens the sheet again on the page it returns to. The sheet's row calls `markOpenedFromSheet` before the
@@ -125,11 +119,8 @@ function rememberSheetEntry(id: string) {
     sessionStorage.setItem(SHEET_STORE, JSON.stringify(sheets));
   } catch { /* storage blocked: the label falls back to the page before */ }
 }
-/** The sheet the current entry was opened from, or null. */
-export function openedFromSheet(): SheetName | null {
-  const id = currentEntryId();
-  return id ? readSheets()[id] ?? null : null;
-}
+/** The sheet an entry was opened from, or null. */
+const sheetOf = (id: string | null | undefined): SheetName | null => (id ? readSheets()[id] ?? null : null);
 /** Asks the tab bar to open a sheet on the page the next step back arrives at. */
 export function requestSheet(name: SheetName) { requestedSheet = name; }
 export function takeRequestedSheet(): SheetName | null { const name = requestedSheet; requestedSheet = null; return name; }
@@ -246,8 +237,12 @@ function sameOriginReferrer(): string | null {
 }
 if (typeof window !== "undefined") install();
 
-type HistoryValue = { canBack: boolean; canForward: boolean; back: () => void; forward: () => void };
-const HistoryContext = createContext<HistoryValue>({ canBack: false, canForward: false, back: () => undefined, forward: () => undefined });
+/**
+ * What the buttons draw. `backUrl` is the address `back()` goes to (history-stack.ts `backStep`) and `backFromSheet` the sheet that
+ * step reopens: a back button takes its name from these and nothing else, so its words and its press are one target (ärende #48).
+ */
+type HistoryValue = { canBack: boolean; canForward: boolean; backUrl: string | null; backFromSheet: SheetName | null; back: () => void; forward: () => void };
+const HistoryContext = createContext<HistoryValue>({ canBack: false, canForward: false, backUrl: null, backFromSheet: null, back: () => undefined, forward: () => undefined });
 export const useVisitHistory = () => useContext(HistoryContext);
 
 /**
@@ -333,8 +328,10 @@ function restoreScroll(y: number) {
 }
 
 export function VisitHistoryProvider({ children }: { children: ReactNode }) {
-  // Only whether there is a way back or forward is drawn; the server and the first client render have neither.
-  const ways = useSyncExternalStore(subscribeWays, waysSnapshot, () => "false|false");
+  // Where back leads and whether there is a way forward; the server and the first client render have neither. The address
+  // itself is in the snapshot (ärende #48): with only "is there a way back" a page change from one list to another drew no
+  // new name, and the button kept naming the page two steps back while it went one step back.
+  const ways = useSyncExternalStore(subscribeWays, waysSnapshot, serverWays);
   useEffect(() => {
     const listener: Listener = (next, event) => {
       if (event.kind !== "visit") return;
@@ -376,11 +373,17 @@ export function VisitHistoryProvider({ children }: { children: ReactNode }) {
     window.addEventListener("touchcancel", () => { start = null; }, { passive: true });
     return () => { window.removeEventListener("touchstart", onStart); window.removeEventListener("touchend", onEnd); };
   }, []);
-  const [canBack, canForward] = ways.split("|").map((part) => part === "true");
-  const value = { canBack, canForward, back, forward };
+  const { backUrl, backFromSheet, canForward } = JSON.parse(ways) as WaysSnapshot;
+  const value = { canBack: backUrl !== null, canForward, backUrl, backFromSheet, back, forward };
   return <HistoryContext.Provider value={value}>{children}</HistoryContext.Provider>;
 }
-const waysSnapshot = () => `${canStepBack(state)}|${canStepForward(state)}`;
+type WaysSnapshot = { backUrl: string | null; backFromSheet: SheetName | null; canForward: boolean };
+const serverWays = () => JSON.stringify({ backUrl: null, backFromSheet: null, canForward: false } satisfies WaysSnapshot);
+/** A string, so that the same ways compare equal and draw nothing new. The sheet belongs to the entry the person is on. */
+const waysSnapshot = () => {
+  const step = backStep(state);
+  return JSON.stringify({ backUrl: step?.url ?? null, backFromSheet: step ? sheetOf(state.entries[state.index]?.id) : null, canForward: canStepForward(state) } satisfies WaysSnapshot);
+};
 function subscribeWays(onChange: () => void) {
   install();
   const listener: Listener = () => onChange();

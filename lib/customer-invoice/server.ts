@@ -316,7 +316,9 @@ export async function listInvoices(caller: InvoiceCaller, options: { filter: Inv
   const like = `%${options.q.replace(/[\\%_]/g, "\\$&")}%`;
   const search = options.q ? Prisma.sql`AND (i."label" ILIKE ${like} OR i."title" ILIKE ${like} OR i."buyerName" ILIKE ${like})` : Prisma.empty;
   const base = Prisma.sql`${FROM} WHERE i."organizationId" = ${caller.organizationId} ${search}`;
-  const rows = await prisma.$queryRaw<InvoiceRow[]>`SELECT ${ROW} ${base} ${whereFilter(options.filter, today)} ORDER BY ${options.sort === "due" ? Prisma.sql`i."dueOn" ASC NULLS LAST, i."number" DESC` : options.sort === "title" ? Prisma.sql`i."title" ASC, i."number" DESC` : Prisma.sql`i."number" DESC`} LIMIT ${INVOICE_PAGE_SIZE} OFFSET ${(page - 1) * INVOICE_PAGE_SIZE}`;
+  // Senast ändrad (släpp C): an issued invoice is locked, so its change is its latest event (sent, paid, credited …), else when it was made.
+  const changed = Prisma.sql`GREATEST(i."createdAt", (SELECT MAX(e."createdAt") FROM "CustomerInvoiceEvent" e WHERE e."organizationId" = i."organizationId" AND e."invoiceId" = i."id")) DESC, i."number" DESC`;
+  const rows = await prisma.$queryRaw<InvoiceRow[]>`SELECT ${ROW} ${base} ${whereFilter(options.filter, today)} ORDER BY ${options.sort === "due" ? Prisma.sql`i."dueOn" ASC NULLS LAST, i."number" DESC` : options.sort === "title" ? Prisma.sql`i."title" ASC, i."number" DESC` : options.sort === "updated" ? changed : Prisma.sql`i."number" DESC`} LIMIT ${INVOICE_PAGE_SIZE} OFFSET ${(page - 1) * INVOICE_PAGE_SIZE}`;
   const count = async (filter: InvoiceListFilter) => (await prisma.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS "total" ${base} ${whereFilter(filter, today)}`)[0]!.total;
   const [total, counts] = await Promise.all([count(options.filter), options.counts ? Promise.all((["all", "UNPAID", "OVERDUE", "PAID", "CREDIT"] as const).map(async (filter) => [filter, await count(filter)] as const)).then((pairs) => Object.fromEntries(pairs) as Record<InvoiceListFilter, number>) : null]);
   return { items: rows.map((row) => listItem(row, today)), total, page, pageSize: INVOICE_PAGE_SIZE, canEdit: can(caller, "edit"), counts };

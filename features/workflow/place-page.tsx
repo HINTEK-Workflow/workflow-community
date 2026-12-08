@@ -450,7 +450,7 @@ function ScanStartPrompt({ place, starts, onStart, onCancel }: { place: string; 
   const blocked = one?.formNotice ?? null;
   return <Panel title={place} description="Skannad plats">
     <p role="status" className="text-sm text-muted-foreground">Ingen rond är påbörjad här.</p>
-    <Modal open onOpenChange={(open) => { if (!open) onCancel(); }} title={blocked ? "Ronden kan inte startas" : one ? (one.today ? "Starta ronden?" : "Starta en extra rond?") : "Vilken rond gör du?"} size="compact" className="max-w-lg">
+    <Modal open onOpenChange={(open) => { if (!open) onCancel(); }} title={blocked ? "Ronden kan inte startas" : one ? (one.usage ? "Starta kontrollen?" : one.today ? "Starta ronden?" : "Starta en extra rond?") : "Vilken rond gör du?"} size="compact" className="max-w-lg">
       <div className="space-y-4" data-testid="place-scan-start">
         {one && blocked ? <p role="alert" className={cn("text-sm font-medium", indicatorText("warning"))} data-testid="round-form-missing">{one.title}: {blocked}.</p>
         : one ? <>
@@ -458,10 +458,10 @@ function ScanStartPrompt({ place, starts, onStart, onCancel }: { place: string; 
           {one.today ? null : <p className="text-sm text-muted-foreground">{one.title}</p>}
         </> : <ul className="grid gap-2" data-testid="place-scan-start-list">{starts.map((start) => <li key={start.roundId}>
           {start.formNotice ? <p className="rounded-lg border px-3 py-2 text-sm" data-testid="round-form-missing"><span className="block font-medium">{start.title}</span><span className={cn("block text-xs font-medium", indicatorText("warning"))}>{start.formNotice}</span></p> : <Button type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal py-2 text-left" onClick={() => onStart(start)} data-testid="place-scan-start-choice" aria-label={`Starta ${start.title}`}>
-            <Play /><span className="min-w-0"><span className="block font-medium">{start.title}</span><span className="block text-xs text-muted-foreground">{start.today ? "Ska göras i dag" : "Extra rond"}</span></span>
+            <Play /><span className="min-w-0"><span className="block font-medium">{start.title}</span><span className="block text-xs text-muted-foreground">{start.usage ? "Kontroll före användning" : start.today ? "Ska göras i dag" : "Extra rond"}</span></span>
           </Button>}
         </li>)}</ul>}
-        <DialogActions cancel={{ onClick: onCancel }} primary={one && !blocked ? { label: "Starta ronden", icon: <Play />, onClick: () => onStart(one), testId: "place-scan-start-go" } : null} />
+        <DialogActions cancel={{ onClick: onCancel }} primary={one && !blocked ? { label: one.usage ? "Starta kontrollen" : "Starta ronden", icon: <Play />, onClick: () => onStart(one), testId: "place-scan-start-go" } : null} />
       </div>
     </Modal>
   </Panel>;

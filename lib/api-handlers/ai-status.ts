@@ -13,6 +13,9 @@ import { prisma } from "@/lib/db";
 import { chatMediaStatus } from "@/lib/ai/chat-media-server";
 import { companyKeyChoice } from "@/lib/ai/company-key-server";
 import { mayBuildForms } from "@/lib/kfid/form-server";
+import { maintenanceAccess } from "@/lib/maintenance/model";
+import { callerOf } from "@/lib/maintenance/server";
+import { organizationModuleOn } from "@/lib/workflow/modules";
 
 export const dynamic = "force-dynamic";
 
@@ -107,6 +110,9 @@ export async function GET(request: Request) {
       // company's AI and its proposals on, and a person who may edit forms (2026-11-26: the forms route's own rule,
       // mayBuildForms, not one of its own). The server checks it again in the chat and in Skapa utkast.
       formAi: available && mayBuildForms(ctx) && policy.enabled && policy.shareChatContent && aiMay(policy, "chatProposals"),
+      // Egna symboler → Skapa med AI (2026-12-07): the AI model and the company's AI on, and a person who may change Underhåll (the
+      // maintenance route's own rule). The server checks it again when the drawings are asked for and when one is kept.
+      symbolAi: available && policy.enabled && policy.shareChatContent && organizationModuleOn(ctx.organization, "upkeep") && maintenanceAccess(callerOf(ctx)).edit,
       sharingPolicy: policy,
       historyLocation: "WORKFLOW",
       ...(details ? {
