@@ -162,6 +162,9 @@ const VARIANTS = [
   { id: "v:workflow_task#formular", view: "workflow_task", label: "Formulär (ny uppgift)", params: { taskType: "FORM" }, type: "control" },
   { id: "v:rounds#ny", view: "rounds", label: "Ny driftrond", params: { new: "1" }, type: "round" },
   { id: "v:rounds#andra", view: "rounds", label: "Ändra rond", params: { edit: "X" }, type: "round" },
+  // Underhållsplaner, Intervall's second tab (2026-12-09): Ny underhållsplan and Ändra underhållsplan are pages of their own.
+  { id: "v:rounds#plan-ny", view: "rounds", label: "Ny underhållsplan", params: { tab: "plans", new: "1" }, type: "round" },
+  { id: "v:rounds#plan-andra", view: "rounds", label: "Ändra underhållsplan", params: { tab: "plans", planId: "X", edit: "1" }, type: "round" },
   { id: "v:planning#ny", view: "planning", label: "Ny planering", params: { new: "1" }, type: "calendar" },
   { id: "v:project#redigera", view: "project", label: "Redigera projekt", params: { projectId: "X", edit: "1" }, type: "project" },
   { id: "v:project#planering", view: "project", label: "Ny / redigera planering (i projektet)", params: { projectId: "X", new: "1" }, type: "calendar" },
@@ -223,7 +226,7 @@ function nodeForAddress(raw) {
   const p = params;
   if (view === "customers") id = p.customerId ? (p.edit ? "v:customers#redigera" : "v:customers#kund") : p.new ? "v:customers#ny" : id;
   else if (view === "workflow_task") id = p.fromCustomer && p.taskId ? "v:workflow_task#fran-kund" : p.taskType === "WORK_ORDER" ? (p.taskId ? "v:workflow_task#ao" : "v:workflow_task#ny-ao") : p.taskType === "FORM" && !p.taskId ? "v:workflow_task#formular" : p.taskId ? "v:workflow_task#uppgift" : id;
-  else if (view === "rounds") id = p.new ? "v:rounds#ny" : p.edit ? "v:rounds#andra" : id;
+  else if (view === "rounds") id = p.tab === "plans" && p.new ? "v:rounds#plan-ny" : p.tab === "plans" && p.edit ? "v:rounds#plan-andra" : p.new ? "v:rounds#ny" : p.edit ? "v:rounds#andra" : id;
   else if (view === "planning") id = p.new || p.edit ? "v:planning#ny" : id;
   else if (view === "project") id = p.link ? "v:project#koppla" : p.new || (p.activityId && p.edit) ? "v:project#planering" : p.edit && !p.activityId ? "v:project#redigera" : id;
   else if (view === "place") id = p.new || p.edit ? "v:place#ny" : id;

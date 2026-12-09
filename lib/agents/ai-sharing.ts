@@ -1,5 +1,5 @@
 import type { AliasKind, AliasMap } from "@/lib/ai/alias";
-import { ASSISTANT_READ_TOOLS, assistantToolNames, toolAnswerForModel } from "@/lib/ai/assistant-tools";
+import { ASSISTANT_READ_TOOLS, assistantToolNames, toolAnswerForModel, toolArgumentsFrom } from "@/lib/ai/assistant-tools";
 import { sharesWork, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { TOOL_CATALOG, type ToolName } from "@/lib/tools/catalog";
 import { agentToolAllowed, isUndoableTool, toolTitle } from "./tool-policy";
@@ -84,7 +84,8 @@ export function createAgentToolCaller(options: { policy: AiSharingPolicy; alias:
     const allowed = agentToolAllowed(name);
     if (!allowed.ok || !options.tools.includes(name as ToolName) || !agentToolShared(options.policy, name as ToolName)) return JSON.stringify({ error: allowed.ok ? "Uppdraget använder inte det verktyget." : allowed.reason });
     let args: Row;
-    try { args = Object.fromEntries(Object.entries(JSON.parse(argumentsJson || "{}") as Row).filter(([, value]) => value !== null).map(([key, value]) => [key, typeof value === "string" ? options.alias.restore(value) : value])); }
+    // Nulls left out and placeholders restored at every level (2026-12-08: rows and nested fields kept "[Kund 1]").
+    try { args = toolArgumentsFrom(argumentsJson, (text) => options.alias.restore(text)) as Row; }
     catch { return JSON.stringify({ error: "Indata gick inte att läsa." }); }
     const tool = name as ToolName;
     if (TOOL_CATALOG[tool].effect !== "read") {

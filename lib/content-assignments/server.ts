@@ -52,7 +52,8 @@ async function aiText(actor: Actor, postId: string, instruction: AssignmentInstr
     subject: { type: "SOCIAL_POST", id: postId }, requestKey: `assignment-draft:${postId}:${randomUUID()}`,
     instructions: withExtraInstruction(ASSIGNMENT_DRAFT_INSTRUCTIONS, extra), input: assignmentDraftInput(instruction, film), schema: assignmentDraftSchema, schemaName: "hintek_assignment_post",
     // As the content series did: the model gets the instruction only, no company data from Workflow.
-    shared: () => true, maxOutputTokens: 900,
+    // Room for the model's reasoning as well as the post (reasoning counts as output, 2026-12-08).
+    shared: () => true, maxOutputTokens: 2_000,
   }).catch(() => ({ used: false as const, reason: "Workflow AI kunde inte skriva utkastet." }));
   return outcome.used ? { draft: outcome.output, reason: null } : { draft: null, reason: outcome.reason };
 }

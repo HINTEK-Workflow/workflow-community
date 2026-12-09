@@ -124,10 +124,26 @@ export function roundHolderChangeError(previous: { scheduleId: string | null }, 
   return first < next.from || last > next.to ? `Perioden måste omfatta rondtillfällena som redan finns i arbetsordern (${first}–${last}).` : null;
 }
 
-/** The work order's title when it is made from the round: the round and its period. */
+/**
+ * The work order's title when it is made from the round: the round's name (ärende #60, 2026-12-09: "Skyddsrond 2026-12-04–2031-12-03"
+ * was hard to read). The period is the work order's Start and Klart senast, shown beside it – a one-day order keeps its day, so two
+ * of the same round tell apart.
+ */
 export function roundHolderTitle(schedule: Pick<FormSchedule, "title">, period: RoundPeriod) {
   const name = schedule.title.trim() || "Driftrond";
-  return `${name} ${period.from === period.to ? period.from : `${period.from}–${period.to}`}`.slice(0, 200);
+  return (period.from && period.from === period.to ? `${name} ${period.from}` : name).slice(0, 200);
+}
+
+/** The word for a round's work order made Tills vidare, wherever its Klart senast would be shown (the choice's own name in Gäller). */
+export const ROUND_OPEN_END_LABEL = "Tills vidare";
+
+/**
+ * Tills vidare (ärende #60, 2026-12-09): a round's work order made with Gäller Tills vidare has the longest period a work order may
+ * have (ROUND_PERIOD_MAX_YEARS) as its Klart senast – a date five years ahead that said nothing. Such a period is shown as Tills
+ * vidare; a period the person chose, or one the round's own end or Avsluta driftronden cut short, keeps its date.
+ */
+export function roundPeriodOpen(period: { from?: string | null; to?: string | null }): boolean {
+  return isDay(period.from) && isDay(period.to) && period.to === addDays(addMonths(period.from, ROUND_PERIOD_MAX_YEARS * 12), -1);
 }
 
 /**

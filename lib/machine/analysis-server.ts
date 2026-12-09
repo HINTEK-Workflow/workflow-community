@@ -22,8 +22,9 @@ export async function explainSuggestion(organizationId: string, id: string, acto
   const payload = { observation: row.kind, title: row.title, basis: row.basis, numbers: row.stats, machineText: sample?.text ?? "" };
   const outcome = await runStructuredAgent({
     organizationId, actorId, agentId: "machine-analysis", taskKind: "WRITING", surface: "machines", subject: { type: "ORGANIZATION_DAY", id: `machine:${row.id}` },
-    requestKey: `machine-explain:${row.id}`, instructions: EXPLAIN_INSTRUCTIONS, input: JSON.stringify(alias.deep(payload)), schema: explanationSchema, schemaName: "hintek_machine_explanation",
-    shared: (policy) => policy.shareMachines, maxOutputTokens: 600,
+    // Per person (2026-12-08): another person's click is a run of its own; a failed try is tried again under a fresh key (agent-run.ts).
+    requestKey: `machine-explain:${row.id}:${actorId.slice(0, 60)}`, instructions: EXPLAIN_INSTRUCTIONS, input: JSON.stringify(alias.deep(payload)), schema: explanationSchema, schemaName: "hintek_machine_explanation",
+    shared: (policy) => policy.shareMachines, maxOutputTokens: 1_500,
   }).catch(() => ({ used: false as const, reason: "AI-leverantören kunde inte slutföra svaret." }));
   if (!outcome.used) return { ok: false, reason: outcome.reason };
   const text = [alias.restore(outcome.output.explanation), ...outcome.output.checks.map((item) => `• ${alias.restore(item)}`)].join("\n");

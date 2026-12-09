@@ -8,6 +8,7 @@ import type { ProviderTool } from "@/lib/ai/structured-provider";
 import { swedishToday } from "@/lib/ai/assistant-rules";
 import { WORKFLOW_KNOWLEDGE } from "@/lib/ai/knowledge/workflow-knowledge";
 import { IMAGE_INSTRUCTION } from "@/lib/ai/chat-media";
+import { estimateAssistantInputTokens } from "@/lib/ai/task-router";
 
 /** source-1 … source-6 come with the question; source-7 … source-20 are handed out by the tools while it is answered. */
 const SOURCE_KEY = /^source-(?:[1-9]|1[0-9]|20)$/;
@@ -224,6 +225,23 @@ export function prepareWorkflowAssistantRequest(input: {
     }),
     ...(input.tools?.definitions.length ? { tools: { definitions: input.tools.definitions, maxToolCalls: input.tools.maxToolCalls, callTool: input.tools.callTool } } : {}),
   };
+}
+
+/**
+ * The fixed instructions' share of every turn's input in tokens (the knowledge pack, the rules, the tool and photo lines), estimated as
+ * the chat estimates the rest. The chat's reservation adds it to what it counts itself (2026-12-08: it was left out, so a tip or a
+ * summary – about 3 000 tokens of instructions against a 2 000-token limit – failed at the settlement after the answer was shown).
+ */
+let instructionTokens: number | null = null;
+export function assistantInstructionTokens() {
+  if (instructionTokens === null) {
+    const request = prepareWorkflowAssistantRequest({
+      model: "gpt-5.6-luna", reasoningEffort: "low", maxOutputTokens: 1, organizationId: "x", actorId: "x", history: [], sources: [], images: ["x"],
+      tools: { definitions: [{ name: "propose_x", description: "", parameters: {} }], maxToolCalls: 5, callTool: async () => "", citations: new Map() },
+    });
+    instructionTokens = estimateAssistantInputTokens(request.instructions);
+  }
+  return instructionTokens;
 }
 
 /** Where the streamed answer goes (the chat's stream to the browser), and the person's Stoppa. */

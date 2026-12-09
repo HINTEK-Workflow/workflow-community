@@ -11,7 +11,7 @@ import { normalizeAzureEndpoint, validAzureEndpoint, AZURE_ENDPOINT_HINT } from 
 import { OPENAI_GLOBAL_BASE_URL } from "@/lib/ai/openai-provider";
 import { makeResponsesProvider } from "@/lib/ai/openai-structured";
 import { makeWorkflowAssistantProvider } from "@/lib/ai/openai-workflow-assistant";
-import { getAiSharingPolicy, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { getAiSharingPolicy, getStoredAiSharingPolicy, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import type { StructuredProviderAdapter } from "@/lib/ai/structured-provider";
 import type { AssistantProviderAdapter } from "@/lib/ai/workflow-assistant";
 import { externalHint } from "@/lib/integrations/keys";
@@ -50,7 +50,8 @@ export async function companyKeyOn(organizationId: string) {
 }
 
 async function writeSettings(organizationId: string, change: (current: CompanyKeySettings) => CompanyKeySettings) {
-  const current = await getAiSharingPolicy(organizationId);
+  // As saved, so the admin's own AI switch survives while Workflow has AI off (2026-12-08).
+  const current = await getStoredAiSharingPolicy(organizationId);
   const aiPolicy = { ...current, ownKey: change(parseCompanyKey(current.ownKey)) };
   await prisma.workspaceSettings.upsert({ where: { organizationId }, create: { organizationId, aiPolicy }, update: { aiPolicy } });
   return aiPolicy.ownKey;

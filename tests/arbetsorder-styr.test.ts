@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { roundHolderDraft, roundOfProtocolValues, roundOfWorkOrder } from "../lib/workflow/round-work-orders";
+import { ROUND_OPEN_END_LABEL, roundHolderDraft, roundOfProtocolValues, roundOfWorkOrder, roundPeriodOpen, roundValidityPeriod } from "../lib/workflow/round-work-orders";
+import { taskListItem } from "../features/workflow/work-list-items";
 import { roundHref, scheduleOverview, type FormScheduleRule } from "../lib/workflow/form-schedule";
 import { planningRounds } from "../lib/workflow/planning-rounds";
 import { projectTimeLabel, projectTimeState, projectTimeTotals, PROJECT_TIME_ENTRY_ONE_OWNER } from "../lib/workflow/time-owner";
@@ -26,7 +27,8 @@ test("rounds: the round's work order carries the round, its period as Start and 
   const schedule = { id: "s-1", title: "Veckotillsyn", assignedToUserId: "u-1", assignedToName: "Elon", legacyPlace: { customerId: "c-1", facilityId: "f-1", projectId: "p-1", tempPlace } };
   const draft = roundHolderDraft(schedule, { from: "2026-10-26", to: "2027-10-25" });
   assert.equal(draft.kind, "WORK_ORDER");
-  assert.equal(draft.title, "Veckotillsyn 2026-10-26–2027-10-25");
+  // The round's name only (ärende #60, 2026-12-09): the period is the order's Start and Klart senast, not part of its title.
+  assert.equal(draft.title, "Veckotillsyn");
   assert.equal(roundHolderDraft(schedule, { from: "2026-10-26", to: "2026-10-26" }).title, "Veckotillsyn 2026-10-26", "one day reads as the day");
   assert.deepEqual([draft.plannedStartDate, draft.dueDate], ["2026-10-26", "2027-10-25"]);
   assert.deepEqual([draft.customerId, draft.facilityId, draft.projectId, draft.assignedToUserId], ["c-1", "f-1", null, "u-1"], "the old customer and place as the suggestion, no project from the round");
@@ -217,4 +219,18 @@ test("Local: a protocol started from a round lands in the round's work order for
   assert.equal(second.task.workOrderId, holder.task.id, "the next occurrence is registered in the same work order");
   assert.equal(second.workspace.workflowTasks.filter((task) => task.kind === "WORK_ORDER").length, 1);
   assert.throws(() => saveLocalWorkflowTaskRecord(second.workspace, protocol("2027-01-04")), /ingen arbetsorder för 2027-01-04/, "outside the period");
+});
+
+test("a round's work order made Tills vidare says Tills vidare, not a date five years ahead (ärende #60, 2026-12-09)", () => {
+  const open = roundValidityPeriod("2026-12-04", { mode: "open" });
+  assert.equal(open.to, "2031-12-03");
+  assert.equal(roundPeriodOpen(open), true);
+  assert.equal(roundPeriodOpen(roundValidityPeriod("2026-12-04", { mode: "open" }, "2027-06-30")), false, "the round's own end keeps its date");
+  assert.equal(roundPeriodOpen(roundValidityPeriod("2026-12-04", { mode: "date", to: "2027-12-03" })), false, "a chosen date keeps its date");
+  assert.equal(roundPeriodOpen({ from: "2026-12-04", to: "" }), false);
+  const row = (values: { roundScheduleId?: string | null; plannedStartDate?: string | null; dueDate: string }) =>
+    taskListItem({ id: "wo-1", kind: "WORK_ORDER", title: "Skyddsrond", status: "PLANNED", updatedAt: "", ...values }, "2026-12-09").date;
+  assert.deepEqual(row({ roundScheduleId: "s-1", plannedStartDate: open.from, dueDate: open.to }), { label: "Klart senast", value: ROUND_OPEN_END_LABEL });
+  assert.notEqual(row({ roundScheduleId: "s-1", plannedStartDate: open.from, dueDate: "2027-06-30" })?.value, ROUND_OPEN_END_LABEL);
+  assert.notEqual(row({ roundScheduleId: null, plannedStartDate: open.from, dueDate: open.to })?.value, ROUND_OPEN_END_LABEL, "only a round's work order");
 });

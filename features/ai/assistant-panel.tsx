@@ -59,6 +59,8 @@ type AssistantStatus = {
   /** Formulär med Workflow AI (2026-11-25): the chat can make forms for this person (lib/api-handlers/ai-status.ts). */
   formAi?: boolean;
   sharingPolicy: { enabled: boolean; shareChatContent: boolean; shareWork?: boolean; shareControls?: boolean; allowedModules?: string[];
+    /** Workflow has switched the company's AI off (2026-12-08): the chat says so, never that the admin can switch it on. */
+    pausedByOperator?: boolean;
     /** Vad Workflow AI får göra (2026-10-09): the admin's switches; a switch left out is on. */
     abilities?: Partial<Record<"chatProposals" | "moreToolCalls" | "teamOverview" | "riskTogether", boolean>> };
 };
@@ -376,7 +378,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const quota = status?.weeklyQuota?.quota ? status.weeklyQuota : null;
   const quotaLine = !quota ? "" : quota.paused ? "Veckans kvot är slut. Workflow AI öppnar igen måndag 00:00." : quota.onCredits ? `Veckans kvot är slut · ${status!.conditions.availableCredits.balance} krediter kvar` : quota.warn ? `Veckans kvot: ${quota.usedPercent} % använd` : "";
   // Short, and only when there is something to say (2026-11-22: the long line was cut off on a phone); the empty window explains more.
-  const statusText = !status ? "" : status.demo ? (status.chatAvailable ? "Exempelsvar i demon" : "Går inte att prova i demon") : !status.chatAvailable ? "Kräver serverlagring" : quotaLine || (status.available ? "" : !status.conditions.sharingPolicy.ready ? "Workflow AI är av för företaget" : "Bara enkla frågor just nu");
+  const statusText = !status ? "" : status.demo ? (status.chatAvailable ? "Exempelsvar i demon" : "Går inte att prova i demon") : !status.chatAvailable ? "Kräver serverlagring" : quotaLine || (status.available ? "" : status.sharingPolicy?.pausedByOperator ? "Workflow har stängt av AI för företaget" : !status.conditions.sharingPolicy.ready ? "Workflow AI är av för företaget" : "Bara enkla frågor just nu");
   const statusLine = quotaLine ? <Link href={USAGE_HREF} onClick={() => onOpenChange(false)} className="underline-offset-2 hover:underline" data-testid="assistant-quota-line">{statusText}</Link> : statusText;
   // A member has no Workflow AI or Abonnemang och krediter tab since 2026-10-07: this line is what they see of the
   // company's choice and the credits; the links to those pages are the admin's.
@@ -609,7 +611,7 @@ function Welcome({ status, hint, cloudLink, form }: { status: AssistantStatus; h
     </p>
     {status.chatAvailable && !status.available && !status.demo ? <p className="mt-4 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-left text-xs leading-5 text-muted-foreground">
       <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span data-testid="assistant-ai-off-notice">{!status.conditions.provider.ready ? "Enkla frågor om ditt arbete fungerar. Workflow AI är inte helt påslaget än." : status.role === "MEMBER" ? "Workflow AI är av för företaget. Administratören kan slå på den." : <>Workflow AI är av för företaget. Slå på den under <Link href="/?view=company_features&section=ai" className="font-medium text-primary underline">Inställningar → Arbetssätt → Workflow AI</Link>.</>}</span>
+      <span data-testid="assistant-ai-off-notice">{status.sharingPolicy?.pausedByOperator ? "Enkla frågor om ditt arbete fungerar. Workflow har stängt av AI för företaget." : !status.conditions.provider.ready ? "Enkla frågor om ditt arbete fungerar. Workflow AI är inte helt påslaget än." : status.role === "MEMBER" ? "Workflow AI är av för företaget. Administratören kan slå på den." : <>Workflow AI är av för företaget. Slå på den under <Link href="/?view=company_features&section=ai" className="font-medium text-primary underline">Inställningar → Arbetssätt → Workflow AI</Link>.</>}</span>
     </p> : null}
     {hint && status.chatAvailable ? <p className="mt-4 text-[11px] leading-4 text-muted-foreground">Enter skickar, Skift + Enter ger ny rad. Svaren bygger bara på det du själv får se.</p> : null}
   </div>;

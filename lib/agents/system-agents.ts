@@ -37,6 +37,14 @@ export type SystemAgent = {
 const ON_PAGE = { key: "page", label: "När du har sidan öppen" };
 const ASKED = { key: "asked", label: "Bara när du frågar i chatten" };
 
+/**
+ * A company switch's own starting value (lib/ai/sharing-policy.ts), which Återställ puts back: Riskbedömning tillsammans is on from the
+ * start; Dagens sammanställning and Maskinanalys share data with Workflow AI and are off until the admin chooses them.
+ */
+export function policySwitchDefault(name: NonNullable<SystemAgent["policySwitch"]>): boolean {
+  return name === "riskTogether";
+}
+
 export const SYSTEM_AGENTS: readonly SystemAgent[] = [
   { id: "work-order-fill", name: "Fyll i arbetsordern", does: "Föreslår utfört arbete, avvikelser och materialrader ur det du skriver.", kind: "proposal", uses: "model", when: [ASKED], tools: ["propose_work_order_fill"],    never: "Färdigställer eller signerar aldrig, och hittar aldrig på material, antal eller priser." },
   { id: "work-order-proposal", name: "Arbetsorder ur avvikelser", does: "Föreslår en arbetsorder för avvikelserna i ett protokoll, eller en ny arbetsorder när du ber om det.", kind: "proposal", uses: "model", when: [ON_PAGE, ASKED], tools: ["propose_work_order"],    never: "Sätter aldrig ansvarig och skapar inget förrän du väljer Använd." },

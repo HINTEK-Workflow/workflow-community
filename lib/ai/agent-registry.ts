@@ -112,7 +112,8 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     },
     limits: {
       maxToolCalls: 2,
-      maxOutputTokens: 2_000,
+      // Reasoning counts as output (2026-12-08): room for up to eight findings and the model's own reasoning.
+      maxOutputTokens: 6_000,
       requiresPositiveCredits: true,
     },
     // The server reads the protocol in the person's own session and sends the technical values; the reviewer has no
@@ -142,7 +143,7 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     },
     limits: {
       maxToolCalls: 1,
-      maxOutputTokens: 4_000,
+      maxOutputTokens: 8_000,
       requiresPositiveCredits: true,
     },
     tools: [],
@@ -170,7 +171,7 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     },
     limits: {
       maxToolCalls: 1,
-      maxOutputTokens: 1_500,
+      maxOutputTokens: 4_000,
       requiresPositiveCredits: true,
     },
     tools: [],
@@ -196,7 +197,7 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     },
     limits: {
       maxToolCalls: 1,
-      maxOutputTokens: 800,
+      maxOutputTokens: 2_000,
       requiresPositiveCredits: true,
     },
     tools: [],
@@ -222,7 +223,7 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     },
     limits: {
       maxToolCalls: 1,
-      maxOutputTokens: 800,
+      maxOutputTokens: 2_000,
       requiresPositiveCredits: true,
     },
     tools: [],

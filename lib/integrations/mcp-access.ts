@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { publicInstance } from "@/lib/instance";
-import { getAiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { getAiSharingPolicy, getStoredAiSharingPolicy } from "@/lib/ai/sharing-policy";
 
 /**
  * Tillåt egna AI-appar (MCP) (2026-11-21, F6): MCP is the company's own AI (ChatGPT, Claude, Copilot or another), which the
@@ -17,7 +17,7 @@ export async function companyAllowsMcp(organizationId: string) {
 }
 
 export async function setCompanyMcpAllowed(organizationId: string, on: boolean) {
-  const current = await getAiSharingPolicy(organizationId);
+  const current = await getStoredAiSharingPolicy(organizationId);
   const aiPolicy = { ...current, mcpAllowed: on };
   await prisma.workspaceSettings.upsert({ where: { organizationId }, create: { organizationId, aiPolicy }, update: { aiPolicy } });
 }

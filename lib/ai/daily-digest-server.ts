@@ -88,7 +88,8 @@ export async function runDailyDigests(now = new Date(), onlyDay?: string) {
     const outcome = await runStructuredAgent({
       organizationId, actorId: admin.userId, agentId: "daily-digest", taskKind: "WRITING", surface: "digest", subject: { type: "ORGANIZATION_DAY", id: day },
       requestKey: `digest:${digestId}`, instructions: DIGEST_INSTRUCTIONS, input: JSON.stringify(alias.deep(facts)), schema: digestOutputSchema, schemaName: "hintek_daily_digest",
-      shared: sharesWork, rateLimited: false, maxOutputTokens: 600,
+      // Room for the model's reasoning as well as the short text (reasoning counts as output, 2026-12-08).
+      shared: sharesWork, rateLimited: false, maxOutputTokens: 1_500,
     }).catch(() => ({ used: false as const, reason: "failed" }));
     if (!outcome.used) { result.byRules += 1; continue; }
     await prisma.aiDailyDigest.update({ where: { id: digestId }, data: { text: alias.restore(outcome.output.text), source: "AI", runId: outcome.runId } });

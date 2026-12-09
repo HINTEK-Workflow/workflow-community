@@ -67,6 +67,22 @@ export function toolChoiceFor(called: number, maxToolCalls: number, elapsedMs: n
 
 export type ToolLoopResult<T> = StructuredProviderResult<T> & { turns: number };
 
+/**
+ * What the person is told when Workflow AI's provider could not finish an answer (2026-12-08, before the first real runs on Azure): the
+ * cases a person can do something about, in Swedish – never the provider's own text. Null: the caller's general reason.
+ */
+export function providerFailureReason(error: unknown): string | null {
+  const failure = (error ?? {}) as { status?: unknown; code?: unknown; name?: unknown; error?: { code?: unknown } };
+  const code = String(failure.code ?? failure.error?.code ?? "");
+  const name = String(failure.name ?? "");
+  if (/content_filter|ResponsibleAIPolicyViolation|content_policy/i.test(code))
+    return "Frågan eller svaret stoppades av AI-leverantörens innehållsfilter. Formulera om frågan och försök igen.";
+  if (code === "incomplete_max_output_tokens") return "Svaret blev för långt och avbröts. Be om ett kortare svar eller dela upp frågan.";
+  if (failure.status === 429) return "Workflow AI har många frågor just nu. Vänta en stund och försök igen.";
+  if (/Timeout/i.test(name)) return "AI-modellen svarade inte i tid. Försök igen, gärna med en kortare fråga.";
+  return null;
+}
+
 export type StructuredProviderAdapter = {
   id: string;
   generateStructured<T>(request: StructuredProviderRequest<T>): Promise<StructuredProviderResult<T>>;

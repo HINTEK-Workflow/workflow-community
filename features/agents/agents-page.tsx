@@ -169,6 +169,8 @@ function AgentsList({ overview }: { overview: Overview }) {
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
         </div>)}
       </ListTable>}
+    {/* Visar X av Y under the list as in every list (ärende #61, 2026-12-09); every agent is read at once, so there is never a Visa fler. */}
+    {items.length ? <ShowMore always shown={items.length} total={items.length} onMore={() => undefined} testId="agents-more" /> : null}
   </div>;
 }
 

@@ -56,25 +56,65 @@ export function assistantToolNames(policy: AiSharingPolicy): AssistantToolName[]
   return ASSISTANT_READ_TOOLS.filter((name) => toolShared(policy, name));
 }
 
-type JsonSchema = { type?: string | string[]; enum?: unknown[]; properties?: Record<string, JsonSchema>; required?: string[]; description?: string };
+type JsonSchema = {
+  type?: string | string[]; enum?: unknown[]; const?: unknown; properties?: Record<string, JsonSchema>; required?: string[]; description?: string;
+  items?: JsonSchema; anyOf?: JsonSchema[]; oneOf?: JsonSchema[];
+};
+
+const typeOfValue = (value: unknown) => value === null ? "null" : typeof value === "number" ? (Number.isInteger(value) ? "integer" : "number") : typeof value === "boolean" ? "boolean" : "string";
 
 /**
- * A tool's input as a strict function schema: every field is listed as required and an optional one may be null.
- * Only the type and the allowed values are kept – lengths and formats are checked by the tool's own schema when the
- * call is run, so the provider never has to understand them.
+ * One part of a tool's input as strict JSON Schema, all the way down (2026-12-08): an object lists every field as required with
+ * `additionalProperties: false` (an optional field may be null), an array keeps its `items`, and a choice (`anyOf`) keeps its parts.
+ * Before, only the top level was converted: an array lost its `items` and a nested object its fields, which the provider refuses in
+ * strict mode – every mission with such a tool (material rows, a place's attributes, a post's facts) failed – and a number-or-null
+ * became a string the tool then refused. Only the type and the allowed values are kept – lengths and formats are checked by the
+ * tool's own schema when the call is run, so the provider never has to understand them.
  */
+function strictPart(node: JsonSchema, optional: boolean): Record<string, unknown> {
+  const choices = node.anyOf ?? node.oneOf;
+  if (choices?.length) {
+    const parts = choices.map((choice) => strictPart(choice, false));
+    if (optional && !parts.some((part) => part.type === "null")) parts.push({ type: "null" });
+    return { anyOf: parts };
+  }
+  const values = node.enum ?? (node.const !== undefined ? [node.const] : undefined);
+  const declared = Array.isArray(node.type) ? node.type.filter((type) => type !== "null") : node.type ? [node.type] : [];
+  const type = declared[0] ?? (values?.length ? typeOfValue(values[0]) : "string");
+  const nullable = optional || (Array.isArray(node.type) && node.type.includes("null"));
+  let part: Record<string, unknown>;
+  if (type === "object") {
+    const required = new Set(node.required ?? []);
+    const properties = Object.fromEntries(Object.entries(node.properties ?? {}).map(([key, value]) => [key, strictPart(value, !required.has(key))]));
+    part = { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+  } else if (type === "array") {
+    part = { type: "array", items: node.items ? strictPart(node.items, false) : { type: "string" } };
+  } else part = { type };
+  if (nullable) part.type = [part.type, "null"];
+  if (values) part.enum = nullable && !values.includes(null) ? [...values, null] : values;
+  return part;
+}
+
+/** A tool's input as a strict function schema (the top level is always an object). */
 export function strictToolParameters(name: ToolName): Record<string, unknown> {
   const schema = z.toJSONSchema(TOOL_CATALOG[name].input, { io: "input" }) as JsonSchema;
-  const required = new Set(schema.required ?? []);
-  const properties = Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) => {
-    const type = typeof value.type === "string" ? value.type : "string";
-    const optional = !required.has(key);
-    return [key, {
-      type: optional ? [type, "null"] : type,
-      ...(value.enum ? { enum: optional ? [...value.enum, null] : value.enum } : {}),
-    }];
-  }));
-  return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+  return strictPart({ ...schema, type: "object" }, false);
+}
+
+/**
+ * A tool call's arguments as the tool expects them: a field the model left null is left out (an optional field in the tool's own
+ * schema), at every level, and placeholders in every text – also in rows and nested fields – get their real names back.
+ */
+export function toolArgumentsFrom(argumentsJson: string, restore: (text: string) => string): Record<string, unknown> {
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") return restore(value);
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, item]) => item !== null).map(([key, item]) => [key, walk(item)]));
+    return value;
+  };
+  const parsed = JSON.parse(argumentsJson || "{}") as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Indata gick inte att läsa.");
+  return walk(parsed) as Record<string, unknown>;
 }
 
 /**

@@ -194,11 +194,30 @@ type ProposalRow = Awaited<ReturnType<typeof own>>;
  * `auto` marks the result, so the card says what was saved instead of offering Använd.
  */
 export async function applyProposal(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
+  if (proposal.status !== "PENDING") throw new ApiError(409, "Förslaget är redan hanterat.");
+  if (Date.now() - proposal.createdAt.getTime() > FRESH_MS) throw new ApiError(409, "Förslaget är för gammalt. Be om ett nytt.");
+  // One Använd at a time (2026-12-08): a double click, two tabs or Auto and Använd together once made two work orders. The proposal is
+  // claimed first (marked as being reviewed while still PENDING); a second click finds it taken. A claim left by a crashed request is
+  // free again after two minutes, and a failed Använd frees it at once so the person can try again.
+  const now = new Date();
+  const claimed = await prisma.aiProposal.updateMany({
+    where: { id: proposal.id, organizationId: ctx.organizationId, status: "PENDING", OR: [{ reviewedAt: null }, { reviewedAt: { lt: new Date(now.getTime() - APPLY_CLAIM_MS) } }] },
+    data: { reviewedAt: now, reviewedById: ctx.user.id },
+  });
+  if (claimed.count !== 1) throw new ApiError(409, "Förslaget används redan. Vänta ett ögonblick.");
+  try {
+    return await applyClaimed(ctx, proposal, input);
+  } catch (error) {
+    await prisma.aiProposal.updateMany({ where: { id: proposal.id, organizationId: ctx.organizationId, status: "PENDING", reviewedAt: now }, data: { reviewedAt: null, reviewedById: null } }).catch(() => undefined);
+    throw error;
+  }
+}
+const APPLY_CLAIM_MS = 2 * 60 * 1_000;
+
+async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
   const mark = (result: Record<string, unknown>) => (input.auto ? { ...result, auto: true } : result);
   {
     {
-      if (proposal.status !== "PENDING") throw new ApiError(409, "Förslaget är redan hanterat.");
-      if (Date.now() - proposal.createdAt.getTime() > FRESH_MS) throw new ApiError(409, "Förslaget är för gammalt. Be om ett nytt.");
       if (proposal.kind === "ACTION") {
         // Any catalog tool but the deny-list, run as the person; what it changed is kept so Ångra can put it back where it can.
         const payload = proposal.payload as { tool: string; input: Row; title: string };

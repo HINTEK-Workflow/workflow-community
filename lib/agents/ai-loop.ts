@@ -2,17 +2,20 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { AliasMap } from "@/lib/ai/alias";
 import { getWorkflowAgent } from "@/lib/ai/agent-registry";
-import { strictToolParameters } from "@/lib/ai/assistant-tools";
+import { strictToolParameters, TOOL_OUTPUT_MAX_CHARS } from "@/lib/ai/assistant-tools";
 import { configuredAssistantProvider, euRefusal } from "@/lib/ai/assistant-provider";
 import { quoteAiRun } from "@/lib/ai/cost-policy";
 import { aiRunPricing } from "@/lib/ai/credit-settings-server";
 import { routeAiModel } from "@/lib/ai/model-catalog";
 import { aiProviderStatus } from "@/lib/ai/provider-status";
 import { companyKeyErrorReason } from "@/lib/ai/company-key-server";
-import { compensateFailedAiRun, markAiRunStarted, reserveAiRun, settleAiRun } from "@/lib/ai/run-ledger";
-import { getAiSharingPolicy, sharesWork } from "@/lib/ai/sharing-policy";
-import { assistantTaskLimits, estimateAssistantInputTokens } from "@/lib/ai/task-router";
-import { executeWorkflowAssistant } from "@/lib/ai/workflow-assistant";
+import { compensateFailedAiRun, markAiRunStarted, reserveAiRunRetrying, settleAiRun } from "@/lib/ai/run-ledger";
+import { AI_START_FAILED_REASON, aiRequestKey, aiRunNotCreatedReason } from "@/lib/ai/request-key";
+import { providerFailureReason } from "@/lib/ai/structured-provider";
+import { getAiSharingPolicy, operatorPausedText, sharesWork } from "@/lib/ai/sharing-policy";
+import { publicInstance } from "@/lib/instance";
+import { assistantInputTokenLimit, assistantTaskLimits, estimateAssistantInputTokens } from "@/lib/ai/task-router";
+import { assistantInstructionTokens, executeWorkflowAssistant } from "@/lib/ai/workflow-assistant";
 import type { Context } from "@/lib/kfid/server";
 import { TOOL_CATALOG, type ToolName } from "@/lib/tools/catalog";
 import { runTool } from "@/lib/tools/registry";
@@ -41,6 +44,7 @@ export async function runAgentLoop(ctx: Context, input: { missionId: string; run
   const provider = await aiProviderStatus(ctx.organizationId);
   if (!provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED") return { used: false, reason: "AI-modellen är inte påslagen ännu." };
   const policy = await getAiSharingPolicy(ctx.organizationId);
+  if (policy.pausedByOperator) return { used: false, reason: operatorPausedText(publicInstance().operator) };
   if (!policy.enabled || !sharesWork(policy)) return { used: false, reason: "Workflow AI är inte påslaget för företaget, eller får inte läsa arbetet." };
   // Maskinanalys (säkerhetsgranskningen 2026-11-24, G-01): a machine's alarms go to Workflow AI only under the company's own choice.
   if (input.needs === "machines" && !policy.shareMachines) return { used: false, reason: "Maskinanalys är avstängt under Workflow AI, så larmet skickas inte till AI." };
@@ -54,24 +58,37 @@ export async function runAgentLoop(ctx: Context, input: { missionId: string; run
   const maxCalls = tools.length ? 8 : 0;
   const alias = new AliasMap();
   const question = agentLoopQuestion(policy, alias, input);
-  const estimated = estimateAssistantInputTokens(`${LOOP_RULES}\n${question}`);
+  const definitions = tools.map((name) => ({ name, description: TOOL_CATALOG[name].description, parameters: strictToolParameters(name) }));
+  // The assistant's own instructions and the tools' definitions go with every turn as well (2026-12-08: they were left out of the estimate).
+  const estimated = estimateAssistantInputTokens(`${LOOP_RULES}\n${question}\n${definitions.length ? JSON.stringify(definitions) : ""}`) + assistantInstructionTokens();
   const turns = maxCalls + 1;
-  const inputTokenLimit = Math.min(200_000, turns * Math.max(limits.minimumInputTokens, estimated * 2));
+  const inputTokenLimit = assistantInputTokenLimit({ estimatedTokens: estimated, minimumInputTokens: limits.minimumInputTokens, maxOutputTokensPerTurn: limits.maxOutputTokens, turns, toolOutputTokens: maxCalls * Math.ceil(TOOL_OUTPUT_MAX_CHARS / 3) });
   const maxOutputTokens = limits.maxOutputTokens * turns;
   let pricing;
   // Provkör and Auto are within the week's quota; a mission's real run uses credits (2026-11-21).
   try { pricing = await aiRunPricing(taskKind, ctx.organizationId, input.dryRun ? undefined : "credits"); } catch (error) { return { used: false, reason: error instanceof Error ? error.message : "AI-modellen kan inte användas just nu." }; }
-  const quote = quoteAiRun({ taskKind, policy: pricing.policy, inputTokenLimit, maxOutputTokens, usdSekRateMicros: pricing.fx.usdSekRateMicros, minimumCredits: pricing.minimumCredits, free: pricing.free, creditValueOre: pricing.creditValueOre });
-  const wallet = await prisma.creditWallet.findUnique({ where: { organizationId: ctx.organizationId }, select: { balance: true } });
-  if (!pricing.free && (wallet?.balance ?? 0) < quote.reservedCredits) return { used: false, reason: `för få AI-krediter (minst ${quote.reservedCredits} krävs)` };
-  const requestKey = input.dryRun ? `agent-preview:${input.runKey}:${Date.now()}` : `agent-loop:${input.runKey}`;
-  const reserved = await reserveAiRun({
-    organizationId: ctx.organizationId, subject: { type: "AGENT_MISSION", id: input.missionId }, actorId: ctx.user.id, agentId: "workflow-assistant", taskKind, policy: pricing.policy, requestKey,
-    surface: input.dryRun ? "agent-preview" : "agent-run", minimumCredits: pricing.minimumCredits, free: pricing.free, creditValueOre: pricing.creditValueOre, estimatedInputTokens: estimated, inputTokenLimit, maxOutputTokens,
-    usdSekRateMicros: pricing.fx.usdSekRateMicros, fxSource: pricing.fx.source, fxEffectiveDate: pricing.fx.effectiveDate,
-  });
-  if (!reserved.created) return { used: false, reason: "AI-körningen är redan gjord." };
-  await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id);
+  let reserved;
+  try {
+    const quote = quoteAiRun({ taskKind, policy: pricing.policy, inputTokenLimit, maxOutputTokens, usdSekRateMicros: pricing.fx.usdSekRateMicros, minimumCredits: pricing.minimumCredits, free: pricing.free, creditValueOre: pricing.creditValueOre });
+    const wallet = await prisma.creditWallet.findUnique({ where: { organizationId: ctx.organizationId }, select: { balance: true } });
+    if (!pricing.free && (wallet?.balance ?? 0) < quote.reservedCredits) return { used: false, reason: `för få AI-krediter (minst ${quote.reservedCredits} krävs)` };
+    // The run key has "@" and "." (lib/agents/model.ts), which the AI log refuses: it is hashed (2026-12-08; before, every real run failed here).
+    const requestKey = input.dryRun ? aiRequestKey("agent-preview", `${input.runKey}:${Date.now()}`) : aiRequestKey("agent-loop", input.runKey);
+    reserved = await reserveAiRunRetrying({
+      organizationId: ctx.organizationId, subject: { type: "AGENT_MISSION", id: input.missionId }, actorId: ctx.user.id, agentId: "workflow-assistant", taskKind, policy: pricing.policy, requestKey,
+      surface: input.dryRun ? "agent-preview" : "agent-run", minimumCredits: pricing.minimumCredits, free: pricing.free, creditValueOre: pricing.creditValueOre, estimatedInputTokens: estimated, inputTokenLimit, maxOutputTokens,
+      usdSekRateMicros: pricing.fx.usdSekRateMicros, fxSource: pricing.fx.source, fxEffectiveDate: pricing.fx.effectiveDate,
+    });
+  } catch (error) {
+    console.error("Agent AI reservation refused", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return { used: false, reason: AI_START_FAILED_REASON };
+  }
+  if (!reserved.created) return { used: false, reason: aiRunNotCreatedReason(reserved.run.status) };
+  try { await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id); }
+  catch {
+    await compensateFailedAiRun({ organizationId: ctx.organizationId, runId: reserved.run.id, actorId: ctx.user.id, failureCode: "START_FAILED" }).catch(() => undefined);
+    return { used: false, reason: AI_START_FAILED_REASON };
+  }
   // Reads run as the owner; a change the model asks for waits for the owner's Godkänn (G-07), Provkör only describes it.
   const { callTool, changes } = createAgentToolCaller({ policy, alias, tools, dryRun: input.dryRun, maxCalls, run: (name, args) => runTool(name, args) });
   let result;
@@ -79,11 +96,11 @@ export async function runAgentLoop(ctx: Context, input: { missionId: string; run
     result = await executeWorkflowAssistant(await configuredAssistantProvider(ctx.organizationId), {
       model: route.model, reasoningEffort: route.reasoningEffort, maxOutputTokens: limits.maxOutputTokens, organizationId: ctx.organizationId, actorId: ctx.user.id,
       history: [{ role: "USER", content: question }], sources: [], memory: { company: LOOP_RULES, user: "" }, alias,
-      ...(tools.length ? { tools: { definitions: tools.map((name) => ({ name, description: TOOL_CATALOG[name].description, parameters: strictToolParameters(name) })), maxToolCalls: maxCalls, callTool, citations: new Map() } } : {}),
+      ...(tools.length ? { tools: { definitions, maxToolCalls: maxCalls, callTool, citations: new Map() } } : {}),
     });
   } catch (error) {
     await compensateFailedAiRun({ organizationId: ctx.organizationId, runId: reserved.run.id, actorId: ctx.user.id, failureCode: "PROVIDER_FAILED" });
-    return { used: false, reason: companyKeyErrorReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Reservationen är återförd." };
+    return { used: false, reason: companyKeyErrorReason(error) ?? providerFailureReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Reservationen är återförd." };
   }
   try {
     const settled = await settleAiRun({ organizationId: ctx.organizationId, runId: reserved.run.id, actorId: ctx.user.id, providerResponseId: result.providerResponseId, usage: result.usage });

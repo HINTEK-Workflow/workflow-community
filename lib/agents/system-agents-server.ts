@@ -2,8 +2,8 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { ApiError, type Context } from "@/lib/kfid/server";
-import { aiMay, getAiSharingPolicy, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
-import { cleanFocus, focusInstruction, resolveSystemAgent, SYSTEM_AGENTS, systemAgent, type ResolvedAgent, type SystemAgent } from "./system-agents";
+import { aiMay, getAiSharingPolicy, getStoredAiSharingPolicy, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { cleanFocus, focusInstruction, policySwitchDefault, resolveSystemAgent, SYSTEM_AGENTS, systemAgent, type ResolvedAgent, type SystemAgent } from "./system-agents";
 
 /**
  * The built-in agents' choices on the server (AgentSetting): the company's (userId "", the admin's) and each person's own. Where an
@@ -46,7 +46,7 @@ export async function listSystemAgents(ctx: Context) {
 
 async function setPolicySwitch(ctx: Context, agent: SystemAgent, on: boolean) {
   if (!agent.policySwitch) return;
-  const current = await getAiSharingPolicy(ctx.organizationId);
+  const current = await getStoredAiSharingPolicy(ctx.organizationId);
   const aiPolicy: AiSharingPolicy = agent.policySwitch === "riskTogether" ? { ...current, abilities: { ...current.abilities, riskTogether: on } } : { ...current, [agent.policySwitch]: on };
   await prisma.workspaceSettings.upsert({ where: { organizationId: ctx.organizationId }, create: { organizationId: ctx.organizationId, aiPolicy }, update: { aiPolicy } });
 }
@@ -58,7 +58,9 @@ export async function saveCompanyAgent(ctx: Context, agentId: string, input: { o
   if (!agent) throw new ApiError(404, "Agenten finns inte.");
   if (input.reset) {
     await prisma.agentSetting.deleteMany({ where: { organizationId: ctx.organizationId, userId: "", agentId } });
-    await setPolicySwitch(ctx, agent, true);
+    // Workflow's original is the switch's own default (2026-12-08): Maskinanalys and Dagens sammanställning share data with Workflow AI and
+    // are off until the admin chooses them, so a reset never switches such sharing on.
+    if (agent.policySwitch) await setPolicySwitch(ctx, agent, policySwitchDefault(agent.policySwitch));
     await audit(ctx, `Återställde agenten ${agent.name} till Workflows original.`);
     return listSystemAgents(ctx);
   }

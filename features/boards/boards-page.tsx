@@ -14,7 +14,7 @@ import { EditorMoreMenu } from "@/components/editor-ribbon";
 import { useEntryState } from "@/components/history-nav";
 import { useConfirm } from "@/features/kfid/confirm";
 import { api } from "@/features/kfid/api";
-import { DialogActions, Empty, Field, Modal, NoPermission, RowsSkeleton } from "@/features/kfid/ui";
+import { DialogActions, Empty, Field, Modal, NoPermission, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { BOARD_PRESETS, type BoardPreset } from "@/lib/boards/model";
 import { BOARD_TEMPLATES, type BoardTemplateKey } from "@/lib/boards/templates";
@@ -124,6 +124,8 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
         </div>)}
       </ListTable>}
+    {/* Visar X av Y under the list as in every list (ärende #61, 2026-12-09); all boards are read at once, so there is never a Visa fler. */}
+    {read.data && items.length ? <ShowMore always shown={items.length} total={items.length} onMore={() => undefined} testId="boards-more" /> : null}
     {creating ? <NewBoardDialog copyOf={creating.copyOf} onClose={() => setCreating(null)} /> : null}
   </div>;
 }

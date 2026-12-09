@@ -172,7 +172,7 @@ export type TrailLabels = {
 };
 export type TrailInput = {
   view: string;
-  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post" | "issue", string | null | undefined>>;
+  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post" | "issue" | "tab", string | null | undefined>>;
   labels?: TrailLabels;
 };
 
@@ -225,7 +225,11 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
     case "new_task": return [root, crumb("tasks"), here(VIEW_LABEL.new_task)];
     case "new": return [root, crumb("tasks"), here(VIEW_LABEL.new)];
     // Forms as pages (plan 1O, 2026-10-11): Ny rond / Ändra rond and Ny planering / Redigera planering lie under their list.
-    case "rounds": if (params.new || params.edit) return [root, crumb("rounds"), here(params.new ? "Ny driftrond" : "Ändra rond")]; return [root, here(VIEW_LABEL.rounds)];
+    // Underhållsplaner is Intervall's second tab (ärende #25): Ny/Ändra underhållsplan lie under it, with Intervall leading back to that tab.
+    case "rounds":
+      if (params.tab === "plans" && (params.new || params.edit)) return [root, { label: VIEW_LABEL.rounds, href: "/?view=rounds&tab=plans" }, here(params.new ? "Ny underhållsplan" : "Ändra underhållsplan")];
+      if (params.new || params.edit) return [root, crumb("rounds"), here(params.new ? "Ny driftrond" : "Ändra rond")];
+      return [root, here(VIEW_LABEL.rounds)];
     // Planering is a menu button (2026-11-01), the forms of its Kalender under it.
     case "planning": if (params.new || params.edit) return [root, crumb("planning"), here(params.new ? "Ny planering" : "Redigera planering")]; return [root, here(VIEW_LABEL.planning)];
     case "purchase": return [root, crumb("purchases"), here(params.purchaseId ? named(labels.purchase, "Inköp") : VIEW_LABEL.purchase)];

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { api } from "@/features/kfid/api";
 import type { ScheduleView } from "@/lib/workflow/form-schedule";
-import { ROUND_PERIOD_PRESETS, roundPeriodEnd, roundPeriodError, type RoundPeriodPreset } from "@/lib/workflow/round-work-orders";
+import { ROUND_OPEN_END_LABEL, ROUND_PERIOD_PRESETS, roundPeriodEnd, roundPeriodError, roundPeriodOpen, type RoundPeriodPreset } from "@/lib/workflow/round-work-orders";
 import type { RoundsBackend } from "./form-rounds";
 
 /** A round as the choice needs it. */
@@ -81,7 +81,7 @@ export function RoundHolderField({ value, period, onChange, onPeriod, onRound, r
         <div className="flex flex-wrap gap-2">
           {ROUND_PERIOD_PRESETS.map((item) => <Button key={item.id} type="button" variant="outline" size="sm" onClick={() => preset(item.id)} data-testid={`round-holder-${item.id}`}>{item.label}</Button>)}
         </div>
-        <span className="block font-normal" data-testid="round-holder-period">{period.from && period.to ? `${period.from} – ${period.to}` : "Välj start och slut."}{periodError ? <span className="block text-destructive">{periodError}</span> : null}</span>
+        <span className="block font-normal" data-testid="round-holder-period">{period.from && period.to ? `${period.from} – ${roundPeriodOpen(period) ? ROUND_OPEN_END_LABEL.toLowerCase() : period.to}` : "Välj start och slut."}{periodError ? <span className="block text-destructive">{periodError}</span> : null}</span>
       </div>
       <p className="text-xs text-muted-foreground md:col-span-2">Under perioden samlar arbetsordern alla rondtillfällen. Riskbedömningen görs här och gäller varje tillfälle. Före varje tillfälle görs en kort säkerhetsavstämning.</p>
     </div> : null}

@@ -10,10 +10,11 @@ import {
 import { routeAiModel, type AiModelPolicy, type AiTaskKind } from "@/lib/ai/model-catalog";
 import { expireDueLots, lockedWallet } from "@/lib/kfid/purchased-credits";
 import { AI_PAYER_LABEL, aiRunPayer } from "@/lib/ai/payer";
+import { AI_REQUEST_KEY as REQUEST_KEY, AI_RETRY_ATTEMPTS, aiRunMayRetry, retryRequestKey } from "@/lib/ai/request-key";
+import { agentSubjectAllowed } from "@/lib/ai/agent-subjects";
 
 type AiTransaction = Prisma.TransactionClient;
 
-const REQUEST_KEY = /^[a-zA-Z0-9:_-]{8,150}$/;
 const FAILURE_CODE = /^[A-Z0-9:_-]{3,80}$/;
 const FX_SOURCE = /^[A-Z0-9_-]{3,80}$/;
 const SURFACE = /^[a-z][a-z0-9-]{1,39}$/;
@@ -209,10 +210,8 @@ export async function reserveAiRun(input: ReserveAiRunInput, now = new Date()) {
   const agent = getWorkflowAgent(input.agentId);
   if (!agent) throw new Error("AI-agenten finns inte.");
   const subject = resolveSubject(input);
-  if (agent.id === "kfid-control-review" && subject.type !== "WORKFLOW_TASK")
-    throw new Error("Granskaren kräver ett verifierat protokoll.");
-  if (agent.id === "workflow-assistant" && subject.type !== "WORKFLOW_ASSISTANT")
-    throw new Error("Workflow-assistenten kräver en verifierad konversation.");
+  const subjectRefusal = agentSubjectAllowed(agent.id, subject.type);
+  if (subjectRefusal) throw new Error(subjectRefusal);
   if (!Number.isSafeInteger(input.maxOutputTokens) || input.maxOutputTokens <= 0 ||
       input.maxOutputTokens > agent.limits.maxOutputTokens)
     throw new Error("AI-körningens outputgräns är ogiltig.");
@@ -350,6 +349,21 @@ export async function reserveAiRun(input: ReserveAiRunInput, now = new Date()) {
     });
     return { run, created: true };
   });
+}
+
+/**
+ * The same work tried again (an agent's retried run, an import or a machine explanation asked for once more): when the run under the key
+ * failed or was cancelled – the reservation is already returned – the next try gets a numbered key of its own, so a temporary provider
+ * error never blocks the work for good. A run under the key that finished or is still going is returned as it is (created: false), so a
+ * finished answer is never paid for twice (2026-12-08).
+ */
+export async function reserveAiRunRetrying(input: ReserveAiRunInput, now = new Date()) {
+  let reserved: Awaited<ReturnType<typeof reserveAiRun>> | null = null;
+  for (let attempt = 1; attempt <= AI_RETRY_ATTEMPTS; attempt += 1) {
+    reserved = await reserveAiRun({ ...input, requestKey: retryRequestKey(input.requestKey, attempt) }, now);
+    if (reserved.created || !aiRunMayRetry(reserved.run.status)) return reserved;
+  }
+  return reserved!;
 }
 
 export async function markAiRunStarted(

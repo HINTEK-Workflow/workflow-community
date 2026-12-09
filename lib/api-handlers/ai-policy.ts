@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { publicInstance } from "@/lib/instance";
 import { prisma } from "@/lib/db";
-import { aiSharingPolicySchema, getAiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { aiSharingPolicySchema, getAiSharingPolicy, getStoredAiSharingPolicy, operatorPausedText } from "@/lib/ai/sharing-policy";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
 import { azureSettings } from "@/lib/ai/azure-settings-server";
 import { parseCompanyKey } from "@/lib/ai/company-key";
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const ctx = await context();
+    // As it applies: while Workflow has AI off (pausedByOperator) the page says so and its switches are locked (2026-12-08).
     return NextResponse.json({
       policy: await getAiSharingPolicy(ctx.organizationId),
       canManage: ctx.admin,
@@ -26,10 +27,13 @@ export async function POST(request: Request) {
     const ctx = await context();
     if (!ctx.admin) throw new ApiError(403, "Bara en företagsadministratör kan göra det.");
     const sent = aiSharingPolicySchema.parse(await body(request));
+    // As saved: the admin's own choices, and whether Workflow has switched AI off for the company.
+    const before = await getStoredAiSharingPolicy(ctx.organizationId);
+    // Workflow AI för företaget (2026-12-08): while Workflow has AI off, the company can neither switch it on nor change its choices.
+    if (before.pausedByOperator) throw new ApiError(409, operatorPausedText(publicInstance().operator));
     if (sent.enabled && !sent.shareChatContent)
       throw new ApiError(400, "Chattinnehåll måste vara godkänt för att AI ska kunna aktiveras.");
     // Only a profile Workflow has released can be chosen (2026-10-24); EU is released when Azure is switched on.
-    const before = await getAiSharingPolicy(ctx.organizationId);
     const azureOn = (await azureSettings()).requested;
     if (sent.profile === "eu" && before.profile !== "eu" && !azureOn)
       throw new ApiError(400, `AI-profilen EU är inte släppt av ${publicInstance().operator} ännu.`);
@@ -38,7 +42,7 @@ export async function POST(request: Request) {
     const euByDefault = !publicInstance().community && sent.enabled && !before.enabled && !profileChosen && azureOn;
     // The MCP switch is changed only under API och MCP: this page keeps what is saved, whatever it sends.
     // So is the company's own weekly quota, which only the superadmin sets, and the company's own AI key (its own card and endpoint).
-    const policy = { ...sent, profile: euByDefault ? "eu" as const : sent.profile, profileChosen, mcpAllowed: before.mcpAllowed, weeklyQuotaKr: before.weeklyQuotaKr, continueOnCredits: before.continueOnCredits, ownKey: before.ownKey };
+    const policy = { ...sent, profile: euByDefault ? "eu" as const : sent.profile, profileChosen, mcpAllowed: before.mcpAllowed, weeklyQuotaKr: before.weeklyQuotaKr, continueOnCredits: before.continueOnCredits, ownKey: before.ownKey, pausedByOperator: before.pausedByOperator };
 
     // EU-kravet med egen AI-nyckel (2026-11-27): the requirement switched on pauses an OpenAI key or an unattested Azure resource; the
     // history says so, and every AI call says it too.

@@ -1,9 +1,9 @@
 import "server-only";
 import type OpenAI from "openai";
-import { zodTextFormat } from "openai/helpers/zod";
 import type { Response, ResponseCreateParamsNonStreaming, ResponseInput } from "openai/resources/responses/responses";
 import { createOpenAiClient } from "@/lib/ai/openai-provider";
 import { toolChoiceFor, type ProviderUsage, type StructuredProviderAdapter, type StructuredProviderRequest } from "@/lib/ai/structured-provider";
+import { checkedAnswer, strictTextFormat } from "@/lib/ai/strict-schema";
 
 /** The answer's text in a response: every output_text part of its messages (a streamed response has no output_text helper). */
 export function responseText(response: Pick<Response, "output"> & { output_text?: string }) {
@@ -55,13 +55,15 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
     ...(request.cacheKey ? { prompt_cache_key: request.cacheKey } : {}),
   };
   const usageOf = (response: Pick<Response, "usage">): ProviderUsage => {
-    if (!response.usage) throw new Error("OpenAI returnerade ingen tokenredovisning.");
+    if (!response.usage) throw new Error("AI-leverantören returnerade ingen tokenredovisning.");
     return { inputTokens: response.usage.input_tokens, cachedInputTokens: response.usage.input_tokens_details?.cached_tokens ?? 0, outputTokens: response.usage.output_tokens };
   };
   return {
   id: config.id,
   async generateStructured(request) {
     const client = await getClient();
+    // Strict JSON Schema without the length keywords strict mode lacks; the answer is fitted and checked (lib/ai/strict-schema.ts).
+    const { format, checked } = strictTextFormat(request.schema, request.schemaName);
     const params = {
       model: await modelFor(request.model),
       ...extras(request),
@@ -70,23 +72,12 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
       input: userInput(request.input, request.images),
       max_output_tokens: request.maxOutputTokens,
       store: false as const,
-      text: { format: zodTextFormat(request.schema, request.schemaName) },
+      text: { format },
     };
-    if (request.onText) {
-      const response = await respond(client, params, request);
-      let parsed: unknown;
-      try { parsed = JSON.parse(responseText(response)); } catch { throw new Error("OpenAI returnerade inget verifierbart svar."); }
-      return { providerResponseId: response.id, output: request.schema.parse(parsed), usage: usageOf(response) };
-    }
-    const response = await client.responses.parse(params, request.signal ? { signal: request.signal } : undefined);
-    if (!response.output_parsed || !response.usage)
-      throw new Error("OpenAI returnerade inget verifierbart svar eller tokenredovisning.");
-    return {
-      providerResponseId: response.id,
-      // Checked against the schema here as well, so every adapter gives the same guarantee.
-      output: request.schema.parse(response.output_parsed),
-      usage: usageOf(response),
-    };
+    // Streamed or not, the same finished response and the same check (2026-12-08: an incomplete answer says why).
+    const response = await respond(client, params, request);
+    // Checked against the schema here as well, so every adapter gives the same guarantee.
+    return { providerResponseId: response.id, output: checkedAnswer(response, responseText(response), request.schema, checked), usage: usageOf(response) };
   },
 
   /**
@@ -98,6 +89,7 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
   async generateWithTools(request) {
     const client = await getClient();
     const tools = request.tools.map((tool) => ({ type: "function" as const, name: tool.name, description: tool.description, parameters: tool.parameters, strict: true }));
+    const { format, checked } = strictTextFormat(request.schema, request.schemaName);
     const first = userInput(request.input, request.images);
     const input: ResponseInput = typeof first === "string" ? [{ role: "user", content: first }] : [...first];
     const usage: ProviderUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
@@ -120,18 +112,16 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
         // Without stored state the model's reasoning between turns travels with the request, encrypted.
         include: ["reasoning.encrypted_content"],
         store: false,
-        text: { format: zodTextFormat(request.schema, request.schemaName) },
+        text: { format },
       }, { signal: request.signal, onText: onText ? (delta) => { streamed = true; onText(delta); } : undefined });
       const turnUsage = usageOf(response);
       usage.inputTokens += turnUsage.inputTokens;
       usage.cachedInputTokens += turnUsage.cachedInputTokens;
       usage.outputTokens += turnUsage.outputTokens;
+      // A turn cut off by the output limit may hold a half call: nothing is run, the answer fails with the reason (2026-12-08).
+      if (response.status === "incomplete") checkedAnswer(response, "", request.schema, checked);
       const calls = response.output.filter((item) => item.type === "function_call");
-      if (!calls.length) {
-        let parsed: unknown;
-        try { parsed = JSON.parse(responseText(response)); } catch { throw new Error("OpenAI returnerade inget verifierbart svar."); }
-        return { providerResponseId: response.id, output: request.schema.parse(parsed), usage, turns: turn };
-      }
+      if (!calls.length) return { providerResponseId: response.id, output: checkedAnswer(response, responseText(response), request.schema, checked), usage, turns: turn };
       // Text streamed in a turn that then called a tool is not the answer: the chat clears it.
       if (streamed) request.onTextReset?.();
       // The model's reasoning and its calls go back as they came; nothing else can appear before a tool call.
@@ -143,7 +133,7 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
         input.push({ type: "function_call_output", call_id: call.call_id, output });
       }
     }
-    throw new Error("OpenAI gav inget slutligt svar inom tillåtet antal steg.");
+    throw new Error("AI-leverantören gav inget slutligt svar inom tillåtet antal steg.");
   },
 };
 }

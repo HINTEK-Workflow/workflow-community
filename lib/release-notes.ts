@@ -27,13 +27,24 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.9",
+    date: "2026-12-09",
+    summary: "AI-funktionerna fungerar med Workflow AI, rondens arbetsorder är lättare att läsa och fler listor visar hur mycket som visas.",
+    items: [
+      "Agenter, import, maskinförklaringar och chatten fungerar med Workflow AI, och Använd på ett förslag skapar bara en arbetsorder även om du trycker två gånger.",
+      "Rondens arbetsorder heter som ronden, och när ronden gäller tills vidare står det Tills vidare i stället för ett datum fem år fram.",
+      "Tavlor, Agenter och Nyheter visar Visar X av Y under listan, och rubrikraden på Ny underhållsplan säger Ny underhållsplan.",
+      "Skriver du en adress som inte finns när du är inloggad leder sidan tillbaka till Workflow i stället för att be dig logga in.",
+    ],
+  },
+  {
     version: "0.99.8",
     date: "2026-12-08",
     summary: "Sidorna visas alltid i mobilen, listorna är ännu mer lika och Färdigställ säger vilken punkt som saknar brist.",
     items: [
       "I mobilen visas sidan direkt efter varje byte, flikraden längst ner är täckande och krysset i bladen syns tydligt.",
       "Sidorna öppnas snabbare när du trycker på en länk, och samma uppgift visas bara en gång på kundkortet och i Tid.",
-      "Listorna visar Visar X av Y även på datorn. Projekt har Alla, Underhållsplaner har Mina och Alla, och sista kolumnen heter Öppna i alla listor.",
+      "Listorna visar Visar X av Y även på datorn. Projekt har Alla, och Underhållsplaner har Mina och Alla.",
       "Ärenden, Nyheter, Dokument, Agenter och Tavlor har samma rubrikrad som listorna, och Ny maskin visar mallarna med listornas filter och sökfält.",
       "Är en punkt Ej OK utan registrerad brist säger Färdigställ vilken punkt det gäller, och Registrera brist tar dig dit.",
       "När du ritar i Bildkartan står sidan still, och långa namn i underhållsträdet visas på två rader i stället för att klippas.",

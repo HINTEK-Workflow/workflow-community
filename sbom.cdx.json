@@ -10,9 +10,9 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "workflow-community@0.99.8",
+      "bom-ref": "workflow-community@0.99.9",
       "name": "workflow-community",
-      "version": "0.99.8",
+      "version": "0.99.9",
       "licenses": [
         {
           "license": {
@@ -21037,7 +21037,7 @@
   ],
   "dependencies": [
     {
-      "ref": "workflow-community@0.99.8",
+      "ref": "workflow-community@0.99.9",
       "dependsOn": [
         "@dnd-kit/core@6.3.1",
         "@dnd-kit/sortable@10.0.0",

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { absoluteUrl } from "@/lib/env";
 import { publicInstance } from "@/lib/instance";
 import { parseAiCreditSettings } from "@/lib/ai/credit-settings";
-import { getAiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { getAiSharingPolicy, getStoredAiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { quotaAlarmAction, quotaAlarmText, quotaDecision, quotaView, quotaWeek, weeklyQuotaOre, type QuotaDecision, type QuotaView } from "@/lib/ai/weekly-quota";
 import { sendOpsAlarm } from "@/lib/ai/ai-alarms-run";
 import { COMPANY_KEY_PRICING_PREFIX } from "@/lib/ai/payer";
@@ -58,7 +58,7 @@ async function alarmOnce(organizationId: string, quotaOre: number, now: Date) {
 
 /** The superadmin sets a company's own quota in kr per week (or removes it: null); metadata only. */
 export async function setCompanyWeeklyQuota(organizationId: string, quotaKr: number | null) {
-  const current = await getAiSharingPolicy(organizationId);
+  const current = await getStoredAiSharingPolicy(organizationId);
   const aiPolicy = { ...current, weeklyQuotaKr: quotaKr ?? undefined };
   await prisma.workspaceSettings.upsert({ where: { organizationId }, create: { organizationId, aiPolicy }, update: { aiPolicy } });
 }

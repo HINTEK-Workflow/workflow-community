@@ -2,7 +2,8 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, Sparkles, Eye, Wand2, Newspaper } from "lucide-react";
+import { LoaderCircle, Sparkles, Eye, Wand2, Newspaper, PauseCircle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Panel, SwitchRow } from "@/features/kfid/ui";
 import { cn } from "@/lib/utils";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -31,6 +32,8 @@ type Policy = {
   profile?: "standard" | "eu";
   allowedModules: "KFID"[];
   abilities?: Partial<Record<AbilityKey, boolean>>;
+  /** Workflow has switched the company's AI off (2026-12-08); only the superadmin changes it. */
+  pausedByOperator?: boolean;
 };
 type AbilityKey = "chatProposals" | "moreToolCalls" | "teamOverview" | "riskTogether";
 type ShareKey = "shareChatContent" | "shareWork" | "shareCustomers" | "shareDocuments" | "shareConversationHistory";
@@ -79,7 +82,7 @@ function usePolicy() {
   useLoadEffect(load);
   // One change, saved at once; on an error the switch goes back. The server logs every change in the administration history.
   async function change(next: Partial<Policy>) {
-    if (!policy || !canManage) return;
+    if (!policy || !canManage || policy.pausedByOperator) return;
     const before = policy;
     const wanted = { ...policy, ...next };
     setPolicy(wanted); setBusy(true); setError("");
@@ -111,19 +114,23 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
   const credits = useInstance().features.credits;
   const modelOn = Boolean(status?.conditions.provider.ready);
   const quota = status?.weeklyQuota?.quota ? status.weeklyQuota : null;
-  const locked = !canManage || busy;
+  // Workflow AI för företaget (2026-12-08): while Workflow has AI off, nobody in the company can switch it on; the server refuses too.
+  const paused = Boolean(policy?.pausedByOperator);
+  const locked = !canManage || busy || paused;
   return <div className="space-y-6" data-testid="ai-permissions">
     {embedded ? null : <PageHeader title="Workflow AI" description={<>Vad AI får läsa och göra i företaget. {canManage ? "Du är företagsadmin och bestämmer valen." : "Företagets admin bestämmer valen. Här ser du vad som gäller."}</>} />}
     {embedded && policy && !canManage ? <p className="text-sm text-muted-foreground">Företagets admin bestämmer valen. Här ser du vad som gäller.</p> : null}
     {!policy ? <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" /> Hämtar AI-inställningar…</p> : <>
       {/* One chat (2026-11-21): no tile tells direct answers from AI answers; the week's quota stands where credits stood. */}
       <div className={cn("grid gap-3 sm:grid-cols-2", quota ? "xl:grid-cols-3" : "xl:grid-cols-2")} data-testid="ai-permissions-status">
-        <StatusTile label="Företagets AI" ok={policy.enabled && policy.shareChatContent} text={policy.enabled && policy.shareChatContent ? "På" : "Av"} />
+        <StatusTile label="Företagets AI" ok={policy.enabled && policy.shareChatContent} text={paused ? "Av – avstängt av Workflow" : policy.enabled && policy.shareChatContent ? "På" : "Av"} />
         <StatusTile label={status?.conditions.provider.companyKey ? "Företagets egen AI-nyckel" : "AI-modellen på servern"} ok={modelOn} text={status ? (modelOn ? "Påslagen" : "Inte påslagen än") : "…"} hint={modelOn ? undefined : status?.conditions.provider.reason} />
         {quota ? <StatusTile label="Veckans kvot" ok={!quota.warn} text={quota.full ? "Slut – öppnar måndag 00:00" : `${quota.usedPercent} % använd`} /> : null}
       </div>
 
       <Panel icon={Sparkles} title="Använd Workflow AI" description="När det är av skickas inget till AI-modellen. Chatten svarar ändå på enkla frågor om Workflow.">
+        {paused ? <Alert className="mb-3" data-testid="ai-operator-paused"><PauseCircle /><AlertTitle>Workflow har stängt av AI för företaget</AlertTitle>
+          <AlertDescription>Företagets admin kan inte slå på det själv. Chatten svarar fortfarande på enkla frågor om Workflow. Kontakta installationens administratör om ni vill att AI slås på igen.</AlertDescription></Alert> : null}
         <div className="divide-y">
           <SwitchRow id="ai-enabled" testId="ai-enabled" title="Slå på Workflow AI för företaget" text={credits ? "Vanliga frågor och förslag ingår i abonnemanget upp till veckans kvot." : "Frågor som kräver tolkning besvaras av AI-modellen."}
             checked={policy.enabled} disabled={locked} onCheckedChange={(on) => void change({ enabled: on, ...(on ? { shareChatContent: true } : {}) })} />

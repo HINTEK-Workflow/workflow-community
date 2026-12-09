@@ -9,7 +9,8 @@ import { routeAiModel } from "@/lib/ai/model-catalog";
 import { configuredStructuredProvider, euRefusal } from "@/lib/ai/assistant-provider";
 import { AI_COMPANY_LIMIT_REASON, allowCompanyAiCall } from "@/lib/ai/company-limit";
 import { aiProviderStatus } from "@/lib/ai/provider-status";
-import { compensateFailedAiRun, markAiRunStarted, reserveAiRun, settleAiRun } from "@/lib/ai/run-ledger";
+import { compensateFailedAiRun, markAiRunStarted, reserveAiRunRetrying, settleAiRun } from "@/lib/ai/run-ledger";
+import { AI_START_FAILED_REASON, aiRunNotCreatedReason } from "@/lib/ai/request-key";
 import { getAiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { aiCreditsChargedFor, aiRunPricing } from "@/lib/ai/credit-settings-server";
 import { assistantTaskLimits, estimateAssistantInputTokens } from "@/lib/ai/task-router";
@@ -112,12 +113,25 @@ export async function analyzeWithAi(ctx: Context, file: ExtractedFile, detection
   if ((ctx.wallet?.balance ?? 0) < quote.reservedCredits) return { used: false, reason: `Minst ${quote.reservedCredits} krediter krävs för AI-analysen. Reglerna gör analysen.` };
   const digest = createHash("sha256").update(`${ctx.user.id}:${file.name}:${file.size}:${JSON.stringify(described).slice(0, 20_000)}`).digest("hex").slice(0, 40);
   const requestKey = `import:${digest}`;
-  const reserved = await reserveAiRun({
-    organizationId: ctx.organizationId, subject: { type: "DOCUMENT", id: digest }, actorId: ctx.user.id, agentId: "document-import", taskKind, policy: pricing, requestKey, surface: "import", minimumCredits, free, creditValueOre,
-    estimatedInputTokens, inputTokenLimit, maxOutputTokens: limits.maxOutputTokens, usdSekRateMicros: fx.usdSekRateMicros, fxSource: fx.source, fxEffectiveDate: fx.effectiveDate,
-  });
-  if (reserved.run.status === "COMPLETED") return { used: false, reason: "Filen är redan analyserad av AI." };
-  await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id);
+  // The same file again after a failed analysis gets a fresh key (2026-12-08): before, a failed run made every later upload of the file
+  // fail with a server error. A refusal from the AI log is a reason, and the rules do the analysis.
+  let reserved;
+  try {
+    reserved = await reserveAiRunRetrying({
+      organizationId: ctx.organizationId, subject: { type: "DOCUMENT", id: digest }, actorId: ctx.user.id, agentId: "document-import", taskKind, policy: pricing, requestKey, surface: "import", minimumCredits, free, creditValueOre,
+      estimatedInputTokens, inputTokenLimit, maxOutputTokens: limits.maxOutputTokens, usdSekRateMicros: fx.usdSekRateMicros, fxSource: fx.source, fxEffectiveDate: fx.effectiveDate,
+    });
+  } catch (error) {
+    console.error("Import AI reservation refused", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return { used: false, reason: `${AI_START_FAILED_REASON} Reglerna gör analysen.` };
+  }
+  if (reserved.run.status === "COMPLETED") return { used: false, reason: "Filen är redan analyserad av AI. Reglerna gör analysen den här gången." };
+  if (!reserved.created) return { used: false, reason: `${aiRunNotCreatedReason(reserved.run.status)} Reglerna gör analysen.` };
+  try { await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id); }
+  catch {
+    await compensateFailedAiRun({ organizationId: ctx.organizationId, runId: reserved.run.id, actorId: ctx.user.id, failureCode: "START_FAILED" }).catch(() => undefined);
+    return { used: false, reason: `${AI_START_FAILED_REASON} Reglerna gör analysen.` };
+  }
   let parsed: AiImportResult; let responseId: string; let usage: { inputTokens: number; cachedInputTokens: number; outputTokens: number };
   try {
     const provider = await configuredStructuredProvider(ctx.organizationId);
@@ -159,11 +173,13 @@ export async function analyzeWithAi(ctx: Context, file: ExtractedFile, detection
 export function mergeAiDetection(detection: Detection, file: ExtractedFile, result: AiImportResult): Detection {
   const headers = new Set(file.headers ?? []);
   const mapping = { ...detection.mapping };
-  for (const entry of result.mapping) if (headers.has(entry.header) && (!mapping[entry.field] || detection.target === "unknown")) mapping[entry.field] = entry.header;
   // The AI never decides that a file is a price list (it is never shown one on purpose, see looksLikePriceFile).
   const aiTarget = (result.target === "catalogue" || result.target === "competence" ? "unknown" : result.target) as ImportTarget;
   const useAi = result.confidence >= 0.6 && (detection.target === "unknown" || result.confidence > detection.confidence + 0.1 || aiTarget === detection.target);
   const target = useAi ? aiTarget : detection.target;
+  // Only the target's own fields (2026-12-08): a field name the model made up never reaches the import.
+  const fields = new Set(((TARGET_FIELDS as Partial<Record<ImportTarget, { key: string }[]>>)[target] ?? []).map((field) => field.key));
+  for (const entry of result.mapping) if (fields.has(entry.field) && headers.has(entry.header) && (!mapping[entry.field] || detection.target === "unknown")) mapping[entry.field] = entry.header;
   const confidence = useAi ? Math.max(detection.confidence, result.confidence) : detection.confidence;
   const candidates = [...detection.candidates];
   if (!candidates.some((item) => item.target === aiTarget)) candidates.unshift({ target: aiTarget, confidence: result.confidence });

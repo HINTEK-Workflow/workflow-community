@@ -19,6 +19,7 @@ import {
   settleAiRun,
 } from "@/lib/ai/run-ledger";
 import {
+  assistantInputTokenLimit,
   assistantTaskLimits,
   estimateAssistantInputTokens,
 } from "@/lib/ai/task-router";
@@ -28,6 +29,7 @@ import { AliasMap } from "@/lib/ai/alias";
 import { aiRunPricing } from "@/lib/ai/credit-settings-server";
 import { readMemories } from "@/lib/ai/memory";
 import {
+  assistantInstructionTokens,
   assistantSources,
   compactHistory,
   executeWorkflowAssistant,
@@ -46,8 +48,10 @@ import { WORKFLOW_KNOWLEDGE_VERSION } from "@/lib/ai/knowledge/workflow-knowledg
 import { readCachedResult, resultCacheKey, storeCachedResult } from "@/lib/ai/result-cache";
 import { configuredAssistantProvider, euRefusal } from "@/lib/ai/assistant-provider";
 import { companyKeyErrorReason } from "@/lib/ai/company-key-server";
+import { providerFailureReason } from "@/lib/ai/structured-provider";
 import type { AssistantLive } from "@/lib/ai/workflow-assistant";
-import { aiMay, getAiSharingPolicy, sharesWork, sourceAllowed } from "@/lib/ai/sharing-policy";
+import { aiMay, getAiSharingPolicy, operatorPausedText, sharesWork, sourceAllowed } from "@/lib/ai/sharing-policy";
+import { publicInstance } from "@/lib/instance";
 import { readLimitedUpload } from "@/lib/security/limited-body";
 import { CHAT_IMAGE_MAX_BYTES, CHAT_REQUEST_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_WRONG_TYPE, imageMessageNote } from "@/lib/ai/chat-media";
 import { IMAGES_OFF } from "@/lib/ai/azure-settings";
@@ -264,7 +268,9 @@ async function answer(request: Request, live?: AssistantLive) {
     if (!aiReady) {
       // Without AI the best the rules can do: the one clear match's details, or a search for the question's words.
       // What Workflow has not switched on comes first: the company's admin cannot fix that (MOB-05, 2026-10-18).
-      const reason = euStop ? euStop : !provider.enabled || !provider.configured
+      // Workflow AI för företaget (2026-12-08): Workflow's own switch is told as Workflow's, never as the admin's.
+      const reason = euStop ? euStop : sharingPolicy.pausedByOperator ? operatorPausedText(publicInstance().operator)
+        : !provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED"
         ? "AI-modellen är inte påslagen på servern ännu."
         : "Företagets admin har inte slagit på Workflow AI för tolkning och sammanfattningar (under Inställningar → Arbetssätt → Workflow AI).";
       const direct = page && fromTip ? answerForPage(page, `AI-modellen kan resonera kring steget när den är påslagen. ${reason}`) : await withoutAi(reason);
@@ -355,13 +361,13 @@ async function answer(request: Request, live?: AssistantLive) {
       toolDefinitions.length ? JSON.stringify(toolDefinitions) : "",
       // Form mode's instructions are the package's whole reference, and the open draft goes with every turn.
       formSkill ? formAiInstructions(formSkill) : "", formDraft ? JSON.stringify(formDraft) : "",
-    ].join("\n")) + (attached?.image.tokens ?? 0);
+    ].join("\n")) + (attached?.image.tokens ?? 0) + assistantInstructionTokens();
     // With tools an answer takes up to one turn per call and a last one, and every turn sends the question and the
     // earlier results again: the run reserves for all of them (what is not used is released at the settlement).
     const turns = toolRunner ? toolRunner.maxCalls + 1 : 1;
     // In form mode the form the model wrote in one turn is input to the next.
     const toolOutputTokens = toolRunner ? toolRunner.maxCalls * (Math.ceil(TOOL_OUTPUT_MAX_CHARS / 3) + (form ? FORM_AI_MAX_OUTPUT_TOKENS : 0)) : 0;
-    const inputTokenLimit = Math.min(200_000, turns * (Math.max(limits.minimumInputTokens, estimatedInputTokens * 2) + toolOutputTokens));
+    const inputTokenLimit = assistantInputTokenLimit({ estimatedTokens: estimatedInputTokens, minimumInputTokens: limits.minimumInputTokens, maxOutputTokensPerTurn: limits.maxOutputTokens, turns, toolOutputTokens });
     const maxOutputTokens = limits.maxOutputTokens * turns;
     // The product owner sets the least an AI answer costs (2026-10-01); the run stores it.
     const { minimumCredits, fx, free, creditValueOre, policy: pricing } = await aiRunPricing(taskKind, ctx.organizationId);
@@ -458,11 +464,12 @@ async function answer(request: Request, live?: AssistantLive) {
         actorId: ctx.user.id,
         failureCode: aborted ? "CLIENT_ABORTED" : "PROVIDER_FAILED",
       });
-      if (aborted) throw new ApiError(409, "Svaret avbröts. Reservationen har återförts.");
+      if (aborted) throw new ApiError(409, "Svaret avbröts. Inget drogs för svaret.");
       // The company's own AI key said no (2026-11-27): its own reason, never a quiet move to Workflow's key.
       const ownKey = companyKeyErrorReason(error);
       if (ownKey) throw new ApiError(502, ownKey);
-      throw new ApiError(502, "AI-leverantören kunde inte slutföra svaret. Reservationen har återförts.");
+      // What the person can do something about (too long, the content filter, busy, slow), never the provider's own text (2026-12-08).
+      throw new ApiError(502, `${providerFailureReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Försök igen om en stund."} Inget drogs för svaret.`);
     }
 
     let settled;
@@ -489,7 +496,7 @@ async function answer(request: Request, live?: AssistantLive) {
         actorId: ctx.user.id,
         failureCode: "SETTLEMENT_FAILED",
       });
-      throw new ApiError(502, "AI-svaret kunde inte sparas säkert. Reservationen har återförts.");
+      throw new ApiError(502, "AI-svaret kunde inte sparas säkert. Inget drogs för svaret.");
     }
 
     if (cacheKey) storeCachedResult(cacheKey, providerResult.answer, policy.model);
@@ -511,7 +518,8 @@ async function answer(request: Request, live?: AssistantLive) {
           const applied = (await applyProposal(ctx, row, { auto: true })).proposal as { status: string; result: unknown };
           return { ...item, status: applied.status, result: applied.result };
         } catch (error) {
-          return { ...item, result: { autoError: error instanceof Error ? error.message : "Det gick inte att spara direkt." } };
+          // Our own refusals (rights, a closed job) are told as they are; anything else – a database or internal error – never is (2026-12-08).
+          return { ...item, result: { autoError: error instanceof ApiError ? error.message : "Det gick inte att spara direkt. Välj Använd för att försöka igen." } };
         }
       }));
     }

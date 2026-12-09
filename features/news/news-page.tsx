@@ -14,7 +14,7 @@ import { DelayedSkeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { CheckField, DialogActions, Empty, Field, FormPage, FormPanel, NoPermission, Panel, RowsSkeleton } from "@/features/kfid/ui";
+import { CheckField, DialogActions, Empty, Field, FormPage, FormPanel, NoPermission, Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { indicatorBadge, PILL_FIXED_WIDTH } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -141,7 +141,8 @@ function NewsList({ personId }: { personId: string }) {
           <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
         </div>)}
       </ListTable>}
-    {listing?.next ? <div className="flex justify-center"><Button type="button" variant="outline" size="sm" disabled={more} onClick={() => void loadMore()} data-testid="news-more">{more ? "Hämtar…" : "Visa fler nyheter"}</Button></div> : null}
+    {/* The shared footer (ärende #61, 2026-12-09): Visar X under the list, and Visa fler nyheter while the server has more. */}
+    {items.length ? <ShowMore always shown={items.length} total={listing?.next ? null : items.length} hasMore={Boolean(listing?.next)} busy={more} onMore={() => void loadMore()} label="Visa fler nyheter" testId="news-more" /> : null}
   </div>;
 }
 

@@ -675,6 +675,8 @@ export function AppShell({
     post: searchParams.get("post"),
     // Ärenden (2026-12-03): one open issue.
     issue: searchParams.get("issue"),
+    // Intervall's tab (2026-12-09): Ny underhållsplan's trail is under Underhållsplaner, not Ny driftrond.
+    tab: searchParams.get("tab"),
     // Fakturaunderlag lies under Fakturor when that button exists (kundresa 2026-11-07, M39), else under Offerter.
     invoices: invoicesButton ? "1" : null,
   }), [searchParams, invoicesButton]);

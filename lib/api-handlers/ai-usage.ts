@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { publicInstance } from "@/lib/instance";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
-import { getAiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { getStoredAiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { companyAiUsage } from "@/lib/ai/usage-server";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     if (!ctx.admin) throw new ApiError(403, "Bara en företagsadministratör kan göra det.");
     if (!publicInstance().features.credits) throw new ApiError(409, "Installationen har inga krediter.");
     const input = inputSchema.parse(await body(request));
-    const aiPolicy = { ...(await getAiSharingPolicy(ctx.organizationId)), continueOnCredits: input.on };
+    const aiPolicy = { ...(await getStoredAiSharingPolicy(ctx.organizationId)), continueOnCredits: input.on };
     await prisma.$transaction(async (tx) => {
       await tx.workspaceSettings.upsert({ where: { organizationId: ctx.organizationId }, create: { organizationId: ctx.organizationId, aiPolicy }, update: { aiPolicy } });
       await tx.administrationEvent.create({ data: { actorId: ctx.user.id, organizationId: ctx.organizationId, action: "ai_continue_on_credits",

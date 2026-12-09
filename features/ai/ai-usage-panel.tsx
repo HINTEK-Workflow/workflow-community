@@ -36,11 +36,14 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
   const [ownQuota, setOwnQuota] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Workflow AI för företaget (2026-12-08): the superadmin's own switch; null where the server does not offer it (Community).
+  const [paused, setPaused] = useState<boolean | null>(null);
   const url = mode === "superadmin" ? `/api/superadmin/ai-company-usage?organizationId=${encodeURIComponent(organizationId ?? "")}` : "/api/ai/usage";
   const load = useCallback(async () => {
     try {
-      const result = await api<{ usage: AiUsageView; canManage?: boolean; ownQuotaKr?: number | null }>(url, { cache: "no-store" });
+      const result = await api<{ usage: AiUsageView; canManage?: boolean; ownQuotaKr?: number | null; paused?: boolean }>(url, { cache: "no-store" });
       setUsage(result.usage); setCanManage(Boolean(result.canManage)); setOwnQuota(result.ownQuotaKr === null || result.ownQuotaKr === undefined ? "" : String(result.ownQuotaKr));
+      setPaused(typeof result.paused === "boolean" ? result.paused : null);
     } catch (cause) { setError((cause as Error).message); }
   }, [url]);
   useLoadEffect(load);
@@ -51,13 +54,19 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
   const post = async (path: string, payload: unknown, done: string) => {
     setBusy(true);
     try {
-      const result = await api<{ usage: AiUsageView; ownQuotaKr?: number | null }>(path, { method: "POST", body: JSON.stringify(payload) });
-      setUsage(result.usage); notify?.(done);
+      const result = await api<{ usage: AiUsageView; ownQuotaKr?: number | null; paused?: boolean }>(path, { method: "POST", body: JSON.stringify(payload) });
+      setUsage(result.usage); if (typeof result.paused === "boolean") setPaused(result.paused); notify?.(done);
     } catch (cause) { notify?.((cause as Error).message, true); } finally { setBusy(false); }
   };
   const quotaText = week.full ? QUOTA_FULL_REASON : week.warn ? quotaWarnText(week) : `${week.usedPercent} % av veckans kvot är använd. Kvoten börjar om ${opens(week.opensAt)}.`;
   return <Panel icon={Gauge} title="Användning" description={mode === "superadmin" ? "Workflow AI för företaget, som metadata. Aldrig frågor, svar eller vem som frågat." : "Hur Workflow AI används i företaget."}>
     <div className="grid gap-4 text-sm" data-testid={mode === "superadmin" ? "company-ai-usage" : "ai-usage"}>
+      {/* Workflow AI för företaget (2026-12-08): Av pauses the company's AI wholly – the chat, agents and proposals – the same way as
+          when the company switches it off itself, and the company's admin cannot switch it on. Only the superadmin; the server checks. */}
+      {mode === "superadmin" && paused !== null ? <SwitchRow id="company-ai-on" testId="company-ai-on" title="Workflow AI för företaget"
+        text={paused ? "Av: Workflow har stängt av AI för företaget. Chatten svarar bara på enkla frågor om Workflow, och företagets admin kan inte slå på AI själv." : "På: företaget använder Workflow AI enligt sina egna val. Av pausar chatten, agenterna och förslagen."}
+        checked={!paused} disabled={busy}
+        onCheckedChange={(on) => void post("/api/superadmin/ai-company-usage", { action: "set_paused", organizationId, paused: !on }, on ? "Workflow AI är påslaget för företaget igen." : "Workflow AI är avstängt för företaget.")} /> : null}
       {/* Manuellt, Auto och Agenter (2026-11-21): the chat's two modes and the missions on a schedule. */}
       {mode === "company" ? <ul className="grid gap-1 text-xs text-muted-foreground" data-testid="ai-usage-modes">
         <li><span className="font-medium text-foreground">Manuellt:</span> Workflow AI svarar, söker och föreslår. Inget sparas förrän du väljer Använd. Det ingår i abonnemanget upp till veckans kvot.</li>

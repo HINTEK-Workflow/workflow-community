@@ -23,6 +23,7 @@ import { WORKFLOW_PERMISSION_ACTIONS, WORKFLOW_PERMISSION_SUBJECTS } from "@/lib
 import { DEVIATION_SEVERITIES, DEVIATION_SEVERITY_STEP, deviationSeverity, isIncidentType, mayReadDeviation } from "@/lib/self-inspection/incidents";
 import { newsTargetAvailable, NEWS_BODY_MAX, NEWS_TITLE_MAX } from "./news-target";
 import { isCompanyKeyPause } from "@/lib/ai/company-key";
+import { aiRequestKey } from "@/lib/ai/request-key";
 
 /**
  * Why the text was not written, and – when the company's own AI key is missing or refused (2026-11-27) – a pause of the
@@ -93,7 +94,8 @@ async function write(ctx: Context, env: RunEnv, purpose: string, material: unkno
   const outcome = await runStructuredAgent({
     organizationId: ctx.organizationId, actorId: ctx.user.id, agentId: "workflow-writer", taskKind: "WRITING",
     surface: env.dryRun ? "agent-preview" : "agent-run", subject: { type: "AGENT_MISSION", id: env.missionId },
-    requestKey: env.dryRun ? `agent-preview:${env.runKey}:${Date.now()}` : `agent:${env.runKey}`,
+    // Hashed: the run key has "@" and "." that the AI log refuses (2026-12-08; before, every real run's text failed here).
+    requestKey: env.dryRun ? aiRequestKey("agent-preview", `${env.runKey}:${Date.now()}`) : aiRequestKey("agent", env.runKey),
     instructions: `${WRITER_RULES}\nUppdraget: ${purpose}`, input: JSON.stringify(alias.deep(material)), schema: writtenSchema, schemaName: "hintek_agent_text",
     shared: sharesWork, rateLimited: false,
     // Provkör counts against the week's quota like Auto; a real run uses credits (2026-11-21).

@@ -722,7 +722,7 @@ export function LocalWorkspace({
         // Var (2026-12-02): a work order from Cloud done at a machine shows the machine's name (the file has no Underhåll).
         customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name ?? task.cloudOrigin?.machine?.name, tempPlaceOf(task.data)),
         dueDate: task.dueDate, projectId: task.projectId, projectName: workspace.projects.find((project) => project.id === task.projectId)?.name ?? "", updatedAt: task.updatedAt,
-        plannedAt: nextPlannedAt(workspace.plannedActivities.filter((activity) => activity.workflowTaskId === task.id)), roundScheduleId: task.roundScheduleId ?? null,
+        plannedAt: nextPlannedAt(workspace.plannedActivities.filter((activity) => activity.workflowTaskId === task.id)), roundScheduleId: task.roundScheduleId ?? null, plannedStartDate: task.plannedStartDate ?? null,
       })) }} />;
     }
     else if (["new_project", "projects", "planning", "project", "tasks"].includes(view)) {

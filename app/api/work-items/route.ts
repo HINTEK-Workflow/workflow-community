@@ -44,7 +44,7 @@ type Row = {
   id: string; kind: string; title: string; status: string; updatedAt: Date; projectId: string | null; projectName: string | null;
   progress: number | null; customerName: string | null; facilityId: string | null; responsibleName: string | null;
   dueDate: string | null; isMine: boolean; priority: string | null; waitingOn: string | null; tempPlace: unknown;
-  workOrderId: string | null; workOrderTitle: string | null; roundScheduleId: string | null; machinePartId: string | null;
+  workOrderId: string | null; workOrderTitle: string | null; roundScheduleId: string | null; machinePartId: string | null; plannedStartDate: string | null;
 };
 
 /**
@@ -128,7 +128,7 @@ export async function GET(request: Request) {
       prisma.$queryRaw<Record<string, number>[]>`select ${Prisma.join(countFilters.map((filter) => Prisma.sql`count(*) filter (where ${predicates[filter]})::int as ${Prisma.raw(`"${filter}"`)}`))} from (${union}) x where ${search}`,
       prisma.$queryRaw<Row[]>`
         select x.id, x.kind, x.title, x.status, x."updatedAt", x."projectId", x."projectName", x.progress,
-          x."customerName", x."facilityId", x."responsibleName", x."dueDate", x."isMine", x.priority, x."waitingOn", x."tempPlace", x."workOrderId", x."workOrderTitle", x."roundScheduleId", x."machinePartId"
+          x."customerName", x."facilityId", x."responsibleName", x."dueDate", x."isMine", x.priority, x."waitingOn", x."tempPlace", x."workOrderId", x."workOrderTitle", x."roundScheduleId", x."machinePartId", x."plannedStartDate"
         from (${union}) x where ${search} and ${predicates[input.filter]}
         order by ${order[input.sort]} limit ${input.limit} offset ${(input.page - 1) * input.limit}`,
     ]);
@@ -155,7 +155,7 @@ export async function GET(request: Request) {
       dueDate: row.dueDate ?? "", plannedAt: plannedAt.get(row.id) ?? null, isMine: row.isMine,
       // Hör till arbetsorder (Fas 2): shown compactly in the row; the title only for those who may read work orders.
       ...(row.workOrderId ? { workOrderId: row.workOrderId, workOrderTitle: row.workOrderTitle ?? "" } : {}),
-      ...(row.roundScheduleId ? { roundScheduleId: row.roundScheduleId } : {}),
+      ...(row.roundScheduleId ? { roundScheduleId: row.roundScheduleId, plannedStartDate: row.plannedStartDate } : {}),
     });
     return NextResponse.json({
       items: rows.map((row) => ({ ...shared(row), kind: row.kind, progress: row.progress ?? 0, assignedToName: row.responsibleName ?? "",

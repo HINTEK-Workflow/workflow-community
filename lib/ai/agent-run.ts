@@ -10,8 +10,11 @@ import { routeAiModel, type AiTaskKind } from "@/lib/ai/model-catalog";
 import { aiProviderStatus } from "@/lib/ai/provider-status";
 import { AI_RATE_LIMIT_REASON, allowAiCall } from "@/lib/ai/rate-limit";
 import { AI_COMPANY_LIMIT_REASON, allowCompanyAiCall } from "@/lib/ai/company-limit";
-import { compensateFailedAiRun, markAiRunStarted, reserveAiRun, settleAiRun, type AiRunSubject } from "@/lib/ai/run-ledger";
-import { getAiSharingPolicy, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { compensateFailedAiRun, markAiRunStarted, reserveAiRunRetrying, settleAiRun, type AiRunSubject } from "@/lib/ai/run-ledger";
+import { AI_START_FAILED_REASON, aiRunNotCreatedReason } from "@/lib/ai/request-key";
+import { providerFailureReason } from "@/lib/ai/structured-provider";
+import { getAiSharingPolicy, operatorPausedText, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { publicInstance } from "@/lib/instance";
 import { assistantTaskLimits, estimateAssistantInputTokens } from "@/lib/ai/task-router";
 import { prisma } from "@/lib/db";
 import { companyKeyErrorReason } from "@/lib/ai/company-key-server";
@@ -57,6 +60,7 @@ export async function runStructuredAgent<T>(input: {
   const provider = await aiProviderStatus(input.organizationId);
   if (!provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED") return { used: false, reason: "AI-modellen är inte påslagen på servern ännu." };
   const policy = await getAiSharingPolicy(input.organizationId);
+  if (policy.pausedByOperator) return { used: false, reason: operatorPausedText(publicInstance().operator) };
   if (!policy.enabled || !input.shared(policy)) return { used: false, reason: "Företagets admin har inte slagit på det här för Workflow AI (Inställningar → Arbetssätt → Workflow AI)." };
   const euStop = await euRefusal(input.organizationId);
   if (euStop) return { used: false, reason: euStop };
@@ -72,17 +76,28 @@ export async function runStructuredAgent<T>(input: {
   try { pricingResult = await aiRunPricing(input.taskKind, input.organizationId, input.chargeMode); }
   catch (error) { return { used: false, reason: error instanceof Error && error.message ? error.message : "AI-modellen kan inte användas just nu." }; }
   const { minimumCredits, fx, free, creditValueOre, policy: pricing } = pricingResult;
-  const quote = quoteAiRun({ taskKind: input.taskKind, policy: pricing, inputTokenLimit, maxOutputTokens, usdSekRateMicros: fx.usdSekRateMicros, minimumCredits, free, creditValueOre });
-  const wallet = await prisma.creditWallet.findUnique({ where: { organizationId: input.organizationId }, select: { balance: true } });
-  if (!free && (!wallet || wallet.balance < quote.reservedCredits)) return { used: false, reason: `Företaget har för få AI-krediter (minst ${quote.reservedCredits} krävs, ${wallet?.balance ?? 0} finns).` };
-
-  const reserved = await reserveAiRun({
-    organizationId: input.organizationId, subject: input.subject, actorId: input.actorId, agentId: input.agentId, taskKind: input.taskKind, policy: pricing,
-    requestKey: input.requestKey, surface: input.surface, minimumCredits, free, creditValueOre, estimatedInputTokens, inputTokenLimit, maxOutputTokens,
-    usdSekRateMicros: fx.usdSekRateMicros, fxSource: fx.source, fxEffectiveDate: fx.effectiveDate,
-  });
-  if (!reserved.created) return { used: false, reason: "AI-körningen är redan gjord." };
-  await markAiRunStarted(input.organizationId, reserved.run.id, input.actorId);
+  let reserved;
+  try {
+    const quote = quoteAiRun({ taskKind: input.taskKind, policy: pricing, inputTokenLimit, maxOutputTokens, usdSekRateMicros: fx.usdSekRateMicros, minimumCredits, free, creditValueOre });
+    const wallet = await prisma.creditWallet.findUnique({ where: { organizationId: input.organizationId }, select: { balance: true } });
+    if (!free && (!wallet || wallet.balance < quote.reservedCredits)) return { used: false, reason: `Företaget har för få AI-krediter (minst ${quote.reservedCredits} krävs, ${wallet?.balance ?? 0} finns).` };
+    // A failed earlier try of the same work gets a fresh key (2026-12-08): a temporary provider error never blocks it for good.
+    reserved = await reserveAiRunRetrying({
+      organizationId: input.organizationId, subject: input.subject, actorId: input.actorId, agentId: input.agentId, taskKind: input.taskKind, policy: pricing,
+      requestKey: input.requestKey, surface: input.surface, minimumCredits, free, creditValueOre, estimatedInputTokens, inputTokenLimit, maxOutputTokens,
+      usdSekRateMicros: fx.usdSekRateMicros, fxSource: fx.source, fxEffectiveDate: fx.effectiveDate,
+    });
+  } catch (error) {
+    // A refusal is a reason, never an exception (the caller falls back on the rules); the ledger's own wording stays in the log.
+    console.error("AI reservation refused", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return { used: false, reason: AI_START_FAILED_REASON };
+  }
+  if (!reserved.created) return { used: false, reason: aiRunNotCreatedReason(reserved.run.status) };
+  try { await markAiRunStarted(input.organizationId, reserved.run.id, input.actorId); }
+  catch {
+    await compensateFailedAiRun({ organizationId: input.organizationId, runId: reserved.run.id, actorId: input.actorId, failureCode: "START_FAILED" }).catch(() => undefined);
+    return { used: false, reason: AI_START_FAILED_REASON };
+  }
   let result;
   try {
     const adapter = await configuredStructuredProvider(input.organizationId);
@@ -96,7 +111,7 @@ export async function runStructuredAgent<T>(input: {
   } catch (error) {
     await compensateFailedAiRun({ organizationId: input.organizationId, runId: reserved.run.id, actorId: input.actorId, failureCode: "PROVIDER_FAILED" });
     // The company's own key said no: its reason, so the admin knows what to fix (and a mission pauses on it).
-    return { used: false, reason: companyKeyErrorReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Reservationen är återförd." };
+    return { used: false, reason: companyKeyErrorReason(error) ?? providerFailureReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Reservationen är återförd." };
   }
   try {
     const settled = await settleAiRun({ organizationId: input.organizationId, runId: reserved.run.id, actorId: input.actorId, providerResponseId: result.providerResponseId, usage: result.usage });

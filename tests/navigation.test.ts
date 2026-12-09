@@ -374,6 +374,11 @@ test("forms as pages: breadcrumbs under their own list or record", () => {
   // Intervall (ärende #25, 2026-12-04): Driftronder is a tab of the menu button Intervall.
   assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { new: "1" } })), ["Översikt", "Intervall", "Ny driftrond"]);
   assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { roundId: "r1", edit: "1" } })), ["Översikt", "Intervall", "Ändra rond"]);
+  // Ny underhållsplan is not Ny driftrond (2026-12-09): its trail names it, and Intervall leads back to the Underhållsplaner tab.
+  const newPlan = breadcrumbTrail({ view: "rounds", params: { tab: "plans", new: "1" } });
+  assert.deepEqual(labels(newPlan), ["Översikt", "Intervall", "Ny underhållsplan"]);
+  assert.equal(newPlan[1].href, "/?view=rounds&tab=plans");
+  assert.deepEqual(labels(breadcrumbTrail({ view: "rounds", params: { tab: "plans", edit: "1" } })), ["Översikt", "Intervall", "Ändra underhållsplan"]);
   assert.equal(labels(breadcrumbTrail({ view: "place", params: { placeId: "x", new: "1" }, labels: { place: "Garage" } })).at(-1), "Ny plats");
   assert.equal(labels(breadcrumbTrail({ view: "place", params: { placeId: "x", edit: "1" }, labels: { place: "Garage" } })).at(-1), "Redigera plats");
   assert.deepEqual(labels(breadcrumbTrail({ view: "rounds" })), ["Översikt", "Intervall"], "the list itself, called as its menu button");

@@ -1,3 +1,4 @@
+import { ROUND_OPEN_END_LABEL, roundPeriodOpen } from "@/lib/workflow/round-work-orders";
 import { formatSwedish, fromSwedishDateInput, swedishDayKey } from "@/lib/swedish-time";
 import { workStateOf, type WorkState } from "@/lib/workflow/work-list";
 import { progressTone, type IndicatorTone } from "./indicator-tone";
@@ -33,6 +34,8 @@ export type TaskListSource = {
   workOrderTitle?: string;
   /** Rondordrar (2026-10-26): the round a work order was made for, for the list's Ursprung filter. */
   roundScheduleId?: string | null;
+  /** Start (ärende #60, 2026-12-09): with Klart senast it tells a round's work order made Tills vidare (lib/workflow/round-work-orders.ts). */
+  plannedStartDate?: string | null;
 };
 
 /** A work order's priority as a badge: Akut red, Hög amber, the rest neutral (2026-10-06). */
@@ -89,7 +92,8 @@ export function taskListItem(task: TaskListSource, today: string): WorkListItem 
     customer: task.customerName ?? "",
     place: task.placeName ?? "",
     responsible: task.responsibleName || task.assignedToName || "",
-    date: task.dueDate ? { label: "Klart senast", value: listDate(task.dueDate), ...(overdue ? { tone: "danger" as const } : {}) } : null,
+    date: !task.dueDate ? null : task.roundScheduleId && roundPeriodOpen({ from: task.plannedStartDate, to: task.dueDate }) ? { label: "Klart senast", value: ROUND_OPEN_END_LABEL }
+      : { label: "Klart senast", value: listDate(task.dueDate), ...(overdue ? { tone: "danger" as const } : {}) },
     planned: task.plannedAt ? `Planerad ${formatSwedish(task.plannedAt, { dateStyle: "short", timeStyle: "short" })}` : undefined,
     status: { label: statusLabel, tone: statusTone },
     progress: { percent, tone: progressTone({ percent, completed: state === "done", attention }), note: state === "done" ? "Inget återstår" : cancelled ? "Utgår – görs inte" : `${100 - percent}% återstår` },

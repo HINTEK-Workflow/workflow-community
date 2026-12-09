@@ -53,6 +53,10 @@ export const aiSharingPolicySchema = z.object({
   weeklyQuotaKr: z.number().int().min(0).max(10_000).optional(),
   // Använd företagets egen AI-nyckel (2026-11-27): written only by lib/ai/company-key-server.ts; kept by the other saves.
   ownKey: companyKeySchema.optional().catch(undefined),
+  // Workflow AI för företaget (2026-12-08): the superadmin has switched the company's AI off. Written only by setAiPausedByOperator
+  // (Kundföretag, Cloud); kept by every other save. While it is set the policy is read as AI off (effectiveAiPolicy), and `enabled`
+  // keeps the admin's own choice for when Workflow switches AI on again.
+  pausedByOperator: z.boolean().optional().catch(undefined),
   allowedModules: z.array(z.enum(["KFID"])).max(1).default([]),
   abilities: abilitiesSchema.default(allAiAbilities),
 });
@@ -82,17 +86,52 @@ export function aiMay(policy: { abilities?: Partial<Record<AiAbility, boolean>> 
   return policy?.abilities?.[ability] !== false;
 }
 
-export function parseAiSharingPolicy(value: unknown): AiSharingPolicy {
+/**
+ * The policy as every AI call reads it: when Workflow has switched the company's AI off (pausedByOperator), AI is off – the same path as
+ * when the company's admin switches it off, so the chat, the agents, the proposals, the digest, import, voice and every other AI call
+ * stop, and the chat's rule answers without a model go on as before. Pure.
+ */
+export function effectiveAiPolicy(policy: AiSharingPolicy): AiSharingPolicy {
+  return policy.pausedByOperator ? { ...policy, enabled: false } : policy;
+}
+
+/** What the company is told while the operator (Workflow in Cloud) has its AI off: why, and that the admin cannot change it. */
+export const operatorPausedText = (operator: string) =>
+  `${operator} har stängt av Workflow AI för företaget. Företagets admin kan inte slå på det själv. Kontakta ${operator} om ni vill att det slås på igen.`;
+
+/** The policy as saved: for the code that writes it (it keeps the admin's own `enabled` while Workflow has AI off). */
+export function parseStoredAiSharingPolicy(value: unknown): AiSharingPolicy {
   const parsed = aiSharingPolicySchema.safeParse(value);
   return parsed.success ? parsed.data : disabledAiSharingPolicy;
 }
 
+/** The policy as it applies (effectiveAiPolicy). */
+export function parseAiSharingPolicy(value: unknown): AiSharingPolicy {
+  return effectiveAiPolicy(parseStoredAiSharingPolicy(value));
+}
+
+async function storedRow(organizationId: string) {
+  return (await prisma.workspaceSettings.findUnique({ where: { organizationId }, select: { aiPolicy: true } }))?.aiPolicy;
+}
+
+/** The policy as it applies to every AI call. */
 export async function getAiSharingPolicy(organizationId: string) {
-  const settings = await prisma.workspaceSettings.findUnique({
-    where: { organizationId },
-    select: { aiPolicy: true },
-  });
-  return parseAiSharingPolicy(settings?.aiPolicy);
+  return parseAiSharingPolicy(await storedRow(organizationId));
+}
+
+/** The policy as saved, for a save that changes one part of it and keeps the rest. */
+export async function getStoredAiSharingPolicy(organizationId: string) {
+  return parseStoredAiSharingPolicy(await storedRow(organizationId));
+}
+
+/**
+ * Workflow AI för företaget (2026-12-08): the superadmin switches a company's AI off, or on again. Only the flag changes; the
+ * company's own choices stay as they are. The caller checks the superadmin and logs it in the company's history.
+ */
+export async function setAiPausedByOperator(organizationId: string, paused: boolean) {
+  const current = await getStoredAiSharingPolicy(organizationId);
+  const aiPolicy = { ...current, pausedByOperator: paused ? true : undefined };
+  await prisma.workspaceSettings.upsert({ where: { organizationId }, create: { organizationId, aiPolicy }, update: { aiPolicy } });
 }
 
 /**
