@@ -20,7 +20,7 @@ import { parseRoundFollowUpNoticeKey, ROUND_FOLLOW_UP_CHANNEL, ROUND_FOLLOW_UP_N
 import { loadQuoteAnswerNotifications } from "@/lib/quotes/customer-link-server";
 import { loadCommentNotifications } from "@/lib/comments/server";
 import { loadTeamAbsence } from "@/lib/absence/server";
-import { ABSENCE_CONFLICT_PREFIX, NOTICE_READ_CHANNEL, withReadMarks } from "@/lib/workflow/notification-list";
+import { ABSENCE_CONFLICT_PREFIX, NOTICE_HIDDEN_CHANNEL, NOTICE_READ_CHANNEL, withoutHidden, withReadMarks } from "@/lib/workflow/notification-list";
 import { noticeKey } from "@/lib/workflow/notice-channels";
 import { organizationModuleOn, type ModuleKey } from "@/lib/workflow/modules";
 import { loadNewsNotifications } from "@/lib/news/server";
@@ -166,6 +166,14 @@ export async function applyReadMarks(ctx: Context, items: readonly TaskNotificat
   if (!items.length) return [...items];
   const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_READ_CHANNEL, key: { in: [...new Set(items.map((item) => noticeKey(item)))] } }, select: { key: true } });
   return withReadMarks(items, new Set(marks.map((mark) => mark.key)));
+}
+
+/** Leaves out the read notices the person removed (#66), within the company. */
+export async function dropHidden(ctx: Context, items: readonly TaskNotification[]) {
+  const read = items.filter((item) => item.read);
+  if (!read.length) return [...items];
+  const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_HIDDEN_CHANNEL, key: { in: [...new Set(read.map((item) => noticeKey(item)))] } }, select: { key: true } });
+  return withoutHidden(items, new Set(marks.map((mark) => mark.key)));
 }
 
 /**

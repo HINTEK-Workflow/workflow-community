@@ -175,3 +175,11 @@ test("the 30 baseline questions: fixed, Swedish, every module, and each gets the
   // On average far less than before, also with the work requests' proposal tools.
   assert.ok(chars / questions.length < BEFORE.chars * 0.5, `average ${Math.round(chars / questions.length)} chars against ${BEFORE.chars}`);
 });
+
+test("#64: a machine with a yearly check is maintenance – Underhåll's tools come along and the agent tool says it is a plan", () => {
+  const chosen = select("Lägg upp en kraftstation med en motor som del och en årlig kontroll i mars", { workRequest: true });
+  assert.ok(chosen.groups.includes("maintenance"), chosen.groups.join(", "));
+  assert.ok(names(chosen.definitions).includes("list_maintenance_parts"));
+  assert.match(CHAT_PROPOSAL_DEFINITIONS.propose_agent_mission.description, /underhållsplan[^.]*create_maintenance_plan/);
+  assert.ok(TOOL_CATALOG.create_maintenance_plan && TOOL_CATALOG.create_maintenance_part);
+});

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog, DropdownMenu } from "radix-ui";
 import { signOutAndForget } from "@/features/auth/sign-out";
+import { confirmLeave, leaveWithoutAsking } from "@/lib/workflow/leave-guard";
 import {
   Eye,
   ChevronDown,
@@ -355,7 +356,12 @@ export function AppShell({
   async function logout() {
     if (demo) return demo.onExit();
     const unsaved = actions?.dirty ? "Ändringar som inte har sparats går förlorade." : unsavedWorkReason();
-    if (unsaved && !(await confirmCard({ title: "Logga ut med osparade ändringar?", message: unsaved, confirmLabel: "Logga ut", tone: "danger" }))) return;
+    if (unsaved) {
+      if (!(await confirmCard({ title: "Logga ut med osparade ändringar?", message: unsaved, confirmLabel: "Logga ut", tone: "danger" }))) return;
+    } else if (!(await confirmLeave())) return;
+    // #67 (2026-12-10): the person has answered in the app's own card (or nothing was changed), so the browser's own
+    // "Lämna webbplatsen?" box must not ask a second time while signing out navigates away.
+    leaveWithoutAsking(15_000);
     window.localStorage.removeItem("kfid.offline.owner");
     void signOutAndForget({ callbackUrl: "/" });
   }

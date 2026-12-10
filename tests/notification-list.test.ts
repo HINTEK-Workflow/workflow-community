@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { noticeKey, noticeKindsOf, noticePreferenceInput, noticesToSend, noticeStateText } from "../lib/workflow/notice-channels";
-import { ABSENCE_CONFLICT_PREFIX, collapseRepeated, keysToMarkRead, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab, requiresAction, sendsFromTheStart, withReadMarks , notificationSection, notificationsBySection, notificationTabCount } from "../lib/workflow/notification-list";
+import { ABSENCE_CONFLICT_PREFIX, collapseRepeated, keysForMarked, keysToMarkRead, withoutHidden, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab, requiresAction, sendsFromTheStart, withReadMarks , notificationSection, notificationsBySection, notificationTabCount } from "../lib/workflow/notification-list";
 import { applyNoticeChange } from "../lib/workflow/notice-save-queue";
 import type { TaskNotification } from "../lib/workflow/task-notifications";
 
@@ -185,4 +185,20 @@ test("the route: Origin on the marks, session and company first, keys from what 
   assert.match(route, /teamReader: !ctx\.integration && canViewTeam\(ctx\)/);
   // The mail never gets a member's team rows: only the route asks for them.
   assert.doesNotMatch(readFileSync("lib/workflow/notice-delivery.ts", "utf8"), /teamReader|includeRead/);
+});
+
+test("#66: marked rows are read or removed – only read rows can be removed, and a removed notice comes back when it changes", () => {
+  const read = { ...mine, read: true };
+  const rows = collapseRepeated([read, theirs, obstacle]);
+  // Ta bort takes only the read row among the marked; an unread or required row stays.
+  assert.deepEqual(keysForMarked(rows, [read.id, theirs.id, obstacle.id], "hide"), [noticeKey(read)]);
+  // Markera som lästa takes the unread rows, also one that requires action (marked by choice).
+  assert.deepEqual(keysForMarked(rows, [read.id, theirs.id, obstacle.id], "read").sort(), [noticeKey(theirs), noticeKey(obstacle)].sort());
+  assert.deepEqual(keysForMarked(rows, ["not-there"], "hide"), []);
+  // A hidden read notice is left out; unread ones always stay, and a more pressing stage has a new key, so it is back.
+  const hidden = new Set([noticeKey(read)]);
+  assert.deepEqual(withoutHidden([read, theirs], hidden).map((item) => item.id), [theirs.id]);
+  assert.deepEqual(withoutHidden([{ ...read, read: false }], hidden).map((item) => item.id), [read.id]);
+  const later = { ...read, deadline: "OVERDUE" as const };
+  assert.deepEqual(withoutHidden([later], hidden).map((item) => item.id), [read.id]);
 });

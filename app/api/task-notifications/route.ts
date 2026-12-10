@@ -4,9 +4,9 @@ import { body, checkOrigin, context, failure, requireCloudStorage, type Context 
 import { prisma } from "@/lib/db";
 import { waitingDraftNotice } from "@/lib/mail/mailing-drafts";
 import { canViewTeam } from "@/lib/workflow/permissions";
-import { collapseRepeated, keysToMarkRead, NOTICE_READ_CHANNEL, NOTIFICATION_TABS, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab } from "@/lib/workflow/notification-list";
+import { collapseRepeated, keysForMarked, keysToMarkRead, NOTICE_HIDDEN_CHANNEL, NOTICE_READ_CHANNEL, NOTIFICATION_MARK_MAX, NOTIFICATION_TABS, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab } from "@/lib/workflow/notification-list";
 import { NOTIFICATION_MAX, notificationLimit, notificationToday, orderNotifications } from "@/lib/workflow/task-notifications";
-import { applyReadMarks, loadCloudNotifications } from "@/lib/workflow/task-notifications-server";
+import { applyReadMarks, dropHidden, loadCloudNotifications } from "@/lib/workflow/task-notifications-server";
 import { closureNotification } from "@/lib/company-closure/server";
 import { serverUpdateNoticeList } from "@/lib/ops/host-status-server";
 import { issueReportNotices } from "@/lib/workflow/issue-report-notice";
@@ -37,7 +37,8 @@ async function loadAll(ctx: Context) {
   // Provperiodens slut (0.99.3, Cloud): the company's owners and admins, 7 days and 1 day before and on the last day (none without ee/).
   const trialEnd = ctx.admin && !ctx.integration && serverExtensions.trialNotices ? await serverExtensions.trialNotices(ctx.organizationId, now).catch(() => []) : [];
   const own = await applyReadMarks(ctx, [...(closure ? [closure] : []), ...(betaEnd ? [betaEnd] : []), ...trialEnd, ...(draft ? [draft] : []), ...servers, ...reports, ...myIssues]);
-  return orderNotifications([...own, ...reminders]);
+  // Ta bort (#66): the read notices the person removed are left out everywhere – the list, the bell and the counts.
+  return orderNotifications(await dropHidden(ctx, [...own, ...reminders]));
 }
 
 export async function GET(request: Request) {
@@ -65,6 +66,8 @@ export async function GET(request: Request) {
 const readInput = z.union([
   z.object({ action: z.literal("read"), id: z.string().trim().min(1).max(300) }),
   z.object({ action: z.literal("read_all"), tab: z.enum(NOTIFICATION_TABS) }),
+  // Markera som lästa and Ta bort on the marked rows (#66, 2026-12-10); Ta bort takes only rows that are read.
+  z.object({ action: z.enum(["read_many", "hide"]), ids: z.array(z.string().trim().min(1).max(300)).min(1).max(NOTIFICATION_MARK_MAX) }),
 ]);
 
 /**
@@ -78,8 +81,10 @@ export async function POST(request: Request) {
     requireCloudStorage(ctx);
     const input = readInput.parse(await body(request));
     const rows = collapseRepeated(await loadAll(ctx));
-    const keys = keysToMarkRead(rows, input.action === "read" ? { id: input.id } : { tab: input.tab, canTeam: !ctx.integration && canViewTeam(ctx) }).slice(0, NOTIFICATION_MAX);
-    if (keys.length) await prisma.noticeDelivery.createMany({ data: keys.map((key) => ({ organizationId: ctx.organizationId, userId: ctx.user.id, key, channel: NOTICE_READ_CHANNEL })), skipDuplicates: true });
+    const keys = ("ids" in input ? keysForMarked(rows, input.ids, input.action === "hide" ? "hide" : "read")
+      : keysToMarkRead(rows, "id" in input ? { id: input.id } : { tab: input.tab, canTeam: !ctx.integration && canViewTeam(ctx) })).slice(0, NOTIFICATION_MAX);
+    const channel = input.action === "hide" ? NOTICE_HIDDEN_CHANNEL : NOTICE_READ_CHANNEL;
+    if (keys.length) await prisma.noticeDelivery.createMany({ data: keys.map((key) => ({ organizationId: ctx.organizationId, userId: ctx.user.id, key, channel })), skipDuplicates: true });
     return NextResponse.json({ marked: keys.length }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return failure(error);

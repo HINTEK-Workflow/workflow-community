@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Mail, MailOpen } from "lucide-react";
+import { Mail, MailOpen, Trash2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ListSelectHead } from "@/components/list-select-head";
+import { useConfirm } from "@/features/kfid/confirm";
+import { toggleOne } from "@/lib/kfid/bulk-selection";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, NativeSegmented, useNativeTopBar } from "@/components/native";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
@@ -161,11 +165,16 @@ export function useTaskNotificationFeed({ localSources, localFollowUps, localExt
 }
 
 /** One notice as a card; the same in Local and Cloud. */
-function NoticeCard({ item, today, reload, onOpen, onRead }: { item: TaskNotification; today: string; reload: () => void; /** The row was opened: it is read. */ onOpen?: () => void; /** Cloud: Markera som läst. */ onRead?: () => void }) {
+function NoticeCard({ item, today, reload, onOpen, onRead, selection }: { item: TaskNotification; today: string; reload: () => void; /** The row was opened: it is read. */ onOpen?: () => void; /** Cloud: Markera som läst. */ onRead?: () => void;
+  /** Cloud (#66): the box for marking the card, above the card's link like the envelope. */
+  selection?: { selected: readonly string[]; onChange: (next: string[]) => void } }) {
   const unreadKinds = item.kind === "ASSIGNED" || item.kind === "QUOTE" || item.kind === "OBSTACLE" || item.kind === "MACHINE_ALARM" || item.kind === "MACHINE_NOTE" || item.kind === "COMMENT" || item.kind === "ISSUE_REPORT" || item.kind === "NEWS" || item.kind === "ISSUE_UPDATE";
   // Markera som läst (ärende #47, 2026-12-07): an open envelope instead of a tick, above the card's link; only this marks it read.
   const read = onRead && !item.read ? <Button type="button" variant="ghost" size="icon-sm" className="absolute right-1.5 top-1.5 z-10 text-muted-foreground hover:text-foreground" title="Markera som läst" aria-label={`Markera som läst: ${item.title}`} onClick={onRead} data-testid="task-notification-read"><MailOpen /></Button> : null;
-  return <li data-testid="task-notification" data-urgent={item.urgent || undefined} data-read={item.read || undefined} className={cn("relative rounded-xl border bg-card p-3.5 transition-colors hover:bg-muted/40", read && "pr-11", item.urgent && "border-red-300 dark:border-red-800")}>
+  return <li data-testid="task-notification" data-urgent={item.urgent || undefined} data-read={item.read || undefined} className={cn("relative rounded-xl border bg-card p-3.5 transition-colors hover:bg-muted/40", read && "pr-11", selection && "pl-12", item.urgent && "border-red-300 dark:border-red-800")}>
+    {selection ? <label className="absolute left-0 top-0 z-10 flex size-11 cursor-pointer items-center justify-center" data-testid="task-notification-select">
+      <Checkbox aria-label={`Markera ${item.title}`} checked={selection.selected.includes(item.id)} onCheckedChange={(value) => selection.onChange(toggleOne([...selection.selected], item.id, value === true))} />
+    </label> : null}
     {read}
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="text-muted-foreground">{item.label ?? kindLabel[item.kind]}</span>
@@ -210,10 +219,10 @@ function useNotificationList(feed: TaskNotificationFeed) {
   }, [feed.local, tab, state, limit, refresh, stamp]);
   const { reload: reloadFeed } = feed;
   const reload = useCallback(() => { setRefresh((value) => value + 1); reloadFeed(); }, [reloadFeed]);
-  const post = useCallback(async (input: Record<string, string>) => {
+  const post = useCallback(async (input: Record<string, string | readonly string[]>) => {
     setBusy(true);
-    try { await api("/api/task-notifications", { method: "POST", body: JSON.stringify(input) }); setError(""); reload(); }
-    catch (cause) { setError((cause as Error).message); }
+    try { await api("/api/task-notifications", { method: "POST", body: JSON.stringify(input) }); setError(""); reload(); return true; }
+    catch (cause) { setError((cause as Error).message); return false; }
     finally { setBusy(false); }
   }, [reload]);
   return {
@@ -226,6 +235,9 @@ function useNotificationList(feed: TaskNotificationFeed) {
     chooseState: (value: NotificationState) => { setState(value); setLimit(NOTIFICATION_PAGE); },
     markRead: (id: string) => post({ action: "read", id }),
     markAll: () => post({ action: "read_all", tab }),
+    /** #66: the marked rows read, or (only read rows) removed from the person's own list. */
+    markMany: (ids: readonly string[]) => post({ action: "read_many", ids }),
+    hide: (ids: readonly string[]) => post({ action: "hide", ids }),
     more: () => setLimit((current) => Math.min(NOTIFICATION_MAX, current + NOTIFICATION_PAGE)),
   };
 }
@@ -268,6 +280,9 @@ function LocalNotifications({ feed, native }: { feed: TaskNotificationFeed; nati
 function CloudNotifications({ feed, native }: { feed: TaskNotificationFeed; native: boolean }) {
   const list = useNotificationList(feed);
   const { answer, latest, tab, state } = list;
+  const view = `${tab}|${state}`;
+  const [marks, setMarks] = useState<{ view: string; ids: string[] }>({ view, ids: [] });
+  const [confirm, confirmElement] = useConfirm();
   if (native) return <NativeCloudNotifications list={list} today={feed.today} />;
   const counts = latest?.counts;
   const tabs = list.canTeam ? NOTIFICATION_TABS : NOTIFICATION_TABS.filter((key) => key === "mine");
@@ -275,8 +290,19 @@ function CloudNotifications({ feed, native }: { feed: TaskNotificationFeed; nati
   const shown = answer ?? latest;
   const rows = shown ? [...(state === "unread" ? shown.required : []), ...shown.items] : [];
   const complete = Boolean(answer) && answer!.items.length >= answer!.total && answer!.required.length >= answer!.requiredTotal;
+  // Markera flera (#66, 2026-12-10): a box on every card, Markera alla in the list's head row, and the action for the state –
+  // Markera som lästa under Oläst, Ta bort under Läst (only read notices can be removed). A new tab or state starts unmarked.
+  const ids = rows.map((item) => item.id);
+  const selected = marks.view === view ? marks.ids.filter((id) => ids.includes(id)) : [];
+  const setSelected = (next: string[]) => setMarks({ view, ids: next });
+  const markSelected = async () => { if (await list.markMany(selected)) setSelected([]); };
+  const hideSelected = async () => {
+    if (!(await confirm({ title: selected.length === 1 ? "Ta bort notisen?" : `Ta bort ${selected.length} notiser?`, message: "De försvinner bara ur din egen lista. Arbetsordern, larmet eller kommentaren finns kvar.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    if (await list.hide(selected)) setSelected([]);
+  };
+  const selection = { selected, onChange: setSelected };
   const card = (item: TaskNotification) => <NoticeCard key={item.id} item={item} today={latest?.today ?? feed.today} reload={list.reload}
-    onRead={() => void list.markRead(item.id)} />;
+    onRead={() => void list.markRead(item.id)} selection={selection} />;
   return <section className="space-y-5">
     {/* No Uppdatera button (punkt 7): the feed reads again every minute, when the tab is shown and when the window gets focus. */}
     <PageHeader title="Notiser" description="Det som väntar på dig och teamet."
@@ -292,9 +318,14 @@ function CloudNotifications({ feed, native }: { feed: TaskNotificationFeed; nati
     </div>
     {!shown ? <p role="status" className="text-sm text-muted-foreground">Hämtar notiser…</p> : <>
       {rows.length ? null : <p role="status" className="text-sm text-muted-foreground">{state === "read" ? "Inget läst ännu." : "Inget nytt."}</p>}
+      <ListSelectHead ids={ids} selected={selected} onChange={setSelected} testId="notifications-select" allTestId="notifications-select-all" className="-mx-3 -mt-2"
+        actions={state === "read"
+          ? <Button type="button" variant="destructive" size="sm" className="max-sm:min-h-11" disabled={list.busy} onClick={() => void hideSelected()} data-testid="notifications-hide-marked"><Trash2 />Ta bort ({selected.length})</Button>
+          : <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={list.busy} onClick={() => void markSelected()} data-testid="notifications-read-marked"><MailOpen />Markera som lästa ({selected.length})</Button>} />
       <NoticeSections items={rows} complete={complete} card={card} />
       {shown.items.length < shown.total && shown.items.length < NOTIFICATION_MAX ? <Button variant="outline" onClick={list.more}>Visa fler notiser</Button> : null}
     </>}
+    {confirmElement}
   </section>;
 }
 
@@ -355,6 +386,13 @@ function NativeCloudNotifications({ list, today }: { list: NotificationList; tod
   const shownToday = latest?.today ?? today;
   const shown = answer ?? latest;
   const rows = shown ? [...(state === "unread" ? shown.required : []), ...shown.items] : [];
+  // Ta bort lästa (#66): on a phone the read rows shown go at once, after a question.
+  const [confirm, confirmElement] = useConfirm();
+  const hideRead = async () => {
+    const ids = rows.filter((item) => item.read).map((item) => item.id);
+    if (!ids.length || !(await confirm({ title: ids.length === 1 ? "Ta bort notisen?" : `Ta bort ${ids.length} lästa notiser?`, message: "De försvinner bara ur din egen lista. Arbetsordern, larmet eller kommentaren finns kvar.", confirmLabel: "Ta bort", tone: "danger" }))) return;
+    await list.hide(ids);
+  };
   return <NativePage testId="native-notifications">
     <NativeLargeTitle inBar subtitle={counts ? counts.bell ? `${counts.bell} nya` : "Inget nytt" : undefined}>Notiser</NativeLargeTitle>
     {list.error ? <ListGroup><ListEmpty><span className="text-destructive" role="alert">{list.error}</span></ListEmpty></ListGroup> : null}
@@ -368,7 +406,9 @@ function NativeCloudNotifications({ list, today }: { list: NotificationList; tod
     {shown && shown.items.length < shown.total && shown.items.length < NOTIFICATION_MAX ? <ListGroup><ListRow title={<span className="text-primary">Visa fler notiser</span>} chevron={false} onClick={list.more} /></ListGroup> : null}
     {answer ? <ListGroup footer="Det som kräver åtgärd kommer också med e-post och push.">
       {state === "unread" && canMarkAll(counts, tab) ? <ListRow title={<span className="text-primary">Läs alla</span>} chevron={false} onClick={() => void list.markAll()} testId="notifications-read-all" /> : null}
+      {state === "read" && rows.length ? <ListRow title={<span className="text-destructive">Ta bort lästa</span>} chevron={false} onClick={() => void hideRead()} testId="notifications-hide-read" /> : null}
       <ListRow type="notice" icon={Mail} title="E-post och push" subtitle="Välj själv i Mina inställningar" href="/?view=settings&step=notices" testId="native-notifications-channels" />
     </ListGroup> : null}
+    {confirmElement}
   </NativePage>;
 }

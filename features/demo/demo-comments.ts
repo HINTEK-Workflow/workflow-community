@@ -1,4 +1,4 @@
-import { collapseRepeated, keysToMarkRead, notificationListAnswer, parseNotificationState, parseNotificationTab, withReadMarks } from "@/lib/workflow/notification-list";
+import { collapseRepeated, keysForMarked, keysToMarkRead, notificationListAnswer, parseNotificationState, parseNotificationTab, withoutHidden, withReadMarks } from "@/lib/workflow/notification-list";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 import { commentActionSchema, commentParentQuery } from "@/lib/comments/model";
 
@@ -10,6 +10,8 @@ type DemoComment = { id: string; parentType: string; parentId: string; authorNam
 const comments: DemoComment[] = [];
 const following = new Set<string>();
 const readKeys = new Set<string>();
+/** Ta bort (#66): the read notices the visitor removed, in this page load only. */
+const hiddenKeys = new Set<string>();
 let next = 1;
 
 const view = (comment: DemoComment) => ({ ...comment, mine: true, canRemove: true });
@@ -48,16 +50,19 @@ export function demoComments(user: { name?: string | null }, request: { method: 
 
 /** The notification route's answers over the demo's own reminders. */
 export function demoNotifications(items: readonly TaskNotification[], request: { method: string; url: URL; body?: unknown }, options: { canTeam: boolean; today: string; scope: "team" | "mine" }) {
-  const rows = collapseRepeated(withReadMarks(items, readKeys));
+  const marked = withoutHidden(withReadMarks(items, readKeys), hiddenKeys);
+  const rows = collapseRepeated(marked);
   if (request.method !== "GET") {
-    const input = request.body as { action?: string; id?: string; tab?: string };
+    const input = request.body as { action?: string; id?: string; tab?: string; ids?: unknown };
     const tab = parseNotificationTab(input.tab ?? null);
-    const keys = keysToMarkRead(rows, input.action === "read_all" && tab ? { tab, canTeam: options.canTeam } : { id: input.id ?? "" });
-    for (const key of keys) readKeys.add(key);
+    const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
+    const keys = input.action === "read_many" || input.action === "hide" ? keysForMarked(rows, ids, input.action === "hide" ? "hide" : "read")
+      : keysToMarkRead(rows, input.action === "read_all" && tab ? { tab, canTeam: options.canTeam } : { id: input.id ?? "" });
+    for (const key of keys) (input.action === "hide" ? hiddenKeys : readKeys).add(key);
     return { marked: keys.length };
   }
   const tab = parseNotificationTab(request.url.searchParams.get("tab"));
   if (tab) return { ...notificationListAnswer(rows, { tab, state: parseNotificationState(request.url.searchParams.get("state")), limit: 500, canTeam: options.canTeam }), today: options.today };
-  const unread = withReadMarks(items, readKeys).filter((item) => !item.read);
+  const unread = marked.filter((item) => !item.read);
   return { items: unread, today: options.today, scope: options.scope, counts: notificationListAnswer(rows, { tab: "mine", state: "unread", limit: 0, canTeam: options.canTeam }).counts, canTeam: options.canTeam };
 }

@@ -27,6 +27,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.11",
+    date: "2026-12-10",
+    summary: "Rensa bland notiserna och låt Workflow AI lägga upp underhåll åt dig.",
+    items: [
+      "Under Notiser markerar du flera på en gång. Markera som lästa under Oläst, och under Läst tar du bort det du inte behöver se igen.",
+      "Be Workflow AI lägga upp en maskin med sina delar och en återkommande kontroll, till exempel varje mars. Det blir en underhållsplan som du godkänner.",
+      "Logga ut frågar en gång om något inte är sparat, inte två.",
+    ],
+  },
+  {
     version: "0.99.10",
     date: "2026-12-09",
     summary: "Workflow AI förstår sidan du står på, gör mer i hela Workflow och ändrar ingenting förrän du trycker Godkänn.",

@@ -154,6 +154,27 @@ export function keysToMarkRead(rows: readonly NotificationRow[], target: { id: s
   return [...new Set(chosen.flatMap(({ members }) => members.filter((member) => !member.read).map((member) => noticeKey(member))))];
 }
 
+/**
+ * Ta bort notiser (#66, 2026-12-10): a person removes read notices from their own list – never an unread one. The mark is
+ * the person's own (channel HIDDEN, key `noticeKey`), like a read mark, so a reminder that becomes more pressing has a new key and
+ * comes back as unread. Nothing else changes: the work order, the alarm or the comment is still there.
+ */
+export const NOTICE_HIDDEN_CHANNEL = "HIDDEN";
+/** At most this many rows marked at once (Markera alla on a page of the list). */
+export const NOTIFICATION_MARK_MAX = 200;
+
+/** The marks for marked rows: read (Markera som lästa, on unread rows) or hidden (Ta bort, on read rows only). */
+export function keysForMarked(rows: readonly NotificationRow[], ids: readonly string[], mark: "read" | "hide"): string[] {
+  const wanted = new Set(ids);
+  const chosen = rows.filter(({ row }) => wanted.has(row.id) && (mark === "hide" ? row.read : !row.read));
+  return [...new Set(chosen.flatMap(({ members }) => members.map((member) => noticeKey(member))))];
+}
+
+/** Leaves out the read notices the person has removed. An unread one always stays. */
+export function withoutHidden<T extends Pick<TaskNotification, "id" | "urgent" | "deadline" | "needsAction" | "dueDate" | "read">>(items: readonly T[], hidden: ReadonlySet<string>): T[] {
+  return hidden.size ? items.filter((item) => !item.read || !hidden.has(noticeKey(item))) : [...items];
+}
+
 /** Marks read rows from the person's stored marks. */
 export function withReadMarks(items: readonly TaskNotification[], marks: ReadonlySet<string>): TaskNotification[] {
   return items.map((item) => !item.read && marks.has(noticeKey(item)) ? { ...item, read: true } : item);

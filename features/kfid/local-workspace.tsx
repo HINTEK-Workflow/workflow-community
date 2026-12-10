@@ -126,6 +126,7 @@ import { placeSummary, type CustomerFacilityInput } from "@/lib/workflow/custome
 import { saveBlob } from "@/lib/download";
 import { DownloadButton } from "@/components/ui/download-button";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { leavingWithoutAsking } from "@/lib/workflow/leave-guard";
 
 /**
  * The open file's round schedules, the same shape as Cloud (Driftronder and Planering). Where a round is done is its work
@@ -229,6 +230,8 @@ export function LocalWorkspace({
   useEffect(() => {
     if (!bundleDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
+      // #67: Logga ut has already asked in the app's own card.
+      if (leavingWithoutAsking()) return;
       event.preventDefault();
       event.returnValue = "";
     };

@@ -122,6 +122,10 @@ test("Google's errors become short Swedish texts with a kind; only some may pass
   assert.equal(keptPrivate("private", "private"), false);
   assert.equal(keptPrivate("unlisted", "unlisted"), false);
   assert.equal(videoResource({ title: " Film ", description: "", tags: [], categoryId: null, privacy: "unlisted", madeForKids: false }).snippet.categoryId, "22");
+  // 2026-12-10: the films are Swedish – the film's and the sound's language go with every upload.
+  const { snippet } = videoResource({ title: "Film", description: "", tags: [], categoryId: "22", privacy: "unlisted", madeForKids: false });
+  assert.equal(snippet.defaultLanguage, "sv");
+  assert.equal(snippet.defaultAudioLanguage, "sv");
 });
 
 test("the pieces and the attempts: 2 MiB, a multiple of 256 KiB; 1, 5, 15, 45 and 120 minutes; the quota waits an hour", () => {

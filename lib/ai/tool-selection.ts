@@ -58,7 +58,8 @@ const PAGE_KIND_GROUPS: Record<string, readonly ToolGroup[]> = { PROJECT: ["proj
 const WORD_GROUPS: [RegExp, ToolGroup[]][] = [
   [/offert/i, ["quotes"]],
   [/faktur/i, ["invoicing"]],
-  [/underhåll|maskin|larm|\bservice|drifttim|reservdel|komponent|förråd|lager|hylla|underhållsplan/i, ["maintenance"]],
+  // #64 (2026-12-10): "en kraftstation med en motor och en årlig kontroll i mars" is maintenance, not an agent.
+  [/underhåll|maskin|larm|\bservice|drifttim|reservdel|komponent|förråd|lager|hylla|underhållsplan|\bmotor|anläggning|kraftstation|årlig|varje år|en gång om året/i, ["maintenance"]],
   [/driftrond|\brond(en|er|erna)?\b|missade|uppföljning/i, ["rounds"]],
   [/nyhet|tavl/i, ["news"]],
   [/ändringshistorik|vem ändrade|när ändrades|historik/i, ["history"]],

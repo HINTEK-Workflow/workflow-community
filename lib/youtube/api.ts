@@ -299,7 +299,8 @@ export type VideoMetadata = { title: string; description: string; tags: string[]
 /** A video resource's snippet and status as YouTube wants them (snippet.categoryId is required on update; 22 is People & Blogs). Pure. */
 export function videoResource(meta: VideoMetadata) {
   return {
-    snippet: { title: meta.title.trim(), description: meta.description, tags: meta.tags, categoryId: meta.categoryId ?? "22" },
+    // The films are Swedish (2026-12-10): YouTube then knows the film's and the sound's language, also for its automatic captions.
+    snippet: { title: meta.title.trim(), description: meta.description, tags: meta.tags, categoryId: meta.categoryId ?? "22", defaultLanguage: "sv", defaultAudioLanguage: "sv" },
     status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.madeForKids, embeddable: true },
   };
 }
