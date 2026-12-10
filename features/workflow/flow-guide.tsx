@@ -309,6 +309,8 @@ export function FlowGuide({ flow, advisor, page, handlers, label, pageLabel, mis
   };
   const dismiss = (tip: Advice) => { writeDismissed(page, tip.id); setDismissedNow((current) => ({ page, ids: [...(current.page === page ? current.ids : []), tip.id] })); };
   const mute = (tip: Advice) => { void settings.save({ level: settings.level, muted: [...new Set([...settings.muted, tip.id])].slice(-40), autofill: settings.autofill }); };
+  // Stäng av alla tips (2026-12-09): from the tip in the chat; the level is the person's own, turned on again under Mina inställningar.
+  const turnOff = () => { void settings.save({ level: "off", muted: settings.muted, autofill: settings.autofill }); };
   const askAi = (tip: Advice) => {
     const context: AdvisorPageContext = { ...pageContext!, tip: `${tip.title}. ${tip.text}`, source: "tip" };
     window.dispatchEvent(new CustomEvent(ASSISTANT_ASK_EVENT, { detail: { question: `Hjälp mig med nästa steg: ${flow.current?.label ?? "uppgiften"}`, page: context } }));
@@ -319,7 +321,7 @@ export function FlowGuide({ flow, advisor, page, handlers, label, pageLabel, mis
   const inChat = useChatOffersHost();
   void askAi; void assistantAvailable; void creditsCharged;
   const offer: ChatOffer | null = shown && inChat ? { id: `flow-tips:${page}:${shown.id}`, agentId: "flow-tips", priority: shown.priority, title: shown.title, text: shown.text,
-    actions: shown.action ? [{ label: shown.action.label, run: () => act(shown), testId: "flow-advice-action" }] : [], onDismiss: () => dismiss(shown), onMute: () => mute(shown) } : null;
+    actions: shown.action ? [{ label: shown.action.label, run: () => act(shown), testId: "flow-advice-action" }] : [], onDismiss: () => dismiss(shown), onMute: () => mute(shown), onTurnOff: turnOff } : null;
   // The phone's job screen has its own step rows and no progress line: there the guide only hands its tip to Workflow AI's tab.
   if (offerOnly) return <ChatOfferSlot offer={offer} />;
   return <div ref={box} className="flow-guide space-y-3">

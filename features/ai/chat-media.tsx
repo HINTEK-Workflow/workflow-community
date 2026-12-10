@@ -79,7 +79,7 @@ function ImageButton({ support, onPick, onNotice, disabled }: { support: MediaSu
       <button type="button" className={row} onClick={() => picker.current?.click()} data-testid="assistant-image-choose"><Images className="size-4" />Välj bild</button>
       {task?.taskId ? <div className="mt-1 border-t pt-2">
         <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{task.kind === "WORK_ORDER" ? "Bild från arbetsordern" : "Bild från uppgiften"}</p>
-        {photos === null ? <p className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground"><LoaderCircle className="size-3.5 animate-spin" />Hämtar…</p>
+        {photos === null ? <p className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Hämtar…</p>
           : photos.length ? <div className="grid grid-cols-4 gap-1.5 px-1" data-testid="assistant-image-attachments">
             {photos.map((photo) => <button key={photo.id} type="button" className="aspect-square overflow-hidden rounded-md border focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Använd ${photo.filename}`} title={photo.filename}
               onClick={() => { onPick({ kind: "attachment", attachmentId: photo.id, name: photo.filename, previewUrl: `/api/workflow-task-files/${encodeURIComponent(photo.id)}` }); setOpen(false); }}>
@@ -89,7 +89,7 @@ function ImageButton({ support, onPick, onNotice, disabled }: { support: MediaSu
           </div>
           : <p className="px-2 py-1 text-xs text-muted-foreground">Inga bilder här ännu.</p>}
       </div> : null}
-      <p className="mt-1 px-2 pb-1 text-[0.6875rem] leading-4 text-muted-foreground">Bilden läses av Workflow AI och sparas inte i chatten. Platsuppgifter i bilden tas bort först.</p>
+      <p className="mt-1 px-2 pb-1 text-xs leading-4 text-muted-foreground">Bilden läses av Workflow AI och sparas inte i chatten. Platsuppgifter i bilden tas bort först.</p>
     </Popover.Content></Popover.Portal>
   </Popover.Root>;
 }

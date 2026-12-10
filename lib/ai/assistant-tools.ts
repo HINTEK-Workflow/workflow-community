@@ -4,6 +4,7 @@ import { formatRuleAnswer, type RuleCitation } from "@/lib/ai/assistant-rules";
 import { aiMay, sharesWork, sourceAllowed, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { isChatProposalTool } from "@/lib/ai/chat-proposals";
 import type { ProviderTool } from "@/lib/ai/structured-provider";
+import { FIND_TOOLS, FIND_TOOLS_CALLS, findTools } from "@/lib/ai/tool-selection";
 import { isToolName, TOOL_CATALOG, type ToolName } from "@/lib/tools/catalog";
 import { withoutMaterialPrices } from "@/lib/workflow/material-prices";
 import type { MaterialRow } from "@/lib/workflow/expenses";
@@ -24,7 +25,16 @@ const BASE_READ_TOOLS = ["search", "get_task", "get_project", "get_customer", "l
 // Workflow AI som experten på systemet (2026-11-21): the help search (Hur gör jag?), quotes, what waits to be invoiced, maintenance and
 // the machines' alarms. Quotes and invoicing go with selling prices only; a quote line's purchase price and markup never reach the model.
 export const KNOWLEDGE_READ_TOOLS = ["search_help", "list_task_types", "list_quotes", "get_quote", "list_company_invoice_bases", "get_invoicing_overview", "list_maintenance_parts", "get_maintenance_part", "list_maintenance_due", "list_machine_alarms"] as const satisfies readonly ToolName[];
-export const ASSISTANT_READ_TOOLS = [...BASE_READ_TOOLS, ...KNOWLEDGE_READ_TOOLS] as const satisfies readonly ToolName[];
+// Räkneverktygen (#62 etapp 4, 2026-12-09): counts and sums over every row the person may read, instead of a list cut at 12 rows.
+export const AGGREGATE_READ_TOOLS = ["count_work", "count_work_period", "count_time", "count_deviations"] as const satisfies readonly ToolName[];
+// #62 etapp 5 (2026-12-09): the read tools for Underhåll and förrådet, driftronderna, Min dag, kapaciteten, statistiken, ändringshistoriken,
+// inköpen, nyheterna och tavlorna – so the chat can read what the new write tools need (their ids) and answer about it.
+export const MODULE_READ_TOOLS = ["list_maintenance_places", "get_maintenance_item", "list_store_items", "list_rounds", "list_round_follow_ups", "get_my_day", "get_planning_capacity",
+  "get_project_statistics", "get_project_portfolio", "get_task_statistics", "list_record_changes", "list_purchases", "list_news", "list_boards"] as const satisfies readonly ToolName[];
+export const ASSISTANT_READ_TOOLS = [...BASE_READ_TOOLS, ...KNOWLEDGE_READ_TOOLS, ...AGGREGATE_READ_TOOLS, ...MODULE_READ_TOOLS] as const satisfies readonly ToolName[];
+const isAggregateTool = (name: string) => (AGGREGATE_READ_TOOLS as readonly string[]).includes(name);
+/** How many rows of a counting tool's lists (groups, periods) the model gets; other lists are cut at LIST_MAX. */
+const AGGREGATE_LIST_MAX = 31;
 export type AssistantToolName = (typeof ASSISTANT_READ_TOOLS)[number];
 
 /** How many tool calls one answer may make, and how much of a tool's answer the model gets. */
@@ -144,6 +154,10 @@ export const AI_TOOL_HINTS: Partial<Record<AssistantToolName, string>> = {
   get_maintenance_part: "En maskins planer, kommande tillfällen, öppna arbetsordrar och historik. Återge, gissa inte orsaker.",
   list_maintenance_due: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan. late = försenat, dormant = vilande till sin dag.",
   list_machine_alarms: "Larmen och reglernas observationer. Förklara försiktigt vad de kan bero på och vad en person kan kontrollera; säg aldrig att en maskin är säker eller osäker att köra, och kvittera inget.",
+  count_work: "För \"hur många\", \"per kund/ansvarig/status/vecka\" och översikter över jobben: räknar alla rader, inte bara en sida. scope all för hela laget eller företaget, mine för användarens egna. Återge siffrorna; är complete false, säg att bara de första 2 000 räknades.",
+  count_work_period: "För hur mycket som skapades och blev klart under en period (förra månaden, i år, per vecka). Ange from och to räknat från today.",
+  count_time: "För timmar per person, projekt, arbetsorder eller vecka. Ange from och to räknat från today. running är pågående timers som inte räknas.",
+  count_deviations: "För hur många avvikelser, tillbud eller förbättringar som är öppna eller förfallna. Bara antal.",
 };
 
 export function assistantToolDefinitions(policy: AiSharingPolicy): ProviderTool[] {
@@ -169,8 +183,9 @@ const TOOL_NAME_KIND: Partial<Record<AssistantToolName, AliasKind>> = { get_cust
 /** Names and places become placeholders, lists are cut, everything else is masked by pattern. */
 function aliased(alias: AliasMap, tool: AssistantToolName, value: unknown, parent: string, key: string): unknown {
   if (Array.isArray(value)) {
-    const rows = value.slice(0, LIST_MAX).map((item) => aliased(alias, tool, item, key || parent, ""));
-    return value.length > LIST_MAX ? [...rows, `… och ${value.length - LIST_MAX} till`] : rows;
+    const max = isAggregateTool(tool) ? AGGREGATE_LIST_MAX : LIST_MAX;
+    const rows = value.slice(0, max).map((item) => aliased(alias, tool, item, key || parent, ""));
+    return value.length > max ? [...rows, `… och ${value.length - max} till`] : rows;
   }
   if (value && typeof value === "object") {
     // A nested object named after what it is ("customer", "project") gives its "name" the right kind.
@@ -274,6 +289,20 @@ export type ToolCallRecord = { name: string; ok: boolean; preloaded?: boolean };
  * and the number of calls is bounded. A refused call is answered with a short text (data to the model, never an
  * error that stops the answer) and is never run.
  */
+/**
+ * What Workflow AI is doing, in the chat's thinking line (#62 riktiga steg): the tool's own title as an ongoing act – "Söker i Workflow",
+ * "Hämtar uppgift", "Tar fram ett förslag". Never an id or a name from the data.
+ */
+export function toolStepText(name: string): string {
+  if (name === "search" || name === "search_help") return "Söker i Workflow";
+  if (name.startsWith("propose_")) return "Tar fram ett förslag";
+  const title = (TOOL_CATALOG as Record<string, { title: string }>)[name]?.title;
+  if (!title) return "Hämtar uppgifter";
+  const [verb, ...rest] = title.split(" ");
+  const ongoing: Record<string, string> = { Hämta: "Hämtar", Lista: "Listar", Sök: "Söker", Visa: "Läser" };
+  return ongoing[verb!] ? [ongoing[verb!], ...rest].join(" ") : `Läser: ${title.toLocaleLowerCase("sv")}`;
+}
+
 export function createAssistantToolRunner(options: {
   policy: AiSharingPolicy;
   alias: AliasMap;
@@ -287,8 +316,16 @@ export function createAssistantToolRunner(options: {
    * server itself read in the person's session.
    */
   proposer?: { allowed: readonly string[]; handle(name: string, input: Row, seenIds: ReadonlySet<string>): Promise<Row> };
+  /** Riktiga steg (#62, 2026-12-09): called with what is being done right now ("Hämtar projektet"), for the chat's thinking line. */
+  onStep?: (text: string) => void;
   /** Formulär med Workflow AI (2026-11-25): false gives the answer no read tools at all, only its proposal tool. */
   readTools?: boolean;
+  /**
+   * Färre verktyg per fråga (#62 etapp 4): the allowed tools that were not sent with the question (lib/ai/tool-selection.ts).
+   * find_tools loads some of them; the provider sends them from the next turn (`moreTools`). Only definitions – what may be RUN is
+   * still the allowed list above, checked on every call.
+   */
+  deferred?: readonly ProviderTool[];
 }) {
   const allowed = new Set<string>(options.readTools === false ? [] : assistantToolNames(options.policy));
   const proposals = new Set<string>(options.proposer?.allowed ?? []);
@@ -299,12 +336,31 @@ export function createAssistantToolRunner(options: {
   const keyOf = new Map<string, string>();
   const refuse = (name: string, text: string) => { calls.push({ name: name.slice(0, 64), ok: false }); return JSON.stringify({ error: text }); };
 
-  // Calls the server made before the model was asked (preload) do not count against the model's own limit.
+  // Calls the server made before the model was asked (preload) do not count against the model's own limit, nor do find_tools calls.
   let preloaded = 0;
+  let finds = 0;
+  const loaded: ProviderTool[] = [];
 
   async function callTool(name: string, argumentsJson: string): Promise<string> {
-    if (calls.length - preloaded >= maxCalls) return refuse(name, "Gränsen för verktygsanrop är nådd. Svara med det du har.");
+    if (name === FIND_TOOLS && options.deferred) return find(argumentsJson);
+    if (calls.length - preloaded - finds >= maxCalls) return refuse(name, "Gränsen för verktygsanrop är nådd. Svara med det du har.");
     return execute(name, argumentsJson);
+  }
+
+  /** find_tools: some of the tools that were not sent, by the words; their definitions go with the next turn. */
+  function find(argumentsJson: string): string {
+    options.onStep?.("Letar fram fler verktyg");
+    finds += 1;
+    if (finds > FIND_TOOLS_CALLS) return refuse(FIND_TOOLS, "Inga fler verktygssökningar i det här svaret. Svara med det du har.");
+    let query = "";
+    try { query = String((JSON.parse(argumentsJson || "{}") as Row).query ?? "").slice(0, 200); } catch { return refuse(FIND_TOOLS, "Indata gick inte att läsa."); }
+    const remaining = (options.deferred ?? []).filter((tool) => !loaded.some((item) => item.name === tool.name));
+    const found = findTools(query, remaining);
+    loaded.push(...found);
+    calls.push({ name: FIND_TOOLS, ok: true });
+    return JSON.stringify(found.length
+      ? { loaded: found.map((tool) => ({ name: tool.name, description: tool.description.slice(0, 160) })), note: "Verktygen kan användas från nästa steg." }
+      : { loaded: [], note: "Inget verktyg passade orden. Sök igen med ett av namnen, eller svara med det du har.", available: remaining.map((tool) => tool.name) });
   }
 
   /**
@@ -338,6 +394,7 @@ export function createAssistantToolRunner(options: {
   }
 
   async function execute(name: string, argumentsJson: string): Promise<string> {
+    options.onStep?.(toolStepText(name));
     // A chat proposal tool, or the form mode's propose_form (lib/ai/form-ai.ts): only those the server allowed for this answer.
     if (options.proposer && (isChatProposalTool(name) || name === "propose_form") && proposals.has(name)) return propose(name, argumentsJson);
     if (!isToolName(name) || !allowed.has(name)) return refuse(name, "Verktyget är inte tillåtet här.");
@@ -351,6 +408,9 @@ export function createAssistantToolRunner(options: {
     } catch { return refuse(name, "Verktygets indata gick inte att läsa."); }
     // Names the model saw as placeholders are turned back before the search, so it can ask for "[Kund 1]".
     input = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? options.alias.restore(value) : value]));
+    // The team's counts (#62 etapp 4) follow the admin's switch Lagöversikt, like list_team_work; the person's own counts do not.
+    if (isAggregateTool(tool) && input.scope === "all" && !aiMay(options.policy, "teamOverview"))
+      return refuse(name, "Lagöversikten är avstängd av företagets admin (Inställningar → Arbetssätt → Workflow AI). Räkna användarens egna med scope mine.");
     let result: Row;
     try {
       result = tool === "search" ? await searchNarrowing(options.policy, options.run, String(input.query ?? "")) : await options.run(tool, input) as Row;
@@ -384,7 +444,9 @@ export function createAssistantToolRunner(options: {
     return text.length > TOOL_OUTPUT_MAX_CHARS ? `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)` : text;
   }
 
-  return { callTool, preload, calls, citations, maxCalls };
+  /** The definitions find_tools loaded so far, for the provider's next turn (in the order they were found). */
+  const moreTools = () => [...loaded];
+  return { callTool, preload, calls, citations, maxCalls, moreTools, finds: () => finds, loadedNames: () => loaded.map((tool) => tool.name) };
 }
 
 export type AssistantToolRunner = ReturnType<typeof createAssistantToolRunner>;

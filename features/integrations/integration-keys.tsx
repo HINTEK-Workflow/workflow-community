@@ -30,6 +30,7 @@ import { clientExtensions } from "@ee/client";
 import { KEY_STATUS, KeyCard, KeyCardActions, KeyCardGrid, KeyCardsGuard, KeyExpiryProvider, KeyExpiryScope, KeyFields, KeyTextField, type KeyCardStatus, type KeyExpiryDates } from "./key-card";
 import { expiryCounts } from "@/lib/secrets/key-expiry";
 import { KeyAutoPublish, KeyAutoPublishProvider } from "@/features/meta/auto-publish-settings";
+import { MCP_OFF_CONFIRM } from "@/lib/ai/ai-choice";
 
 type KeyRow = {
   id: string; kind: "API" | "MCP" | "EXTERNAL"; name: string; provider: string | null; scopes: string[]; displayHint: string;
@@ -138,7 +139,7 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
   };
 
   const changeMcp = async (on: boolean) => {
-    if (!on && !(await confirm({ title: "Stäng av egna AI-appar?", message: "MCP-nycklar och anslutna appar slutar fungera direkt för alla i företaget, tills du slår på det igen.", confirmLabel: "Stäng av", tone: "danger" }))) return;
+    if (!on && !(await confirm({ ...MCP_OFF_CONFIRM }))) return;
     try {
       await send({ action: "set_mcp_allowed", on });
       setMcpAllowed(on);

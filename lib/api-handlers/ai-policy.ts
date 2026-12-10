@@ -5,6 +5,7 @@ import { aiSharingPolicySchema, getAiSharingPolicy, getStoredAiSharingPolicy, op
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
 import { azureSettings } from "@/lib/ai/azure-settings-server";
 import { parseCompanyKey } from "@/lib/ai/company-key";
+import { mcpAllowedOf } from "@/lib/integrations/mcp-access";
 
 export const dynamic = "force-dynamic";
 
@@ -12,9 +13,13 @@ export async function GET() {
   try {
     const ctx = await context();
     // As it applies: while Workflow has AI off (pausedByOperator) the page says so and its switches are locked (2026-12-08).
+    const policy = await getAiSharingPolicy(ctx.organizationId);
     return NextResponse.json({
-      policy: await getAiSharingPolicy(ctx.organizationId),
+      policy,
       canManage: ctx.admin,
+      // Låt er egen AI arbeta i Workflow (MCP) (#62 etapp 3, 2026-12-09): as it applies (off in Cloud until the admin turns it
+      // on, on in Community), read here so the AI page shows it; it is still changed only through /api/integration-keys.
+      mcpAllowed: mcpAllowedOf(policy, publicInstance().community),
     });
   } catch (error) {
     return failure(error);
@@ -40,7 +45,8 @@ export async function POST(request: Request) {
     const profileChosen = before.profileChosen || sent.profile !== before.profile;
     // F4 (2026-11-21): a Cloud company that switches AI on without having chosen a profile gets EU, the safest default.
     const euByDefault = !publicInstance().community && sent.enabled && !before.enabled && !profileChosen && azureOn;
-    // The MCP switch is changed only under API och MCP: this page keeps what is saved, whatever it sends.
+    // The MCP switch is changed only through /api/integration-keys (API och MCP, and the AI page's own box): this save keeps what is
+    // saved, whatever it sends.
     // So is the company's own weekly quota, which only the superadmin sets, and the company's own AI key (its own card and endpoint).
     const policy = { ...sent, profile: euByDefault ? "eu" as const : sent.profile, profileChosen, mcpAllowed: before.mcpAllowed, weeklyQuotaKr: before.weeklyQuotaKr, continueOnCredits: before.continueOnCredits, ownKey: before.ownKey, pausedByOperator: before.pausedByOperator };
 

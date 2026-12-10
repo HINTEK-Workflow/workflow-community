@@ -196,6 +196,8 @@ const VARIANTS = [
   // Ärenden (2026-12-03, Cloud): one issue, and Nytt ärende.
   { id: "v:issues#arende", view: "issues", label: "Ett ärende", params: { issue: "X" } },
   { id: "v:issues#ny", view: "issues", label: "Nytt ärende", params: { new: "1" } },
+  // Agenter (ärende 62 etapp 3, 2026-12-09): one agent's page (its card and run history), and Ny agent (`mission=new`).
+  { id: "v:agents#agent", view: "agents", label: "En agent", params: { mission: "X" } },
   { id: "v:place_labels#rond", view: "place_labels", label: "Rondens QR-ark", params: { roundId: "X" } },
   // Rondprotokoll på papper (0.92.0): a round's printable protocol, reached from the round.
   { id: "v:round_paper#rond", view: "round_paper", label: "Rondens protokoll på papper", params: { roundId: "X" } },
@@ -239,6 +241,7 @@ function nodeForAddress(raw) {
   else if (view === "maintenance") id = p.item ? "v:maintenance#post" : p.part && !p.tab ? "v:maintenance#del" : id; // Förråd keeps the chosen part in its address
   else if (view === "boards") id = p.table ? "v:boards#tabell" : p.board ? (p.edit ? "v:boards#redigera" : "v:boards#tavla") : id;
   else if (view === "issues") id = p.issue ? "v:issues#arende" : p.new ? "v:issues#ny" : id;
+  else if (view === "agents") id = p.mission ? "v:agents#agent" : id;
   else if (view === "news") id = p.post ? (p.edit ? "v:news#redigera" : "v:news#post") : p.new ? "v:news#ny" : id;
   else if (view === "place_labels") id = p.roundId ? "v:place_labels#rond" : id;
   else if (view === "round_paper") id = p.roundId ? "v:round_paper#rond" : id;

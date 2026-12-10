@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
-import { Bot, Check, ChevronDown, MessageCircle, Zap, type LucideIcon } from "lucide-react";
+import { Bot, Check, ChevronDown, MessageCircle, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ChatMode } from "@/lib/ai/chat-proposals";
 
-/** What the chat's field does with the next message: the two chat modes, or Agent (a mission handed to Agenter). */
+/** What the chat's field does with the next message: the chat, or Agent (#62: a new agent proposed in the chat, saved with Godkänn). */
 export type ChatPick = ChatMode | "agent";
 
 const PICKS: { key: ChatPick; label: string; icon: LucideIcon; text: string }[] = [
-  { key: "manual", label: "Manuellt", icon: MessageCircle, text: "Svarar och föreslår. Inget sparas förrän du väljer Använd." },
-  { key: "auto", label: "Auto", icon: Zap, text: "Gör uppgiften direkt och ger dig en länk och Ångra." },
-  { key: "agent", label: "Agent", icon: Bot, text: "Beskriv ett uppdrag som görs på schema. Du kontrollerar det under Agenter innan det sparas." },
+  { key: "manual", label: "Chatt", icon: MessageCircle, text: "Svarar och föreslår. Inget sparas förrän du väljer Godkänn." },
+  { key: "agent", label: "Agent", icon: Bot, text: "Beskriv något som ska göras på schema eller när något händer. Du får agenten som ett kort och sparar den med Godkänn." },
 ];
 
 export const chatPickLabel = (pick: ChatPick) => PICKS.find((item) => item.key === pick)!.label;
@@ -35,9 +34,9 @@ export function ChatModePicker({ pick, onPick, agents, usageHref, onUsage, disab
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild disabled={disabled}>
       <button type="button" aria-label={`Läge: ${current.label}. Byt läge`} data-testid="assistant-mode" data-pick={pick}
-        className={cn("inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[0.8125rem] font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [&>svg]:size-4 [&>svg]:shrink-0",
+        className={cn("inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [&>svg]:size-4 [&>svg]:shrink-0",
           pick === "manual" ? "text-muted-foreground" : "bg-secondary text-primary")}>
-        <Icon aria-hidden="true" /><span>{current.label}</span><ChevronDown aria-hidden="true" className="!size-3.5 opacity-70" />
+        <Icon aria-hidden="true" /><span>{current.label}</span><ChevronDown aria-hidden="true" className="!size-4 opacity-70" />
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>

@@ -60,7 +60,7 @@ const SAFETY = "Föreslå aldrig att färdigställa, signera, bekräfta en riskb
 
 export const CHAT_PROPOSAL_DEFINITIONS: Record<ChatProposalTool, ProviderTool> = {
   propose_work_order: { name: "propose_work_order",
-    description: `Föreslå en ny arbetsorder som personen bekräftar med Använd. title högst 80 tecken, description som korta punkter, dueDate ÅÅÅÅ-MM-DD eller null. Koppla den med sourceTaskId (uppgiften den följer upp), projectId eller customerId – bara id du har fått från ett verktyg eller currentPage, aldrig gissade. ${SAFETY}`,
+    description: `Föreslå en ny arbetsorder som personen bekräftar med Godkänn. title högst 80 tecken, description som korta punkter, dueDate ÅÅÅÅ-MM-DD eller null. Koppla den med sourceTaskId (uppgiften den följer upp), projectId eller customerId – bara id du har fått från ett verktyg eller currentPage, aldrig gissade. ${SAFETY}`,
     parameters: obj({ title: str, description: str, dueDate: nullableStr, sourceTaskId: nullableStr, projectId: nullableStr, customerId: nullableStr }) },
   propose_work_order_fill: { name: "propose_work_order_fill",
     description: "Föreslå ifyllnad av en arbetsorder ur det personen skrev: executionNotes (utfört arbete), deviations (avvikelser) och materialrader (benämning, antal, enhet). Ta bara med det som står i personens text eller verktygens svar – hitta aldrig på material, antal eller priser. Fält som inte ska ändras: null, och materials tom lista.",
@@ -88,7 +88,7 @@ export const CHAT_PROPOSAL_DEFINITIONS: Record<ChatProposalTool, ProviderTool> =
     description: "När personen vill att något ska göras återkommande (varje vecka, varje månad …): föreslå ett agentuppdrag under Agenter. text: personens egna ord om vad, när, vad agenten skapar och hur resultatet ska komma, oförändrat. Servern tolkar och kontrollerar uppdraget; saknas något svarar den med frågor som du ställer till personen, ordagrant.",
     parameters: obj({ text: str }) },
   propose_action: { name: "propose_action",
-    description: "Föreslå en ändring i Workflow med ett av katalogens verktyg (till exempel update_task för att sätta ansvarig eller ändra datum, create_planned_activity för att boka, create_customer, update_project, cancel_task, add_material_rows, report_obstacle). tool: verktygets namn. input: verktygets indata som JSON-text, bara med id du har fått från ett verktyg. Signera, färdigställ, ta bort, skicka till kund och ändra inställningar finns inte. Personen ser förslaget med Använd; i Auto sparas det direkt när det går att ångra.",
+    description: "Föreslå en ändring i Workflow med ett av katalogens verktyg (till exempel update_task för att sätta ansvarig eller ändra datum, create_planned_activity för att boka, create_customer, update_project, cancel_task, add_material_rows, report_obstacle). tool: verktygets namn. input: verktygets indata som JSON-text, bara med id du har fått från ett verktyg. Ett verktyg som tar bort något (till exempel delete_planned_activity) går bra – personen ser det tydligt på kortet. Signera, färdigställ, radera permanent, skicka till kund och ändra roller, behörigheter, nycklar eller inställningar finns inte. Personen ser förslaget med Godkänn och Avvisa; inget sparas förrän personen klickar Godkänn.",
     parameters: obj({ tool: str, input: str }) },
 };
 

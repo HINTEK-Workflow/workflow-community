@@ -74,6 +74,8 @@ import { TasksPage } from "./tasks-page";
 // Min webbsida (2026-11-10): the company's WordPress editor is wide and heavy; it loads when the tab is opened.
 const PostsPage = dynamic(() => import("@/features/meta/posts-page").then((module) => module.PostsPage), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Öppnar Inlägg…</p> });
 const AgentsPage = dynamic(() => import("@/features/agents/agents-page").then((module) => module.AgentsPage), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Öppnar Agenter…</p> });
+// De inbyggda agenterna (2026-12-09, ärende 62 etapp 3): settings under Arbetssätt › Workflow AI, loaded with that part.
+const SystemAgentsPanel = dynamic(() => import("@/features/agents/system-agents-panel").then((module) => module.SystemAgentsPanel), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Hämtar de inbyggda agenterna…</p> });
 const VideosPage = dynamic(() => import("@/features/youtube/videos-page").then((module) => module.VideosPage), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Öppnar Filmer…</p> });
 const WebsiteEditor = dynamic(() => import("@/features/website/website-editor").then((module) => module.WebsiteEditor), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Öppnar Min webbsida…</p> });
 const FormBuilder = dynamic(() => import("@/features/workflow/form-builder").then((module) => module.FormBuilder), { ssr: false, loading: () => <p role="status" className="text-sm text-muted-foreground">Öppnar formulärbyggaren…</p> });
@@ -878,8 +880,10 @@ export function Workspace({
       {!localMode ? <SettingsGroup id="goals" title="Mål" description="Företagets egna mål för statistik och ekonomi.">
         <CompanyGoalsPanel />
       </SettingsGroup> : null}
-      {SharingPolicyPanel && instance.features.ai && !localMode ? <SettingsGroup id="ai" title="Workflow AI" description="Slå på eller av Workflow AI för företaget och välj vad AI får läsa och göra. AI kan aldrig mer än personen som använder den.">
+      {SharingPolicyPanel && instance.features.ai && !localMode ? <SettingsGroup id="ai" title="Workflow AI" description="Välj hur företaget använder AI och vad AI får läsa. AI kan aldrig mer än personen som använder den.">
         <SharingPolicyPanel embedded />
+        {/* De inbyggda agenterna (2026-12-09, ärende 62 etapp 3): the company's settings, moved here from Agenter, which links here. */}
+        <SystemAgentsPanel admin={shownAdmin} demo={demo} />
       </SettingsGroup> : null}
       {/* Gränsvärden, a row of its own (N5, 2026-11-01; "Värden och referenser" under the accounts until then): a plain card with
           the way to the register. ?section=values lands on it. */}

@@ -1,14 +1,15 @@
 "use client";
 
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RemoveButton } from "@/components/ui/remove-button";
 import { NativeMonthGrid } from "@/components/native";
 import { cn } from "@/lib/utils";
 import { monthStart } from "@/lib/workflow/month-grid";
-import { MONTH_WEEKS, ROUND_DURATION_CHOICES, ROUND_DURATION_MAX, ROUND_TIME_PATTERN, SCHEDULE_COUNT_MAX, SCHEDULE_PRESETS, USAGE_MODE_LABEL, USAGE_MODES, addDays, applySchedulePreset, monthWeekOf, occurrenceLastDay, occurrenceOn, roundDayLine, roundDurationText,
-  ruleAnyDay, ruleWeekdays, scheduleOccurrences, schedulePresetOf, scheduleRuleSentence, swedishOrdinal, upcomingOccurrences, weekdayOf, type FormScheduleRule, type MonthWeek, type SchedulePreset, type UsageMode } from "@/lib/workflow/form-schedule";
+import { MONTH_WEEKS, OPT_IN_PRESETS, ROUND_DURATION_CHOICES, ROUND_DURATION_MAX, ROUND_TIME_PATTERN, SCHEDULE_COUNT_MAX, SCHEDULE_PRESETS, USAGE_MODE_LABEL, USAGE_MODES, addDays, applyMonthMode, applySchedulePreset, monthModeOf, occurrenceLastDay, occurrenceOn, roundDayLine, roundDurationText,
+  ruleAnyDay, ruleClockText, ruleWeekdays, scheduleOccurrences, schedulePresetOf, scheduleRuleSentence, swedishOrdinal, upcomingOccurrences, type FormScheduleRule, type MonthMode, type MonthWeek, type SchedulePreset, type UsageMode } from "@/lib/workflow/form-schedule";
 import { Segmented } from "./work-list";
 
 const WEEKDAY_LETTERS = ["M", "T", "O", "T", "F", "L", "S"];
@@ -19,7 +20,8 @@ const label = "grid content-start gap-1.5 text-xs font-medium text-muted-foregro
 const chip = "touch:min-h-11";
 /** The height of one row of controls: 44 px under 1024 px and on a touch screen, else the control height. */
 const ROW = "min-h-11 lg:min-h-[var(--control-h)]";
-const CALENDAR_PRESETS = SCHEDULE_PRESETS.filter((preset) => preset.id !== "usage").map((preset) => preset.id);
+const CALENDAR_PRESETS = SCHEDULE_PRESETS.filter((preset) => !OPT_IN_PRESETS.includes(preset.id)).map((preset) => preset.id);
+const MONTH_MODES_DEFAULT: readonly MonthMode[] = ["date", "weekday"];
 
 /** A row of buttons where exactly one is chosen (a radio group with arrow keys), wrapping on a narrow screen. */
 function ChoiceButtons<T extends string>({ label: name, value, options, onChange, testId }: { label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (value: T) => void; testId?: string }) {
@@ -68,8 +70,22 @@ export type ScheduleFieldsConfig = {
   time?: boolean;
   /** Beräknad tid (valfritt) and its largest value in minutes; false: not shown. */
   duration?: { max: number } | false;
-  /** The label of the start date: "Från", or "Första gången" on a plan. */
-  startLabel?: string;
+  /** The label of the start date: "Från", or "Första gången" on a plan; or one per quick choice (the agents: Första veckan, Datum). */
+  startLabel?: string | ((preset: SchedulePreset) => string);
+  /*
+   * Agenternas varianter (2026-12-09, ärende 62 etapp 3): named, opt-in, left out = as Ny driftrond has it. The agents'
+   * options are lib/agents/schedule-rule.ts AGENT_SCHEDULE_OPTIONS; rounds and plans never set them.
+   */
+  /** Detaljer for a weekly rhythm: "Någon dag under veckan" beside the weekdays (default on). */
+  anyDay?: boolean;
+  /** Detaljer for Varje månad: the ways of choosing the day, in order (default "date" and "weekday"); "first_weekday" and "last_day" are Första vardagen and Sista dagen (`monthDay`). */
+  monthModes?: readonly MonthMode[];
+  /** The weeks "En veckodag" offers (default the first to the fourth and the last); a single week stands as a word. */
+  monthWeeks?: readonly MonthWeek[];
+  /** Flera klockslag: the klockslag is required, and up to `max` klockslag the same day in all (`times`). Off: one optional klockslag. */
+  times?: { max: number };
+  /** Från only for these quick choices (the agents: Varannan vecka's first week and En gång's day); left out: always. */
+  startFor?: readonly SchedulePreset[];
   /** Eget: the largest interval (every N days, weeks or months). */
   intervalMax?: number;
   /** Detaljer when a calendar choice has nothing more to choose (in place of "Inga fler val"): e.g. how a plan counts its next day. */
@@ -114,12 +130,18 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
   const root = useRef<HTMLDivElement>(null);
   const [custom, setCustom] = useState(() => schedulePresetOf(rule) === "custom");
   const extra = config.extra?.chosen ? config.extra : null;
-  const preset: SchedulePreset = custom ? "custom" : schedulePresetOf(rule);
+  // En gång (the agents' variant) is a rule that ends after its first time; read as such only where it is offered.
+  const once = presets.includes("once") && rule.count === 1;
+  const preset: SchedulePreset = custom ? "custom" : once ? "once" : schedulePresetOf(rule);
   const usage: UsageMode | null = !extra && rule.usage ? rule.usage : null;
+  const monthModes = config.monthModes ?? MONTH_MODES_DEFAULT;
+  const monthWeeks = config.monthWeeks ?? MONTH_WEEKS;
   const [endMode, setEndMode] = useState<EndMode>(() => rule.endDate ? "date" : rule.count ? "count" : "never");
   const [anchor, setAnchor] = useState(() => rule.startDate > today ? rule.startDate : today);
   const [selected, setSelected] = useState<string | null>(null);
   const [clock, setClock] = useState(rule.time ?? "");
+  // Flera klockslag: the further times as typed (a half-typed time is kept here, never sent).
+  const [moreClocks, setMoreClocks] = useState<string[]>(() => rule.times ?? []);
   // A choice made with a button raises no input event of its own: say it, so the page's question about changes covers it too.
   const changed = () => root.current?.dispatchEvent(new Event("change", { bubbles: true }));
   const emit = (next: FormScheduleRule) => { onChange(next); changed(); };
@@ -128,10 +150,14 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
     if (config.extra && next === config.extra.id) { setCustom(false); config.extra.onChoose(); changed(); return; }
     // A calendar choice made from the extra way leaves it (the caller goes back to calendar time).
     if (extra) extra.onLeave();
+    // Out of En gång: the rule no longer ends after one time.
+    const { count: _count, ...uncounted } = rule;
+    void _count;
+    const from = preset === "once" ? uncounted : rule;
     if (next === "custom") {
       setCustom(true);
       // Out of Vid användning: Eget starts from the rule's own calendar rhythm, kept while the control was at use.
-      const { usage: _usage, ...calendarRule } = rule;
+      const { usage: _usage, ...calendarRule } = from;
       void _usage;
       emit(calendarRule);
       return;
@@ -139,7 +165,9 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
     setCustom(false);
     // Vid användning has no count: the end is kept as a date or Tills vidare.
     if (next === "usage" && endMode === "count") setEndMode("never");
-    emit(applySchedulePreset(rule, next as Exclude<SchedulePreset, "custom">));
+    const applied = applySchedulePreset(from, next as Exclude<SchedulePreset, "custom">);
+    // Varje månad where the caller offers other ways of choosing the day (the agents): the first one offered.
+    emit(next === "month" && !monthModes.includes(monthModeOf(applied)) ? applyMonthMode(applied, monthModes[0] ?? "date", monthWeeks) : applied);
   };
   const chooseEnd = (mode: EndMode) => {
     setEndMode(mode);
@@ -148,15 +176,33 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
     if (mode === "count") change({ endDate: "", count: rule.count ?? 10 });
   };
   // An empty or half-typed klockslag is no klockslag: the round is for the whole day until a whole time is given.
-  const changeClock = (value: string) => { setClock(value); change({ time: ROUND_TIME_PATTERN.test(value) ? value : undefined }); };
+  // With Flera klockslag the klockslag is required: a half-typed or emptied one keeps the rule's klockslag until a whole time is given.
+  const changeClock = (value: string) => {
+    setClock(value);
+    if (ROUND_TIME_PATTERN.test(value)) change({ time: value });
+    else if (!config.times) change({ time: undefined });
+  };
+  const timesMax = config.times?.max ?? 1;
+  const changeMoreClocks = (next: string[]) => {
+    setMoreClocks(next);
+    const whole = next.filter((value) => ROUND_TIME_PATTERN.test(value));
+    const { times: _times, ...rest } = rule;
+    void _times;
+    emit(whole.length ? { ...rest, times: whole } : rest);
+  };
   const changeDuration = (minutes: number | undefined) => change({ durationMinutes: minutes && minutes > 0 ? Math.min(duration?.max ?? ROUND_DURATION_MAX, Math.round(minutes)) : undefined });
   const unit = rule.frequency === "DAILY" ? (rule.interval === 1 ? "dag" : "dagar") : rule.frequency === "WEEKLY" ? (rule.interval === 1 ? "vecka" : "veckor") : (rule.interval === 1 ? "månad" : "månader");
   const weekdays = ruleWeekdays(rule);
-  const onWeekday = rule.monthWeek !== undefined && rule.monthWeekday !== undefined;
+  const monthMode = monthModeOf(rule);
+  const onWeekday = monthMode === "weekday";
   const showMonthMode = (config.monthWeekday ?? true) && !usage && rule.frequency === "MONTHLY" && !(preset === "year");
   const showWeekdays = (config.weekdays ?? true) && !usage && rule.frequency === "WEEKLY";
   // Någon dag under veckan (2026-12-01, issue #12): the week's round is done some day before Sunday, not on a fixed weekday.
-  const anyDay = ruleAnyDay(rule);
+  const offerAnyDay = config.anyDay ?? true;
+  const anyDay = offerAnyDay && ruleAnyDay(rule);
+  const monthModeLabel: Record<MonthMode, string> = { date: `Den ${swedishOrdinal(Number(rule.startDate.slice(8, 10)))}`, weekday: "En veckodag", first_weekday: "Första vardagen", last_day: "Sista dagen" };
+  const showStart = !config.startFor || config.startFor.includes(preset);
+  const startLabel = typeof config.startLabel === "function" ? config.startLabel(preset) : config.startLabel ?? "Från";
   const noDetails = !extra && !usage && preset !== "custom" && !showWeekdays && !showMonthMode;
   const calendar = !extra && !usage;
   const endModes = [{ value: "never" as const, label: "Tills vidare" }, { value: "date" as const, label: "Till datum" }, ...(showCount && !usage ? [{ value: "count" as const, label: "Antal gånger" }] : [])];
@@ -192,7 +238,7 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
         <select className="form-select w-32" aria-label="Enhet" value={rule.frequency} data-testid={`${id}-unit`}
           onChange={(event) => { const frequency = event.target.value as FormScheduleRule["frequency"]; change({ frequency, weekdays: frequency === "WEEKLY" ? weekdays : [], monthWeek: undefined, monthWeekday: undefined, ...(frequency === "WEEKLY" ? {} : { anyDay: undefined }) }); }}>
           <option value="DAILY">Dagar</option><option value="WEEKLY">Veckor</option><option value="MONTHLY">Månader</option></select></span> : null}
-      {showWeekdays ? <Segmented label="Vilken dag i veckan" value={anyDay ? "any" : "fixed"} testId={`${id}-week-kind`}
+      {showWeekdays && offerAnyDay ? <Segmented label="Vilken dag i veckan" value={anyDay ? "any" : "fixed"} testId={`${id}-week-kind`}
         options={[{ value: "fixed", label: "Valda dagar" }, { value: "any", label: "Någon dag under veckan" }]}
         onChange={(kind) => change({ anyDay: kind === "any" ? true : undefined })} /> : null}
       {showWeekdays && anyDay ? <span className={cn("flex items-center text-sm text-muted-foreground", ROW)} data-testid={`${id}-any-day`}>Syns från måndag och ska vara gjord senast söndag.</span> : null}
@@ -201,12 +247,14 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
         return <Button key={weekday} type="button" className={cn("min-w-0 px-0 sm:min-w-11", chip)} variant={on ? "default" : "outline"} aria-pressed={on} aria-label={WEEKDAY_NAMES[index]} title={WEEKDAY_NAMES[index]}
           onClick={() => { const nextDays = on ? weekdays.filter((item) => item !== weekday) : [...weekdays, weekday].sort((a, b) => a - b); if (nextDays.length) change({ weekdays: nextDays }); }}>{letter}</Button>; })}</div> : null}
       {showMonthMode ? <div className="contents" data-testid={`${id}-month-mode`}>
-        <Segmented label="Vilken dag i månaden" value={onWeekday ? "weekday" : "date"} testId={`${id}-month-kind`}
-          options={[{ value: "date", label: `Den ${swedishOrdinal(Number(rule.startDate.slice(8, 10)))}` }, { value: "weekday", label: "En veckodag" }]}
-          onChange={(kind) => change(kind === "date" ? { monthWeek: undefined, monthWeekday: undefined } : { monthWeek: monthWeekOf(rule.startDate), monthWeekday: weekdayOf(rule.startDate) })} />
+        {/* The ways offered (`monthModes`): Den N:e and En veckodag for a round; the agents' Första vardagen, Sista dagen and En veckodag. */}
+        <Segmented label="Vilken dag i månaden" value={monthMode} testId={`${id}-month-kind`}
+          options={monthModes.map((mode) => ({ value: mode, label: monthModeLabel[mode] }))}
+          onChange={(kind) => emit(applyMonthMode(rule, kind, monthWeeks))} />
         {onWeekday ? <span className="flex items-center gap-2">
-          <select className="form-select w-28" aria-label="Vilken" value={String(rule.monthWeek)} data-testid={`${id}-month-week`} onChange={(event) => change({ monthWeek: Number(event.target.value) as MonthWeek })}>
-            {MONTH_WEEKS.map((week) => <option key={week} value={String(week)}>{MONTH_WEEK_LABEL[String(week)]}</option>)}</select>
+          {monthWeeks.length > 1 ? <select className="form-select w-28" aria-label="Vilken" value={String(rule.monthWeek)} data-testid={`${id}-month-week`} onChange={(event) => change({ monthWeek: Number(event.target.value) as MonthWeek })}>
+            {monthWeeks.map((week) => <option key={week} value={String(week)}>{MONTH_WEEK_LABEL[String(week)]}</option>)}</select>
+            : <span className="text-sm text-foreground" data-testid={`${id}-month-week`}>{MONTH_WEEK_LABEL[String(rule.monthWeek ?? monthWeeks[0] ?? 1)]}</span>}
           <select className="form-select w-32" aria-label="Veckodag" value={String(rule.monthWeekday)} data-testid={`${id}-month-weekday`} onChange={(event) => change({ monthWeekday: Number(event.target.value) })}>
             {WEEKDAY_NAMES.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}</select>
         </span> : null}
@@ -217,8 +265,8 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
     {/* Från and Slut on one row (2026-10-28: no empty gap): the end's date or count stands to the right of its choice in
         a slot of fixed size, with a short grey text for Tills vidare, so nothing moves when the end is changed. For Vid användning
         they are the control's validity. */}
-    {extra ? null : <div className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
-      <label className={label}>{config.startLabel ?? "Från"}<Input type="date" value={rule.startDate} data-testid={`${id}-start-date`} onChange={(event) => { if (event.target.value) change({ startDate: event.target.value }); }} /></label>
+    {extra || !(showStart || showEnd) ? null : <div className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+      {showStart ? <label className={label}>{startLabel}<Input type="date" value={rule.startDate} data-testid={`${id}-start-date`} onChange={(event) => { if (event.target.value) change({ startDate: event.target.value }); }} /></label> : null}
       {showEnd ? <div className="grid content-start gap-1.5"><span className="text-xs font-medium text-muted-foreground">{usage ? "Gäller" : "Slut"}</span>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented label={usage ? "Gäller" : "Slut"} value={endMode === "count" && usage ? "never" : endMode} onChange={chooseEnd} testId={`${id}-end`} options={endModes} />
@@ -234,7 +282,16 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
     {/* Klockslag and beräknad tid (2026-10-28: "hur planeras det?"): optional; the same controls whatever is chosen. A usage
         control has no klockslag (it is done when the equipment is to be used). */}
     {(showTime && calendar) || duration ? <div className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]" data-testid={`${id}-time-row`}>
-      {showTime && calendar ? <label className={label}>Klockslag (valfritt)<Input type="time" value={clock} data-testid={`${id}-time`} onChange={(event) => changeClock(event.target.value)} /></label> : null}
+      {showTime && calendar ? <label className={label}>{config.times ? "Klockslag" : "Klockslag (valfritt)"}<Input type="time" value={clock} required={Boolean(config.times)} data-testid={`${id}-time`} onChange={(event) => changeClock(event.target.value)} /></label> : null}
+      {/* Flera klockslag (the agents' variant, 2026-12-09): more times the same day, each with its bin, up to the caller's max. */}
+      {config.times && showTime && calendar ? <div className="grid content-start gap-1.5"><span className="text-xs font-medium text-muted-foreground">Fler klockslag (valfritt)</span>
+        <div className={cn("flex flex-wrap items-center gap-2", ROW)} data-testid={`${id}-times`}>
+          {moreClocks.map((value, index) => <span key={index} className="flex items-center gap-1">
+            <Input className="w-28" type="time" value={value} aria-label={`Klockslag ${index + 2}`} data-testid={`${id}-time-${index + 2}`} onChange={(event) => changeMoreClocks(moreClocks.map((item, at) => at === index ? event.target.value : item))} />
+            <RemoveButton label={`Ta bort klockslag ${index + 2}`} onClick={() => changeMoreClocks(moreClocks.filter((_, at) => at !== index))} data-testid={`${id}-time-remove-${index + 2}`} />
+          </span>)}
+          {moreClocks.length < timesMax - 1 ? <Button type="button" variant="outline" className={chip} onClick={() => changeMoreClocks([...moreClocks, "15:00"])} data-testid={`${id}-time-add`}><Plus />Klockslag</Button> : null}
+        </div></div> : null}
       {duration ? <div className={cn("grid content-start gap-1.5", !(showTime && calendar) && "sm:col-span-2")}><span id={`${id}-duration-label`} className="text-xs font-medium text-muted-foreground">Beräknad tid (valfritt)</span>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-labelledby={`${id}-duration-label`} data-testid={`${id}-duration`}>
           {ROUND_DURATION_CHOICES.map((minutes) => { const on = rule.durationMinutes === minutes;
@@ -259,7 +316,7 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
           <dd className="min-h-10" aria-live="polite" data-testid={`${id}-day-line`}>
             {selected ? <span className={selectedIsOccurrence ? "font-medium text-foreground" : "text-muted-foreground"}>{roundDayLine(rule, selected).replace("ingen rond", `ingen ${noun}`)}{outside(selected) && selectedIsOccurrence ? " · utanför arbetsorderns period" : ""}</span>
               : <span className="text-muted-foreground">Välj en dag i kalendern.</span>}</dd></div>
-        {showTime ? <div className="grid gap-0.5"><dt className="text-xs font-medium text-muted-foreground">Klockslag</dt><dd data-testid={`${id}-box-time`}>{rule.time ? `kl. ${rule.time}` : "Hela dagen"}</dd></div> : null}
+        {showTime ? <div className="grid gap-0.5"><dt className="text-xs font-medium text-muted-foreground">Klockslag</dt><dd data-testid={`${id}-box-time`}>{rule.time ? ruleClockText(rule) : "Hela dagen"}</dd></div> : null}
         {duration ? <div className="grid gap-0.5"><dt className="text-xs font-medium text-muted-foreground">Beräknad tid</dt><dd data-testid={`${id}-box-duration`}>{rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : "Inte angiven"}</dd></div> : null}
         <div className="col-span-2 grid gap-0.5"><dt className="text-xs font-medium text-muted-foreground">Nästa tillfälle</dt><dd className="min-h-10" data-testid={`${id}-box-next`}>{next[0] ? roundDayLine(rule, next[0]) : "Inga fler tillfällen"}</dd></div></dl>
         {/* Room for the warning always, so it never pushes anything when it comes or goes. */}

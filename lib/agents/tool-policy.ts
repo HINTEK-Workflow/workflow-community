@@ -10,7 +10,8 @@ import { TOOL_CATALOG, TOOL_NAMES, type ToolName } from "@/lib/tools/catalog";
  * - no electrical-safety decision (approving a measurement, "får spänningssättas") and no limit value that is not the instrument's or
  *   the company's limit profile's;
  * - never send a quote, an invoice or an invoice basis to a customer (a draft is allowed);
- * - no permanent delete: archive and Utgår are allowed where the catalog has them; "Ta bort" is off;
+ * - removing something waits for Godkänn like every other change (#62, 2026-12-09); permanent delete (purge) never happens –
+ *   it is on the spärrlista (lib/tools/blocked.ts) with roles, permissions, keys, backup, the logs and the security settings;
  * - no change of settings, permissions, roles, users, keys, connections, prices or subscriptions; no credits bought, no payments;
  * - no secrets read; nothing outside the company (the principal's company is the only one); no text from standards or manuals.
  *
@@ -21,7 +22,6 @@ const EXTERNAL_ONLY = "Verktyget är till för externa system med en egen API-ny
 
 /** Tools of the catalog an agent never uses, with the reason in plain Swedish. */
 export const DENIED_TOOLS: Partial<Record<ToolName, string>> = {
-  delete_planned_activity: "Agenter tar aldrig bort något permanent. Planeringen ändras eller sätts till Utgår av en person.",
   // Inlägg, versionsnyheter och besöksstatistik (2026-11-25): tools for an external system's own key. An agent makes a post with
   // the mission's target Inlägg, which has its own rules for drafts and approval.
   list_release_notes: EXTERNAL_ONLY,
@@ -40,7 +40,7 @@ export const DENIED_ACTIONS: readonly { key: string; label: string; pattern: Reg
   { key: "safety", label: "Beslut om elsäkerhet", pattern: /godkänn\w* (mätvärd|mätning|protokoll|kontroll)\w*|får spänningssättas|spänningssätt\w*|elsäker\w* (beslut|bedömning|godkänn)\w*|bedöm\w* (om|att) .*(säker|farlig)/i, reason: "Agenter fattar aldrig beslut om elsäkerhet. Det gör en behörig person." },
   { key: "limits", label: "Gränsvärden", pattern: /gränsvärd\w*|\bnormvärd\w*|tillåtet värde/i, reason: "Agenter sätter aldrig gränsvärden. De kommer från instrumentet eller företagets gränsprofil." },
   { key: "send", label: "Skicka till kund", pattern: /skicka\w* (offert|faktura|fakturaunderlag)\w*|(offert|faktura|fakturaunderlag)\w* till kund\w*|mejla\w* (offert|faktura)\w*/i, reason: "Agenter skickar aldrig offerter, fakturor eller fakturaunderlag till kunder. Ett utkast går bra; du skickar själv." },
-  { key: "delete", label: "Ta bort permanent", pattern: /\b(ta bort|radera|töm|rensa bort|delete)\b/i, reason: "Agenter tar aldrig bort något permanent. Utgår och arkivera går bra där det finns." },
+  { key: "purge", label: "Radera permanent", pattern: /\bradera\w*\b.*\b(permanent\w*|för gott)|töm\w* papperskorg\w*/i, reason: "Agenter raderar aldrig något permanent. Att ta bort något väntar på Godkänn." },
   { key: "settings", label: "Inställningar och behörigheter", pattern: /inställning\w*|behörighet\w* (för|till|åt)|\broll(en|er)?\b (för|till)|lägg\w* till (en )?användare|bjud\w* in|\bnyckel|\bnycklar|koppling\w*|\bpris(er|et|lista)?\b (ändr|sätt|höj|sänk)|abonnemang\w*/i, reason: "Agenter ändrar aldrig inställningar, behörigheter, roller, användare, nycklar, kopplingar, priser eller abonnemang." },
   { key: "payments", label: "Krediter och betalningar", pattern: /köp\w* krediter|betal\w*|\bkortet\b/i, reason: "Agenter köper aldrig krediter och betalar aldrig något." },
   { key: "secrets", label: "Hemligheter", pattern: /lösenord\w*|\bhemlig\w*|api-?nyckel\w*|\btoken\w*/i, reason: "Agenter läser aldrig lösenord, nycklar eller andra hemligheter." },
@@ -79,6 +79,7 @@ export function toolsForOwner(owner: { admin: boolean; rights: readonly string[]
     "time:read": () => on("time"), "time:write": () => on("time"),
     "catalogue:read": () => on("purchasing") && (can("catalogue:read") || can("work-order:edit") || can("quotes:edit")),
     "quotes:read": () => (on("quotes") || on("invoicing")) && can("quotes:read"), "invoices:write": () => on("invoicing") && can("quotes:edit"),
+    "quotes:write": () => on("quotes") && can("quotes:edit"),
     delete: () => on("projects") && can("projects:archive"),
   };
   return AGENT_TOOLS.filter((name) => (scopeOk[(TOOL_CATALOG[name] as { apiScope: string }).apiScope] ?? (() => false))());
@@ -97,6 +98,15 @@ export const UNDOABLE_TOOLS: Partial<Record<ToolName, string>> = {
   update_customer: "Sätter tillbaka fälten som de var.",
   cancel_task: "Återupptar jobbet.",
   report_obstacle: "Löser hindret.",
+  // #62 etapp 5 (2026-12-09): the opposite tool of the catalog; the route refuses when something hangs on it since (Ta bort's own rule).
+  create_quote: "Tar bort offertutkastet så länge det är ett utkast.",
+  create_round: "Tar bort driftronden.",
+  withdraw_spare_part: "Lämnar tillbaka uttaget till förrådet.",
+  create_maintenance_part: "Tar bort maskinen eller delen så länge inget hänger på den.",
+  create_maintenance_place: "Tar bort platsen så länge inget står på den.",
+  create_maintenance_item: "Tar bort underhållsposten så länge den inte har uttag.",
+  create_maintenance_plan: "Tar bort planen så länge ingen av dess arbetsordrar har historik.",
+  create_store_location: "Tar bort förrådsplatsen så länge den är tom och oanvänd.",
 };
 export const isUndoableTool = (name: string) => Boolean(UNDOABLE_TOOLS[name as ToolName]);
 /**

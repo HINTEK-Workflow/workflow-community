@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { splitFollowUps } from "@/lib/ai/follow-ups";
 import { Send } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
@@ -49,13 +50,31 @@ function inline(text: string): ReactNode[] {
         : <Fragment key={index}>{part}</Fragment>);
 }
 
+/** A markdown table row's cells (the outer pipes optional). */
+const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+const isTableRow = (line: string) => /^\s*\|.*\|\s*$/.test(line);
+const isTableRule = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+
 /**
  * The assistant's text: bullet lines become a list, numbered lines a numbered list, a short line ending with a colon
- * (or a markdown heading) a heading, the rest paragraphs; **bold** and `code` are shown as such.
+ * (or a markdown heading) a heading, a markdown table a table in Workflow's own table style (#62), the rest paragraphs;
+ * **bold** and `code` are shown as such. The Förslag line goes to the chips instead (splitFollowUps).
  */
 export function AnswerBody({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
+  const lines = splitFollowUps(text).body.split(/\r?\n/);
   const blocks: ReactNode[] = [];
+  let table: string[][] | null = null;
+  const flushTable = () => {
+    if (!table) return;
+    const [head, ...rows] = table;
+    blocks.push(<div key={`t${blocks.length}`} className="my-1.5 overflow-x-auto whitespace-normal rounded-lg border" data-testid="assistant-answer-table">
+      <table className="w-full border-collapse text-sm">
+        <thead className="bg-[var(--table-head)]"><tr>{head!.map((cell, index) => <th key={index} scope="col" className="whitespace-nowrap px-2.5 py-1.5 text-left text-xs font-semibold text-muted-foreground">{inline(cell)}</th>)}</tr></thead>
+        <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex} className="border-t">{head!.map((_, index) => <td key={index} className="px-2.5 py-1.5 align-top">{inline(row[index] ?? "")}</td>)}</tr>)}</tbody>
+      </table>
+    </div>);
+    table = null;
+  };
   let list: { ordered: boolean; items: string[] } | null = null;
   const flush = () => {
     if (!list) return;
@@ -64,6 +83,13 @@ export function AnswerBody({ text }: { text: string }) {
     list = null;
   };
   for (const line of lines) {
+    if (isTableRow(line)) {
+      if (isTableRule(line)) continue;
+      flush();
+      (table ??= []).push(cells(line));
+      continue;
+    }
+    flushTable();
     const bullet = /^\s*[•*\-–]\s+(.*)$/.exec(line);
     const numbered = /^\s*\d{1,2}[.)]\s+(.*)$/.exec(line);
     const item = bullet ?? numbered;
@@ -81,6 +107,7 @@ export function AnswerBody({ text }: { text: string }) {
     else blocks.push(<p key={`p${blocks.length}`} className="break-words [&:not(:first-child)]:mt-1">{inline(line)}</p>);
   }
   flush();
+  flushTable();
   return <div className="whitespace-pre-wrap">{blocks}</div>;
 }
 
@@ -100,7 +127,7 @@ export function ThinkingBubble({ label }: { label?: string }) {
   return <div className="flex justify-start" role="status" data-testid="assistant-waiting">
     <div className="w-56 max-w-[85%] py-1" data-testid="assistant-thinking">
       <div aria-hidden="true" className="ai-thinking space-y-2 py-1"><span className="w-full" /><span className="w-4/5" /><span className="w-3/5" /></div>
-      <p className="mt-1 text-[0.6875rem] leading-4"><span key={words} className="ai-shimmer-text animate-in fade-in duration-300">{words}…</span></p>
+      <p className="mt-1 text-xs leading-4"><span key={words} className="ai-shimmer-text animate-in fade-in duration-300">{words}…</span></p>
     </div>
   </div>;
 }

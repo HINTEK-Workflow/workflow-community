@@ -161,17 +161,33 @@ const people = async (organizationId: string, ids: string[]) => new Map((await p
 /** The company's missions the person may see: an admin sees all, a member their own. */
 export async function listMissions(ctx: Context) {
   const rows = await prisma.agentMission.findMany({ where: { organizationId: ctx.organizationId, deletedAt: null, ...(ctx.admin ? {} : { ownerId: ctx.user.id }) }, orderBy: { createdAt: "asc" }, take: 100, select: missionSelect });
-  const names = await people(ctx.organizationId, rows.map((row) => row.ownerId));
-  return rows.map((row) => missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medlem", mine: row.ownerId === ctx.user.id }));
+  const [names, waiting] = await Promise.all([people(ctx.organizationId, rows.map((row) => row.ownerId)), waitingChanges(ctx.organizationId, rows.map((row) => row.id))]);
+  return rows.map((row) => ({ ...missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medlem", mine: row.ownerId === ctx.user.id }), waiting: waiting.get(row.id) ?? 0 }));
+}
+
+/**
+ * Väntar på dig (ärende 62 etapp 3, the list's status chip): per mission, the changes its runs proposed that still wait for Godkänn
+ * or Avvisa (G-07), counted in the runs the agent's page shows (its latest 30).
+ */
+async function waitingChanges(organizationId: string, missionIds: string[]) {
+  if (!missionIds.length) return new Map<string, number>();
+  const rows = await prisma.$queryRaw<{ missionId: string; waiting: number }[]>`
+    SELECT r."missionId", count(*)::int AS waiting FROM (
+      SELECT "missionId", actions, row_number() OVER (PARTITION BY "missionId" ORDER BY "createdAt" DESC) AS place
+      FROM "AgentRun" WHERE "organizationId" = ${organizationId} AND "missionId" = ANY(${missionIds})
+    ) r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.actions) = 'array' THEN r.actions ELSE '[]'::jsonb END) AS item
+    WHERE r.place <= 30 AND item ->> 'state' = 'proposed'
+    GROUP BY r."missionId"`;
+  return new Map(rows.map((row) => [row.missionId, Number(row.waiting)] as const));
 }
 
 async function missionOf(ctx: Context, id: string) {
   const row = await prisma.agentMission.findFirst({ where: { id, organizationId: ctx.organizationId, deletedAt: null }, select: missionSelect });
-  if (!row || (!ctx.admin && row.ownerId !== ctx.user.id)) throw new ApiError(404, "Uppdraget finns inte.");
+  if (!row || (!ctx.admin && row.ownerId !== ctx.user.id)) throw new ApiError(404, "Agenten finns inte.");
   return row;
 }
 function requireOwner(ctx: Context, row: MissionRow) {
-  if (row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara uppdragets ägare kan ändra det. En administratör kan välja Ta över uppdraget.");
+  if (row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara agentens ägare kan ändra den. En administratör kan välja Ta över agenten.");
 }
 
 export async function getMission(ctx: Context, id: string) {
@@ -308,9 +324,9 @@ export async function checkDraft(ctx: Context, raw: unknown, missionId?: string)
 export async function createMission(ctx: Context, raw: unknown, options: { active: boolean; via?: "page" | "chat" }) {
   const facts = await missionFacts(ctx);
   const check = checkMission(raw, facts, { creating: true });
-  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Uppdraget stämmer inte.");
-  if (facts.missionCount >= 25) throw new ApiError(409, check.problems.find((item) => item.field === "general")?.message ?? "Företaget har redan 25 uppdrag.");
-  if (options.active && !check.ok) throw new ApiError(409, `Uppdraget kan inte slås på ännu: ${check.problems[0]?.message ?? ""}`);
+  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Agenten stämmer inte.");
+  if (facts.missionCount >= 25) throw new ApiError(409, check.problems.find((item) => item.field === "general")?.message ?? "Företaget har redan 25 agenter.");
+  if (options.active && !check.ok) throw new ApiError(409, `Agenten kan inte slås på ännu: ${check.problems[0]?.message ?? ""}`);
   const draft = check.draft;
   const nextRunAt = nextMissionRun(draft.schedule, new Date());
   const row = await prisma.agentMission.create({ data: {
@@ -326,11 +342,11 @@ export async function createMission(ctx: Context, raw: unknown, options: { activ
 export async function updateMission(ctx: Context, id: string, raw: unknown, expectedVersion?: number) {
   const row = await missionOf(ctx, id);
   requireOwner(ctx, row);
-  if (expectedVersion !== undefined && expectedVersion !== row.version) throw new ApiError(409, "Uppdraget har ändrats sedan du öppnade det. Ladda om sidan.");
+  if (expectedVersion !== undefined && expectedVersion !== row.version) throw new ApiError(409, "Agenten har ändrats sedan du öppnade den. Ladda om sidan.");
   const facts = await missionFacts(ctx, { excludeMissionId: row.id });
   const check = checkMission(raw, facts, { creating: false });
-  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Uppdraget stämmer inte.");
-  if (row.status === "active" && !check.ok) throw new ApiError(409, `Ändringen kan inte sparas medan uppdraget är på: ${check.problems[0]?.message ?? ""} Pausa uppdraget eller rätta det först.`);
+  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Agenten stämmer inte.");
+  if (row.status === "active" && !check.ok) throw new ApiError(409, `Ändringen kan inte sparas medan agenten är på: ${check.problems[0]?.message ?? ""} Stäng av agenten eller rätta det först.`);
   const before = draftOf(row);
   const draft = check.draft;
   const fields = changedFields({ ...before, recipients: before.recipients ?? null } as unknown as Record<string, unknown>, { ...draft, recipients: draft.recipients ?? null } as unknown as Record<string, unknown>);
@@ -339,7 +355,7 @@ export async function updateMission(ctx: Context, id: string, raw: unknown, expe
     name: draft.name.slice(0, 120), instruction: draft.instruction, templateKey: draft.templateKey, scope: draft.scope as Prisma.InputJsonValue, schedule: draft.schedule as Prisma.InputJsonValue,
     target: draft.target as Prisma.InputJsonValue, feedback: draft.feedback, recipients: (draft.recipients ?? {}) as Prisma.InputJsonValue, nextRunAt: nextMissionRun(draft.schedule, new Date()), version: { increment: 1 }, ...(first ? { firstRunPending: true } : {}),
   } });
-  if (!updated.count) throw new ApiError(409, "Uppdraget har ändrats sedan du öppnade det. Ladda om sidan.");
+  if (!updated.count) throw new ApiError(409, "Agenten har ändrats sedan du öppnade den. Ladda om sidan.");
   if (fields.length) await audit(ctx.organizationId, ctx.user.id, `Ändrade agentuppdraget ”${draft.name}”: ${fields.map((field) => FIELD_LABEL[field]).join(", ")}.${first ? " Nästa körning räknas som en första körning." : ""}`);
   return { ...(await getMission(ctx, row.id)), check };
 }
@@ -349,8 +365,8 @@ export async function setMissionActive(ctx: Context, id: string, active: boolean
   if (active) {
     requireOwner(ctx, row);
     const check = checkMission(draftOf(row), await missionFacts(ctx, { excludeMissionId: row.id }), { creating: false });
-    if (!check.ok) throw new ApiError(409, `Uppdraget kan inte slås på: ${check.problems[0]?.message ?? ""}`);
-  } else if (!ctx.admin && row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara ägaren eller en administratör kan pausa uppdraget.");
+    if (!check.ok) throw new ApiError(409, `Agenten kan inte slås på: ${check.problems[0]?.message ?? ""}`);
+  } else if (!ctx.admin && row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara ägaren eller en administratör kan stänga av agenten.");
   await prisma.agentMission.updateMany({ where: { id: row.id, organizationId: ctx.organizationId }, data: active
     ? { status: "active", pausedReason: null, failureStreak: 0, nextRunAt: nextMissionRun(draftOf(row).schedule, new Date()) }
     : { status: "paused", pausedReason: `Pausat av ${ctx.user.name || ctx.user.email}.` } });
@@ -360,10 +376,10 @@ export async function setMissionActive(ctx: Context, id: string, active: boolean
 
 /** Ta över uppdraget: an admin becomes the owner; the mission waits paused until the new owner switches it on (a new approval). */
 export async function takeOverMission(ctx: Context, id: string) {
-  if (!ctx.admin) throw new ApiError(403, "Bara en administratör kan ta över ett uppdrag.");
+  if (!ctx.admin) throw new ApiError(403, "Bara en administratör kan ta över en agent.");
   const row = await missionOf(ctx, id);
-  if (row.ownerId === ctx.user.id) throw new ApiError(409, "Du äger redan uppdraget.");
-  await prisma.agentMission.updateMany({ where: { id: row.id, organizationId: ctx.organizationId }, data: { ownerId: ctx.user.id, status: "paused", pausedReason: "Togs över. Kontrollera och slå på uppdraget igen.", firstRunPending: true, failureStreak: 0, version: { increment: 1 } } });
+  if (row.ownerId === ctx.user.id) throw new ApiError(409, "Du äger redan agenten.");
+  await prisma.agentMission.updateMany({ where: { id: row.id, organizationId: ctx.organizationId }, data: { ownerId: ctx.user.id, status: "paused", pausedReason: "Togs över. Kontrollera och slå på agenten igen.", firstRunPending: true, failureStreak: 0, version: { increment: 1 } } });
   await audit(ctx.organizationId, ctx.user.id, `Tog över agentuppdraget ”${row.name}”. Uppdraget gäller nu med den nya ägarens behörigheter och är pausat tills det slås på igen.`);
   return getMission(ctx, row.id);
 }
@@ -371,7 +387,7 @@ export async function takeOverMission(ctx: Context, id: string) {
 /** Ta bort: the mission goes, never what it made; its run history is kept. */
 export async function deleteMission(ctx: Context, id: string) {
   const row = await missionOf(ctx, id);
-  if (!ctx.admin && row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara ägaren eller en administratör kan ta bort uppdraget.");
+  if (!ctx.admin && row.ownerId !== ctx.user.id) throw new ApiError(403, "Bara ägaren eller en administratör kan ta bort agenten.");
   await prisma.agentMission.updateMany({ where: { id: row.id, organizationId: ctx.organizationId }, data: { deletedAt: new Date(), status: "paused", nextRunAt: null } });
   await audit(ctx.organizationId, ctx.user.id, `Tog bort agentuppdraget ”${row.name}”. Det agenten har skapat finns kvar.`);
   return { ok: true };
@@ -387,7 +403,7 @@ export async function deleteMission(ctx: Context, id: string) {
 export async function previewMission(ctx: Context, raw: unknown, missionId?: string) {
   const facts = await missionFacts(ctx, { excludeMissionId: missionId });
   const check = checkMission(raw, facts, { creating: !missionId });
-  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Uppdraget stämmer inte.");
+  if (!check.draft) throw new ApiError(400, check.problems[0]?.message ?? "Agenten stämmer inte.");
   const draft = check.draft;
   const runner = RUNNERS[draft.templateKey];
   if (!runner) throw new ApiError(400, "Mallen finns inte.");
@@ -421,7 +437,7 @@ export async function runMissionNow(ctx: Context, id: string, nonce?: string) {
   const row = await missionOf(ctx, id);
   requireOwner(ctx, row);
   const check = checkMission(draftOf(row), await missionFacts(ctx, { excludeMissionId: row.id }), { creating: false });
-  if (!check.ok) throw new ApiError(409, `Uppdraget kan inte köras: ${check.problems[0]?.message ?? ""}`);
+  if (!check.ok) throw new ApiError(409, `Agenten kan inte köras: ${check.problems[0]?.message ?? ""}`);
   const runKey = manualRunKey(row.id, nonce || randomUUID());
   const now = new Date();
   const created = await prisma.agentRun.create({ data: { organizationId: ctx.organizationId, missionId: row.id, runKey, trigger: "manual", slotAt: now, nextAttemptAt: now, startedById: ctx.user.id, cost: costClass(row.templateKey) }, select: { id: true } })

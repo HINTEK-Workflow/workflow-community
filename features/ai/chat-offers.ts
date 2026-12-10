@@ -27,6 +27,8 @@ export type ChatOffer = {
   actions?: { label: string; run: () => void; testId?: string }[];
   onDismiss?: () => void;
   onMute?: () => void;
+  /** Stäng av alla tips (2026-12-09): the person's own tip level set to Av, right from the tip in the chat. */
+  onTurnOff?: () => void;
 };
 
 let offers: ChatOffer[] = [];

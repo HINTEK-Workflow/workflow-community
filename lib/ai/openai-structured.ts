@@ -2,7 +2,7 @@ import "server-only";
 import type OpenAI from "openai";
 import type { Response, ResponseCreateParamsNonStreaming, ResponseInput } from "openai/resources/responses/responses";
 import { createOpenAiClient } from "@/lib/ai/openai-provider";
-import { toolChoiceFor, type ProviderUsage, type StructuredProviderAdapter, type StructuredProviderRequest } from "@/lib/ai/structured-provider";
+import { toolChoiceFor, turnTools, type ProviderTool, type ProviderUsage, type StructuredProviderAdapter, type StructuredProviderRequest } from "@/lib/ai/structured-provider";
 import { checkedAnswer, strictTextFormat } from "@/lib/ai/strict-schema";
 
 /** The answer's text in a response: every output_text part of its messages (a streamed response has no output_text helper). */
@@ -49,6 +49,8 @@ async function respond(client: OpenAI, params: ResponseCreateParamsNonStreaming,
  */
 export function makeResponsesProvider(config: { id: string; getClient: () => Promise<OpenAI>; modelFor: (model: string) => Promise<string> | string; plain?: boolean }): StructuredProviderAdapter {
   const { getClient, modelFor, plain } = config;
+  // Azure (plain) gets none of OpenAI's own fields, not even the prompt cache key (#62 etapp 4 tried it; kept out so a deployment that does
+  // not know the field never refuses the call). Azure still caches an identical prefix by itself, which the stable prefix gives.
   const extras = (request: { safetyIdentifier?: string; cacheKey?: string }) => plain ? {} : {
     service_tier: "default" as const,
     ...(request.safetyIdentifier ? { safety_identifier: request.safetyIdentifier } : {}),
@@ -88,7 +90,7 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
    */
   async generateWithTools(request) {
     const client = await getClient();
-    const tools = request.tools.map((tool) => ({ type: "function" as const, name: tool.name, description: tool.description, parameters: tool.parameters, strict: true }));
+    const asFunction = (tool: ProviderTool) => ({ type: "function" as const, name: tool.name, description: tool.description, parameters: tool.parameters, strict: true });
     const { format, checked } = strictTextFormat(request.schema, request.schemaName);
     const first = userInput(request.input, request.images);
     const input: ResponseInput = typeof first === "string" ? [{ role: "user", content: first }] : [...first];
@@ -106,7 +108,8 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
         instructions: request.instructions,
         input,
         max_output_tokens: request.maxOutputTokens,
-        tools,
+        // The question's tools, then any find_tools loaded in an earlier turn (#62 etapp 4).
+        tools: turnTools(request.tools, request.moreTools?.()).map(asFunction),
         tool_choice: toolChoice,
         parallel_tool_calls: false,
         // Without stored state the model's reasoning between turns travels with the request, encrypted.

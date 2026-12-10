@@ -13,6 +13,22 @@ export function classifyAssistantTask(content: string): AiTaskKind {
 }
 
 /**
+ * Which route (model and effort, lib/ai/model-catalog.ts) a chat answer takes (#62 etapp 4, 2026-12-09). The person never
+ * picks a model; the server does, from the question:
+ * - a question the rules classify as a proposal ("skapa", "lägg till", "fyll i" …), when the answer may actually propose, takes the
+ *   proposal route (the stronger model: it builds a change from several tool answers);
+ * - everything else with tools or sources is a search answer, and a plain question without them a simple chat (both the small model);
+ * - a document question is a search answer too: the chat reads documents' names, never their contents;
+ * - a tip, a summary, a photo and the form mode keep their fixed routes (`fixed`; a photo needs the level whose model reads images).
+ */
+export function chatTaskKind(input: { question: string; hasTools: boolean; hasSources: boolean; proposalsOffered: boolean; fixed?: boolean }): AiTaskKind {
+  const search: AiTaskKind = input.hasTools || input.hasSources ? "WORKFLOW_SEARCH" : "SIMPLE_CHAT";
+  if (input.fixed) return search;
+  // Förslag stay on the chat's own model (2026-12-09, #62: lower cost; the stronger one costs about ten times more per answer).
+  return search;
+}
+
+/**
  * The most a run may read and write per turn. The output limit also holds the model's reasoning (a reasoning model such as the
  * gpt-5.x family counts its reasoning tokens as output), so it is set well above the answer's own length (2026-12-08, before the first
  * real runs on Azure: 1 000–3 000 could end in an incomplete answer without JSON). Only what is used is charged; the limit is the

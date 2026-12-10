@@ -40,6 +40,11 @@ import { invoiceBasisToolList, invoiceBasisToolView } from "@/lib/tools/invoice-
 import type { InvoiceBasisSummary, InvoiceBasisView } from "@/lib/invoice-basis/model";
 import { knowledgeRunners } from "@/lib/tools/registry-knowledge";
 import { marketingRunners } from "@/lib/tools/registry-marketing";
+import { maintenanceRunners } from "@/lib/tools/registry-maintenance";
+import { quoteRunners } from "@/lib/tools/registry-quotes";
+import { workRunners } from "@/lib/tools/registry-work";
+import { insightRunners } from "@/lib/tools/registry-insights";
+import { aggregateRunners } from "@/lib/tools/registry-aggregate";
 
 /**
  * The tools behind the API, the MCP server and Workflow's own AI (2026-09-30: one core, no separate
@@ -417,6 +422,14 @@ const runners: Record<ToolName, Runner> = {
 
   // ---------- Inlägg, versionsnyheter och besöksstatistik för externa system (2026-11-25, lib/tools/registry-marketing.ts) ----------
   ...marketingRunners,
+
+  // ---------- #62 etapp 5 (2026-12-09, lib/tools/registry-maintenance.ts, -quotes.ts, -work.ts, -insights.ts) ----------
+  ...maintenanceRunners,
+  ...quoteRunners,
+  ...workRunners,
+  ...insightRunners,
+  // ---------- Räkneverktygen (#62 etapp 4, 2026-12-09, lib/tools/registry-aggregate.ts) ----------
+  ...aggregateRunners,
 };
 
 /** The job or the project a fakturaunderlag tool asks about, as the route's query. */

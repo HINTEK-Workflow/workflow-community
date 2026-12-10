@@ -89,7 +89,18 @@ export const formScheduleRuleSchema = z.object({
 }).refine((rule) => !rule.endDate || rule.endDate >= rule.startDate, { message: "Slutdatum kan inte vara före startdatum.", path: ["endDate"] })
   .refine((rule) => (rule.monthWeek === undefined) === (rule.monthWeekday === undefined), { message: "Ange både vilken vecka och vilken veckodag.", path: ["monthWeek"] })
   .refine((rule) => !rule.usage || rule.count === undefined, { message: "En kontroll vid användning gäller tills vidare eller till ett datum.", path: ["count"] });
-export type FormScheduleRule = z.infer<typeof formScheduleRuleSchema>;
+
+/**
+ * Agenternas varianter av "Hur ofta" (2026-12-09, ärende 62 etapp 3, fråga 6 A): two fields a rule may carry besides the
+ * stored round rule, offered only where the caller opts in (ScheduleFieldsConfig `monthModes` and `times`; the agents). They are
+ * NOT part of formScheduleRuleSchema, so a round's server strips them and no round changes; the engine reads them wherever given.
+ * - `monthDay`: Varje månad on the month's first weekday (Monday–Friday) or its last day, instead of a date or a weekday.
+ * - `times`: more klockslag the same day besides `time` (Flera klockslag), each "HH:MM".
+ */
+export const MONTH_DAYS = ["first_weekday", "last_day"] as const;
+export type MonthDay = (typeof MONTH_DAYS)[number];
+export type ScheduleRuleVariants = { monthDay?: MonthDay; times?: string[] };
+export type FormScheduleRule = z.infer<typeof formScheduleRuleSchema> & ScheduleRuleVariants;
 
 /**
  * Reminders for a round (2026-09-30): a notice in the bell of the top bar (on from the start) and an e-mail
@@ -212,6 +223,12 @@ function monthWeekdayDay(year: number, month: number, week: MonthWeek, weekday: 
   return 1 + ((weekday - firstWeekday + 7) % 7) + (week - 1) * 7;
 }
 
+/** The day of the month (1–3) that is its first Monday–Friday (month 0–11). */
+function firstWorkdayOfMonth(year: number, month: number) {
+  const firstWeekday = ((new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7) + 1;
+  return firstWeekday === 6 ? 3 : firstWeekday === 7 ? 2 : 1;
+}
+
 /** The occurrences of a rule without its count, from `start` to `end` (both included and already clipped), at most `limit`. */
 function occurrencesBetween(rule: FormScheduleRule, start: string, end: string, limit: number): string[] {
   const out: string[] = [];
@@ -257,7 +274,9 @@ function occurrencesBetween(rule: FormScheduleRule, start: string, end: string, 
   for (let step = 0; out.length < limit; step += rule.interval) {
     const year = baseYear + Math.floor((baseMonth + step) / 12);
     const month = (baseMonth + step) % 12;
-    const day = onWeekday ? monthWeekdayDay(year, month, rule.monthWeek!, rule.monthWeekday!) : Math.min(dayOfMonth, daysInMonth(year, month));
+    // Agenternas varianter (2026-12-09): the month's first weekday (Monday–Friday) or its last day.
+    const day = rule.monthDay === "last_day" ? daysInMonth(year, month) : rule.monthDay === "first_weekday" ? firstWorkdayOfMonth(year, month)
+      : onWeekday ? monthWeekdayDay(year, month, rule.monthWeek!, rule.monthWeekday!) : Math.min(dayOfMonth, daysInMonth(year, month));
     const candidate = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     if (candidate > end) break;
     if (candidate >= start && candidate >= rule.startDate) out.push(candidate);
@@ -290,9 +309,18 @@ export function roundDurationText(minutes: number) {
   const hours = Math.floor(minutes / 60); const rest = minutes % 60;
   return [hours ? `${hours} h` : "", rest || !hours ? `${rest} min` : ""].filter(Boolean).join(" ");
 }
+/**
+ * The klockslag of a rule in words, "kl. 07:00", or with Flera klockslag (the agents' variant, 2026-12-09) every time of the day
+ * sorted, "kl. 07:00 och 15:00"; empty without a klockslag.
+ */
+export function ruleClockText(rule: Pick<FormScheduleRule, "time"> & Pick<ScheduleRuleVariants, "times">) {
+  if (!rule.time) return "";
+  const clocks = [...new Set([rule.time, ...(rule.times ?? []).filter((item) => ROUND_TIME_PATTERN.test(item))])].sort();
+  return `kl. ${clocks.length < 2 ? clocks.join("") : `${clocks.slice(0, -1).join(", ")} och ${clocks[clocks.length - 1]}`}`;
+}
 /** A round's klockslag and beräknad tid as the lists show them, "kl. 07:00, ca 30 min"; empty when it has neither. */
-export function roundTimeText(rule: Pick<FormScheduleRule, "time" | "durationMinutes">, separator = ", ") {
-  return [rule.time ? `kl. ${rule.time}` : "", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(separator);
+export function roundTimeText(rule: Pick<FormScheduleRule, "time" | "durationMinutes"> & Pick<ScheduleRuleVariants, "times">, separator = ", ") {
+  return [ruleClockText(rule), rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(separator);
 }
 /**
  * Whether an occurrence without a protocol is late now (2026-10-28): a day before today always; today only once the
@@ -334,7 +362,7 @@ export function roundDayLine(rule: FormScheduleRule, day: string) {
     return [head, `någon dag ${shortDayText(key)}–${shortDayText(occurrenceLastDay(rule, key))}`, rule.time ? `kl. ${rule.time}` : "", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
   }
   if (!scheduleOccurrences(rule, day, day, 1).length) return `${head} · ingen rond den dagen`;
-  return [head, rule.time ? `kl. ${rule.time}` : "hela dagen", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
+  return [head, rule.time ? ruleClockText(rule) : "hela dagen", rule.durationMinutes ? `ca ${roundDurationText(rule.durationMinutes)}` : ""].filter(Boolean).join(" · ");
 }
 
 export type ScheduleRound = { taskId: string; status: string; occurrence: string; /** Deviation rows still without a work order (2026-10-02: a round with a fault looked fine). */ openDeviations?: number;
@@ -630,7 +658,8 @@ export function scheduleRuleText(rule: FormScheduleRule) {
   if (rule.frequency === "DAILY") return every("Dagligen", "dag") + times;
   if (ruleAnyDay(rule)) return `${every("Veckovis", "vecka")} någon dag${times}`;
   if (rule.frequency === "WEEKLY") return `${every("Veckovis", "vecka")} ${(rule.weekdays.length ? [...rule.weekdays].sort() : [isoWeekday(rule.startDate)]).map((day) => names[day - 1]).join(", ")}${times}`;
-  const monthly = rule.monthWeek !== undefined && rule.monthWeekday !== undefined
+  const monthly = rule.monthDay ? `${every("Månadsvis", "månad")} ${rule.monthDay === "last_day" ? "sista dagen" : "första vardagen"}`
+    : rule.monthWeek !== undefined && rule.monthWeekday !== undefined
     ? `${every("Månadsvis", "månad")} ${MONTH_WEEK_WORD[rule.monthWeek]} ${names[rule.monthWeekday - 1]}` : `${every("Månadsvis", "månad")} den ${Number(rule.startDate.slice(8, 10))}`;
   return `${monthly}${times}`;
 }
@@ -672,6 +701,8 @@ export function scheduleRuleSentence(rule: FormScheduleRule) {
   else if (rule.frequency === "WEEKLY") {
     const days = ruleWeekdays(rule);
     what = rule.interval === 1 && days.join() === "1,2,3,4,5" ? "Varje vardag" : `${capital(every("vecka"))} på ${listWords(days.map((day) => WEEKDAY_NAMES[day - 1]!))}`;
+  } else if (rule.monthDay) {
+    what = `${rule.monthDay === "last_day" ? "Sista dagen" : "Första vardagen"} ${every("månad")}`;
   } else if (rule.monthWeek !== undefined && rule.monthWeekday !== undefined) {
     what = `${capital(MONTH_WEEK_WORD[rule.monthWeek])} ${WEEKDAY_NAMES[rule.monthWeekday - 1]}en ${every("månad")}`;
   } else if (rule.interval === 12) {
@@ -693,10 +724,41 @@ export function upcomingOccurrences(rule: FormScheduleRule, from: string, count 
 export const SCHEDULE_PRESETS = [
   { id: "day", label: "Varje dag" }, { id: "weekday", label: "Varje vardag" }, { id: "week", label: "Varje vecka" }, { id: "biweekly", label: "Varannan vecka" },
   { id: "month", label: "Varje månad" }, { id: "year", label: "Varje år" }, { id: "custom", label: "Eget" },
+  // En gång (the agents' variant, 2026-12-09): one day – the rule's start date – and its klockslag (count 1). Offered only where
+  // the caller lists it; never for a round, whose own Slut has Antal gånger.
+  { id: "once", label: "En gång" },
   // Vid användning (2026-12-07): beside the calendar choices; offered where the caller says so (the rounds).
   { id: "usage", label: "Vid användning" },
 ] as const;
 export type SchedulePreset = (typeof SCHEDULE_PRESETS)[number]["id"];
+/** The quick choices that are named variants for one caller only, never offered unless listed (`presets`). */
+export const OPT_IN_PRESETS: readonly SchedulePreset[] = ["once", "usage"];
+
+/**
+ * How Varje månad picks its day: "date" (den N:e, the start date's day), "weekday" (första … sista <veckodag>), and the agents'
+ * variants "first_weekday" (Första vardagen) and "last_day" (Sista dagen) (2026-12-09, `monthDay`).
+ */
+export const MONTH_MODES = ["date", "weekday", "first_weekday", "last_day"] as const;
+export type MonthMode = (typeof MONTH_MODES)[number];
+/** The way a monthly rule picks its day now. */
+export function monthModeOf(rule: Pick<FormScheduleRule, "monthWeek" | "monthWeekday"> & Pick<ScheduleRuleVariants, "monthDay">): MonthMode {
+  if (rule.monthDay) return rule.monthDay;
+  return rule.monthWeek !== undefined && rule.monthWeekday !== undefined ? "weekday" : "date";
+}
+/**
+ * A monthly rule with its way of picking the day changed. "weekday" starts from the start date's weekday and week, or from the
+ * first of `weeks` when the caller offers fewer weeks (the agents: only the first).
+ */
+export function applyMonthMode(rule: FormScheduleRule, mode: MonthMode, weeks: readonly MonthWeek[] = MONTH_WEEKS): FormScheduleRule {
+  const { monthDay: _monthDay, ...rest } = rule;
+  void _monthDay;
+  if (mode === "date") return { ...rest, monthWeek: undefined, monthWeekday: undefined };
+  if (mode === "weekday") {
+    const week = monthWeekOf(rule.startDate);
+    return { ...rest, monthWeek: weeks.includes(week) ? week : weeks[0] ?? 1, monthWeekday: weekdayOf(rule.startDate) };
+  }
+  return { ...rest, monthWeek: undefined, monthWeekday: undefined, monthDay: mode };
+}
 
 /** The quick choice a rule reads as (a saved rule opens on it), or Eget. */
 export function schedulePresetOf(rule: FormScheduleRule): SchedulePreset {
@@ -710,15 +772,18 @@ export function schedulePresetOf(rule: FormScheduleRule): SchedulePreset {
 export function applySchedulePreset(rule: FormScheduleRule, preset: Exclude<SchedulePreset, "custom">): FormScheduleRule {
   // Vid användning keeps the calendar fields as they are (a change back finds them); it has no klockslag and no count.
   if (preset === "usage") { const { count: _count, time: _time, ...rest } = rule; void _count; void _time; return { ...rest, usage: rule.usage ?? "PER_USE_DAY" }; }
-  const { anyDay: _anyDay, usage: _usage, ...fixedDays } = rule;
-  void _anyDay; void _usage;
+  // The month's own day (the agents' monthDay) only stays while the rule stays monthly.
+  const { anyDay: _anyDay, usage: _usage, monthDay: _monthDay, ...fixedDays } = rule;
+  void _anyDay; void _usage; void _monthDay;
   const base = { ...fixedDays, monthWeek: undefined, monthWeekday: undefined };
   const weekdays = rule.frequency === "WEEKLY" && ruleWeekdays(rule).join() !== "1,2,3,4,5" ? ruleWeekdays(rule) : [isoWeekday(rule.startDate)];
   if (preset === "day") return { ...base, frequency: "DAILY", interval: 1, weekdays: [] };
   if (preset === "weekday") return { ...base, frequency: "WEEKLY", interval: 1, weekdays: [1, 2, 3, 4, 5] };
   // A weekly choice keeps "Någon dag under veckan" when the rule had it (issue #12).
   if (preset === "week" || preset === "biweekly") return { ...base, frequency: "WEEKLY", interval: preset === "week" ? 1 : 2, weekdays, ...(ruleAnyDay(rule) ? { anyDay: true } : {}) };
-  if (preset === "month") return { ...fixedDays, frequency: "MONTHLY", interval: 1, weekdays: [], ...(rule.frequency === "MONTHLY" ? {} : { monthWeek: undefined, monthWeekday: undefined }) };
+  if (preset === "month") return { ...fixedDays, frequency: "MONTHLY", interval: 1, weekdays: [], ...(rule.frequency === "MONTHLY" ? (rule.monthDay ? { monthDay: rule.monthDay } : {}) : { monthWeek: undefined, monthWeekday: undefined }) };
+  // En gång (the agents' variant): the start date, once.
+  if (preset === "once") return { ...base, frequency: "DAILY", interval: 1, weekdays: [], endDate: "", count: 1 };
   return { ...base, frequency: "MONTHLY", interval: 12, weekdays: [] };
 }
 

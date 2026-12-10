@@ -10,7 +10,7 @@ import { missingRights, readNeeds, resolveRecipients, type Colleague } from "../
 import { agentTemplate, outsideTemplate, ownWordsFrom, TEMPLATES_OWN_WORDS_FIRST } from "../lib/agents/templates";
 import { acceptedProposedTools, sourcesIn, writeToolMenu } from "../lib/agents/tool-policy";
 import { swedishParts } from "../lib/swedish-time";
-import { AGENT_LIST_KINDS, agentKindMatches, agentListMatches, type AgentListItem } from "../lib/agents/agent-list";
+import { AGENT_LIST_FILTERS, agentFilterMatches, agentListMatches, type AgentListItem } from "../lib/agents/agent-list";
 
 const friday = new Date("2026-11-20T09:00:00Z"); // Friday 20 November 2026, 10:00 Swedish time
 const parts = (date: Date | null) => { assert.ok(date); const p = swedishParts(date); return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")} ${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
@@ -154,20 +154,21 @@ test("a template is a starting point: Med egna ord first, and a change makes it 
   assert.deepEqual(checkMission(own, facts({ projects: { p1: "Skolan" } }), { creating: true }).problems, []);
 });
 
-test("the start page's one list: Mina is the own missions, a status or a trigger leaves out what has none, the kinds count", () => {
-  const item = (patch: Partial<AgentListItem>): AgentListItem => ({ key: "k", kind: "mission", name: "n", description: "", href: "/", mine: true, status: "active", trigger: "schedule", when: "", updatedAt: null, ...patch });
-  const rows = [item({ key: "m1" }), item({ key: "m2", mine: false, status: "paused" }), item({ key: "t", kind: "template", mine: false, status: null }), item({ key: "s", kind: "system", mine: false, trigger: null, status: "off" })];
-  const keys = (filter: Partial<Parameters<typeof agentListMatches>[1]>) => rows.filter((row) => agentListMatches(row, { scope: "all", status: "", trigger: "", ...filter })).map((row) => row.key);
-  assert.deepEqual(keys({}), ["m1", "m2", "t", "s"]);
-  assert.deepEqual(keys({ scope: "mine" }), ["m1"]);
-  assert.deepEqual(keys({ status: "paused" }), ["m2"]);
-  assert.deepEqual(keys({ status: "off" }), ["s"]);
-  assert.deepEqual(keys({ trigger: "schedule" }), ["m1", "m2", "t"], "a built-in agent has no schedule");
-  assert.deepEqual(AGENT_LIST_KINDS.map((kind) => rows.filter((row) => agentKindMatches(row, kind)).length), [4, 2, 1, 1]);
+test("Agenter's list (ärende 62 etapp 3): Mina is the own agents, the trigger filters, and the status chips På, Av, Väntar på dig and Alla count", () => {
+  const item = (patch: Partial<AgentListItem>): AgentListItem => ({ key: "k", name: "n", description: "", href: "/", mine: true, status: "active", trigger: "schedule", waiting: 0, when: "", updatedAt: null, ...patch });
+  const rows = [item({ key: "m1", waiting: 2 }), item({ key: "m2", mine: false, status: "paused", waiting: 1 }), item({ key: "m3", status: "paused", trigger: "event" })];
+  const keys = (filter: Partial<Parameters<typeof agentListMatches>[1]>) => rows.filter((row) => agentListMatches(row, { scope: "all", trigger: "", ...filter })).map((row) => row.key);
+  assert.deepEqual(keys({}), ["m1", "m2", "m3"]);
+  assert.deepEqual(keys({ scope: "mine" }), ["m1", "m3"]);
+  assert.deepEqual(keys({ trigger: "event" }), ["m3"]);
+  // Väntar på dig: only the owner decides, so someone else's waiting change is not the person's.
+  assert.deepEqual(AGENT_LIST_FILTERS.map((filter) => rows.filter((row) => agentFilterMatches(row, filter)).map((row) => row.key)), [["m1"], ["m2", "m3"], ["m1"], ["m1", "m2", "m3"]]);
+  assert.equal(AGENT_LIST_FILTERS.at(-1), "all", "Alla last");
 });
 
 test("Tolka med Workflow AI: only the catalog's write tools pass, never a denied or a reading one", () => {
-  assert.deepEqual(acceptedProposedTools(["update_task", "delete_planned_activity", "get_task", "sign_protocol", 7, "update_task", "create_work_order"]), ["update_task", "create_work_order"]);
-  assert.doesNotMatch(writeToolMenu(), /delete_planned_activity/);
+  // #62: a removal is a write tool like the others; it waits for Godkänn.
+  assert.deepEqual(acceptedProposedTools(["update_task", "delete_planned_activity", "get_task", "sign_protocol", 7, "update_task", "create_work_order"]), ["update_task", "delete_planned_activity", "create_work_order"]);
+  assert.match(writeToolMenu(), /delete_planned_activity/);
   assert.match(writeToolMenu(), /create_work_order: /);
 });

@@ -137,7 +137,7 @@ export const SUPPORT_DESCRIPTION: Record<SupportView, string> = {
   import: "Läs in kunder, projekt, arbete och prisfiler från fil.",
   forms: "Företagets egna formulär och protokoll.",
   web_posts: "Inlägg till sociala medier och företagets egen webbsida.",
-  agents: "Uppdrag som Workflow AI gör åt dig på schema, och de inbyggda agenterna.",
+  agents: "Agenter som gör saker åt dig på schema eller när något händer.",
   news: "Företagets egna nyheter till alla medlemmar.",
   documents: "Kundernas och anläggningarnas dokument på ett ställe.",
   issues: "Fel och förslag du har skickat, med status och svar.",
@@ -172,7 +172,7 @@ export type TrailLabels = {
 };
 export type TrailInput = {
   view: string;
-  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post" | "issue" | "tab", string | null | undefined>>;
+  params?: Partial<Record<"customerId" | "projectId" | "taskId" | "taskType" | "placeId" | "quoteId" | "purchaseId" | "workOrderId" | "edit" | "new" | "link" | "activityId" | "roundId" | "tool" | "deviation" | "item" | "board" | "table" | "person" | "invitation" | "account" | "companyId" | "fromCustomer" | "invoices" | "post" | "issue" | "tab" | "mission", string | null | undefined>>;
   labels?: TrailLabels;
 };
 
@@ -304,8 +304,8 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
     // Webb och inlägg (2026-11-20): Mer › Webb och inlägg on both tabs, like Tavlor's tabs.
     case "web_posts": case "company_posts": case "company_website": case "company_videos":
       return [root, tools, here(VIEW_LABEL.web_posts)];
-    // Agenter (2026-11-21): a page under Mer; a mission opens on the same page.
-    case "agents": return [root, tools, here(VIEW_LABEL.agents)];
+    // Agenter (2026-11-21): a page under Mer; one agent (`&mission=`, given by its page, ärende 62 etapp 3) under the list.
+    case "agents": return params.mission ? [root, tools, crumb("agents"), here(named(labels.heading, "Agent"))] : [root, tools, here(VIEW_LABEL.agents)];
     // Nyheter (2026-11-21): Mer › Nyheter, and one post (`&post=`, Ny nyhet `&new=1`) under it.
     case "news":
       if (params.post || params.new) return [root, tools, crumb("news"), here(params.new && !params.post ? "Ny nyhet" : named(labels.heading, "Nyhet"))];

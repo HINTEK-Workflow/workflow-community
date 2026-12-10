@@ -92,7 +92,8 @@ export const knowledgeRunners: Record<keyof typeof KNOWLEDGE_TOOL_CATALOG, (inpu
       openWorkOrders: rows(detail.workOrders).slice(0, 20).map((order) => ({ ...pick(order, ["id", "title", "status", "dueDate", "assignedToName"]), url: taskUrl(order.id) })),
       history: rows(detail.items).map((item) => ({ ...pick(item, ["id", "partName", "status", "type", "priority", "fault", "reportedAt", "stoppedAt", "restoredAt", "downtimeMinutes", "createdAt"]),
         workOrder: item.workOrder ? { ...pick(item.workOrder as Row, ["id", "title", "status"]), url: taskUrl((item.workOrder as Row).id) } : null })),
-      spareParts: rows(detail.spares).slice(0, 20).map((spare) => pick(spare, ["name", "unit", "quantity", "total", "low"])),
+      // linkId and itemId (#62 etapp 5): unlink_spare_part and withdraw_spare_part name the spare part by them.
+      spareParts: rows(detail.spares).slice(0, 20).map((spare) => pick(spare, ["linkId", "itemId", "name", "unit", "quantity", "total", "low"])),
     };
   },
   list_maintenance_due: async ({ from, to }) => {

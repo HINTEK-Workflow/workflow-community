@@ -91,11 +91,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ conversation });
     }
 
+    // Sök i konversationerna (#62, 2026-12-09): the title or any message, only the person's own conversations in the company.
+    const query = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 100);
     const conversations = await prisma.aiConversation.findMany({
       where: {
         organizationId: ctx.organizationId,
         createdById: ctx.user.id,
         status: "ACTIVE",
+        ...(query.length >= 2 ? { OR: [{ title: { contains: query, mode: "insensitive" as const } }, { messages: { some: { content: { contains: query, mode: "insensitive" as const } } } }] } : {}),
       },
       orderBy: [{ lastMessageAt: "desc" }, { createdAt: "desc" }],
       take: 50,

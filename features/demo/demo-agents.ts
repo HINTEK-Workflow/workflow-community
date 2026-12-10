@@ -11,7 +11,7 @@ import { AGENT_TEMPLATES, agentTemplate } from "@/lib/agents/templates";
  * refused with one plain sentence – nothing runs in the demo, and no request fails.
  */
 export class DemoAgentsError extends Error { constructor(readonly status: number, message: string) { super(message); } }
-export const DEMO_AGENTS_REFUSAL = "Agenter går inte att köra eller spara i demon. Du kan titta på mallarna, kontrollera ett uppdrag och se exempel på körningar.";
+export const DEMO_AGENTS_REFUSAL = "Agenter går inte att köra eller spara i demon. Du kan titta på exemplen, kontrollera en agent och se exempel på körningar.";
 
 type Request = { method: string; url: URL; body: unknown };
 const now = () => new Date();
@@ -45,7 +45,7 @@ export function demoAgents(ctx: { admin: boolean }, request: Request): unknown {
     const id = params.get("mission");
     if (id) {
       const found = MISSIONS().find((item) => item.id === id);
-      if (!found) throw new DemoAgentsError(404, "Uppdraget finns inte.");
+      if (!found) throw new DemoAgentsError(404, "Agenten finns inte.");
       return { mission: found, runs: runs(id) };
     }
     return { demo: true, missions: MISSIONS(), templates: AGENT_TEMPLATES, system, me: "demo",
@@ -68,7 +68,7 @@ export function demoAgents(ctx: { admin: boolean }, request: Request): unknown {
   if (body.action === "preview") {
     const check = checkMission(body.mission, facts(ctx.admin), { creating: !body.missionId });
     return { check, preview: { read: {}, report: { title: "", summary: "", sections: [] }, effects: [], nothing: true, skip: "Provkör går inte i demon. I Workflow visar Provkör exakt vad agenten skulle göra, utan att spara något.", fail: null,
-      feedback: { title: String((body.mission as { name?: string } | undefined)?.name ?? "Uppdrag"), summary: "", links: ["Visa hela rapporten (förhandsvisning)"], channels: [] } } };
+      feedback: { title: String((body.mission as { name?: string } | undefined)?.name ?? "Agent"), summary: "", links: ["Visa hela rapporten (förhandsvisning)"], channels: [] } } };
   }
   // Hur ofta du får förslag: shown as chosen for the moment, never stored.
   if (body.action === "system_person") return demoAgents(ctx, { method: "GET", url: new URL("?part=system", request.url), body: null });

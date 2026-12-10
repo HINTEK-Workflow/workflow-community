@@ -73,6 +73,27 @@ export function useBreadcrumbTrail(): Crumb[] {
 }
 
 /**
+ * Sidkontext för Workflow AI (#62, 2026-12-09): the open page's view, its name (the last crumb) and the record ids in its
+ * address, so the chat knows what "den här" is. Only ids and the page's own name – the record itself is read on the server with
+ * the person's rights.
+ */
+export type OpenPage = { view: string; label?: string; ids?: { taskId?: string; projectId?: string; customerId?: string; quoteId?: string } };
+export function useOpenPage(): OpenPage | null {
+  const context = useContext(NavigationContext);
+  const trail = useBreadcrumbTrail();
+  const view = context?.view ?? null;
+  const params = context?.params ?? null;
+  return useMemo(() => {
+    if (!view || !params || !/^[a-z0-9_-]{1,40}$/.test(view)) return null;
+    const taskId = params.taskId || params.workOrderId || undefined;
+    const ids = Object.fromEntries(Object.entries({ taskId, projectId: params.projectId, customerId: params.customerId, quoteId: params.quoteId })
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0 && entry[1].length <= 100));
+    const label = trail[trail.length - 1]?.label?.slice(0, 120);
+    return { view, ...(label ? { label } : {}), ...(Object.keys(ids).length ? { ids } : {}) };
+  }, [view, params, trail]);
+}
+
+/**
  * The page a form opened from another page (a sub-page of it, with its own address) adds to the trail while it is open.
  * `href` is the address of the page under it; `level` its depth when sub-pages stand on each other (default 0).
  */

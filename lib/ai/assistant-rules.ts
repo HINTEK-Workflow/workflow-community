@@ -302,7 +302,7 @@ export function helpAnswer(proposals: boolean) {
   if (!proposals) return HELP_ANSWER;
   return [
     HELP_ANSWER,
-    "Workflow AI kan också ta fram förslag som du själv godkänner med Använd (och kan ångra):",
+    "Workflow AI kan också ta fram förslag som du själv godkänner (och kan ångra):",
     "• ”Fyll i arbetsordern: bytte jordfelsbrytare i central 2, 25 m kabel” – utfört arbete och material",
     "• ”Gör en arbetsorder av det här” eller ”skriv tid 7–11 på centralbytet”",
     "• ”Planera in resten av projektet nästa vecka” eller ”skapa offert från projektets material”",

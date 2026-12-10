@@ -100,7 +100,8 @@ test("what no agent ever does is refused with its reason and changes nothing", (
   assert.match(refused.denied[0]!, /signerar aldrig/);
   assert.deepEqual(refused.draft, custom());
   assert.deepEqual(refused.changes, []);
-  assert.match(refine("ta bort gamla arbetsordrar").denied[0]!, /aldrig bort/);
+  assert.match(refine("radera gamla arbetsordrar permanent").denied[0]!, /raderar aldrig/);
+  assert.deepEqual(refine("ta bort gamla bokningar").denied, [], "#62: removing waits for Godkänn, it is not refused");
 });
 
 const facts = (patch: Partial<MissionFacts> = {}): MissionFacts => ({
@@ -126,7 +127,7 @@ test("Workflow's answer: what changed, one question with ready answers, what to 
   assert.equal(asked.question?.field, "schedule", "one question at a time, when first");
   assert.ok(asked.question!.replies.includes("Varje måndag kl. 7"));
   const broken = answer(custom({ name: "" }), { changes: ["x"] });
-  assert.match(broken.text, /Det här behöver rättas först: Ge uppdraget ett namn\./);
+  assert.match(broken.text, /Det här behöver rättas först: Ge agenten ett namn\./);
   assert.equal(broken.ok, false);
   const refused = answer(custom(), { denied: ["Agenter signerar aldrig. Det gör en person i jobbet."] });
   assert.match(refused.text, /^Det gör agenten inte\. Agenter signerar aldrig\./);

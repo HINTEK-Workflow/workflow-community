@@ -69,9 +69,8 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
         onCheckedChange={(on) => void post("/api/superadmin/ai-company-usage", { action: "set_paused", organizationId, paused: !on }, on ? "Workflow AI är påslaget för företaget igen." : "Workflow AI är avstängt för företaget.")} /> : null}
       {/* Manuellt, Auto och Agenter (2026-11-21): the chat's two modes and the missions on a schedule. */}
       {mode === "company" ? <ul className="grid gap-1 text-xs text-muted-foreground" data-testid="ai-usage-modes">
-        <li><span className="font-medium text-foreground">Manuellt:</span> Workflow AI svarar, söker och föreslår. Inget sparas förrän du väljer Använd. Det ingår i abonnemanget upp till veckans kvot.</li>
-        <li><span className="font-medium text-foreground">Auto:</span> Workflow AI gör uppgiften direkt, till exempel sparar en arbetsorder som Planerad, och du får en länk och Ångra. Det ingår också upp till veckans kvot.</li>
-        <li><span className="font-medium text-foreground">Agenter:</span> uppdrag som körs på schema under Agenter. Uppdrag som bara räknar och listar kostar inget.{usage.credits.system ? " När Workflow AI skriver en text i ett uppdrag används krediter." : " När Workflow AI skriver en text i ett uppdrag används företagets egen AI-nyckel."}</li>
+        <li><span className="font-medium text-foreground">Chatt:</span> Workflow AI svarar, söker och föreslår. Inget sparas förrän du väljer Godkänn. Det ingår i abonnemanget upp till veckans kvot.</li>
+        <li><span className="font-medium text-foreground">Agenter:</span> agenter som körs på schema under Agenter. Agenter som bara räknar och listar kostar inget.{usage.credits.system ? " När Workflow AI skriver en text åt en agent används krediter." : " När Workflow AI skriver en text åt en agent används företagets egen AI-nyckel."}</li>
       </ul> : null}
       <section className="grid gap-2" aria-label="Veckans kvot">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="font-medium">Veckans kvot</p><p className="tabular-nums" data-testid="ai-usage-percent">{Math.min(week.usedPercent, 999)} %</p></div>

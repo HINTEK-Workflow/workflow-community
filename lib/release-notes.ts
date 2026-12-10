@@ -27,6 +27,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.10",
+    date: "2026-12-09",
+    summary: "Workflow AI förstår sidan du står på, gör mer i hela Workflow och ändrar ingenting förrän du trycker Godkänn.",
+    items: [
+      "Fråga om den här kunden, offerten eller arbetsordern direkt. Förslag visar före och efter, och Godkänn eller Avvisa gäller också ändringar från din egen AI-app.",
+      "Chatten visar vad den gör medan den arbetar, kan svara med tabeller, föreslår nästa fråga och har Kopiera, Svara om och sök i konversationerna.",
+      "Agenter skapar du i chatten och hittar i en enkel lista. De inbyggda agenterna och valet mellan Workflow AI och egen AI-nyckel finns under Arbetssätt › Workflow AI.",
+      "Workflow AI kan räkna över alla dina arbetsordrar och arbeta i Underhåll, förrådet, offerter och driftronder. Roller, nycklar, loggar och säkerhet kan den aldrig ändra.",
+    ],
+  },
+  {
     version: "0.99.9",
     date: "2026-12-09",
     summary: "AI-funktionerna fungerar med Workflow AI, rondens arbetsorder är lättare att läsa och fler listor visar hur mycket som visas.",

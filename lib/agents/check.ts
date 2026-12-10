@@ -74,7 +74,7 @@ const RIGHT_TEXT: Record<string, string> = {
  * is off is each template's own skip, which passes by itself.)
  */
 export function ownerStillMeets(template: { needs: { admin?: boolean; rights?: readonly string[] } }, target: { kind: string }, owner: { admin: boolean; rights: readonly string[] }): string | null {
-  if ((template.needs.admin || target.kind === "post" || target.kind === "news") && !owner.admin) return "Ägaren är inte längre administratör. Det här uppdraget gäller hela företaget, så en administratör kan ta över det.";
+  if ((template.needs.admin || target.kind === "post" || target.kind === "news") && !owner.admin) return "Ägaren är inte längre administratör. Den här agenten gäller hela företaget, så en administratör kan ta över den.";
   const right = (template.needs.rights ?? []).find((item) => !owner.admin && !owner.rights.includes(item));
   if (right) return `Ägaren saknar nu behörighet att ${RIGHT_TEXT[right] ?? "läsa underlaget"}.`;
   return null;
@@ -106,9 +106,9 @@ export function checkMission(raw: unknown, facts: MissionFacts, options: { creat
   if (!template) return { ok: false, problems: [{ field: "general", message: "Mallen finns inte. Välj en mall eller skriv med egna ord." }], notes, cautions, nextRunAt: null, scheduleText: null, cost: fallbackCost, summary: [], draft };
 
   if (!facts.server) problems.push({ field: "general", message: "Agenter behöver Workflows server och fungerar inte när företagets uppgifter sparas i en egen fil." });
-  if (options.creating && facts.missionCount >= MAX_MISSIONS) problems.push({ field: "general", message: `Företaget har redan ${MAX_MISSIONS} uppdrag, som är det högsta antalet. Ta bort ett uppdrag du inte behöver först.` });
-  if (!facts.ownerActive) problems.push({ field: "owner", message: "Ägaren är inte längre aktiv i företaget. En administratör kan ta över uppdraget." });
-  if (!draft.name.trim()) problems.push({ field: "name", message: "Ge uppdraget ett namn." });
+  if (options.creating && facts.missionCount >= MAX_MISSIONS) problems.push({ field: "general", message: `Företaget har redan ${MAX_MISSIONS} agenter, som är det högsta antalet. Ta bort en agent du inte behöver först.` });
+  if (!facts.ownerActive) problems.push({ field: "owner", message: "Ägaren är inte längre aktiv i företaget. En administratör kan ta över agenten." });
+  if (!draft.name.trim()) problems.push({ field: "name", message: "Ge agenten ett namn." });
   else if (draft.name.length > NAME_MAX) problems.push({ field: "name", message: `Namnet får vara högst ${NAME_MAX} tecken.` });
   if (draft.templateKey === "custom" && draft.instruction.trim().length < 10) problems.push({ field: "instruction", message: "Skriv med några ord vad agenten ska göra." });
 
@@ -138,7 +138,7 @@ export function checkMission(raw: unknown, facts: MissionFacts, options: { creat
   for (const key of template.needs.modules) if (isModuleKey(key) && !facts.modulesOn.includes(key)) problems.push({ field: "target", message: `${moduleTitle(key)} är avstängt för företaget. Slå på det under Inställningar › Arbetssätt.` });
   if (draft.target.kind === "post" && !facts.modulesOn.includes("web_posts")) problems.push({ field: "target", message: "Webb och inlägg är avstängt för företaget. Slå på det under Inställningar › Arbetssätt." });
   const needsAdmin = template.needs.admin || draft.target.kind === "post" || draft.target.kind === "news";
-  if (needsAdmin && !facts.admin) problems.push({ field: "owner", message: "Det här uppdraget gäller hela företaget, så ägaren måste vara administratör. Be en administratör skapa det." });
+  if (needsAdmin && !facts.admin) problems.push({ field: "owner", message: "Den här agenten gäller hela företaget, så ägaren måste vara administratör. Be en administratör skapa den." });
   for (const right of template.needs.rights ?? []) if (!has(facts, right)) problems.push({ field: "scope", message: `Du saknar behörighet att ${RIGHT_TEXT[right] ?? "läsa underlaget"}. Be en administratör om behörigheten.` });
   // Utan Workflow AI (2026-11-23): a report still comes as the rules' list, and Kontrollera says so plainly; a text or a change needs it.
   const listOnly = template.writes === "ai" && !facts.ai.ready && draft.target.kind === "report";
@@ -165,7 +165,7 @@ export function checkMission(raw: unknown, facts: MissionFacts, options: { creat
       else if (draft.target.publish === "auto" && !connection.publishing) problems.push({ field: "channels", message: `Publicering till ${POST_CHANNEL_LABEL[channel]} är avstängd. Slå på den under Inställningar › Kopplingar › Webb och sociala medier.` });
     }
   }
-  if (draft.target.kind === "news" && !facts.news) problems.push({ field: "target", message: "Bara en administratörs uppdrag kan publicera interna nyheter, och Nyheter måste vara påslaget för företaget. Välj Bara en rapport, eller be en administratör skapa uppdraget." });
+  if (draft.target.kind === "news" && !facts.news) problems.push({ field: "target", message: "Bara en administratörs agent kan publicera interna nyheter, och Nyheter måste vara påslaget för företaget. Välj Bara en rapport, eller be en administratör skapa agenten." });
   if ((draft.target.kind === "post" || draft.target.kind === "news") && draft.target.publish === "auto") {
     cautions.push("Första körningen sparas alltid som utkast, även efter att du ändrat vad agenten gör, var den publicerar eller underlaget.");
     cautions.push("Agenten sparar också ett utkast i stället och säger varför, om texten nämner kunder eller personuppgifter, tar upp priser, elsäkerhet eller gränsvärden, lovar något om arbetet eller bygger på ett tunt eller osäkert underlag.");

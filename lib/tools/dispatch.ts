@@ -7,7 +7,10 @@ import { runAsPrincipal, type IntegrationPrincipal } from "@/lib/integrations/pr
 import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { ToolError } from "@/lib/tools/call-route";
 import { KEY_SCOPES } from "@/lib/integrations/key-catalog";
-import { isToolName, keyMayRun, toolFieldNames, toolScope, TOOL_CATALOG, TOOL_NAMES } from "@/lib/tools/catalog";
+import { isToolName, keyMayRun, toolFieldNames, toolScope, TOOL_CATALOG, TOOL_NAMES, type ToolName } from "@/lib/tools/catalog";
+import { MCP_PENDING_MAX, MCP_PROPOSAL_FRESH_MS, MCP_PROPOSAL_RESOURCE, proposeMcpWrite } from "@/lib/mcp/approval";
+import { snapshotBefore } from "@/lib/ai/action-snapshot";
+import { origin as appOrigin } from "@/lib/oauth/server";
 import { unknownFields, unknownFieldWarnings } from "@/lib/tools/field-help";
 import { runTool } from "@/lib/tools/registry";
 import { aiMay, getAiSharingPolicy } from "@/lib/ai/sharing-policy";
@@ -67,21 +70,48 @@ export async function toolsAvailableTo(principal: IntegrationPrincipal) {
 /**
  * One tool call for a verified key: the key's scope for the tool, a rate limit, then the tool inside the key's
  * principal (so the route sees the acting member). Changes are logged in the company's administration history with
- * the key and the tool name – never the content.
+ * the key and the tool name – never the content. Over MCP a change is not run but saved as a proposal that waits for the
+ * person's Godkänn (#62 etapp 6); that is logged as "föreslog", and Godkänn as "körde … efter Godkänn".
  */
 export async function dispatchTool(principal: IntegrationPrincipal, name: string, input: unknown) {
   if (!isToolName(name)) throw new ToolError(404, `Verktyget ${name} finns inte.`);
   if (!keyMayRun(principal.kind, principal.scopes, name)) { const needed = toolScope(principal.kind, name); throw new ToolError(403, `Nyckeln saknar behörigheten ”${[...KEY_SCOPES.API, ...KEY_SCOPES.MCP].find((item) => item.key === needed)?.label ?? needed}” (${needed}).`); }
   await rateLimit(principal.keyId);
-  const result = await runAsPrincipal(principal, () => runTool(name, input));
   const effect = TOOL_CATALOG[name].effect;
-  if (effect !== "read")
+  // Godkänn för MCP (#62 etapp 6, 2026-12-09): a write over MCP is never run here; it waits as a proposal for the person the
+  // key or app acts for (lib/mcp/approval.ts). API keys write directly within their scope, as before.
+  const result = principal.kind === "MCP" && effect !== "read"
+    ? await proposeMcpWriteFor(principal, name, input)
+    : await runAsPrincipal(principal, () => runTool(name, input));
+  if (effect !== "read" && principal.kind !== "MCP")
     await prisma.administrationEvent.create({ data: {
       actorId: principal.actingUserId, organizationId: principal.organizationId, action: "integration_call",
-      detail: `${principal.via === "oauth" ? "Den anslutna appen" : principal.kind === "MCP" ? "MCP-nyckeln" : "API-nyckeln"} ”${principal.keyName}” körde ${TOOL_CATALOG[name].title.toLowerCase()} (${name}).`,
+      detail: `${principal.via === "oauth" ? "Den anslutna appen" : "API-nyckeln"} ”${principal.keyName}” körde ${TOOL_CATALOG[name].title.toLowerCase()} (${name}).`,
     } });
   // An unknown field is ignored as before; the answer only gets a warning (2026-10-18, API-12).
   const warnings = unknownFieldWarnings(unknownFields(toolFieldNames(name), input));
   if (!warnings.length) return result;
   return result && typeof result === "object" && !Array.isArray(result) ? { ...result, warnings } : { value: result, warnings };
+}
+
+/** The pending proposal for a write over MCP, with the database steps; the tool itself is not run (lib/mcp/approval.ts). */
+async function proposeMcpWriteFor(principal: IntegrationPrincipal, name: ToolName, input: unknown) {
+  const since = new Date(Date.now() - MCP_PROPOSAL_FRESH_MS);
+  const person = { organizationId: principal.organizationId, createdById: principal.actingUserId };
+  const outcome = await proposeMcpWrite(principal, name, input, {
+    pending: () => prisma.aiProposal.findMany({
+      where: { ...person, resourceType: MCP_PROPOSAL_RESOURCE, status: "PENDING", createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" }, take: MCP_PENDING_MAX, select: { id: true, createdAt: true, payload: true },
+    }),
+    // What the fields are now, read with the person's rights inside the key's principal, for the card's "före → efter".
+    snapshot: (parsed) => runAsPrincipal(principal, () => snapshotBefore(name, parsed)),
+    save: (payload) => prisma.aiProposal.create({
+      data: { ...person, moduleId: "workflow", kind: "ACTION", resourceType: MCP_PROPOSAL_RESOURCE, resourceId: principal.keyId, payload: payload as never },
+      select: { id: true, createdAt: true },
+    }),
+    log: async (detail) => { await prisma.administrationEvent.create({ data: { actorId: principal.actingUserId, organizationId: principal.organizationId, action: "integration_call", detail } }); },
+    origin: appOrigin(),
+  });
+  if ("refusal" in outcome) throw new ToolError(outcome.refusal.status, outcome.refusal.message);
+  return outcome.answer;
 }

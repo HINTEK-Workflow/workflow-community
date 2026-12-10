@@ -248,7 +248,12 @@ export function idsToName(type: ChangeEntityType, changes: StoredChange[]): Reco
 }
 
 export type ChangeLineView = { field: string; label: string; hidden: boolean; from: string | null; to: string | null };
-export type ChangeEntryView = { id: string; at: string; action: ChangeAction; actionLabel: string; actor: string; changes: ChangeLineView[] };
+/** `via` (#62): "via Workflow AI", "via MCP", "via API-nyckel" or "via agent"; null when the person did it in Workflow. */
+export type ChangeEntryView = { id: string; at: string; action: ChangeAction; actionLabel: string; actor: string; via: string | null; changes: ChangeLineView[] };
+
+/** How the channel of a change is named in Ändringshistorik (#62, 2026-12-09). */
+export const CHANGE_VIA_LABELS: Readonly<Record<string, string>> = { AI: "via Workflow AI", MCP: "via MCP", API: "via API-nyckel", AGENT: "via agent" };
+export const changeViaLabel = (via: string | null | undefined) => (via ? CHANGE_VIA_LABELS[via] ?? null : null);
 
 /** The lines of one entry in words; a field the list no longer knows is left out. */
 export function changeLines(type: ChangeEntityType, changes: StoredChange[], names: ChangeNames): ChangeLineView[] {

@@ -108,7 +108,8 @@ export async function context(options: { skipLegal?: boolean; allowedWhenPaused?
   if (!membership.organization.isActive) {
     const refusal = pausedCompanyRefusal({
       method: await headers().then((list) => list.get(REQUEST_METHOD_HEADER)).catch(() => null),
-      integration: Boolean(principal), erased: isErasedCompany(membership.organization), allowedWhenPaused: options.allowedWhenPaused === true,
+      // Workflow AI (#62) reads a paused company as the person does; keys and agents stop.
+      integration: Boolean(principal) && principal?.kind !== "AI", erased: isErasedCompany(membership.organization), allowedWhenPaused: options.allowedWhenPaused === true,
     });
     if (refusal) throw new ApiError(refusal.status, refusal.message);
   }

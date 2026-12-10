@@ -19,13 +19,15 @@ export const makeWorkflowAssistantProvider = (provider: StructuredProviderAdapte
       ...(field ? { onText: (delta: string) => field.push(delta), onTextReset: () => { field.reset(); onAnswerReset?.(); } } : {}),
     };
     const response = tools
-      ? await provider.generateWithTools({ ...structured, tools: tools.definitions, maxToolCalls: tools.maxToolCalls, callTool: tools.callTool })
+      ? await provider.generateWithTools({ ...structured, tools: tools.definitions, maxToolCalls: tools.maxToolCalls, callTool: tools.callTool, ...(tools.moreTools ? { moreTools: tools.moreTools } : {}) })
       : await provider.generateStructured(structured);
     return {
       providerResponseId: response.providerResponseId,
       answer: response.output.answer,
       citationKeys: response.output.citations,
       usage: response.usage,
+      // Mätning (#62 etapp 4): the model turns of the answer (one without tools).
+      turns: "turns" in response && typeof response.turns === "number" ? response.turns : 1,
     };
   },
 });

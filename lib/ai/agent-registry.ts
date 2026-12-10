@@ -45,7 +45,7 @@ const agentSchema = z.object({
     requiresPositiveCredits: z.boolean(),
   }),
   // 40 since 2026-11-21: the help search and the read tools for quotes, invoicing, maintenance and alarms joined the chat's.
-  tools: z.array(toolSchema).max(40),
+  tools: z.array(toolSchema).max(80), // #62: the read tools of every module (the chat sends a chosen few per question)
 });
 
 export type WorkflowAgentDefinition = z.infer<typeof agentSchema>;
@@ -56,7 +56,7 @@ const definitions: readonly WorkflowAgentDefinition[] = [
     moduleId: null,
     name: "Workflow AI",
     purpose:
-      "Besvara personliga Workflow-frågor, läsa tenantverifierad information med läsverktyg i flera steg och ta fram förslag som personen bekräftar med Använd – utan att själv ändra verksamhetsdata.",
+      "Besvara personliga Workflow-frågor, läsa tenantverifierad information med läsverktyg i flera steg och ta fram förslag som personen bekräftar med Godkänn – utan att själv ändra verksamhetsdata.",
     lifecycle: "ENABLED",
     dataPolicy: {
       allowed: [

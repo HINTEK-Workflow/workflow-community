@@ -19,7 +19,7 @@ import { STAFF_REGISTER_HELP } from "@/lib/workflow/staff-register";
  */
 // 2026-11-21.1: the help search (search_help) for "hur gör jag" questions; Tidplan said shorter to stay under the size limit.
 // 2026-11-30.1: Riskfrågor – the risk step asks some of the company's own questions; an answer that stops or requires an action.
-export const WORKFLOW_KNOWLEDGE_VERSION = "2026-12-01.1";
+export const WORKFLOW_KNOWLEDGE_VERSION = "2026-12-09.1";
 
 const list = (items: readonly string[]) => items.join("; ");
 
@@ -36,7 +36,7 @@ export const WORKFLOW_KNOWLEDGE_PARTS = [
   "Tid: Starta och Pausa på arbetsordern (i en uppgift heter knappen Starta tid på arbetsordern) och Starta projekttid på projektet gäller personens egen tid; en person har en timer i taget, och att starta pausar den andra. Tid kan också skrivas under Tid i menyn. Planering har vyerna Kalender, Tidplan och Kapacitet (bokad tid mot arbetstid utan helgdagar och frånvaro, krockar). I Kalender knyter en bokning (klick på en dag eller Boka) personal och tid till ett jobb. Egna bokningar ändrar var och en; andras admin, projektansvarig eller den som fått rätten. Tidplan visar projektens jobb, bokningar och timmar.",
   `Material: materialrader (benämning, antal, enhet) på arbetsordern, med à-pris exkl. moms och prisdatum när en artikel ur företagets katalog är vald; Material i projektet summerar raderna. Priser visas bara för den som har rätt att se dem. Offert: utkast från projektets eller arbetsorderns material eller fritt, med moms och för privatperson ROT med företagets egna andel och tak; status ${list(Object.values(QUOTE_STATUS_LABELS))}. En accepterad offert kan bli en arbetsorder. Belopp räknar Workflow, och offerten skickas alltid av personen själv.`,
   `Personalliggare: ansvarig slår på den per byggarbetsplats i projektet. ${STAFF_REGISTER_HELP} Egenkontroll är företagets program med roller, personer, kompetens och nivåer; den godkända versionen gäller.`,
-  "Chatten, läget vid mikrofonen: Manuellt föreslår (Använd), Auto sparar det som kan ångras, Agent gör ett uppdrag (Agenter).",
+  "Chatten, läget vid mikrofonen: Chatt föreslår (Godkänn), Agent föreslår en agent på schema (Godkänn).",
   "I menyn: Översikt, Planering, Arbetsordrar (med fliken Uppgifter), Driftronder, Avvikelser, Underhåll, Tid, Kunder, Projekt, Offerter, Inköp, Mer (Egenkontroll, Agenter m.m.) och Inställningar. Användare är en flik där, med knappen Operatörskonton. Workflow AI: runda knappen nere, på telefon fliken AI. Varje lista har + Ny … uppe till höger. Behörigheter styr vad var och en ser; du ser bara det personen får se.",
   "Hur något görs: search_help (länk till sida och film), med knapparnas namn.",
 ];
@@ -44,4 +44,4 @@ export const WORKFLOW_KNOWLEDGE_PARTS = [
 export const WORKFLOW_KNOWLEDGE = WORKFLOW_KNOWLEDGE_PARTS.join(" ");
 
 /** The text's fingerprint for this version (tests/ai-knowledge-pack.test.ts): a change of the text without a new version fails. */
-export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "46d1b03c7e2bd72b";
+export const WORKFLOW_KNOWLEDGE_FINGERPRINT = "b1ff78a3f1151cad";

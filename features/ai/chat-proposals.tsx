@@ -10,36 +10,39 @@ import { proposalRequest } from "@/features/ai/proposal-client";
 import { showFormAiDraft } from "@/features/ai/form-ai-store";
 import { FORM_AI_KIND } from "@/lib/ai/form-ai-text";
 import { cn } from "@/lib/utils";
+import type { ActionLine } from "@/lib/tools/field-labels";
 
 /**
  * Förslag från chatten (2026-10-09, AI-beslut 1 och 4): Workflow AI's proposals under its answer. Nothing is
- * saved until the person clicks Använd; the server then carries it out with the ordinary tool in the person's own
- * session, and Ångra takes it back while nobody has changed it since. Avfärda records that it was not wanted.
+ * saved until the person clicks Godkänn (#62, 2026-12-09: one word everywhere, also for agents); the server then carries
+ * it out with the ordinary tool in the person's own session, and Ångra takes it back while nobody has changed it since. Avvisa
+ * records that it was not wanted. A change shows each field in Workflow's own words, before → after, and says so when it removes
+ * something.
  */
 export type ChatProposal = { id: string; kind: string; status: string; payload: unknown; result?: unknown };
 type Row = Record<string, unknown>;
 
 const TITLES: Record<string, string> = {
   WORK_ORDER: "Ny arbetsorder", WORK_ORDER_FILL: "Fyll i arbetsordern", TIME_ENTRY: "Tidpost", PROJECT_PLANNING: "Planering",
-  QUOTE: "Offertutkast", RISK_HAZARDS: "Faror och skyddsåtgärder", PLACE_NAMEPLATE: "Märkskylt till objektet", POST_DRAFT: "Utkast till inlägg", AGENT_MISSION: "Agentuppdrag", ACTION: "Ändring i Workflow", FORM_DRAFT: "Nytt formulär",
+  QUOTE: "Offertutkast", RISK_HAZARDS: "Faror och skyddsåtgärder", PLACE_NAMEPLATE: "Märkskylt till objektet", POST_DRAFT: "Utkast till inlägg", AGENT_MISSION: "Ny agent", ACTION: "Ändring i Workflow", FORM_DRAFT: "Nytt formulär",
 };
 const APPLIED_TEXT: Record<string, string> = {
   WORK_ORDER: "Arbetsordern är sparad som Planerad, utan ansvarig.", WORK_ORDER_FILL: "Arbetsordern är ifylld.", TIME_ENTRY: "Tiden är registrerad.", PROJECT_PLANNING: "Planeringen är skapad.",
   QUOTE: "Offertutkastet är skapat. Du skickar det själv från Offerter.", RISK_HAZARDS: "Farorna är inlagda. Bedöm sannolikhet, konsekvens och kvarvarande risk själv.",
   PLACE_NAMEPLATE: "Uppgifterna är inlagda på objektet.",
-  POST_DRAFT: "Utkastet är sparat under Inlägg. Inget publiceras förrän du gör det själv.", AGENT_MISSION: "Uppdraget ligger under Agenter.",
+  POST_DRAFT: "Utkastet är sparat under Inlägg. Inget publiceras förrän du gör det själv.", AGENT_MISSION: "Agenten ligger under Agenter.",
   FORM_DRAFT: "Utkastet är sparat. Granska det i formulärbyggaren och publicera när du är klar.",
 };
-/** The link after Använd or Auto, in the words of what was made (2026-11-21). */
+/** The link after Godkänn, in the words of what was made (2026-11-21). */
 const OPEN_TEXT: Record<string, string> = {
   WORK_ORDER: "Öppna arbetsordern", WORK_ORDER_FILL: "Öppna arbetsordern", TIME_ENTRY: "Öppna Tid", PROJECT_PLANNING: "Öppna planeringen", QUOTE: "Öppna offerten",
-  RISK_HAZARDS: "Öppna riskbedömningen", PLACE_NAMEPLATE: "Öppna platsen", POST_DRAFT: "Öppna utkast", AGENT_MISSION: "Öppna uppdraget", ACTION: "Öppna", FORM_DRAFT: "Öppna utkastet",
+  RISK_HAZARDS: "Öppna riskbedömningen", PLACE_NAMEPLATE: "Öppna platsen", POST_DRAFT: "Öppna utkast", AGENT_MISSION: "Öppna agenten", ACTION: "Öppna", FORM_DRAFT: "Öppna utkastet",
 };
 const dayTime = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const time = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", hour: "2-digit", minute: "2-digit" });
 const when = (start: unknown, end: unknown) => { try { return `${dayTime.format(new Date(String(start)))}–${time.format(new Date(String(end)))}`; } catch { return ""; } };
 
-/** What the proposal holds, as short lines the person can check before Använd. */
+/** What the proposal holds, as short lines the person can check before Godkänn. */
 function lines(kind: string, payload: Row): string[] {
   if (kind === "WORK_ORDER") return [String(payload.title ?? ""), ...String(payload.description ?? "").split(/\r?\n/).filter(Boolean).slice(0, 6), ...(payload.dueDate ? [`Klart senast ${String(payload.dueDate)}`] : [])];
   if (kind === "WORK_ORDER_FILL") return [
@@ -61,10 +64,14 @@ function lines(kind: string, payload: Row): string[] {
     ...(payload.model ? [`Modell: ${String(payload.model)}`] : []),
     ...(payload.serialNumber ? [`Serienummer: ${String(payload.serialNumber)}`] : []),
     ...((payload.ratings as Row[] | undefined) ?? []).slice(0, 8).map((item) => `• ${String(item.label)}: ${String(item.value)}`),
-    "Kontrollera mot skylten innan du klickar på Använd.",
+    "Kontrollera mot skylten innan du klickar på Godkänn.",
   ];
   if (kind === "POST_DRAFT") return [String(payload.heading ?? ""), String(payload.body ?? ""), String(payload.caption ?? "")];
-  if (kind === "ACTION") return [String(payload.title ?? ""), ...Object.entries((payload.input as Row | undefined) ?? {}).filter(([key]) => !/Id$/.test(key)).slice(0, 8).map(([key, value]) => `• ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`.slice(0, 160))];
+  if (kind === "ACTION") {
+    // Godkänn-kortet (#62): the server's lines in Workflow's own words, "före → efter" where it could read the record.
+    const shown = Array.isArray(payload.lines) ? (payload.lines as ActionLine[]) : [];
+    return [String(payload.title ?? ""), ...shown.map((line) => `• ${line.label}: ${line.from !== undefined ? `${line.from} → ` : ""}${line.to}`.slice(0, 200))];
+  }
   if (kind === "FORM_DRAFT") {
     // Formulär med Workflow AI (2026-11-25): the name, the sections with their fields, and what to check before publishing.
     const summary = (payload.summary as Row | undefined) ?? {};
@@ -101,14 +108,15 @@ function ProposalCard({ proposal, onNavigate }: { proposal: ChatProposal; onNavi
   // A form proposal (2026-11-25) is saved as a draft with its own words; the chat stays open beside the builder for the next change.
   const form = proposal.kind === FORM_AI_KIND;
   const change = form && Boolean(payload.templateId);
-  const applyLabel = form ? (change ? "Ändra utkastet" : "Skapa utkast") : "Använd";
+  const applyLabel = form ? (change ? "Ändra utkastet" : "Skapa utkast") : "Godkänn";
+  const removes = proposal.kind === "ACTION" && payload.removes === true;
   const run = async (action: "apply" | "dismiss" | "undo") => {
     setBusy(true); setMessage("");
     try {
       const answer = await proposalRequest<unknown>({ action, id: proposal.id });
       const next = answer.proposal as unknown as { status: string; result?: Row } | null;
       setState({ status: next?.status ?? state.status, result: next?.result ?? state.result });
-      setMessage(action === "apply" ? APPLIED_TEXT[proposal.kind] ?? "Förslaget är använt." : action === "undo" ? "Ångrat." : "");
+      setMessage(action === "apply" ? APPLIED_TEXT[proposal.kind] ?? "Förslaget är godkänt." : action === "undo" ? "Ångrat." : "");
       const made = next?.result ?? {};
       if (form && action === "apply" && typeof made.templateId === "string" && typeof made.url === "string") showFormAiDraft(made.templateId, made.url, (url) => router.push(url));
     } catch (issue) {
@@ -117,24 +125,24 @@ function ProposalCard({ proposal, onNavigate }: { proposal: ChatProposal; onNavi
   };
   const url = typeof state.result.url === "string" ? state.result.url : "";
   const pending = state.status === "PENDING";
-  // Auto saved it at once (2026-11-21): the card says what was made, with its link and Ångra.
+  // Saved at once by the old Auto (removed in #62): an older card still says what was made, with its link and Ångra.
   const auto = state.result.auto === true;
   const savedText = typeof state.result.message === "string" && state.result.message ? state.result.message : APPLIED_TEXT[proposal.kind];
   return <div className={cn("rounded-xl border bg-background p-3 text-sm", !pending && state.status !== "APPLIED" && "opacity-70")} data-testid="chat-proposal" data-kind={proposal.kind}>
-    <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles className="size-3.5" />{auto && state.status === "APPLIED" ? "Sparat" : "Förslag"}: {change ? "Ändring av formuläret" : TITLES[proposal.kind] ?? "Ändring"}</p>
-    {auto && state.status === "APPLIED" && savedText ? <p className="mt-1 text-[0.8125rem]" data-testid="chat-proposal-saved">{savedText}</p> : null}
-    <ul className="mt-1.5 space-y-1 break-words text-[0.8125rem] leading-5">{lines(proposal.kind, payload).filter(Boolean).map((line, index) => <li key={index} className={index === 0 && !line.startsWith("•") ? "font-medium" : "text-muted-foreground"}>{line}</li>)}</ul>
-    {pending && typeof state.result.autoError === "string" ? <p className="mt-1.5 text-[0.6875rem] text-destructive" data-testid="chat-proposal-auto-error">Auto kunde inte spara det direkt: {state.result.autoError}</p> : null}
-    {pending ? <p className="mt-1.5 text-[0.6875rem] text-muted-foreground">{form ? `Inget sparas förrän du klickar på ${applyLabel}. Workflow AI publicerar aldrig formuläret.` : "Inget sparas förrän du klickar på Använd."}</p> : null}
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles className="size-4" />{auto && state.status === "APPLIED" ? "Sparat" : "Förslag"}: {change ? "Ändring av formuläret" : TITLES[proposal.kind] ?? "Ändring"}</p>
+    {auto && state.status === "APPLIED" && savedText ? <p className="mt-1 text-sm" data-testid="chat-proposal-saved">{savedText}</p> : null}
+    <ul className="mt-1.5 space-y-1 break-words text-sm leading-5">{lines(proposal.kind, payload).filter(Boolean).map((line, index) => <li key={index} className={index === 0 && !line.startsWith("•") ? "font-medium" : "text-muted-foreground"}>{line}</li>)}</ul>
+    {pending && removes ? <p className="mt-1.5 text-[0.75rem] font-medium text-destructive" data-testid="chat-proposal-removes">Det här tas bort när du klickar på Godkänn.</p> : null}
+    {pending ? <p className="mt-1.5 text-xs text-muted-foreground">{form ? `Inget sparas förrän du klickar på ${applyLabel}. Workflow AI publicerar aldrig formuläret.` : "Inget sparas förrän du klickar på Godkänn."}</p> : null}
     <div className="mt-2 flex flex-wrap items-center gap-2">
       {pending ? <>
         <Button type="button" size="sm" disabled={busy} onClick={() => void run("apply")} data-testid="chat-proposal-apply"><Check className={busy ? "animate-pulse" : undefined} />{applyLabel}</Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run("dismiss")} data-testid="chat-proposal-dismiss"><X />Avfärda</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run("dismiss")} data-testid="chat-proposal-dismiss"><X />Avvisa</Button>
       </> : state.status === "APPLIED" ? <>
         {url && form && typeof state.result.templateId === "string" ? <Button type="button" size="sm" variant="outline" onClick={() => showFormAiDraft(String(state.result.templateId), url, (to) => router.push(to))} data-testid="chat-proposal-open">{OPEN_TEXT[proposal.kind]}</Button>
           : url ? <Button asChild size="sm" variant="outline"><Link href={url} onClick={onNavigate} data-testid="chat-proposal-open">{OPEN_TEXT[proposal.kind] ?? "Öppna"}</Link></Button> : null}
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run("undo")} data-testid="chat-proposal-undo"><RotateCcw className={busy ? "animate-pulse" : undefined} />Ångra</Button>
-      </> : <span className="text-xs text-muted-foreground">{state.status === "UNDONE" ? "Ångrat" : state.status === "REJECTED" ? "Avfärdat" : "Inte längre aktuellt"}</span>}
+      </> : <span className="text-xs text-muted-foreground">{state.status === "UNDONE" ? "Ångrat" : state.status === "REJECTED" ? "Avvisat" : "Inte längre aktuellt"}</span>}
       {message ? <span role="status" className="text-xs">{message}</span> : null}
     </div>
   </div>;

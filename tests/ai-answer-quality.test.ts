@@ -59,8 +59,13 @@ test("instructions: one stable text whatever the question, a clear 'I don't know
   const tools = { definitions: assistantToolDefinitions(everything), maxToolCalls: 3, callTool: async () => "{}", citations: new Map() };
   const withTools = prepareWorkflowAssistantRequest({ ...base, history: [{ role: "USER", content: "x" }], tools });
   assert.ok(withTools.instructions.startsWith(first.instructions), "the tool text comes last, so the prefix is shared");
-  assert.ok(withTools.instructions.endsWith(assistantToolInstruction(3)));
-  assert.match(assistantToolInstruction(3), /list_notifications/);
+  assert.ok(withTools.instructions.endsWith(assistantToolInstruction()));
+  assert.match(assistantToolInstruction(), /list_notifications/);
+  // #62 etapp 4: the number of calls is in the input, so 3 and 5 calls share the instructions (the prompt cache).
+  const five = prepareWorkflowAssistantRequest({ ...base, history: [{ role: "USER", content: "x" }], tools: { ...tools, maxToolCalls: 5 } });
+  assert.equal(five.instructions, withTools.instructions);
+  assert.equal(JSON.parse(five.input).toolCalls, 5);
+  assert.equal(JSON.parse(withTools.input).toolCalls, 3);
 });
 
 test("tool descriptions tell the model what each tool answers, and list_notifications is one of them", () => {

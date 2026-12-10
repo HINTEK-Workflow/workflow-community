@@ -17,7 +17,7 @@ export const OWN_AI_STEPS: GuideStep[] = [
     choices: "Logga in i Workflow när appen frågar (OAuth), eller klistra in en MCP-nyckel om appen ber om en nyckel. Nyckeln skapar admin med Ny MCP-nyckel på samma sida.",
     result: "Appen står under Anslutna appar, eller nyckeln i listan över MCP-nycklar, med vem den gäller för och när den användes senast." },
   { name: "3. Välj behörigheter", what: "Läsa ingår alltid. Bocka bara i Skapa och ändra, Skapa utkast till fakturaunderlag eller Ta bort och arkivera om appen behöver det.",
-    result: "Appen gör aldrig mer än personen själv får göra i Workflow. Slutföra, signera och radera för gott går aldrig via MCP." },
+    result: "Appen gör aldrig mer än personen själv får göra i Workflow. Det appen vill skapa, ändra eller ta bort väntar tills personen trycker Godkänn i Workflow AI i Workflow; appen ger länken dit. Slutföra, signera och radera för gott går aldrig via MCP." },
   { name: "4. Koppla från", what: "Var och en kopplar från sina egna appar under Mina inställningar → Anslutna appar. Admin kopplar från alla och återkallar nycklar under API och MCP.",
     result: "Appen eller nyckeln slutar fungera direkt. Allt loggas i företagets historik." },
 ];
@@ -25,7 +25,7 @@ export const OWN_AI_STEPS: GuideStep[] = [
 /** OAuth or an MCP key: which way fits which use. */
 export const OWN_AI_WAYS: { title: string; text: string }[] = [
   { title: "Logga in (OAuth) – för vanlig chatt", text: "Personen loggar in i Workflow från appen och godkänner. Appen arbetar sedan som personen, med personens behörigheter. Används appen inte på 30 dagar behöver personen logga in igen." },
-  { title: "MCP-nyckel – för schemalagda körningar", text: "En MCP-nyckel passar när er egen AI-tjänst ska köra något på schema utan att någon är inloggad. Nyckeln gäller för en vald person och bara inom de behörigheter som bockas i för nyckeln. Välj hur länge den ska gälla, och återkalla den när den inte behövs." },
+  { title: "MCP-nyckel – för schemalagda körningar", text: "En MCP-nyckel passar när er egen AI-tjänst ska köra något på schema utan att någon är inloggad. Nyckeln gäller för en vald person och bara inom de behörigheter som bockas i för nyckeln. Det den vill ändra väntar på att den personen trycker Godkänn. Välj hur länge den ska gälla, och återkalla den när den inte behövs." },
 ];
 
 /** Short notes per app, in our own words; the provider decides where its setting is and who may use it. */

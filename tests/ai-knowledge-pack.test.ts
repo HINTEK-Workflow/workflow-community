@@ -46,7 +46,7 @@ test("help: names the proposals only when the company's switches allow them", ()
   assert.doesNotMatch(HELP_ANSWER, /förslag/);
   const on = helpAnswer(true);
   assert.ok(on.startsWith(HELP_ANSWER));
-  assert.match(on, /förslag som du själv godkänner med Använd/);
+  assert.match(on, /förslag som du själv godkänner/);
   for (const word of ["arbetsordern", "material", "tid", "Planera", "offert"]) assert.match(on, new RegExp(word, "i"), word);
   assert.match(on, /Färdigställa, signera och bekräfta riskbedömningar gör du alltid själv/);
 });

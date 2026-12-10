@@ -13,6 +13,7 @@ import { useLoadEffect } from "@/lib/use-load-effect";
 import { KEY_STATUS, KeyCard, KeyFields, KeySection, KeyTextField, type KeyCardStatus } from "@/features/integrations/key-card";
 import { COMPANY_KEY_MODEL_LABEL, COMPANY_KEY_PROVIDER_LABEL, COMPANY_KEY_PROVIDERS, companyKeyValueHint, type CompanyKeyProvider } from "@/lib/ai/company-key";
 import type { CompanyKeyView } from "@/lib/ai/company-key-server";
+import { OWN_KEY_CONFIRM } from "@/lib/ai/ai-choice";
 
 type Draft = { provider: CompanyKeyProvider; endpoint: string; model: string; euAttested: boolean; apiKey: string; removeKey: boolean };
 const draftOf = (view: CompanyKeyView): Draft => ({ provider: view.provider, endpoint: view.endpoint, model: view.model, euAttested: view.euAttested, apiKey: "", removeKey: false });
@@ -23,8 +24,11 @@ const when = (at: string) => formatSwedish(at, { dateStyle: "medium" });
  * Kontrollera, the fields with dots and a bin, one Spara, Mer). The switch is saved at once like every switch on the page; the
  * provider, the address, the model, the EU statement and the key with the card's Spara. Only the company's admin sees it; the server
  * checks the same. Workflow AI is the default, and the price is the same.
+ *
+ * `chosenAbove` (#62 etapp 3, 2026-12-09): the page's "Hur vill ni använda AI?" switches the key on and off (Egen AI-nyckel),
+ * so the card shows only the key, without a switch of its own.
  */
-export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: boolean) => void }) {
+export function CompanyKeyPanel({ notify, chosenAbove = false }: { notify?: (text: string, error?: boolean) => void; chosenAbove?: boolean }) {
   const [view, setView] = useState<CompanyKeyView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
@@ -50,7 +54,7 @@ export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: bo
   };
   const saved = { provider: view.provider, endpoint: view.endpoint, model: view.model, euAttested: view.euAttested };
   const toggle = async (on: boolean) => {
-    if (on && !(await confirm({ title: "Använda företagets egen AI-nyckel?", message: "All AI i företaget går då via er egen nyckel, även agenter som körs på schema. Saknas nyckeln eller fungerar den inte pausas AI med ett besked. Workflows nyckel används aldrig i stället.", confirmLabel: "Slå på" }))) return;
+    if (on && !(await confirm({ ...OWN_KEY_CONFIRM }))) return;
     setBusy(true);
     try {
       const result = await post({ action: "save", on, ...saved });
@@ -80,10 +84,10 @@ export function CompanyKeyPanel({ notify }: { notify?: (text: string, error?: bo
     {confirmElement}
     {/* The key cards' rule (2026-11-11; Spara-regeln 2026-12-02): on and off for the whole thing is saved at once and stands
         above the card, as in the key pages' overview; everything inside the card waits for its one Spara. */}
-    <div className="mb-3 rounded-lg border px-3" data-testid="company-ai-key-overview">
+    {chosenAbove ? null : <div className="mb-3 rounded-lg border px-3" data-testid="company-ai-key-overview">
       <SwitchRow id="company-ai-key-on" testId="company-ai-key-on" title="Använd företagets egen AI-nyckel" checked={view.on} disabled={busy}
         text={view.on ? "All AI i företaget går via er egen nyckel." : "Av: Workflow AI används."} onCheckedChange={(on) => void toggle(on)} />
-    </div>
+    </div>}
     <KeyCard icon={KeyRound} title="Företagets egen AI-nyckel" status={status} statusTestId="company-ai-key-status" problemTestId="company-ai-key-problem"
       check={{ onClick: () => void check(), busy: checking, disabled: dirty, disabledReason: dirty ? "Spara först." : !view.key ? "Lägg in nyckeln först." : null, label: "Kontrollera företagets AI-nyckel", testId: "company-ai-key-check" }}
       save={{ dirty, onSave: save, blocked: azure && view.requireEu && !draft.euAttested ? "Företaget kräver EU: intyga att Azure-resursen ligger i EU." : !azure && view.requireEu ? "Företaget kräver EU: en OpenAI-nyckel kan inte användas." : null }}

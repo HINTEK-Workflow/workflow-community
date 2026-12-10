@@ -85,7 +85,7 @@ test("the key's form is checked before it is sealed, and the API takes nothing e
 test("the keys live on their own card: not under Övriga nycklar, and each row says what Workflow does with it", () => {
   assert.equal(isOtherKeyProvider("openai"), false);
   assert.equal(isOtherKeyProvider("azure-openai"), false);
-  for (const key of ["openai", "azure-openai"]) assert.match(EXTERNAL_PROVIDERS.find((item) => item.key === key)!.use, /egen AI-nyckel/);
+  for (const key of ["openai", "azure-openai"]) assert.match(EXTERNAL_PROVIDERS.find((item) => item.key === key)!.use, /Egen AI-nyckel är valt/);
 });
 
 test("an agent's cost line says Företagets nyckel, never credits, with the company's key", () => {

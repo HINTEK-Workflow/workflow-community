@@ -9,8 +9,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export type IntegrationPrincipal = {
   keyId: string;
   keyName: string;
-  /** AGENT (Agenter, 2026-11-21): a mission's run, acting as its owner; the owner's own rights decide everything. */
-  kind: "API" | "MCP" | "AGENT";
+  /**
+   * AGENT (Agenter, 2026-11-21): a mission's run, acting as its owner; the owner's own rights decide everything.
+   * AI (#62, 2026-12-09): Workflow AI's own tool calls in the chat, acting as the signed-in person. The routes then see a
+   * caller that is not the person (`ctx.integration` set, no fresh sign-in), so every guard against keys also holds for the AI.
+   */
+  kind: "API" | "MCP" | "AGENT" | "AI";
   organizationId: string;
   actingUserId: string;
   scopes: string[];
@@ -26,4 +30,30 @@ export function runAsPrincipal<T>(principal: IntegrationPrincipal, work: () => P
 
 export function currentPrincipal() {
   return storage.getStore() ?? null;
+}
+
+/** Workflow AI's tool calls in the chat: the person's own rights, as a caller that is not the person (#62). */
+export function aiPrincipal(person: { organizationId: string; userId: string }): IntegrationPrincipal {
+  return { keyId: "ai:chat", keyName: "Workflow AI", kind: "AI", organizationId: person.organizationId, actingUserId: person.userId, scopes: [] };
+}
+
+/** Runs Workflow AI's own tool work as the AI principal (#62). */
+export function runAsAi<T>(person: { organizationId: string; userId: string }, work: () => Promise<T>) {
+  return runAsPrincipal(aiPrincipal(person), work);
+}
+
+/**
+ * Where a change came from (#62, 2026-12-09): "via Workflow AI", "via MCP", "via API-nyckel" or "via agent" in a record's
+ * Ändringshistorik. A key, an app or an agent is its principal; a change the person approved in the chat (Godkänn) runs in the
+ * person's own session inside `runVia("AI")`. Null: the person did it in Workflow.
+ */
+export type ChangeVia = IntegrationPrincipal["kind"];
+const viaStorage = new AsyncLocalStorage<ChangeVia>();
+
+export function runVia<T>(via: ChangeVia, work: () => Promise<T>) {
+  return viaStorage.run(via, work);
+}
+
+export function currentVia(): ChangeVia | null {
+  return currentPrincipal()?.kind ?? viaStorage.getStore() ?? null;
 }

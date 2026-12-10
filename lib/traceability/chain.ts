@@ -35,7 +35,8 @@ export const canonicalTime = (value: Date) => value.toISOString();
 
 export type AdminRow = { id: string; organizationId: string; actorId: string; action: string; detail: string; createdAt: Date };
 export type SecurityRow = { id: string; type: string; userId: string | null; actorId: string | null; organizationId: string | null; platform: boolean; client: string; ipHash: string | null; detail: string; createdAt: Date };
-export type ChangeRow = { id: string; organizationId: string; entityType: string; entityId: string; action: string; actorId: string | null; changes: string; createdAt: Date };
+/** `via` (#62): the channel, part of the link only when set, so the rows from before keep their text and hash. */
+export type ChangeRow = { id: string; organizationId: string; entityType: string; entityId: string; action: string; actorId: string | null; changes: string; createdAt: Date; via?: string | null };
 export type ChainRowContent = { log: "admin"; row: AdminRow } | { log: "security"; row: SecurityRow } | { log: "change"; row: ChangeRow };
 
 function lines(log: ChainLog, fields: [string, string | null][]) {
@@ -55,7 +56,7 @@ export function canonicalRow(content: ChainRowContent): string {
   }
   const row = content.row;
   return lines("change", [["id", row.id], ["organizationId", row.organizationId], ["entityType", row.entityType], ["entityId", row.entityId], ["action", row.action],
-    ["actorId", row.actorId], ["changes", row.changes], ["createdAt", canonicalTime(row.createdAt)]]);
+    ["actorId", row.actorId], ["changes", row.changes], ["createdAt", canonicalTime(row.createdAt)], ...(row.via == null ? [] : [["via", row.via] as [string, string]])]);
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");

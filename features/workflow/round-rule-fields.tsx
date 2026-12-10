@@ -3,8 +3,8 @@
 import { SCHEDULE_PRESETS, type FormScheduleRule } from "@/lib/workflow/form-schedule";
 import { ScheduleFields, type ScheduleFieldsConfig } from "./schedule-fields";
 
-/** A round offers every choice of "Hur ofta", Vid användning included (2026-12-07). */
-const ROUND_SCHEDULE: ScheduleFieldsConfig = { presets: SCHEDULE_PRESETS.map((preset) => preset.id) };
+/** A round offers every choice of "Hur ofta", Vid användning included (2026-12-07); En gång is the agents' variant only (2026-12-09). */
+const ROUND_SCHEDULE: ScheduleFieldsConfig = { presets: SCHEDULE_PRESETS.map((preset) => preset.id).filter((preset) => preset !== "once") };
 
 /**
  * "Hur ofta" of a round (2026-10-27, 2026-10-28): the reference for all scheduling in Workflow (Enhetlighet, 2026-12-07).

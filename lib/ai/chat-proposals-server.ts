@@ -46,7 +46,7 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       select: { id: true, kind: true, status: true, payload: true },
     });
     created.push(proposal);
-    return { proposal: { id: proposal.id, kind, summary: chatProposalSummary(kind, payload) }, note: "Förslaget visas för personen med Använd och Avfärda. Inget är sparat förrän personen klickar Använd." };
+    return { proposal: { id: proposal.id, kind, summary: chatProposalSummary(kind, payload) }, note: "Förslaget visas för personen med Godkänn och Avvisa. Inget är sparat förrän personen klickar Godkänn." };
   }
 
   async function handle(name: string, raw: Row, seen: ReadonlySet<string>): Promise<Row> {
@@ -167,7 +167,8 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     }
 
     if (tool === "propose_action") {
-      // Every catalog tool the person may use, except the deny-list (lib/agents/tool-policy.ts); the route checks the rights on Använd.
+      // Every catalog tool the person may use – also one that removes something (#62) – except the deny-list (lib/agents/tool-policy.ts) and
+      // the spärrlista (lib/tools/blocked.ts); the route checks the rights again on Godkänn.
       const input = chatProposalInput.propose_action.parse(raw);
       const { agentToolAllowed, toolTitle } = await import("@/lib/agents/tool-policy");
       const { TOOL_CATALOG } = await import("@/lib/tools/catalog");
@@ -181,7 +182,13 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       if (!parsedArgs.success) return refusal(parsedArgs.error.issues[0]?.message ?? "Indata stämmer inte för verktyget.");
       const ids = Object.entries(parsedArgs.data as Row).filter(([key, value]) => /Id$/.test(key) && typeof value === "string").map(([, value]) => String(value));
       if (!ids.every((value) => known(value))) return refusal("Använd bara id som du har hämtat med ett verktyg.");
-      return save("ACTION", { type: "CHAT", id: options.conversationId }, { tool: input.tool, input: parsedArgs.data as Row, title: toolTitle(input.tool) });
+      // Godkänn-kortet (#62): the fields in Workflow's own words, with what they are now where the record can be read, and whether it removes something.
+      const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
+      const { actionLines } = await import("@/lib/tools/field-labels");
+      const { runAsAi } = await import("@/lib/integrations/principal");
+      const before = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore(input.tool, parsedArgs.data as Row)).catch(() => null);
+      return save("ACTION", { type: "CHAT", id: options.conversationId }, { tool: input.tool, input: parsedArgs.data as Row, title: toolTitle(input.tool),
+        lines: actionLines(parsedArgs.data as Row, before), removes: definition.effect === "delete" });
     }
 
     // propose_risk_hazards

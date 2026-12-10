@@ -34,8 +34,8 @@ async function readRows(db: Db, log: ChainLog, chainKey: string, from: number, t
       SELECT "id", "type", "userId", "actorId", "organizationId", "platform", "client", "ipHash", "detail", "createdAt", "chainSeq", "prevHash", "rowHash" FROM "SecurityEvent" WHERE ${where} ORDER BY "chainSeq"`;
     return rows.map((row) => ({ seq: row.chainSeq, prevHash: row.prevHash, rowHash: row.rowHash, canonical: canonicalRow({ log, row }) }));
   }
-  const rows = await db.$queryRaw<{ id: string; organizationId: string; entityType: string; entityId: string; action: string; actorId: string | null; changes: string; createdAt: Date; chainSeq: number; prevHash: string | null; rowHash: string | null }[]>`
-    SELECT "id", "organizationId", "entityType", "entityId", "action", "actorId", "changes", "createdAt", "chainSeq", "prevHash", "rowHash" FROM "RecordChange" WHERE ${where} ORDER BY "chainSeq"`;
+  const rows = await db.$queryRaw<{ id: string; organizationId: string; entityType: string; entityId: string; action: string; actorId: string | null; changes: string; createdAt: Date; via: string | null; chainSeq: number; prevHash: string | null; rowHash: string | null }[]>`
+    SELECT "id", "organizationId", "entityType", "entityId", "action", "actorId", "changes", "createdAt", "via", "chainSeq", "prevHash", "rowHash" FROM "RecordChange" WHERE ${where} ORDER BY "chainSeq"`;
   return rows.map((row) => ({ seq: row.chainSeq, prevHash: row.prevHash, rowHash: row.rowHash, canonical: canonicalRow({ log, row }) }));
 }
 

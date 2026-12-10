@@ -2140,6 +2140,8 @@ function route(request: Request): Json | unknown {
       conditions: { provider: { ready: false, configured: false, evaluationApproved: false }, sharingPolicy: { ready: false }, creditLedger: { healthy: true, walletBalanceMatchesLots: true, purchasedBalanceMatchesLots: true, walletBalanceMatchesLedger: true }, availableCredits: { available: false, balance: 0 } } }; break;
     case "/api/ai/chat": if (request.method === "POST") return demoChat(ctx, request.body); break;
     case "/api/ai/conversations": if (get) return { conversations: [] }; break;
+    // Godkänn för MCP (#62 etapp 6): the demo has no own AI app, so nothing waits.
+    case "/api/mcp/proposals": if (get) return { enabled: false, proposals: [] }; break;
     case "/api/profile": if (get) return { name: ctx.user.name, email: ctx.user.email, hasPassword: false, google: false }; break;
     // Reading a settings page never says "not in the demo" (2026-10-10: Mina inställningar and Användare showed that toast
     // on open): Säkerhet, the company's security and Kopplade appar answer as an account without any of it. Changing

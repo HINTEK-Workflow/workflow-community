@@ -25,6 +25,8 @@ export const KEY_SCOPES = {
     { key: "catalogue:read", label: "Läsa artiklar och priser" },
     // Offerter (2026-10-09): its own scope, so an existing key never starts reading quotes by itself.
     { key: "quotes:read", label: "Läsa offerter och fakturaunderlag" },
+    // Offerter (#62 etapp 5, 2026-12-09): creating and changing drafts is its own scope, off until chosen; sending is never a tool.
+    { key: "quotes:write", label: "Skapa och ändra offertutkast (aldrig skicka)" },
     // Fakturaunderlag (plan 1J, 2026-10-11): creating a draft is its own scope, off until chosen; reading is in quotes:read.
     { key: "invoices:write", label: "Skapa utkast till fakturaunderlag" },
     // Inlägg, versionsnyheter och besöksstatistik (2026-11-25): each its own scope, off until chosen, for a key of an external
@@ -62,9 +64,9 @@ export type KeyScope = (typeof KEY_SCOPES)[IssuedKind][number]["key"];
 export const EXTERNAL_PROVIDERS = [
   // Använd företagets egen AI-nyckel (2026-11-27): the OpenAI and Azure OpenAI keys are added, replaced and removed on their own
   // card under Inställningar → Arbetssätt → Workflow AI (lib/ai/company-key-server.ts), not in the list here.
-  { key: "openai", label: "OpenAI", offered: false, connection: "ai", use: "Används när Använd företagets egen AI-nyckel är påslaget med OpenAI (Inställningar → Arbetssätt → Workflow AI)." },
+  { key: "openai", label: "OpenAI", offered: false, connection: "ai", use: "Används när Egen AI-nyckel är valt med OpenAI (Inställningar → Arbetssätt → Workflow AI)." },
   { key: "anthropic", label: "Anthropic", offered: false, connection: null, use: "Används inte: företagets egen AI-nyckel kan vara Azure OpenAI eller OpenAI. Ta bort den när den inte behövs." },
-  { key: "azure-openai", label: "Azure OpenAI", offered: false, connection: "ai", use: "Används när Använd företagets egen AI-nyckel är påslaget med företagets egen Azure OpenAI (Inställningar → Arbetssätt → Workflow AI)." },
+  { key: "azure-openai", label: "Azure OpenAI", offered: false, connection: "ai", use: "Används när Egen AI-nyckel är valt med företagets egen Azure OpenAI (Inställningar → Arbetssätt → Workflow AI)." },
   { key: "microsoft-365", label: "Microsoft 365 / Graph", offered: false, connection: null, use: "Används inte: Workflow har ingen koppling till Microsoft 365. Ta bort den när den inte behövs." },
   // Beslut 16 (2026-11-01): no new Fortnox key until a real connection exists; one saved earlier keeps its row and can be removed.
   { key: "fortnox", label: "Fortnox", offered: FORTNOX_CONNECTION_READY, connection: "accounting", use: FORTNOX_CONNECTION_READY ? "Används när en offert eller ett fakturaunderlag skickas till Fortnox." : "Används inte. Ta bort den när den inte behövs." },

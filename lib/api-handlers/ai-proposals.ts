@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { currentPrincipal, runVia } from "@/lib/integrations/principal";
+import { isMcpPayload } from "@/lib/mcp/approval";
+import { snapshotBefore } from "@/lib/ai/action-snapshot";
+import { claimable, claimProposal, releaseProposal } from "@/lib/ai/proposal-claim";
 import { NextResponse } from "next/server";
 import * as tasksRoute from "@/app/api/workflow-tasks/route";
 import * as quotesRoute from "@/app/api/quotes/route";
@@ -171,9 +175,12 @@ export async function POST(request: Request) {
     }
 
     const proposal = await own(ctx, input.id);
+    // Godkänn, Avvisa and Ångra are the person's own (#62 etapp 6): never through a key, an app, an agent or Workflow AI's tools.
+    if (currentPrincipal()) throw new ApiError(403, "Förslag godkänns av en person i Workflow.");
 
     if (input.action === "dismiss") {
-      if (proposal.status !== "PENDING") throw new ApiError(409, "Förslaget är redan hanterat.");
+      // ACCEPTED is the short claim below (lib/ai/proposal-claim.ts); one left by a request that crashed may be taken again.
+  if (!claimable(proposal)) throw new ApiError(409, proposal.status === "ACCEPTED" ? "Förslaget används redan. Vänta ett ögonblick." : "Förslaget är redan hanterat.");
       return NextResponse.json({ proposal: await decide(ctx, proposal.id, "REJECTED") });
     }
 
@@ -194,25 +201,26 @@ type ProposalRow = Awaited<ReturnType<typeof own>>;
  * `auto` marks the result, so the card says what was saved instead of offering Använd.
  */
 export async function applyProposal(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
+  // Godkänn is the person's own act (#62 etapp 6): never inside a key's, an app's, an agent's or Workflow AI's own call.
+  if (currentPrincipal()) throw new ApiError(403, "Förslag godkänns av en person i Workflow.");
   if (proposal.status !== "PENDING") throw new ApiError(409, "Förslaget är redan hanterat.");
   if (Date.now() - proposal.createdAt.getTime() > FRESH_MS) throw new ApiError(409, "Förslaget är för gammalt. Be om ett nytt.");
   // One Använd at a time (2026-12-08): a double click, two tabs or Auto and Använd together once made two work orders. The proposal is
-  // claimed first (marked as being reviewed while still PENDING); a second click finds it taken. A claim left by a crashed request is
-  // free again after two minutes, and a failed Använd frees it at once so the person can try again.
+  // claimed first; a second click finds it taken. The claim is the status ACCEPTED with who and when (2026-12-10: a PENDING proposal may
+  // not carry a reviewer – the database's AiProposal_review_shape refused the earlier claim, so Använd/Godkänn failed). A claim left by
+  // a crashed request is free again after two minutes, and a failed Godkänn frees it at once so the person can try again.
   const now = new Date();
-  const claimed = await prisma.aiProposal.updateMany({
-    where: { id: proposal.id, organizationId: ctx.organizationId, status: "PENDING", OR: [{ reviewedAt: null }, { reviewedAt: { lt: new Date(now.getTime() - APPLY_CLAIM_MS) } }] },
-    data: { reviewedAt: now, reviewedById: ctx.user.id },
-  });
-  if (claimed.count !== 1) throw new ApiError(409, "Förslaget används redan. Vänta ett ögonblick.");
+  const claimed = await claimProposal(prisma, { id: proposal.id, organizationId: ctx.organizationId, userId: ctx.user.id, now });
+  if (!claimed) throw new ApiError(409, "Förslaget används redan. Vänta ett ögonblick.");
   try {
-    return await applyClaimed(ctx, proposal, input);
+    // Godkänn in the chat (#62): the person approved it, so it runs in their session, and the record's history says "via Workflow AI" –
+    // or "via MCP" for what the person's own AI app proposed over MCP (#62 etapp 6).
+    return await runVia(isMcpPayload(proposal.payload) ? "MCP" : "AI", () => applyClaimed(ctx, proposal, input));
   } catch (error) {
-    await prisma.aiProposal.updateMany({ where: { id: proposal.id, organizationId: ctx.organizationId, status: "PENDING", reviewedAt: now }, data: { reviewedAt: null, reviewedById: null } }).catch(() => undefined);
+    await releaseProposal(prisma, { id: proposal.id, organizationId: ctx.organizationId, now }).catch(() => undefined);
     throw error;
   }
 }
-const APPLY_CLAIM_MS = 2 * 60 * 1_000;
 
 async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
   const mark = (result: Record<string, unknown>) => (input.auto ? { ...result, auto: true } : result);
@@ -221,12 +229,31 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
       if (proposal.kind === "ACTION") {
         // Any catalog tool but the deny-list, run as the person; what it changed is kept so Ångra can put it back where it can.
         const payload = proposal.payload as { tool: string; input: Row; title: string };
-        const { agentToolAllowed } = await import("@/lib/agents/tool-policy");
-        const allowed = agentToolAllowed(payload.tool);
-        if (!allowed.ok) throw new ApiError(403, allowed.reason);
-        const before = await snapshotBefore(payload.tool, payload.input);
+        // Over MCP (#62 etapp 6) the key's scope decided which tools could be proposed; the agents' deny-list is for Workflow AI and
+        // agents (it holds the tools meant for external keys). A write tool only, and still the company's MCP switch.
+        const mcp = isMcpPayload(proposal.payload) ? proposal.payload : null;
+        if (mcp) {
+          const { isToolName, TOOL_CATALOG } = await import("@/lib/tools/catalog");
+          if (!isToolName(mcp.tool) || TOOL_CATALOG[mcp.tool].effect === "read") throw new ApiError(403, "Verktyget är inte tillåtet här.");
+          const { companyAllowsMcp, MCP_OFF_REASON } = await import("@/lib/integrations/mcp-access");
+          if (!(await companyAllowsMcp(ctx.organizationId))) throw new ApiError(403, MCP_OFF_REASON);
+          // A key or app revoked after it proposed this (#62): its proposals can no longer be approved.
+          if (mcp.keyId) {
+            const live = mcp.keyKind === "oauth"
+              ? await prisma.oAuthGrant.findFirst({ where: { id: mcp.keyId, organizationId: ctx.organizationId, revokedAt: null }, select: { id: true } })
+              : await prisma.integrationKey.findFirst({ where: { id: mcp.keyId, organizationId: ctx.organizationId, revokedAt: null }, select: { id: true } });
+            if (!live) throw new ApiError(409, "Nyckeln eller appen som föreslog ändringen är återkallad, så förslaget kan inte godkännas.");
+          }
+        } else {
+          const { agentToolAllowed } = await import("@/lib/agents/tool-policy");
+          const allowed = agentToolAllowed(payload.tool);
+          if (!allowed.ok) throw new ApiError(403, allowed.reason);
+        }
+        const before = await tool(() => snapshotBefore(payload.tool, payload.input));
         const result = await tool(() => runTool(payload.tool as never, payload.input)) as Row;
-        await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: "ai_action", detail: `Workflow AI körde ${payload.title.toLowerCase()} (${payload.tool})${input.auto ? " i Auto" : " efter Använd"}.` } }).catch(() => undefined);
+        // The same line as a key's direct change (lib/tools/dispatch.ts) for MCP, so the history names the key or the app.
+        await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: mcp ? "integration_call" : "ai_action",
+          detail: mcp ? `${mcp.source} körde ${payload.title.toLowerCase()} (${payload.tool}) efter Godkänn.` : `Workflow AI körde ${payload.title.toLowerCase()} (${payload.tool})${input.auto ? " i Auto" : " efter Godkänn"}.` } }).catch(() => undefined);
         const url = typeof result.url === "string" ? result.url : typeof payload.input.taskId === "string" ? `/?view=workflow_task&taskId=${encodeURIComponent(payload.input.taskId)}&taskType=WORK_ORDER` : typeof payload.input.projectId === "string" ? `/?view=project&projectId=${encodeURIComponent(payload.input.projectId)}` : "";
         return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ tool: payload.tool, created: result, before, url, message: `${payload.title} är gjort.` })) };
       }
@@ -400,16 +427,6 @@ export async function undoProposal(ctx: Context, proposal: ProposalRow) {
   }
 }
 
-/** The fields an update will change, as they are now, so Ångra can put them back (null: nothing to keep). */
-async function snapshotBefore(name: string, input: Row): Promise<Row | null> {
-  const keys = Object.keys(input).filter((key) => !/Id$/.test(key) || key === "assignedToUserId" || key === "workOrderId" || key === "responsibleUserId");
-  const pickOf = (row: Row) => Object.fromEntries(keys.filter((key) => key in row).map((key) => [key, row[key] ?? null]));
-  if (name === "update_task" && typeof input.taskId === "string") return pickOf(await tool(() => readWholeTask(String(input.taskId))));
-  if (name === "update_project" && typeof input.projectId === "string") return pickOf(await tool(() => runTool("get_project", { projectId: input.projectId })) as Row);
-  if (name === "update_customer" && typeof input.customerId === "string") return pickOf(await tool(() => runTool("get_customer", { customerId: input.customerId })) as Row);
-  return null;
-}
-
 /** Ångra for a catalog action: the opposite tool, or the fields as they were. Anything else is refused plainly. */
 async function undoAction(name: string, created: Row, before: Row | null, input: Row) {
   const id = typeof created.id === "string" ? created.id : null;
@@ -428,6 +445,15 @@ async function undoAction(name: string, created: Row, before: Row | null, input:
     case "update_task": if (before) await tool(() => runTool("update_task", { taskId: input.taskId, ...Object.fromEntries(Object.entries(before).filter(([, value]) => value !== undefined)) })); return;
     case "update_project": if (before) await tool(() => runTool("update_project", { projectId: input.projectId, ...before })); return;
     case "update_customer": if (before) await tool(() => runTool("update_customer", { customerId: input.customerId, ...before })); return;
+    // #62 etapp 5 (lib/agents/tool-policy.ts UNDOABLE_TOOLS): the opposite tool; its route refuses when something hangs on it since.
+    case "create_quote": if (id) await tool(() => runTool("delete_quote", { quoteId: id })); return;
+    case "create_round": if (id) await tool(() => runTool("delete_round", { scheduleId: id })); return;
+    case "withdraw_spare_part": if (id) await tool(() => runTool("return_spare_part", { withdrawalId: id })); return;
+    case "create_maintenance_part": if (id) await tool(() => runTool("delete_maintenance_part", { partId: id })); return;
+    case "create_maintenance_place": if (id) await tool(() => runTool("delete_maintenance_place", { maintenancePlaceId: id })); return;
+    case "create_maintenance_item": if (id) await tool(() => runTool("delete_maintenance_item", { maintenanceItemId: id })); return;
+    case "create_maintenance_plan": if (id) await tool(() => runTool("delete_maintenance_plan", { planId: id })); return;
+    case "create_store_location": if (id) await tool(() => runTool("delete_store_location", { locationId: id })); return;
   }
   throw new ApiError(409, "Den här ändringen går inte att ångra automatiskt. Ändra tillbaka den i Workflow.");
 }

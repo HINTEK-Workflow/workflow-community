@@ -2,9 +2,13 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, Sparkles, Eye, Wand2, Newspaper, PauseCircle } from "lucide-react";
+import { Bot, LoaderCircle, Sparkles, Eye, Wand2, Newspaper, PauseCircle, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Panel, SwitchRow } from "@/features/kfid/ui";
+import { api } from "@/features/kfid/api";
+import { useConfirm, type ConfirmOptions } from "@/features/kfid/confirm";
 import { cn } from "@/lib/utils";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
@@ -14,9 +18,14 @@ import { AiUsagePanel } from "@/features/ai/ai-usage-panel";
 import { CompanyKeyPanel } from "@/features/ai/company-key-panel";
 import { useInstance } from "@/components/instance-provider";
 import { announce, notice } from "@/lib/workflow/toast";
+import { AI_ALWAYS, AI_READ_LEVELS, MCP_OFF_CONFIRM, OWN_KEY_CONFIRM, aiChatChoiceCards, aiChatChoiceOf, aiChatChoiceSteps, aiReadLevelOf, aiReadLevelPatch, type AiChatChoice } from "@/lib/ai/ai-choice";
 
 /** A card's message as a toast: a success briefly (beslut 12), an error until it is read; an empty message says nothing. */
 const toast = (text: string, error = false) => { if (!text) return; if (error) announce(text, true); else notice(text); };
+
+/** The company's own AI key as the AI choices hold it (never the key itself: that is sealed apart and never sent to the page). */
+type OwnKey = { on: boolean; provider: "azure-openai" | "openai"; endpoint: string; model: string; euAttested: boolean };
+const OWN_KEY_OFF: OwnKey = { on: false, provider: "azure-openai", endpoint: "", model: "", euAttested: false };
 
 type Policy = {
   enabled: boolean;
@@ -34,10 +43,13 @@ type Policy = {
   abilities?: Partial<Record<AbilityKey, boolean>>;
   /** Workflow has switched the company's AI off (2026-12-08); only the superadmin changes it. */
   pausedByOperator?: boolean;
+  /** Egen AI-nyckel (2026-11-27): written only through /api/ai/company-key; every other save keeps it. */
+  ownKey?: Partial<OwnKey>;
 };
 type AbilityKey = "chatProposals" | "moreToolCalls" | "teamOverview" | "riskTogether";
 type ShareKey = "shareChatContent" | "shareWork" | "shareCustomers" | "shareDocuments" | "shareConversationHistory";
 type Status = { conditions: { provider: { ready: boolean; reason?: string; companyKey?: boolean }; availableCredits: { available: boolean; balance: number } }; weeklyQuota?: { usedPercent: number; warn: boolean; full: boolean; quota: boolean } };
+type Ask = (options: ConfirmOptions) => Promise<boolean>;
 
 // What AI may read, at Workflow's level rather than per task type (2026-10-01: Workflow began as Kontroll före
 // idrifttagning and now has many kinds of tasks). Each choice governs its own sources on the server.
@@ -52,27 +64,30 @@ const reads: { key: ShareKey; title: string; help: string }[] = [
 // Vad Workflow AI får göra (2026-10-09: "Vad AI får göra är en admin-inställning, men ju mer den kan desto
 // bättre"): one switch per capability, all on from the start. The server checks each one at every call.
 // Förslag från chatten and Riskbedömning tillsammans are built-in agents (2026-11-21: "alla sådana AI-funktioner ska vara
-// redigerbara agenter"): they are switched under Agenter; what is left here is what the company's AI may do as a whole.
+// redigerbara agenter"): they are switched under Inbyggda agenter on this page (#62); what is left here is what the company's AI may do as a whole.
 const abilities: { key: AbilityKey; title: string; help: string }[] = [
   { key: "moreToolCalls", title: "Fler steg när någon ber om arbete", help: "Upp till 5 saker i stället för 3 per svar. Det tar lite mer av veckans kvot." },
   { key: "teamOverview", title: "Lagöversikt", help: "Lagets förfallna och väntande arbetsordrar – bara det personen får se." },
 ];
 const abilityOn = (policy: Policy, key: AbilityKey) => policy.abilities?.[key] !== false;
 const normal = (value: Policy): Policy => ({ ...value, shareWork: value.shareWork || (value.shareControls && value.allowedModules.includes("KFID")) });
+const failed = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback;
 
 /** Loads the company's AI policy and saves every change at once (UX-granskningen C4, 2026-10-22: no Spara valen). */
 function usePolicy() {
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [canManage, setCanManage] = useState(false);
+  // Låt er egen AI arbeta i Workflow (MCP): as it applies, or null when the server did not say (an older answer).
+  const [mcpAllowed, setMcpAllowed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/ai/policy", { cache: "no-store" });
       if (!response.ok) throw new Error("AI-inställningarna kunde inte hämtas.");
-      const data = await response.json() as { policy: Policy; canManage: boolean };
-      setPolicy(normal(data.policy)); setCanManage(data.canManage);
+      const data = await response.json() as { policy: Policy; canManage: boolean; mcpAllowed?: boolean };
+      setPolicy(normal(data.policy)); setCanManage(data.canManage); setMcpAllowed(typeof data.mcpAllowed === "boolean" ? data.mcpAllowed : null);
       const statusResponse = await fetch("/api/ai/status", { cache: "no-store" });
       if (statusResponse.ok) setStatus(await statusResponse.json() as Status);
     } catch (cause) {
@@ -80,11 +95,12 @@ function usePolicy() {
     }
   }, []);
   useLoadEffect(load);
-  // One change, saved at once; on an error the switch goes back. The server logs every change in the administration history.
-  async function change(next: Partial<Policy>) {
-    if (!policy || !canManage || policy.pausedByOperator) return;
-    const before = policy;
-    const wanted = { ...policy, ...next };
+  // One change, saved at once; on an error the choice goes back. The server logs every change in the administration history.
+  // `base`: the policy as it is now, when a step before this one has changed it (the own key's switch in chooseChat).
+  async function change(next: Partial<Policy>, saidText = "Sparat", base: Policy | null = policy) {
+    if (!base || !canManage || base.pausedByOperator) return;
+    const before = base;
+    const wanted = { ...base, ...next };
     setPolicy(wanted); setBusy(true); setError("");
     try {
       const response = await fetch("/api/ai/policy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...wanted, shareControls: wanted.shareWork, allowedModules: wanted.shareWork ? ["KFID"] : [] }) });
@@ -92,33 +108,83 @@ function usePolicy() {
       if (!response.ok || !data.policy) throw new Error(data.error || "AI-inställningarna kunde inte sparas.");
       setPolicy(normal(data.policy));
       // Spara-regeln (2026-12-02; beslut 12): a choice saved at once says so with a short toast.
-      notice("Sparat");
+      notice(saidText);
     } catch (cause) {
       setPolicy(before);
-      setError(cause instanceof Error ? cause.message : "AI-inställningarna kunde inte sparas.");
+      setError(failed(cause, "AI-inställningarna kunde inte sparas."));
     } finally { setBusy(false); }
   }
-  return { policy, status, canManage, busy, error, change };
+  /**
+   * Hur vill ni använda AI? (#62 etapp 3, 2026-12-09): first the own key's switch through its own route (admin, Origin and the
+   * price with an own key, as on its card), then AI on or off through the AI choices' route (lib/ai/ai-choice.ts says which).
+   */
+  async function chooseChat(next: AiChatChoice, ask: Ask, backText: string) {
+    if (!policy || !canManage || busy || policy.pausedByOperator) return;
+    const steps = aiChatChoiceSteps(policy, next);
+    if (steps.ownKeyOn === undefined && !steps.policy) return;
+    if (steps.ownKeyOn === true && !(await ask({ ...OWN_KEY_CONFIRM }))) return;
+    let said = "Sparat";
+    let base = policy;
+    if (steps.ownKeyOn !== undefined) {
+      const own = { ...OWN_KEY_OFF, ...policy.ownKey };
+      setBusy(true); setError("");
+      try {
+        const result = await api<{ companyKey: { on: boolean }; billingNote?: string }>("/api/ai/company-key", { method: "POST",
+          body: JSON.stringify({ action: "save", on: steps.ownKeyOn, provider: own.provider, endpoint: own.endpoint, model: own.model, euAttested: own.euAttested }) });
+        base = { ...policy, ownKey: { ...own, on: result.companyKey.on } };
+        setPolicy(base);
+        said = `${steps.ownKeyOn ? "Företagets egen AI-nyckel används nu för all AI." : backText}${result.billingNote ? ` ${result.billingNote}` : ""}`;
+      } catch (cause) {
+        setError(failed(cause, "Valet kunde inte sparas."));
+        return;
+      } finally { setBusy(false); }
+    }
+    if (steps.policy) await change(steps.policy, said, base); else notice(said);
+  }
+  /** Låt er egen AI arbeta i Workflow (MCP): the same switch and route as under Kopplingar → API och MCP. */
+  async function changeMcp(on: boolean, ask: Ask) {
+    if (!canManage || busy || mcpAllowed === null) return;
+    if (!on && !(await ask({ ...MCP_OFF_CONFIRM }))) return;
+    setBusy(true); setError("");
+    try {
+      await api("/api/integration-keys", { method: "POST", body: JSON.stringify({ action: "set_mcp_allowed", on }) });
+      setMcpAllowed(on);
+      notice(on ? "Egna AI-appar är tillåtna." : "Egna AI-appar är avstängda.");
+    } catch (cause) {
+      setError(failed(cause, "Valet kunde inte sparas."));
+    } finally { setBusy(false); }
+  }
+  return { policy, status, canManage, mcpAllowed, busy, error, change, chooseChat, changeMcp };
 }
 
 /**
  * Workflow AI under Inställningar → Arbetssätt (2026-10-01; a part of Arbetssätt since 2026-10-15; switches since
- * UX-granskningen C4, 2026-10-22): the main switch and the EU choice first; what AI may read and do and the nightly
- * summary only once AI is on, folded under Avancerat. Every choice is saved the moment it is made and checked again on the
- * server at each call; names, places and addresses are always sent as aliases (Hjälp → Workflow AI says how). Maskinanalys
- * is chosen under Kopplingar → Maskiner (`AiMachineExplainSwitch`).
+ * UX-granskningen C4, 2026-10-22). Since #62 etapp 3 (2026-12-09) the admin chooses here how the company uses AI: Workflow AI
+ * (Cloud; the installation's own AI in Community), Egen AI-nyckel or Ingen AI-chatt, then what AI may read and whether the data must
+ * stay in the EU – the same questions as the Kom igång guide, which is left as it is. Låt er egen AI arbeta i Workflow (MCP) is a box
+ * of its own, independent of the chat. The single switches stay under Avancerat. Every choice is saved the moment it is made and
+ * checked again on the server at each call. Maskinanalys is chosen under Kopplingar → Maskiner (`AiMachineExplainSwitch`).
  */
 export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean } = {}) {
-  const { policy, status, canManage, busy, error, change } = usePolicy();
+  const { policy, status, canManage, mcpAllowed, busy, error, change, chooseChat, changeMcp } = usePolicy();
+  const [confirm, confirmElement] = useConfirm();
+  const instance = useInstance();
   // Credits are Cloud's (2026-11-20): without Workflow's credit system the panel never mentions them.
-  const credits = useInstance().features.credits;
+  const credits = instance.features.credits;
   const modelOn = Boolean(status?.conditions.provider.ready);
   const quota = status?.weeklyQuota?.quota ? status.weeklyQuota : null;
   // Workflow AI för företaget (2026-12-08): while Workflow has AI off, nobody in the company can switch it on; the server refuses too.
   const paused = Boolean(policy?.pausedByOperator);
   const locked = !canManage || busy || paused;
+  const cards = aiChatChoiceCards({ community: instance.community, credits });
+  const chat = policy ? aiChatChoiceOf(policy) : "off";
+  const backText = `${cards[0].title} används igen.`;
+  const level = policy ? aiReadLevelOf(policy) : "basic";
+  const euNo = chat === "own" ? "AI körs hos företagets egen leverantör och kan behandlas utanför EU."
+    : instance.community ? "AI körs via den leverantör installationen använder." : "AI körs via Microsoft Azure och kan behandlas utanför EU.";
   return <div className="space-y-6" data-testid="ai-permissions">
-    {embedded ? null : <PageHeader title="Workflow AI" description={<>Vad AI får läsa och göra i företaget. {canManage ? "Du är företagsadmin och bestämmer valen." : "Företagets admin bestämmer valen. Här ser du vad som gäller."}</>} />}
+    {confirmElement}
+    {embedded ? null : <PageHeader title="Workflow AI" description={<>Hur företaget använder AI och vad AI får läsa. {canManage ? "Du är företagsadmin och bestämmer valen." : "Företagets admin bestämmer valen. Här ser du vad som gäller."}</>} />}
     {embedded && policy && !canManage ? <p className="text-sm text-muted-foreground">Företagets admin bestämmer valen. Här ser du vad som gäller.</p> : null}
     {!policy ? <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" /> Hämtar AI-inställningar…</p> : <>
       {/* One chat (2026-11-21): no tile tells direct answers from AI answers; the week's quota stands where credits stood. */}
@@ -128,20 +194,56 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
         {quota ? <StatusTile label="Veckans kvot" ok={!quota.warn} text={quota.full ? "Slut – öppnar måndag 00:00" : `${quota.usedPercent} % använd`} /> : null}
       </div>
 
-      <Panel icon={Sparkles} title="Använd Workflow AI" description="När det är av skickas inget till AI-modellen. Chatten svarar ändå på enkla frågor om Workflow.">
+      <Panel icon={Sparkles} title="Hur vill ni använda AI?" description="Gäller chatten och de andra AI-funktionerna i företaget.">
         {paused ? <Alert className="mb-3" data-testid="ai-operator-paused"><PauseCircle /><AlertTitle>Workflow har stängt av AI för företaget</AlertTitle>
           <AlertDescription>Företagets admin kan inte slå på det själv. Chatten svarar fortfarande på enkla frågor om Workflow. Kontakta installationens administratör om ni vill att AI slås på igen.</AlertDescription></Alert> : null}
-        <div className="divide-y">
-          <SwitchRow id="ai-enabled" testId="ai-enabled" title="Slå på Workflow AI för företaget" text={credits ? "Vanliga frågor och förslag ingår i abonnemanget upp till veckans kvot." : "Frågor som kräver tolkning besvaras av AI-modellen."}
-            checked={policy.enabled} disabled={locked} onCheckedChange={(on) => void change({ enabled: on, ...(on ? { shareChatContent: true } : {}) })} />
-          <SwitchRow id="ai-requireEu" testId="ai-requireEu" title="Uppgifterna måste behandlas inom EU" text="Då används bara AI-modeller i EU. Med egen AI-nyckel gäller bara företagets egen Azure-resurs som du intygat ligger i EU. Finns ingen sådan är AI avstängd."
-            checked={Boolean(policy.requireEu)} disabled={locked} onCheckedChange={(on) => void change({ requireEu: on })} />
+        <div className="grid gap-2.5" role="radiogroup" aria-label="Hur vill ni använda AI?" data-testid="ai-chat-choice">
+          {cards.map((card) => <ChoiceCard key={card.value} name="ai-chat" value={card.value} checked={chat === card.value} disabled={locked} testId={`ai-chat-${card.value}`}
+            onChange={() => void chooseChat(card.value, confirm, backText)} title={card.title} description={card.text} />)}
+        </div>
+        {chat !== "off" ? <>
+          {/* The same two questions as the Kom igång guide's AI step; the single switches are under Avancerat below. */}
+          <div className="mt-5" data-testid="ai-read-level">
+            <p className="mb-2 text-sm font-medium" id="ai-read-level-label">Vad får AI läsa?</p>
+            <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-labelledby="ai-read-level-label">
+              {AI_READ_LEVELS.map((item) => <ChoiceCard key={item.value} name="ai-read-level" value={item.value} checked={level === item.value} disabled={locked} testId={`ai-read-${item.value}`}
+                onChange={() => void change(aiReadLevelPatch(item.value))} title={item.title} description={item.text} />)}
+            </div>
+          </div>
+          <div className="mt-5" data-testid="ai-eu">
+            <p className="mb-2 text-sm font-medium" id="ai-eu-label">Måste uppgifterna behandlas inom EU?</p>
+            <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-labelledby="ai-eu-label">
+              <ChoiceCard name="ai-eu" value="no" checked={!policy.requireEu} disabled={locked} testId="ai-requireEu-no" onChange={() => void change({ requireEu: false })} title="Nej" description={euNo} />
+              <ChoiceCard name="ai-eu" value="yes" checked={Boolean(policy.requireEu)} disabled={locked} testId="ai-requireEu-yes" onChange={() => void change({ requireEu: true })} title="Ja"
+                description="AI körs bara på modeller i EU. Med egen AI-nyckel bara på företagets egen Azure-resurs, som intygats ligga i EU. Finns ingen sådan är AI avstängd." />
+            </div>
+          </div>
+        </> : null}
+        <div className="mt-5" data-testid="ai-always">
+          <p className="mb-2 text-sm font-medium">Det här gäller alltid</p>
+          <ul className="space-y-1.5 text-xs leading-5 text-muted-foreground">
+            {AI_ALWAYS.map((text) => <li key={text} className="flex gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />{text}</li>)}
+          </ul>
         </div>
       </Panel>
-      <AiProfileChoice key={String(Boolean(policy.requireEu))} requireEu={Boolean(policy.requireEu)} locked={locked} onChoose={(profile) => change({ profile })} />
-      {/* Använd företagets egen AI-nyckel (2026-11-27): the admin's own card; it reads the EU choice again when that changes. */}
-      {/* Spara-regeln (2026-12-02): both cards say what was saved, and what failed, with a toast (they were silent without notify). */}
-      {canManage ? <CompanyKeyPanel key={`own-key-${Boolean(policy.requireEu)}`} notify={toast} /> : null}
+      {chat === "hintek" ? <AiProfileChoice key={String(Boolean(policy.requireEu))} requireEu={Boolean(policy.requireEu)} locked={locked} onChoose={(profile) => change({ profile })} /> : null}
+      {/* Egen AI-nyckel (2026-11-27): the key itself, once the choice above is Egen AI-nyckel; it reads the EU choice again when that changes. */}
+      {/* Spara-regeln (2026-12-02): the card says what was saved, and what failed, with a toast. */}
+      {canManage && chat === "own" ? <CompanyKeyPanel key={`own-key-${Boolean(policy.requireEu)}`} notify={toast} chosenAbove /> : null}
+
+      {/* Låt er egen AI arbeta i Workflow (MCP) (#62 etapp 3, 2026-12-09): the company's own AI app, independent of the chat
+          above, saved at once through the same route as under Kopplingar → API och MCP. Paused AI does not stop it: it is the company's own. */}
+      {mcpAllowed !== null && instance.features.integrations ? <Panel icon={Bot} title="Er egen AI-app" description="Till exempel Claude eller ChatGPT. Valet gäller oberoende av valet ovan.">
+        <div data-testid="ai-mcp">
+          <CheckboxRow id="ai-mcp-allowed" data-testid="ai-mcp-allowed" rowTestId="ai-mcp-allowed-row" checked={mcpAllowed} disabled={!canManage || busy}
+            onCheckedChange={(value) => void changeMcp(value === true, confirm)} label="Låt er egen AI arbeta i Workflow (MCP)"
+            description="Er AI-tjänst får läsa det personen själv får se, med riktiga namn och värden, och behandlar det under ert eget avtal. Tjänsten kan ligga utanför EU. Av: MCP-nycklar och anslutna appar fungerar inte." />
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            {canManage ? <>Nycklar och anslutna appar: <Link href="/?view=advanced&section=api" className="text-primary underline" data-testid="ai-mcp-keys-link">Kopplingar → API och MCP</Link>. </> : null}
+            Så kopplar ni Claude eller ChatGPT: <Link href="/?view=help&step=egen-ai" className="text-primary underline" data-testid="ai-mcp-guide-link">Hjälp → Din egen AI-app</Link>.
+          </p>
+        </div>
+      </Panel> : null}
       {/* Användning (2026-11-21): the one place to follow Workflow AI; ?section=ai-usage leads here from the chat. */}
       {quota || credits ? <div id="ai-usage"><AiUsagePanel notify={toast} /></div> : null}
 
@@ -150,7 +252,7 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
           <div className="divide-y">
             {reads.map((item) => <SwitchRow key={item.key} id={`ai-${item.key}`} testId={`ai-${item.key}`} title={item.title} text={item.help}
               checked={policy[item.key]} disabled={locked || item.key === "shareChatContent"}
-              reason={item.key === "shareChatContent" ? "Krävs när Workflow AI är på." : null}
+              reason={item.key === "shareChatContent" ? "Krävs när AI är på." : null}
               onCheckedChange={(on) => void change({ [item.key]: on })} />)}
           </div>
         </Panel>
@@ -161,9 +263,9 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
           </div>
         </Panel>
       </AdvancedFold> : null}
-      {/* De inbyggda agenterna (2026-11-21): förslagen, Skriv och Granska med AI, importen, dagsammanställningen, maskinanalysen
-          och tipsen är agenter som ändras under Agenter, inte fasta brytare här. */}
-      <div data-testid="ai-agents-link"><Panel icon={Newspaper} title="Agenter" link description="Förslagen, Skriv med AI, Granska med AI, dagsammanställningen och tipsen i arbetsflödet är agenter. Under Agenter ser du dem, slår av eller på dem och ändrar vad de ska tänka på.">
+      {/* De inbyggda agenterna (2026-11-21) ligger sedan #62 (2026-12-09) under Inbyggda agenter på den här sidan; företagets
+          egna agenter skapas i chatten och listas under Agenter. */}
+      <div data-testid="ai-agents-link"><Panel icon={Newspaper} title="Agenter" link description="Egna agenter som körs på schema skapar du i chatten med läget Agent och hittar under Agenter. De inbyggda agenterna – förslagen, Skriv och Granska med AI, dagsammanställningen och tipsen – ställer du in under Inbyggda agenter på den här sidan.">
         <Link href="/?view=agents" className="stretched-link text-sm font-medium text-primary underline-offset-4 hover:underline">Öppna Agenter</Link>
       </Panel></div>
 

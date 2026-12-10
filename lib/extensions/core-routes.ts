@@ -44,6 +44,8 @@ export const coreRoutes = {
   "youtube/callback": () => import("@/lib/api-handlers/youtube-callback"),
   "youtube/videos": () => import("@/lib/api-handlers/youtube-videos"),
   mcp: () => import("@/lib/api-handlers/mcp"),
+  // Väntar på Godkänn (#62 etapp 6): the person's own proposals from their AI app over MCP, shown in the Workflow AI chat.
+  "mcp/proposals": () => import("@/lib/api-handlers/mcp-proposals"),
   v1: () => import("@/lib/api-handlers/v1"),
   "v1/tool": () => import("@/lib/api-handlers/v1-tool"),
   import: () => import("@/lib/api-handlers/import"),

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { currentVia } from "@/lib/integrations/principal";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import {
   actorText, CHANGE_ACTIONS, CHANGE_PAGE_SIZE, changeLines, diffRecord, idsToName, parseChanges,
-  type ChangeAction, type ChangeEntityType, type ChangeEntryView, type ChangeNames, type StoredChange,
+  changeViaLabel, type ChangeAction, type ChangeEntityType, type ChangeEntryView, type ChangeNames, type StoredChange,
 } from "./record-changes";
 
 /**
@@ -46,12 +47,12 @@ export async function recordChange(db: Db, input: RecordChangeInput): Promise<St
   }
   if (input.action === "UPDATED" && !changes.length) return null;
   await db.$executeRaw`
-    INSERT INTO "RecordChange" ("id", "organizationId", "entityType", "entityId", "action", "actorId", "changes")
-    VALUES (${`rc_${randomUUID().replace(/-/g, "")}`}, ${input.organizationId}, ${input.entityType}, ${input.entityId}, ${input.action}, ${input.actorId}, ${JSON.stringify(changes)})`;
+    INSERT INTO "RecordChange" ("id", "organizationId", "entityType", "entityId", "action", "actorId", "changes", "via")
+    VALUES (${`rc_${randomUUID().replace(/-/g, "")}`}, ${input.organizationId}, ${input.entityType}, ${input.entityId}, ${input.action}, ${input.actorId}, ${JSON.stringify(changes)}, ${currentVia()})`;
   return changes;
 }
 
-type Row = { id: string; action: string; actorId: string | null; changes: string; createdAt: Date };
+type Row = { id: string; action: string; actorId: string | null; changes: string; createdAt: Date; via: string | null };
 
 /** The names of the ids in a page, read within the company; a work order's title only for someone who may read work orders. */
 async function namesFor(organizationId: string, type: ChangeEntityType, rows: { actorId: string | null; changes: StoredChange[] }[], canReadWorkOrders: boolean): Promise<ChangeNames> {
@@ -94,7 +95,7 @@ export async function readChanges(input: { organizationId: string; entityType: C
   const older = cursor?.chainSeq ? Prisma.sql`AND "chainSeq" < ${cursor.chainSeq}` : Prisma.empty;
   const [rows, [count]] = await Promise.all([
     prisma.$queryRaw<Row[]>`
-      SELECT "id", "action", "actorId", "changes", "createdAt" FROM "RecordChange"
+      SELECT "id", "action", "actorId", "changes", "createdAt", "via" FROM "RecordChange"
       WHERE "organizationId" = ${organizationId} AND "entityType" = ${entityType} AND "entityId" = ${entityId} ${older}
       ORDER BY "chainSeq" DESC NULLS LAST, "createdAt" DESC, "id" DESC LIMIT ${CHANGE_PAGE_SIZE + 1}`,
     prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM "RecordChange" WHERE "organizationId" = ${organizationId} AND "entityType" = ${entityType} AND "entityId" = ${entityId}`,
@@ -103,7 +104,7 @@ export async function readChanges(input: { organizationId: string; entityType: C
   const names = await namesFor(organizationId, entityType, page, input.canReadWorkOrders);
   const entries: ChangeEntryView[] = page.map((row) => {
     const action = (row.action in CHANGE_ACTIONS ? row.action : "UPDATED") as ChangeAction;
-    return { id: row.id, at: row.createdAt.toISOString(), action, actionLabel: CHANGE_ACTIONS[action], actor: actorText(row.actorId, names), changes: changeLines(entityType, row.changes, names) };
+    return { id: row.id, at: row.createdAt.toISOString(), action, actionLabel: CHANGE_ACTIONS[action], actor: actorText(row.actorId, names), via: changeViaLabel(row.via), changes: changeLines(entityType, row.changes, names) };
   });
   return { entries, total: count?.n ?? entries.length, next: rows.length > CHANGE_PAGE_SIZE ? page[page.length - 1].id : null };
 }

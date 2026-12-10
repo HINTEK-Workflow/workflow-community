@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { blockedCall } from "@/lib/tools/blocked";
 
 /** A tool call that the route refused, with the route's own status and Swedish message (and, on 429, when to retry). */
 export class ToolError extends Error {
@@ -21,6 +22,9 @@ type Handler = (request: Request) => Promise<Response>;
  * own origin so the handler's CSRF check (meant for browsers) passes; the key itself was verified before this.
  */
 export async function callRoute(handler: Handler, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown) {
+  // Spärrlistan (#62): never a blocked route through a tool – for Workflow AI, MCP, API keys and agents alike.
+  const blocked = blockedCall(method, path, body);
+  if (blocked) throw new ToolError(403, blocked.message);
   const origin = new URL(env.APP_URL).origin;
   const request = new Request(new URL(path, origin), {
     method,

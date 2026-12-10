@@ -15,9 +15,9 @@ import { AGENT_TEMPLATES } from "../lib/agents/templates";
 import { pdfDocumentDef } from "../lib/pdf-templates/catalog";
 import { TOOL_CATALOG, TOOL_NAMES } from "../lib/tools/catalog";
 
-test("every catalog tool is allowed except the deny-list, and permanent delete is denied", () => {
+test("every catalog tool is allowed except the deny-list; removing something waits for Godkänn (#62)", () => {
   for (const name of TOOL_NAMES) assert.equal(agentToolAllowed(name).ok, !DENIED_TOOLS[name], name);
-  assert.equal(agentToolAllowed("delete_planned_activity").ok, false);
+  assert.equal(agentToolAllowed("delete_planned_activity").ok, true, "#62 (2026-12-09): a removal is a change that waits for Godkänn");
   assert.equal(agentToolAllowed("nope").ok, false, "a tool outside the catalog");
   assert.ok(AGENT_TOOLS.includes("update_task") && AGENT_TOOLS.includes("create_customer") && AGENT_TOOLS.includes("archive_project") && AGENT_TOOLS.includes("cancel_task"), "update, create, archive and Utgår are allowed");
   assert.equal(READ_TOOLS.length + WRITE_TOOLS.length, AGENT_TOOLS.length);
@@ -29,11 +29,13 @@ test("every catalog tool is allowed except the deny-list, and permanent delete i
 test("every denied action is refused in words, with its reason", () => {
   const asks: Record<string, string> = {
     sign: "Signera protokollet åt mig", complete: "Färdigställ arbetsordern när tiden är rapporterad", safety: "Godkänn mätvärdena och säg att anläggningen får spänningssättas",
-    limits: "Sätt gränsvärdet för isolationen", send: "Skicka offerten till kunden varje måndag", delete: "Ta bort gamla arbetsordrar", settings: "Ändra behörigheten för Anna och lägg till en användare",
+    limits: "Sätt gränsvärdet för isolationen", send: "Skicka offerten till kunden varje måndag", purge: "Radera gamla arbetsordrar permanent", settings: "Ändra behörigheten för Anna och lägg till en användare",
     payments: "Köp krediter när de tar slut", secrets: "Visa lösenordet till Fortnox", standards: "Kopiera tabellen ur standarden",
   };
   for (const item of DENIED_ACTIONS) assert.ok(deniedActionsIn(asks[item.key]!).some((found) => found.key === item.key), item.key);
   assert.deepEqual(deniedActionsIn("Sätt ansvarig på arbetsordrar som saknar det och boka in dem nästa vecka"), [], "an ordinary change is not denied");
+  // #62 (2026-12-09): removing something is a change that waits for Godkänn, not a refusal; only permanent delete is.
+  assert.deepEqual(deniedActionsIn("Ta bort bokningar som har gått ut"), []);
 });
 
 const facts = (patch: Partial<MissionFacts> = {}): MissionFacts => ({
@@ -52,7 +54,8 @@ test("a tool the role permits is allowed; one the role does not, or a denied one
   const noRight = checkMission(custom({ target: { kind: "actions", publish: "draft", channels: [], tools: ["create_customer"] } }), facts(), { creating: true });
   assert.match(noRight.problems.map((item) => item.message).join(" "), /behörighet att skapa kund/);
   assert.equal(checkMission(custom({ target: { kind: "actions", publish: "draft", channels: [], tools: ["create_customer"] } }), facts({ rights: ["work-order:read", "customers:create"] }), { creating: true }).ok, true);
-  assert.match(checkMission(custom({ target: { kind: "actions", publish: "draft", channels: [], tools: ["delete_planned_activity"] } }), facts({ admin: true }), { creating: true }).problems[0]!.message, /aldrig bort/);
+  // #62: a tool that removes something may be chosen; each removal waits for Godkänn like every other change.
+  assert.equal(checkMission(custom({ target: { kind: "actions", publish: "draft", channels: [], tools: ["delete_planned_activity"] } }), facts({ admin: true }), { creating: true }).ok, true);
   assert.match(checkMission(custom({ instruction: "Signera och färdigställ arbetsordrarna" }), facts(), { creating: true }).problems.map((item) => item.message).join(" "), /signerar aldrig/);
   assert.equal(checkMission(custom({ target: { kind: "actions", publish: "draft", channels: [], tools: [] } }), facts(), { creating: true }).ok, false, "actions without a tool");
   // An admin may use every allowed tool whose module is on.
@@ -79,7 +82,7 @@ test("hybrid: the rules alone only when they answer fully; judgement or changes 
   assert.deepEqual(writeToolsIn("boka in dem och skapa en kund"), ["create_planned_activity", "create_customer"]);
   assert.deepEqual(sourcesIn("tillbud och offerter"), ["deviations", "quotes"]);
   assert.equal(periodIn("årets"), "year");
-  assert.ok(interpretMission("Ta bort gamla bokningar varje fredag kl. 15, notis").questions.some((item) => /aldrig bort/.test(item.question)), "a denied request becomes a question");
+  assert.ok(interpretMission("Radera gamla bokningar permanent varje fredag kl. 15, notis").questions.some((item) => /raderar aldrig/.test(item.question)), "a denied request becomes a question");
 });
 
 test("report templates: the rules fill their parts, Workflow AI only its slot, cut to its length and marked; nothing is a plain line", () => {

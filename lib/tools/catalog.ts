@@ -5,6 +5,11 @@ import { addFieldHelp } from "@/lib/tools/field-help";
 import { CUSTOMER_TYPES } from "@/lib/kfid/customer-schema";
 import { KNOWLEDGE_TOOL_CATALOG } from "@/lib/tools/catalog-knowledge";
 import { MARKETING_TOOL_CATALOG } from "@/lib/tools/catalog-marketing";
+import { MAINTENANCE_TOOL_CATALOG } from "@/lib/tools/catalog-maintenance";
+import { QUOTE_TOOL_CATALOG } from "@/lib/tools/catalog-quotes";
+import { WORK_TOOL_CATALOG } from "@/lib/tools/catalog-work";
+import { INSIGHT_TOOL_CATALOG } from "@/lib/tools/catalog-insights";
+import { AGGREGATE_TOOL_CATALOG } from "@/lib/tools/catalog-aggregate";
 
 // The tool catalogue (2026-09-30): names, descriptions, what kind of change each tool makes, which key scope it
 // needs and its input. No database or route code here, so the page, the tests and the MCP listing can use it.
@@ -216,6 +221,14 @@ export const TOOL_CATALOG = define({
 
   // ---------- Inlägg, versionsnyheter och besöksstatistik för externa system (2026-11-25) ----------
   ...MARKETING_TOOL_CATALOG,
+
+  // ---------- #62 etapp 5 (2026-12-09): Underhåll, offerter, jobben, tiden, driftronderna och läsverktygen som saknades ----------
+  ...MAINTENANCE_TOOL_CATALOG,
+  ...QUOTE_TOOL_CATALOG,
+  ...WORK_TOOL_CATALOG,
+  ...INSIGHT_TOOL_CATALOG,
+  // ---------- Räkneverktygen: antal och summor över alla rader personen får läsa (#62 etapp 4, 2026-12-09) ----------
+  ...AGGREGATE_TOOL_CATALOG,
 });
 
 export type ToolName = keyof typeof TOOL_CATALOG;
@@ -223,12 +236,12 @@ export const TOOL_NAMES = Object.keys(TOOL_CATALOG) as ToolName[];
 export const MCP_SCOPE_OF: Record<ToolEffect, string> = { read: "mcp:read", create: "mcp:write", update: "mcp:write", delete: "mcp:delete" };
 
 /** The scope a key of the kind needs for the tool. */
-export const toolScope = (kind: "API" | "MCP" | "AGENT", name: ToolName) => { const tool: Definition = TOOL_CATALOG[name]; return kind === "MCP" ? tool.mcpScope ?? MCP_SCOPE_OF[tool.effect] : tool.apiScope; };
+export const toolScope = (kind: "API" | "MCP" | "AGENT" | "AI", name: ToolName) => { const tool: Definition = TOOL_CATALOG[name]; return kind === "MCP" ? tool.mcpScope ?? MCP_SCOPE_OF[tool.effect] : tool.apiScope; };
 
 /** Whether a key with these scopes may run the tool. */
-export function keyMayRun(kind: "API" | "MCP" | "AGENT", scopes: string[], name: ToolName) {
-  // A mission's run has no key scopes of its own: the owner's rights in the route decide, as in the owner's own session.
-  if (kind === "AGENT") return true;
+export function keyMayRun(kind: "API" | "MCP" | "AGENT" | "AI", scopes: string[], name: ToolName) {
+  // A mission's run and Workflow AI have no key scopes of their own: the person's rights in the route decide, as in their own session.
+  if (kind === "AGENT" || kind === "AI") return true;
   return scopes.includes(toolScope(kind, name));
 }
 

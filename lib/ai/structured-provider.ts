@@ -52,7 +52,18 @@ export type ToolLoopRequest<T> = StructuredProviderRequest<T> & {
   maxToolCalls: number;
   /** Runs one call and returns its result as text (data for the model). Refusals are returned as text, not thrown. */
   callTool(name: string, argumentsJson: string): Promise<string>;
+  /**
+   * Färre verktyg per fråga (#62 etapp 4): definitions loaded during the answer (find_tools), sent after `tools` from the next turn
+   * on. Read before every turn; a name already in `tools` is not sent twice.
+   */
+  moreTools?: () => readonly ProviderTool[];
 };
+
+/** The tools of one turn: the fixed ones first (the prompt cache), then those loaded during the answer, each name once. */
+export function turnTools(tools: readonly ProviderTool[], more: readonly ProviderTool[] = []): ProviderTool[] {
+  const names = new Set(tools.map((tool) => tool.name));
+  return [...tools, ...more.filter((tool) => !names.has(tool.name) && names.add(tool.name))];
+}
 
 /**
  * How long a tool loop may keep fetching before the model must answer with what it has (2026-10-05: an answer

@@ -164,5 +164,10 @@ test("the model is told to take part with proposals only when it has proposal to
   assert.ok(!readOnly.instructions.includes(PROPOSAL_INSTRUCTION));
   assert.match(PROPOSAL_INSTRUCTION, /förenklade riskbedömningen svarar personen själv/);
   assert.match(PROPOSAL_INSTRUCTION, /signera/);
-  assert.match(withProposals.instructions, /högst 5 anrop/);
+  // #62 etapp 4: the number of calls is in the input (toolCalls), not in the instructions (the prompt cache).
+  assert.equal(JSON.parse(withProposals.input).toolCalls, 5);
+  assert.doesNotMatch(withProposals.instructions, /högst \d anrop/);
+  // The proposal text follows the company's switch, not whether this question got the proposal tools.
+  const allowedButNotSent = prepareWorkflowAssistantRequest({ ...base, tools: { ...tools([{ name: "search", description: "Sök", parameters: {} }]), proposalsAllowed: true } });
+  assert.equal(allowedButNotSent.instructions, withProposals.instructions);
 });

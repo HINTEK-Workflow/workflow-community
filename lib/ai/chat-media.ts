@@ -153,3 +153,12 @@ function ascii(bytes: Uint8Array, from: number, to: number) {
   for (let index = from; index < to && index < bytes.length; index += 1) text += String.fromCharCode(bytes[index]);
   return text;
 }
+
+/** Dra och släpp (2026-12-10): a file dropped on the chat goes the same way as Bild's file – a photo, or a plain reason. */
+export const DROP_NOT_IMAGE = "Chatten kan läsa bilder (JPEG, PNG eller WebP). Andra filer lägger du på arbetsordern eller under Dokument.";
+export function droppedImageRefusal(file: { type: string; size: number }, support: MediaSupport | undefined): string | null {
+  if (!support?.ready) return support?.reason ?? "Bilder i chatten är inte påslagna.";
+  if (!(CHAT_IMAGE_TYPES as readonly string[]).includes(file.type)) return DROP_NOT_IMAGE;
+  if (file.size > CHAT_IMAGE_MAX_BYTES) return IMAGE_TOO_LARGE;
+  return null;
+}

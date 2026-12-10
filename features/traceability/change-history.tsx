@@ -54,7 +54,7 @@ function Entries({ type, page, error, busy, onMore }: { type: ChangeEntityType; 
   return <div className="space-y-2">
     <ol className="divide-y rounded-lg border text-sm" data-testid="change-history">{page.entries.map((entry) => <li key={entry.id} className="space-y-1.5 px-3 py-2.5" data-testid="change-history-entry" data-action={entry.action}>
       <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span><span className="font-medium">{entry.actor}</span> <span className="text-muted-foreground">{entry.changes.length ? "ändrade" : entry.actionLabel.toLowerCase()}</span></span>
+        <span><span className="font-medium">{entry.actor}</span> <span className="text-muted-foreground">{entry.changes.length ? "ändrade" : entry.actionLabel.toLowerCase()}</span>{entry.via ? <span className="text-muted-foreground" data-testid="change-history-via"> {entry.via}</span> : null}</span>
         <time className="text-xs tabular-nums text-muted-foreground" dateTime={entry.at}>{formatSwedish(entry.at, { dateStyle: "medium", timeStyle: "short" })}</time>
       </p>
       {entry.changes.length ? <dl className="grid gap-x-3 gap-y-1 text-xs sm:grid-cols-[10rem_minmax(0,1fr)]">{entry.changes.map((change) => <div key={change.field} className="contents">

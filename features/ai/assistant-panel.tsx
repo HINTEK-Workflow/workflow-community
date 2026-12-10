@@ -3,7 +3,6 @@
 import { plural } from "@/lib/plural";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Dialog, Popover } from "radix-ui";
 import { Bot, Check, ChevronLeft, Gauge, History, Info, Maximize2, Minimize2, MoreHorizontal, Pencil, Plus, RotateCcw, Send, Settings2, ShieldCheck, Sparkles, Square, SquarePen, Trash2, X } from "lucide-react";
 import { useScrollLock } from "@/components/scroll-lock";
@@ -14,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { formatSwedish } from "@/lib/swedish-time";
 import type { AssistantAsk } from "@/lib/extensions/types";
 import { currentPageContext } from "@/features/workflow/flow-hint-store";
+import { useOpenPage } from "@/components/page-shell";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useVisibleArea } from "@/features/kfid/ui";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
@@ -24,12 +24,15 @@ import { chatDayLabel } from "@/lib/ai/chat-day";
 import { ChatProposalCards, type ChatProposal } from "@/features/ai/chat-proposals";
 import { IconButton } from "@/components/ui/icon-button";
 import { AnswerBody, CHAT_ANSWER, CHAT_FIELD, CHAT_USER_BUBBLE, ChatChip, ChatSendButton, ThinkingBubble } from "@/features/ai/chat-parts";
+import { splitFollowUps } from "@/lib/ai/follow-ups";
+import { CopyButton } from "@/components/ui/copy-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { useInstance } from "@/components/instance-provider";
 import { ChatImageChip, ChatMediaBar, chatRequestInit, IMAGE_ONLY_QUESTION, type ChatAttachedImage, type ChatMedia } from "@/features/ai/chat-media";
-import { imageMessageNote } from "@/lib/ai/chat-media";
+import { droppedImageRefusal, imageMessageNote } from "@/lib/ai/chat-media";
 import { markChatOffersSeen, useChatOffers } from "@/features/ai/chat-offers";
 import { ChatOfferCards } from "@/features/ai/chat-offer-cards";
+import { useMcpApprovalOffers } from "@/features/ai/mcp-approvals";
 import type { ChatMode } from "@/lib/ai/chat-proposals";
 import { currentFormBuilder, useFormAiRequest, useFormBuilderOpen } from "@/features/ai/form-ai-store";
 import { FORM_AI_OWN_PROTOCOL_LABEL } from "@/lib/ai/form-ai-text";
@@ -91,7 +94,8 @@ const USAGE_HREF = "/?view=company_features&section=ai#ai-usage";
 const MODE_KEY = "hwf-chat-mode";
 const AGENTS_HREF = "/?view=agents";
 /** Agent i fältet (2026-11-22): the words go to Nytt uppdrag med egna ord, the same reading as on the Agenter page. */
-const agentFromWords = (words: string) => `${AGENTS_HREF}&mission=new&words=${encodeURIComponent(words.trim().slice(0, 1_000))}`;
+/** Agent (#62): the words go to Workflow AI as a request for a new agent, which it answers with the agent's card (propose_agent_mission). */
+const AGENT_PREFIX = "Skapa en agent: ";
 /** A short, natural pause before an answer that came at once, so every answer feels the same (one chat). */
 const ANSWER_PAUSE_MS = 700;
 const SUGGESTIONS = ["Mina uppgifter", "Vad är förfallet?", "Min tid den här veckan", "Planering i morgon", "Pågående projekt"];
@@ -145,6 +149,9 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const [image, setImage] = useState<ChatAttachedImage | null>(null);
   useEffect(() => () => { if (image?.kind === "file") URL.revokeObjectURL(image.previewUrl); }, [image]);
   const [sending, setSending] = useState(false);
+  // Riktiga steg (#62): what Workflow AI is doing right now, sent by the server while it works ("Söker i Workflow").
+  const [workingStep, setWorkingStep] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState("");
   /** The person has rolled up to read earlier messages: the header gives the thread its status line's room. */
   const [readingBack, setReadingBack] = useState(false);
@@ -158,8 +165,9 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
    * Manuellt | Auto (2026-11-21): Manuellt answers and proposes (Använd); Auto does the task at once and gives the link and Ångra.
    * The person's choice is remembered in this browser.
    */
-  const [mode, setModeState] = useState<ChatMode>(() => { try { return window.localStorage.getItem(MODE_KEY) === "auto" ? "auto" : "manual"; } catch { return "manual"; } });
-  const setMode = (next: ChatMode) => { setModeState(next); try { window.localStorage.setItem(MODE_KEY, next); } catch { /* storage is optional */ } };
+  // Auto is gone (#62, 2026-12-09): every change waits for Godkänn, so the chat has one behaviour. A stored "auto" is forgotten.
+  const mode: ChatMode = "manual";
+  useEffect(() => { try { window.localStorage.removeItem(MODE_KEY); } catch { /* storage is optional */ } }, []);
   /** Agent (2026-11-22): the next message describes a mission. Never remembered – the chat opens in its own mode again. */
   const [agentPick, setAgentPick] = useState(false);
   const pick: ChatPick = agentPick ? "agent" : mode;
@@ -172,10 +180,11 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const formRequest = useFormAiRequest();
   const handledFormRequest = useRef(0);
   const builderOpen = useFormBuilderOpen();
-  const router = useRouter();
   // What the open page's agents have to say waits first in the chat; opening it marks it seen (the button's dot goes).
   const offers = useChatOffers();
   useEffect(() => { if (open) markChatOffersSeen(); }, [open, offers.length]);
+  // Väntar på Godkänn (#62 etapp 6): what the person's own AI app proposed over MCP waits here among the offers.
+  useMcpApprovalOffers(true);
   /** Stoppa: stops the streaming answer; the server returns the reservation. */
   const stopper = useRef<AbortController | null>(null);
   const thread = useRef<HTMLDivElement | null>(null);
@@ -216,8 +225,8 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
     return () => document.removeEventListener("click", onTab, true);
   }, [native, open, close]);
 
-  const listConversations = useCallback(async () => {
-    const response = await fetch("/api/ai/conversations", { cache: "no-store" });
+  const listConversations = useCallback(async (query = "") => {
+    const response = await fetch(query.trim().length >= 2 ? `/api/ai/conversations?q=${encodeURIComponent(query.trim().slice(0, 100))}` : "/api/ai/conversations", { cache: "no-store" });
     if (!response.ok) throw new Error("list");
     const next = ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
     setConversations(next);
@@ -258,11 +267,13 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
     window.setTimeout(() => input.current?.focus(), 50);
   }, []);
 
+  // Sidkontext (#62): the open page goes with every question, so "den här" is the record on screen.
+  const openPage = useOpenPage();
   const send = useCallback(async (text: string, retryId?: string, page?: unknown) => {
     // With a photo the shown note ("[Bild: …]") is the server's to add, also when a failed question is sent again.
     const content = (image ? text.trim().replace(/\n?\[Bild: [^\]\n]*\]$/, "").trim() : text.trim()) || (image ? IMAGE_ONLY_QUESTION : "");
     if (!content || sending || !status?.chatAvailable) return;
-    setSending(true);
+    setSending(true); setWorkingStep(null);
     setNotice("");
     stick.current = true;
     const pendingId = retryId ?? `pending-${Date.now()}`;
@@ -278,7 +289,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       let streamed = false;
       // Form mode sends the builder's open draft and the person's word that a photo is the company's own protocol, never the page's step.
       const formMode = formPick ? { form: { templateId: currentFormBuilder()?.templateId ?? null, ...(image ? { ownProtocol } : {}) } } : null;
-      const response = await fetch("/api/ai/chat?stream=1", { method: "POST", signal: controller.signal, ...chatRequestInit({ content, conversationId: activeId ?? undefined, mode, ...(formMode ?? (page ?? currentPageContext() ? { page: page ?? { ...(currentPageContext() as object), source: "page" } } : {})) }, image) });
+      const response = await fetch("/api/ai/chat?stream=1", { method: "POST", signal: controller.signal, ...chatRequestInit({ content, conversationId: activeId ?? undefined, mode, ...(formMode ?? (page ?? currentPageContext() ? { page: page ?? { ...(currentPageContext() as object), source: "page" } } : {})), ...(!formMode && openPage ? { at: openPage } : {}) }, image) });
       const show = (text: string | null) => setMessages((current) => {
         const rest = current.filter((message) => message.id !== streamId);
         return text === null ? rest : [...rest, { id: streamId, role: "ASSISTANT", content: text, model: null, citations: [], createdAt: new Date().toISOString(), streaming: true }];
@@ -296,9 +307,10 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
           buffer = lines.pop() ?? "";
           for (const line of lines) {
             if (!line.trim()) continue;
-            const event = JSON.parse(line) as { type: "delta"; text: string } | { type: "reset" } | { type: "done"; status: number; body: ChatResult };
+            const event = JSON.parse(line) as { type: "delta"; text: string } | { type: "reset" } | { type: "step"; text: string } | { type: "done"; status: number; body: ChatResult };
             if (event.type === "delta") { text += event.text; streamed = true; show(text); }
             else if (event.type === "reset") { text = ""; show(null); }
+            else if (event.type === "step") setWorkingStep(event.text.slice(0, 60));
             else done = { status: event.status, body: event.body };
           }
           if (ended) break;
@@ -326,9 +338,9 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       setMessages((current) => current.filter((message) => !message.streaming).map((message) => (message.id === pendingId ? { ...message, pending: false, failed: text } : message)));
     } finally {
       stopper.current = null;
-      setSending(false);
+      setSending(false); setWorkingStep(null);
     }
-  }, [activeId, image, listConversations, sending, status?.chatAvailable, mode, formPick, ownProtocol]);
+  }, [activeId, image, listConversations, sending, status?.chatAvailable, mode, formPick, ownProtocol, openPage]);
 
   const mutateConversation = useCallback(async (body: { action: "rename"; conversationId: string; title: string } | { action: "archive"; conversationId: string }) => {
     try {
@@ -384,7 +396,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   // company's choice and the credits; the links to those pages are the admin's.
   const manages = status ? status.role !== "MEMBER" : false;
   const history = (
-    <ConversationList conversations={conversations} activeId={activeId} onOpen={(id) => { setMenuView(null); void openConversation(id); }} onRename={(id, title) => void mutateConversation({ action: "rename", conversationId: id, title })} onDelete={setDeleteTarget} />
+    <ConversationList conversations={conversations} activeId={activeId} onSearch={(query) => void listConversations(query).catch(() => undefined)} onOpen={(id) => { setMenuView(null); void openConversation(id); }} onRename={(id, title) => void mutateConversation({ action: "rename", conversationId: id, title })} onDelete={setDeleteTarget} />
   );
 
   // The message field (2026-11-02, as in a messenger; replaces the big field in an empty conversation of 2026-10-09):
@@ -396,16 +408,16 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const chatOn = Boolean(status?.chatAvailable);
   // Agent is offered where Agenter is: Workflow AI's chat in Cloud, never in the demo (Agenter cannot run there).
   const agentsOn = chatOn && !status?.demo;
-  // Agent hands the words over to Nytt uppdrag; the chat closes and the mode goes back to what it was.
+  // Agent (#62, 2026-12-09): the words become a new agent right here – Workflow AI answers with the agent's card, and Godkänn saves it.
   const submit = (text: string) => {
     if (!agentPick) { void send(text); return; }
     if (!text.trim()) return;
-    setDraft(""); setAgentPick(false); onOpenChange(false);
-    router.push(agentFromWords(text));
+    setAgentPick(false);
+    void send(`${AGENT_PREFIX}${text.trim()}`);
   };
   const choose = (next: ChatPick) => {
     if (next === "agent") { setAgentPick(true); setFormPick(false); }
-    else { setAgentPick(false); setMode(next); }
+    else setAgentPick(false);
     window.setTimeout(() => input.current?.focus(), 0);
   };
   /** A request's start in the field, the cursor after it. */
@@ -415,7 +427,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const modePicker = chatOn ? <ChatModePicker pick={pick} onPick={choose} agents={agentsOn} usageHref={USAGE_HREF} onUsage={() => onOpenChange(false)} /> : null;
   const composer = <>
     <label htmlFor="ai-message-draft" className="sr-only">{agentPick ? "Vad ska agenten göra?" : "Meddelande till Workflow AI"}</label>
-    {agentPick ? <p className="mx-auto mb-1.5 w-full max-w-3xl px-1 text-xs leading-5 text-muted-foreground" data-testid="assistant-agent-hint">Beskriv vad agenten ska göra, när och hur du vill få resultatet. Du kontrollerar uppdraget under Agenter innan det sparas.</p> : null}
+    {agentPick ? <p className="mx-auto mb-1.5 w-full max-w-3xl px-1 text-xs leading-5 text-muted-foreground" data-testid="assistant-agent-hint">Beskriv vad agenten ska göra, när och hur du vill få resultatet. Du får agenten som ett kort här och sparar den med Godkänn.</p> : null}
     {formPick && !agentPick ? <div className="mx-auto mb-1.5 flex w-full max-w-3xl items-start gap-1 px-1" data-testid="assistant-form-hint">
       <p className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground"><span className="font-medium text-foreground">Formulär:</span> beskriv vad protokollet ska innehålla, eller bifoga en bild av ert eget protokoll. Du får ett förslag som du sparar som utkast.</p>
       <IconButton label="Stäng formulärläget" className="size-7 shrink-0" onClick={() => { setFormPick(false); setOwnProtocol(false); }} data-testid="assistant-form-leave"><X /></IconButton>
@@ -431,7 +443,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       {chatOn ? <ChatMediaBar media={status?.media} className="absolute bottom-1.5 left-1.5" disabled={sending} beforeMic={modePicker} onPickImage={(next) => { setImage(next); setNotice(""); input.current?.focus(); }}
         onTranscript={(text) => { setDraft((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text)); setNotice(""); input.current?.focus(); }} onNotice={setNotice} /> : null}
       {sending ? <IconButton label="Stoppa svaret" variant="outline" className="absolute bottom-1.5 right-1.5 size-10 rounded-full" onClick={() => stopper.current?.abort()} data-testid="assistant-stop"><Square className="size-4" /></IconButton>
-        : <ChatSendButton label={agentPick ? "Skapa uppdraget under Agenter" : "Skicka meddelande"} type="submit" disabled={(!draft.trim() && (!image || agentPick)) || !chatOn || photoWaits} data-testid="assistant-send">{agentPick ? <Bot /> : <Send />}</ChatSendButton>}
+        : <ChatSendButton label={agentPick ? "Föreslå agenten" : "Skicka meddelande"} type="submit" disabled={(!draft.trim() && (!image || agentPick)) || !chatOn || photoWaits} data-testid="assistant-send">{agentPick ? <Bot /> : <Send />}</ChatSendButton>}
     </form>
   </>;
 
@@ -480,8 +492,25 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
     </div>
   </div>;
 
+  // Dra och släpp (2026-12-10): a photo dragged onto the chat is attached as with Bild; another file gets a plain reason.
+  const dragHasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  const dropZone = chatOn && !agentPick ? {
+    onDragEnter: (event: React.DragEvent) => { if (dragHasFiles(event)) { event.preventDefault(); setDragging(true); } },
+    onDragOver: (event: React.DragEvent) => { if (dragHasFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } },
+    onDragLeave: (event: React.DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); },
+    onDrop: (event: React.DragEvent) => {
+      if (!dragHasFiles(event)) return;
+      event.preventDefault(); setDragging(false);
+      const file = event.dataTransfer.files?.[0];
+      if (!file) return;
+      const refusal = droppedImageRefusal(file, status?.media?.images);
+      if (refusal) { setNotice(refusal); return; }
+      setImage({ kind: "file", file, name: file.name || "foto.jpg", previewUrl: URL.createObjectURL(file) }); setNotice(""); input.current?.focus();
+    },
+  } : {};
   const content = (
-    <div className="flex h-full min-h-0 flex-col bg-card" data-testid="assistant-panel">
+    <div className="relative flex h-full min-h-0 flex-col bg-card" data-testid="assistant-panel" {...dropZone}>
+      {dragging ? <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-card/90 text-sm font-medium text-primary" data-testid="assistant-drop">Släpp bilden här</div> : null}
       {native ? nativeBar : <div className="assistant-head flex h-14 shrink-0 items-center gap-1 border-b pl-3 pr-2" data-compact={headCompact || undefined} data-testid="assistant-header">
         <span className="assistant-head-mark mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"><Sparkles className="size-4" aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
@@ -517,17 +546,19 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
                 {messages.map((message, index) => {
                   const day = chatDayLabel(message.createdAt);
                   return <Fragment key={message.id}>
-                    {index === 0 || chatDayLabel(messages[index - 1]!.createdAt) !== day ? <p className="self-center rounded-full bg-muted px-2.5 py-0.5 text-[0.6875rem] text-muted-foreground" data-testid="assistant-day">{day}</p> : null}
-                    <MessageBubble message={message} fresh={message.id === freshId} onCitation={() => onOpenChange(false)} onRetry={() => void send(message.content, message.id)} />
+                    {index === 0 || chatDayLabel(messages[index - 1]!.createdAt) !== day ? <p className="self-center rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground" data-testid="assistant-day">{day}</p> : null}
+                    <MessageBubble message={message} fresh={message.id === freshId} onCitation={() => onOpenChange(false)} onRetry={() => void send(message.content, message.id)}
+                      last={index === messages.length - 1 && !sending} lastQuestion={index >= messages.length - 2 && !sending}
+                      onAsk={(text) => void send(text)} onEdit={putInField} onAgain={() => { const question = [...messages].reverse().find((item) => item.role === "USER"); if (question) void send(question.content); }} />
                   </Fragment>;
                 })}
-                {sending && !messages.some((message) => message.streaming) ? <ThinkingBubble /> : null}
+                {sending && !messages.some((message) => message.streaming) ? <ThinkingBubble label={workingStep ?? undefined} /> : null}
                 {/* The open page's proposals and tips stand last, closest to the field, so they are seen first when the chat opens. */}
                 <ChatOfferCards offers={offers} />
               </div>}
           </div>
           <div className={cn("shrink-0 bg-card px-3 pb-2 pt-1", native && "native-assistant-composer")}>
-            {notice ? <p className="mb-1.5 text-center text-[0.6875rem] leading-4 text-muted-foreground" role="status">{notice}</p> : null}
+            {notice ? <p className="mb-1.5 text-center text-xs leading-4 text-muted-foreground" role="status">{notice}</p> : null}
             {status?.chatAvailable && !messages.length && !offers.length && !loadingThread && !draft && !agentPick && !formPick ? <SuggestionRow status={status} onPick={(text) => void send(text)} onDraft={putInField}
               onForm={builderOpen && status.formAi ?() => { setFormPick(true); setOwnProtocol(false); window.setTimeout(() => input.current?.focus(), 0); } : undefined} /> : null}
             {composer}
@@ -606,14 +637,14 @@ function Welcome({ status, hint, cloudLink, form }: { status: AssistantStatus; h
       {!status.chatAvailable ? (status.demo ? "Workflow AI går inte att prova i demon." : <>I Local ligger dina data i den egna filen, så assistenten kan inte läsa dem.{cloudLink ? <> <Link href="/?view=company&section=billing" className="font-medium text-primary underline">Se vad Cloud ger</Link>.</> : null}</>)
         : status.demo ? "Skriv en fråga eller välj ett förslag nedanför. Svaren är exempel från demoföretaget, och ingen AI anropas."
         : form ? "Vilket formulär vill du skapa?"
-        : proposals ? "Fråga om ditt arbete, eller be om ett förslag som du godkänner med Använd."
+        : proposals ? "Fråga om ditt arbete, eller be om ett förslag som du godkänner med Godkänn."
           : "Fråga om ditt arbete."}
     </p>
     {status.chatAvailable && !status.available && !status.demo ? <p className="mt-4 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-left text-xs leading-5 text-muted-foreground">
       <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span data-testid="assistant-ai-off-notice">{status.sharingPolicy?.pausedByOperator ? "Enkla frågor om ditt arbete fungerar. Workflow har stängt av AI för företaget." : !status.conditions.provider.ready ? "Enkla frågor om ditt arbete fungerar. Workflow AI är inte helt påslaget än." : status.role === "MEMBER" ? "Workflow AI är av för företaget. Administratören kan slå på den." : <>Workflow AI är av för företaget. Slå på den under <Link href="/?view=company_features&section=ai" className="font-medium text-primary underline">Inställningar → Arbetssätt → Workflow AI</Link>.</>}</span>
     </p> : null}
-    {hint && status.chatAvailable ? <p className="mt-4 text-[11px] leading-4 text-muted-foreground">Enter skickar, Skift + Enter ger ny rad. Svaren bygger bara på det du själv får se.</p> : null}
+    {hint && status.chatAvailable ? <p className="mt-4 text-xs leading-4 text-muted-foreground">Enter skickar, Skift + Enter ger ny rad. Svaren bygger bara på det du själv får se.</p> : null}
   </div>;
 }
 
@@ -621,8 +652,16 @@ function Welcome({ status, hint, cloudLink, form }: { status: AssistantStatus; h
  * One message: the person's to the right, Workflow AI's to the left with the same mark, sources and time for every answer (
  * 2026-11-21: "det ska kännas som 'en' chatt" – no model name, no sign of a direct answer).
  */
-function MessageBubble({ message, fresh, onCitation, onRetry }: { message: ConversationMessage; fresh: boolean; onCitation: () => void; onRetry: () => void }) {
+/**
+ * One message (2026-11-22) with what the latest AI chats have (#62 etapp 3d, 2026-12-09): Kopiera on every answer, Svara om on
+ * the last one, Ändra frågan on the person's last question (back into the field), and the answer's Förslag as chips to ask with one tap.
+ */
+function MessageBubble({ message, fresh, onCitation, onRetry, last = false, lastQuestion = false, onAsk, onEdit, onAgain }: { message: ConversationMessage; fresh: boolean; onCitation: () => void; onRetry: () => void;
+  /** The last answer (no answer on its way): Svara om and the follow-up chips. */ last?: boolean;
+  /** One of the last two messages: the person's own last question gets Ändra frågan. */ lastQuestion?: boolean;
+  onAsk?: (text: string) => void; onEdit?: (text: string) => void; onAgain?: () => void }) {
   const mine = message.role === "USER";
+  const followUps = !mine && last && !message.streaming ? splitFollowUps(message.content).followUps : [];
   const AI_NAME = `${useInstance().operator} AI`;
   const text = useReveal(message.content, fresh && !mine);
   // A new answer takes its final height at once (the whole text, unseen, under the words coming), so the bubble never grows.
@@ -633,15 +672,22 @@ function MessageBubble({ message, fresh, onCitation, onRetry }: { message: Conve
       {mine ? <p className="whitespace-pre-wrap break-words">{message.content}</p>
         : revealing ? <div className="grid"><div className="invisible col-start-1 row-start-1"><AnswerBody text={message.content} /></div><div className="col-start-1 row-start-1"><AnswerBody text={text} /></div></div>
           : <AnswerBody text={text} />}
-      {message.failed ? <p className="mt-2 flex flex-wrap items-center gap-2 text-xs"><span className="opacity-90">{message.failed}</span><button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded-md bg-primary-foreground/15 px-2 py-0.5 font-medium hover:bg-primary-foreground/25"><RotateCcw className="size-3" />Försök igen</button></p> : null}
+      {message.failed ? <p className="mt-2 flex flex-wrap items-center gap-2 text-xs"><span className="opacity-90">{message.failed}</span><button type="button" onClick={onRetry} className="inline-flex items-center gap-1 rounded-md bg-primary-foreground/15 px-2 py-0.5 font-medium hover:bg-primary-foreground/25"><RotateCcw className="size-4" />Försök igen</button></p> : null}
       {!mine && message.citations?.length ? <div className="mt-2 flex flex-wrap gap-1.5" aria-label="AI-svarets källor">
-        {message.citations.map((citation) => <Link key={`${citation.resourceType}:${citation.resourceId}:${citation.href}`} href={citation.href} onClick={onCitation} className="rounded-md border bg-background px-2 py-1 text-[0.6875rem] text-primary hover:bg-secondary">{citation.citationLabel}</Link>)}
+        {/* Öppna (#62): every record the answer is built on opens with one tap. */}
+        {message.citations.map((citation) => <Link key={`${citation.resourceType}:${citation.resourceId}:${citation.href}`} href={citation.href} onClick={onCitation} aria-label={/^öppna/i.test(citation.citationLabel) ? citation.citationLabel : `Öppna ${citation.citationLabel}`} data-testid="assistant-open-link" className="max-w-full truncate rounded-md border bg-background px-2 py-1 text-xs text-primary hover:bg-secondary">{citation.citationLabel}</Link>)}
       </div> : null}
       {!mine && message.proposals?.length ? <ChatProposalCards proposals={message.proposals} onNavigate={onCitation} /> : null}
-      <p className={cn("mt-1 flex items-center gap-2 text-[0.6875rem] leading-4", mine ? "justify-end text-primary-foreground/70" : "mt-1.5 text-muted-foreground")}>
-        {!mine ? <span className="inline-flex min-w-0 items-center gap-1" data-testid="assistant-answer-mark"><span className="shrink-0"><Sparkles className="size-3" aria-hidden="true" /></span><span className="truncate">{AI_NAME}</span></span> : null}
+      {followUps.length && onAsk ? <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Förslag på nästa fråga" data-testid="assistant-follow-ups">
+        {followUps.map((item) => <ChatChip key={item} onClick={() => onAsk(item)} data-testid="assistant-follow-up">{item}</ChatChip>)}
+      </div> : null}
+      <p className={cn("mt-1 flex flex-wrap items-center gap-2 text-xs leading-4", mine ? "justify-end text-primary-foreground/70" : "mt-1.5 text-muted-foreground")}>
+        {!mine ? <span className="inline-flex min-w-0 items-center gap-1" data-testid="assistant-answer-mark"><span className="shrink-0"><Sparkles className="size-4" aria-hidden="true" /></span><span className="truncate">{AI_NAME}</span></span> : null}
         {!mine ? <span aria-hidden="true">·</span> : null}
         <span className="shrink-0">{message.pending ? "Skickar…" : message.streaming ? "Skriver…" : formatSwedish(message.createdAt, { timeStyle: "short" })}</span>
+        {!mine && !message.streaming && !message.pending && !message.failed ? <CopyButton value={() => splitFollowUps(message.content).body} variant="ghost" size="sm" className="ml-auto text-muted-foreground" data-testid="assistant-copy" /> : null}
+        {!mine && last && onAgain && !message.streaming ? <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={onAgain} data-testid="assistant-again"><RotateCcw />Svara om</Button> : null}
+        {mine && lastQuestion && onEdit && !message.pending ? <button type="button" className="underline-offset-2 hover:underline" onClick={() => onEdit(message.content)} data-testid="assistant-edit-question">Ändra frågan</button> : null}
       </p>
     </div>
   </div>;
@@ -666,11 +712,19 @@ function useReveal(text: string, animate: boolean) {
 }
 
 /** The saved conversations: open, rename in place, delete. Compact rows, so the list never crowds the chat. */
-function ConversationList({ conversations, activeId, onOpen, onRename, onDelete }: { conversations: ConversationSummary[]; activeId: string | null; onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (conversation: ConversationSummary) => void }) {
+function ConversationList({ conversations, activeId, onSearch, onOpen, onRename, onDelete }: { conversations: ConversationSummary[]; activeId: string | null; onSearch: (query: string) => void; onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (conversation: ConversationSummary) => void }) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
-  if (!conversations.length) return <p className="px-2 py-3 text-xs text-muted-foreground">Ingen konversation är sparad ännu.</p>;
-  return <ul className="space-y-0.5" aria-label="Konversationshistorik">
+  // Sök i konversationerna (#62, 2026-12-09): the titles and every message, a moment after typing stops.
+  const [query, setQuery] = useState("");
+  useEffect(() => { const timer = window.setTimeout(() => onSearch(query), 300); return () => window.clearTimeout(timer); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+  const search = <div className="px-1 pb-1.5">
+    <label className="sr-only" htmlFor="assistant-history-search">Sök i konversationerna</label>
+    <input id="assistant-history-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Sök i konversationerna" maxLength={100}
+      className="h-[var(--control-h)] w-full rounded-md border bg-card px-2.5 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15" data-testid="assistant-history-search" />
+  </div>;
+  if (!conversations.length) return <>{search}<p className="px-2 py-3 text-xs text-muted-foreground">{query.trim().length >= 2 ? "Ingen konversation hittades." : "Ingen konversation är sparad ännu."}</p></>;
+  return <>{search}<ul className="space-y-0.5" aria-label="Konversationshistorik">
     {conversations.map((conversation) => <li key={conversation.id} className={cn("group/row flex items-center gap-1 rounded-lg text-sm", activeId === conversation.id ? "bg-secondary" : "hover:bg-muted")}>
       {renamingId === conversation.id ? <form className="flex min-w-0 flex-1 items-center gap-1 p-1" onSubmit={(event) => { event.preventDefault(); if (title.trim()) { onRename(conversation.id, title.trim()); setRenamingId(null); } }}>
         <label className="sr-only" htmlFor={`rename-${conversation.id}`}>Nytt namn</label>
@@ -679,15 +733,15 @@ function ConversationList({ conversations, activeId, onOpen, onRename, onDelete 
       </form> : <Fragment>
         <button type="button" aria-pressed={activeId === conversation.id} onClick={() => onOpen(conversation.id)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
           <span className="block truncate font-medium">{conversation.title}</span>
-          <span className="block text-[11px] text-muted-foreground">{plural(conversation._count.messages, "meddelande", "meddelanden")}{conversation.lastMessageAt ? ` · ${formatSwedish(conversation.lastMessageAt, { dateStyle: "short" })}` : ""}</span>
+          <span className="block text-xs text-muted-foreground">{plural(conversation._count.messages, "meddelande", "meddelanden")}{conversation.lastMessageAt ? ` · ${formatSwedish(conversation.lastMessageAt, { dateStyle: "short" })}` : ""}</span>
         </button>
-        <span className="flex shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+        <span className="flex shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 touch:opacity-100">
           <IconButton label={`Byt namn på ${conversation.title}`} onClick={() => { setRenamingId(conversation.id); setTitle(conversation.title); }}><Pencil /></IconButton>
           <RemoveButton label={`Radera ${conversation.title}`} onClick={() => onDelete(conversation)} />
         </span>
       </Fragment>}
     </li>)}
-  </ul>;
+  </ul></>;
 }
 
 /** The AI conditions, compact: what works now and what the AI model needs. */

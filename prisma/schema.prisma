@@ -2566,6 +2566,8 @@ model RecordChange {
   chainSeq       Int?
   prevHash       String?
   rowHash        String?
+  /// #62 (2026-12-09): AI | MCP | API | AGENT when the change came through HINTEK AI, MCP, an API key or an agent; null = the person.
+  via            String?
 
   @@index([organizationId, entityType, entityId, createdAt])
   @@index([organizationId, chainSeq])
