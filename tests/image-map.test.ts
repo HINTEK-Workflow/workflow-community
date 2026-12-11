@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { planFaces, roomIn, SAMPLE_SHEET, wallLength } from "../lib/maintenance/floor-plan";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
@@ -156,9 +157,29 @@ test("Prova med exempel uses what the node really has and no made-up driftrond p
   const roundTargetsUsed = room.elements.flatMap((element) => element.type !== "line" && element.target?.kind === "round" ? [element.target.id] : []);
   assert.deepEqual(roundTargetsUsed, ["r1"], "only real driftronder");
   assert.ok(imageMapInputSchema.safeParse(room).success);
+  // 2026-12-11 ("förslagsritningen måste vara mycket bättre"): the example is a drawn premises in real measures – walls,
+  // doors, gates, windows and named rooms that close – not a picture, so every part of it can be chosen and changed.
+  assert.equal(room.background.kind, "plan");
+  const drawn = room.plan!;
+  assert.equal(drawn.mmPerWidth, SAMPLE_SHEET.width);
+  assert.ok(Math.abs(SAMPLE_SHEET.width / SAMPLE_SHEET.height - room.aspect) < 0.001, "the sheet has the map's proportions");
+  for (const kind of ["door", "gate", "window"] as const) assert.ok(drawn.openings.filter((opening) => opening.kind === kind).length >= 2, kind);
+  for (const opening of drawn.openings) {
+    const wall = drawn.walls.find((item) => item.id === opening.wallId)!;
+    assert.ok(opening.offset - opening.width / 2 > 0 && opening.offset + opening.width / 2 < wallLength(wall), "an opening lies within its wall");
+  }
+  const faces = planFaces(drawn);
+  assert.ok(drawn.rooms.length >= 5);
+  for (const name of drawn.rooms) assert.ok((roomIn(faces, name)?.area ?? 0) > 5_000_000 && roomIn(faces, name)!.area < 200_000_000, `${name.name} names a closed room`);
+  // Everything put on the drawing stands inside the outer walls.
+  const inside = (x: number, y: number) => x > 1500 / 240 && x < 22_500 / 240 && y > 1500 / 150 && y < 13_500 / 150;
+  for (const element of room.elements) assert.ok(element.type === "line" ? inside(element.x1, element.y1) && inside(element.x2, element.y2) : inside(element.x, element.y), element.type);
+  assert.ok(new Set(room.elements.flatMap((element) => element.type === "symbol" ? [element.symbol] : [])).size >= 10, "many kinds of symbols");
   const site = sampleSiteMap(subtreeTargets({ kind: "all" }, tree));
   assert.deepEqual(site.elements.filter((element) => element.type === "area").slice(0, 3).map((element) => element.type === "area" ? element.target?.kind : null), ["place", "place", "place"], "the buildings lead to the places first");
   assert.ok(sampleSiteMap([]).elements.every((element) => element.type === "line" || !element.target || element.target.kind === "store"), "nothing made up without targets");
+  assert.equal(site.plan?.mmPerWidth, 160_000, "the site has a scale, so Mät gives real metres");
+  assert.ok(imageMapInputSchema.safeParse(site).success);
   // The prototype's localStorage map: kept, its made-up points without a target, a file from the computer as the room plan.
   const old = legacyMap({ version: 1, background: { kind: "file", name: "ritning.png" }, aspect: 1.5, elements: [
     { id: "a", type: "symbol", label: "", x: 5, y: 5, symbol: "pump", target: { kind: "round", id: "mock-pump" } },
@@ -271,9 +292,82 @@ test("#52: while drawing the wheel over or beside the picture zooms the drawing,
   assert.deepEqual(pointIn(rect, 20, 20), { x: 0, y: 0 }, "the controls' row above: the picture's nearest corner");
   assert.deepEqual(pointIn(rect, 2000, 400), { x: 800, y: 350 });
   const canvas = readFileSync("features/maintenance/image-map/image-map-canvas.tsx", "utf8");
-  assert.match(canvas, /useMapView\(viewport, size, editing, card\)/, "the card round the picture listens too");
+  // When looking, the box round the picture (its row of controls) listens too; in Ritläget the surface is the whole viewport.
+  assert.match(canvas, /useMapView\(viewport, port, editing, editing \? undefined : card, editing \? size : undefined\)/);
   assert.match(canvas, /overflow-clip overscroll-contain/, "the picture never scrolls inside itself");
   assert.match(readFileSync("features/maintenance/image-map/use-map-view.ts", "utf8"), /addEventListener\("wheel", wheel, \{ passive: false \}\)/);
+});
+
+// ---------- 2026-12-10: Ritläget – the sheet lies whole inside a drawing surface of another shape ----------
+
+test("Ritläget: the sheet is as large as fits in the surface, stands in the middle at full view and covers the surface when zoomed in", async () => {
+  const { worldIn, clampView, zoomedAt, centeredAt } = await import("../features/maintenance/image-map/use-map-view");
+  const port = { w: 1200, h: 600 };
+  assert.deepEqual(worldIn(port, 1.6), { w: 960, h: 600 }, "a wide surface: the sheet takes the height");
+  assert.deepEqual(worldIn({ w: 800, h: 800 }, 1.6), { w: 800, h: 500 }, "a high surface: the sheet takes the width");
+  assert.deepEqual(worldIn({ w: 0, h: 0 }, 1.6), { w: 0, h: 0 }, "not measured yet");
+  const world = worldIn(port, 1.6);
+  assert.deepEqual(clampView({ z: 1, x: 0, y: 0 }, port, world), { z: 1, x: 120, y: 0 }, "Visa allt: in the middle, with the surface's background on both sides");
+  assert.deepEqual(clampView({ z: 1, x: -400, y: 90 }, port, world), { z: 1, x: 120, y: 0 }, "nothing to pan at full view");
+  assert.deepEqual(clampView({ z: 1.25, x: -90, y: -500 }, port, world), { z: 1.25, x: 0, y: -150 }, "as wide as the surface: only down is there more to see");
+  assert.deepEqual(clampView({ z: 2, x: -5000, y: 100 }, port, world), { z: 2, x: -720, y: 0 }, "zoomed in: panned no further than the sheet's edge");
+  // The point of the sheet under the pointer stays there while zooming.
+  const before = clampView({ z: 2, x: -300, y: -200 }, port, world);
+  const after = zoomedAt(before, 1.5, 700, 250, port, world);
+  assert.equal(after.z, 3);
+  assert.equal(Math.round((700 - before.x) / before.z), Math.round((700 - after.x) / after.z));
+  assert.deepEqual(centeredAt({ z: 4, x: 0, y: 0 }, 0.5, 0.5, port, world), { z: 4, x: -1320, y: -900 }, "the minimap: the sheet's middle in the surface's middle");
+  // Without a world the answers are the ones from before (the sheet is the viewport).
+  assert.deepEqual(clampView({ z: 2, x: -5000, y: 100 }, { w: 800, h: 500 }), { z: 2, x: -800, y: 0 });
+});
+
+test("Zooma till markerat: the box fills the surface with some air, a single point is not blown up, and the whole sheet is Visa allt", async () => {
+  const { viewOfBox, worldIn, clampView } = await import("../features/maintenance/image-map/use-map-view");
+  const port = { w: 1200, h: 600 };
+  const world = worldIn(port, 1.6);
+  const half = viewOfBox({ x1: 0.25, y1: 0.25, x2: 0.75, y2: 0.75 }, port, world);
+  assert.equal(Math.round(half.z * 100) / 100, 1.7, "the box is 480 × 300 px at full view: 600 / 300 × 0.85");
+  assert.deepEqual([Math.round(half.x), Math.round(half.y)], [-216, -210], "its middle in the middle of the surface");
+  const point = viewOfBox({ x1: 0.5, y1: 0.5, x2: 0.5, y2: 0.5 }, port, world);
+  assert.equal(Math.round(point.z * 100) / 100, 8.5, "as if it were a tenth of the sheet");
+  assert.equal(Math.round((600 - point.x) / point.z / world.w * 100), 50);
+  assert.deepEqual(viewOfBox({ x1: 0, y1: 0, x2: 1, y2: 1 }, port, world), clampView({ z: 1, x: 0, y: 0 }, port, world));
+  // Drawn from any corner.
+  assert.deepEqual(viewOfBox({ x1: 0.75, y1: 0.75, x2: 0.25, y2: 0.25 }, port, world), half);
+});
+
+test("Ritläget: in the page first, then alone in a window – its bar, surface, cards and status row apart, and the page is never moved", () => {
+  const workspace = readFileSync("components/editor-workspace.tsx", "utf8");
+  assert.match(workspace, /createPortal\(/, "a page column that is a size container cannot hold a fixed layer");
+  // Two steps (2026-12-11): in the page (in a host outside the card it was opened from, the page scrolls as usual), and filling a window of its own (the page under is held still).
+  assert.match(workspace, /placement\?: "window" \| "page"/);
+  assert.match(workspace, /useScrollLock\(!inPage\)/, "only the workspace that covers the window holds the page still");
+  assert.match(workspace, /data-editor-workspace="page"[\s\S]*?, host\) : null;/, "in the page it is drawn in the host it was given");
+  assert.match(workspace, /h-\[clamp\(/, "its height comes from the window, never from its content");
+  assert.match(workspace, /focus\(\{ preventScroll: true \}\)/);
+  for (const part of ["data-editor-workspace", "data-editor-surface", "data-editor-side", "data-editor-status"]) assert.ok(workspace.includes(part), part);
+  assert.match(workspace, /import \{ ContextMenu \} from "radix-ui"/, "the right-click menu is the project's menu library, not one of its own");
+  const bar = readFileSync("components/editor-ribbon.tsx", "utf8");
+  assert.match(bar, /variant\?: "page" \| "workspace"/);
+  // Nothing in the drawing tool scrolls the page to get somewhere (2026-12-10: the page never moves when one clicks).
+  for (const file of ["image-map-tab.tsx", "image-map-canvas.tsx", "image-map-panel.tsx", "plan-layer.tsx", "use-map-view.ts", "use-surface-window.ts"]) {
+    const source = readFileSync(`features/maintenance/image-map/${file}`, "utf8");
+    assert.doesNotMatch(source, /scrollIntoView|scrollTo\(|scrollBy\(|scrollTop\s*=/, file);
+    // (popup.focus() brings the other window to the front; it is not a focus inside this page.)
+    for (const focus of source.matchAll(/(?<!popup)\.focus\(([^)]*)\)/g)) assert.match(focus[1], /preventScroll: true/, `${file}: ${focus[0]}`);
+  }
+  const tab = readFileSync("features/maintenance/image-map/image-map-tab.tsx", "utf8");
+  assert.match(tab, /<EditorBar variant=\{inWindow \? "workspace" : "page"\}/, "the editors' own bar in the page, the workspace's strip in the window");
+  assert.match(tab, /placement=\{inWindow \? "window" : "page"\} host=\{editorHost === undefined \? ownHost : editorHost\}/);
+  assert.match(tab, /style=\{\{ minHeight: held \|\| undefined \}\}/, "the page under Ritläget in its own window keeps the height it had");
+  const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
+  assert.equal(page.match(/data-map-editor-host/g)?.length, 2, "a place and a machine both edit the map under their card, not in it");
+  assert.match(readFileSync("app/globals.css", "utf8"), /\.place-pane > \.map-editor-host:empty \{ display: none; \}/);
+  // Another floor does not draw Ritläget anew (the bar, the cards, the helps and the keyboard's focus stay): no key on the editing canvas.
+  assert.match(tab, /<ImageMapCanvas sheetKey=\{floorId\}[^>]*? editing selected=/);
+  assert.doesNotMatch(tab, /<ImageMapCanvas key=\{floorId\}[^>]*? editing selected=/);
+  const canvas = readFileSync("features/maintenance/image-map/image-map-canvas.tsx", "utf8");
+  assert.match(canvas, /if \(sheetSeen !== sheetKey\) \{\s*setSheetSeen\(sheetKey\); setChain\(null\);/);
 });
 
 test("the minimap's click puts that point of the sheet in the middle, kept inside the sheet", async () => {

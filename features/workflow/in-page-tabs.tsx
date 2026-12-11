@@ -28,9 +28,14 @@ export const tabIconClass = (here: boolean) => cn("size-4 shrink-0", here && "te
  * without the shell uses this. `idBase` ties the tabs to a `role="tabpanel"` with the id `<idBase>-panel`.
  * Since 2026-12-05 the names are never cut: the tabs that do not fit go under Mer (`tabsInRow`), measured from a hidden copy of the row.
  */
-export function InPageTabs<K extends string>({ label, tabs, current, onSelect, idBase, testId, tabTestId }: { label: string; tabs: readonly InPageTab<K>[]; current: K; onSelect: (tab: K) => void; idBase?: string; testId?: string;
+export function InPageTabs<K extends string>({ label, tabs, current, onSelect, idBase, testId, tabTestId, className }: { label: string; tabs: readonly InPageTab<K>[]; current: K; onSelect: (tab: K) => void; idBase?: string; testId?: string;
   /** A test id per tab (the machine card in Underhåll keeps its maintenance-tab-<name>, 2026-12-01). */
-  tabTestId?: (key: K) => string }) {
+  tabTestId?: (key: K) => string;
+  /**
+   * In place of the row's own line and margins (TAB_ROW_CLASS), for a row that stands inside a bar which already has them – the
+   * floors in Ritläget's bar (2026-12-10). The pills and their behaviour are the same.
+   */
+  className?: string }) {
   const refs = useRef(new Map<K, HTMLButtonElement | null>());
   const row = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
@@ -78,7 +83,7 @@ export function InPageTabs<K extends string>({ label, tabs, current, onSelect, i
     <span>Mer</span><ChevronDown className="size-4 shrink-0" aria-hidden="true" />
   </button>;
 
-  return <div className={TAB_ROW_CLASS} data-testid={testId}>
+  return <div className={className ?? TAB_ROW_CLASS} data-testid={testId}>
     <label className="block sm:hidden">
       <span className="sr-only">{label}</span>
       <select className="form-select" aria-label={label} value={current} onChange={(event) => onSelect(event.target.value as K)}>

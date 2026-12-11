@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Cog, ExternalLink, HardHat, Hourglass, KeyRound, Link2, LogIn, Pencil, PlayCircle, Plus, QrCode, RefreshCw, ShieldBan, Trash2, UserRound, Users, Wrench } from "lucide-react";
+import { Cog, ExternalLink, HardHat, Hourglass, KeyRound, Link2, LogIn, Pencil, PlayCircle, Plus, Printer, QrCode, RefreshCw, ShieldBan, Trash2, UserRound, Users, Wrench } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
@@ -11,7 +11,11 @@ import { PageBackButton, PageHeader, usePageTrail } from "@/components/page-shel
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CopyButton } from "@/components/ui/copy-button";
+import { LabelPrinter } from "@/features/labels/label-printing";
+import { qrSvgDataUrl } from "@/features/labels/raster";
+import type { LabelItem } from "@/lib/labels/layout";
 import { CheckField, DangerZone, DialogActions, Empty, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
@@ -287,30 +291,61 @@ function Reports({ data, busy, post }: { data: View; busy: boolean; post: Post }
   </div></Panel>;
 }
 
-/** Maskiner som syns: every machine that can be reported, with its link and its QR code. */
+/**
+ * Maskiner som syns: every machine that can be reported, with its link and its QR code. Skriv ut etiketter (2026-12-10) prints
+ * the machines' codes with Workflow's shared label printing (features/labels/label-printing.tsx): A4, a label printer through its
+ * driver, or straight to DYMO; one machine from its QR code, or several at once.
+ */
 function Machines({ data, notify }: { data: View; notify: (message: string, error?: boolean) => void }) {
-  const [qr, setQr] = useState<{ name: string; link: string } | null>(null);
+  const [qr, setQr] = useState<{ id: string; name: string; link: string } | null>(null);
+  const [printing, setPrinting] = useState<string[] | null>(null);
   const machines = data.tree.filter((node) => node.reportable);
-  return <Panel className="min-w-0" icon={QrCode} title="Maskiner som syns" description="Här finns länken och QR-koden till varje maskin.">
+  const linkOf = (id: string) => `${data.pageUrl}?maskin=${encodeURIComponent(id)}`;
+  return <Panel className="min-w-0" icon={QrCode} title="Maskiner som syns" description="Här finns länken och QR-koden till varje maskin."
+    actions={machines.length ? <Button type="button" variant="outline" onClick={() => setPrinting(machines.map((node) => node.id))} data-testid="operator-machine-labels"><Printer />Skriv ut etiketter</Button> : undefined}>
     {machines.length ? <ul className="divide-y rounded-lg border text-sm" data-testid="operator-machine-links">{machines.map((node) => {
-      const link = `${data.pageUrl}?maskin=${encodeURIComponent(node.id)}`;
+      const link = linkOf(node.id);
       return <li key={node.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"><span className="min-w-0 flex-1 basis-40 break-words">{node.path}</span>
         <span className="flex flex-wrap gap-1">
-          <Button type="button" size="sm" variant="ghost" data-testid="operator-machine-qr" onClick={() => setQr({ name: node.path, link })}><QrCode />QR-kod</Button>
+          <Button type="button" size="sm" variant="ghost" data-testid="operator-machine-qr" onClick={() => setQr({ id: node.id, name: node.path, link })}><QrCode />QR-kod</Button>
           <CopyButton value={link} size="sm" label="Kopiera länk" onCopied={() => notify("Länken är kopierad.")} />
         </span></li>;
     })}</ul> : <p className="text-sm text-muted-foreground">Inga maskiner än.</p>}
     <Modal open={Boolean(qr)} onOpenChange={(value) => { if (!value) setQr(null); }} title="QR-kod" size="compact">
-      {qr ? <MachineQr name={qr.name} link={qr.link} /> : null}
+      {qr ? <MachineQr name={qr.name} link={qr.link} onPrint={() => { setPrinting([qr.id]); setQr(null); }} /> : null}
+    </Modal>
+    <Modal open={Boolean(printing)} onOpenChange={(value) => { if (!value) setPrinting(null); }} title="Skriv ut etiketter" size="form">
+      {printing ? <MachineLabels machines={machines} initial={printing} pageUrl={data.pageUrl} /> : null}
     </Modal>
   </Panel>;
+}
+
+/** The machines to print, ticked (all, or the one whose QR code was open), and the shared printing with its preview. */
+function MachineLabels({ machines, initial, pageUrl }: { machines: View["tree"]; initial: string[]; pageUrl: string }) {
+  const [chosen, setChosen] = useState(() => new Set(initial));
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const ids = machines.map((node) => node.id).join(",");
+  // The same address as the machine's link and its QR code above, made here in the browser.
+  useEffect(() => {
+    let live = true;
+    void Promise.all(ids.split(",").filter(Boolean).map(async (id) => [id, await qrSvgDataUrl(`${pageUrl}?maskin=${encodeURIComponent(id)}`)] as const)).then((pairs) => { if (live) setCodes(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [ids, pageUrl]);
+  const items = useMemo<LabelItem[]>(() => machines.filter((node) => chosen.has(node.id) && codes[node.id]).map((node) => {
+    const above = node.path.endsWith(node.name) ? node.path.slice(0, -node.name.length).replace(/\s*›\s*$/, "") : "";
+    return { key: node.id, title: node.name, details: [above, "Skanna för felanmälan"].filter(Boolean), qrSrc: codes[node.id], qrAlt: `QR-kod för ${node.path}`, testId: "operator-machine-label" };
+  }), [machines, chosen, codes]);
+  const toggle = (id: string, on: boolean) => setChosen((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; });
+  return <LabelPrinter items={items} jobTitle="Maskiner" inDialog before={<ul className="grid max-h-48 gap-1 overflow-y-auto rounded-lg border p-2" data-testid="operator-machine-label-choice">
+    {machines.map((node) => <li key={node.id}><CheckboxRow className="touch:min-h-11" checked={chosen.has(node.id)} onCheckedChange={(value) => toggle(node.id, value === true)} label={node.path} /></li>)}
+  </ul>} />;
 }
 
 /** The QR code is drawn here in the browser, from the machine's link; its place is held while it is made. */
 /** The route that sends the browser on to Microsoft (a full navigation, not a page of the app). */
 const MICROSOFT_START = "/operator/api/microsoft/start";
 
-function MachineQr({ name, link }: { name: string; link: string }) {
+function MachineQr({ name, link, onPrint }: { name: string; link: string; onPrint: () => void }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let live = true;
@@ -323,6 +358,7 @@ function MachineQr({ name, link }: { name: string; link: string }) {
       <img src={src} alt={`QR-kod för ${name}`} className="size-full" />
     ) : null}</div>
     <p className="break-words text-center text-sm">{name}</p>
+    <Button type="button" variant="outline" onClick={onPrint} data-testid="operator-machine-qr-print"><Printer />Skriv ut etikett</Button>
   </div>;
 }
 

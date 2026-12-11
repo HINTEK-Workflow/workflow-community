@@ -17,6 +17,11 @@ import {
 // S2 (review 2026-10-20): a nonce-based Content-Security-Policy in report-only mode; the policy in force is unchanged.
 
 const directive = (policy: string, name: string) => policy.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `));
+/**
+ * The only outside addresses in the policy (2026-12-10, godkänt): the DYMO program's local service on the person's own
+ * computer, https on 127.0.0.1 and ports 41951–41960, for printing QR labels straight to a LabelWriter – connect-src only.
+ */
+const LOCAL_PRINTER = Array.from({ length: 10 }, (_, index) => `https://127.0.0.1:${41951 + index}`).join(" ");
 
 test("the report-only policy: nonce and strict-dynamic for scripts, nothing else inline, reports to the app", () => {
   const policy = buildCspPolicy({ nonce: "abc123+/==" });
@@ -25,7 +30,8 @@ test("the report-only policy: nonce and strict-dynamic for scripts, nothing else
   assert.equal(directive(policy, "object-src"), "object-src 'none'");
   assert.equal(directive(policy, "base-uri"), "base-uri 'self'");
   assert.equal(directive(policy, "frame-ancestors"), "frame-ancestors 'self'");
-  assert.equal(directive(policy, "connect-src"), "connect-src 'self'");
+  assert.equal(directive(policy, "connect-src"), `connect-src 'self' ${LOCAL_PRINTER}`);
+  for (const name of ["default-src", "script-src", "style-src", "img-src", "font-src", "media-src", "worker-src", "frame-src", "form-action"]) assert.doesNotMatch(directive(policy, name) ?? "", /127\.0\.0\.1|localhost/, `${name}: the local printer only in connect-src`);
   // 2026-11-02: no picture from anyone else; product pictures come through /api/product-image.
   assert.equal(directive(policy, "img-src"), "img-src 'self' data: blob:");
   assert.equal(directive(policy, "report-uri"), `report-uri ${CSP_REPORT_PATH}`);
@@ -40,7 +46,7 @@ test("the report-only policy: nonce and strict-dynamic for scripts, nothing else
 test("development adds eval and the hot reload's WebSocket, nothing more", () => {
   const policy = buildCspPolicy({ nonce: "abc", development: true });
   assert.match(directive(policy, "script-src")!, /'unsafe-eval'/);
-  assert.equal(directive(policy, "connect-src"), "connect-src 'self' ws: wss:");
+  assert.equal(directive(policy, "connect-src"), `connect-src 'self' ${LOCAL_PRINTER} ws: wss:`);
 });
 
 test("Next finds the nonce in the policy the proxy passes on", () => {

@@ -11,10 +11,10 @@ import { creditsNote, proposalRequest, useAiCreditsCharged } from "@/features/ai
 import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { announce } from "@/lib/workflow/toast";
-import { cn } from "@/lib/utils";
 import { SYMBOL, type SymbolKind } from "@/lib/maintenance/image-map";
-import { MAX_COMPANY_SYMBOLS, newSymbolId, parseSymbolAnswer, SYMBOL_AI_DESCRIPTION_MAX, SYMBOL_VIEWBOX, type CompanySymbol, type ImportedSymbol } from "@/lib/maintenance/map-symbols";
+import { MAX_COMPANY_SYMBOLS, newSymbolId, parseSymbolAnswer, SYMBOL_AI_DESCRIPTION_MAX, type CompanySymbol, type ImportedSymbol } from "@/lib/maintenance/map-symbols";
 import { maintenancePost } from "../maintenance-api";
+import { PathBadge, PathGlyph } from "./symbols";
 
 /**
  * Egna symboler (2026-12-07: "skapa på samma sätt som vi gjorde med formulär"): the company's own map symbols, in one dialog
@@ -26,19 +26,11 @@ import { maintenancePost } from "../maintenance-api";
  *   every drawing on the badge and choose per symbol: add it, replace the built-in picture, or skip it.
  * - The company's own symbols, each removable (with a question).
  * Every change is saved at once (Spara-regeln for small settings) and checked again by the server; nothing but path data is drawn.
+ * A drawing is shown on the same badge as every symbol on the map (PathBadge, ./symbols.tsx).
  */
 type Candidate = { name: string; path: string };
 type ImportChoice = "add" | "replace" | "skip";
 const PACKAGE_URL = "/api/maintenance/symbol-ai-package";
-
-/** A drawing that is not (yet) one of the company's: on the map's badge, from its sanitised path. */
-export function PathBadge({ path, className }: { path: string; className?: string }) {
-  return <svg viewBox="0 0 40 40" className={cn("size-10", className)} aria-hidden="true" focusable="false">
-    <circle cx="20" cy="20" r="19.5" fill="var(--card)" />
-    <circle cx="20" cy="20" r="18" fill="var(--primary)" />
-    <svg x="7" y="7" width="26" height="26" viewBox={SYMBOL_VIEWBOX} style={{ color: "var(--primary-foreground)" }}><path d={path} fill="currentColor" /></svg>
-  </svg>;
-}
 
 let statusRead: Promise<{ on: boolean; available: boolean }> | null = null;
 /** Whether the company's AI can draw symbols for this person (ai/status's symbolAi), read once per page load. */
@@ -161,7 +153,7 @@ export function CompanySymbolsDialog({ open, onClose, symbols, version, canEdit,
           {aiReason ? <p className="text-xs text-danger" role="alert">{aiReason}</p> : null}
           {proposal ? <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="image-map-symbol-ai-candidates">
             {proposal.candidates.map((candidate, index) => <li key={index} className="grid justify-items-center gap-1.5 rounded-lg border p-2 text-center">
-              <span className="flex items-center gap-2"><PathBadge path={candidate.path} /><svg viewBox={SYMBOL_VIEWBOX} className="size-12 text-foreground" aria-hidden="true"><path d={candidate.path} fill="currentColor" /></svg></span>
+              <span className="flex items-center gap-2"><PathBadge path={candidate.path} /><PathGlyph path={candidate.path} className="size-12 text-foreground" /></span>
               <span className="w-full truncate text-xs font-medium">{candidate.name}</span>
               <Button type="button" size="sm" variant="outline" onClick={() => void keep(index)} disabled={busy} data-testid="image-map-symbol-ai-keep">Behåll</Button>
             </li>)}

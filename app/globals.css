@@ -2295,6 +2295,11 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
 .place-pane { display: flex; flex-direction: column; min-height: 20rem; }
 .place-pane > * { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .place-pane > .app-panel, .place-pane > * > .app-panel { flex: 1 1 auto; }
+/* Bildkartan is edited under the node's card (components/editor-workspace.tsx, placement "page"): the host takes no room while
+   empty, and while it holds the editor the card above is only as high as its content. */
+.place-pane > .map-editor-host { display: block; flex: 0 0 auto; margin-top: .75rem; }
+.place-pane > .map-editor-host:empty { display: none; }
+.place-pane:has(> .map-editor-host:not(:empty)) > .app-panel { flex: 0 0 auto; }
 .place-pane-panel > .panel-header > .panel-heading { gap: .75rem; }
 /* The headers' buttons wrap inside the panel instead of running out of it (a phone, the narrow tree column). */
 :is(.place-pane-panel, .place-tree-panel) > .panel-header > .panel-actions { flex-shrink: 1; min-width: 0; max-width: 100%; }

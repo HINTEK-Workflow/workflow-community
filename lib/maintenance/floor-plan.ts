@@ -251,29 +251,86 @@ export function wallPieces(wall: Wall, openings: readonly Opening[]): { x1: numb
 
 // ---------- Snapping ----------
 
-export type Snap = { point: Point; kind: "corner" | "wall" | "angle" | "grid" | "free"; corner?: Point };
+export type SnapKind = "corner" | "midpoint" | "wall" | "perpendicular" | "angle" | "grid" | "free";
+export type Snap = { point: Point; kind: SnapKind; corner?: Point; /** The wall the point lies on (midpoint, wall, perpendicular). */ wallId?: string };
+/** What the mark by the pointer says about where the point landed. */
+export const SNAP_LABEL: Record<SnapKind, string> = { corner: "Hörn", midpoint: "Mitt på vägg", wall: "På vägg", perpendicular: "Vinkelrätt", angle: "Rät vinkel", grid: "Rutnät", free: "Fritt" };
+
+/** How far along a ray (from `from` in the unit direction `dir`) it meets a wall's centre line, or null when it never does. */
+function rayMeetsWall(from: Point, dir: Point, wall: Wall): number | null {
+  const ex = wall.x2 - wall.x1, ey = wall.y2 - wall.y1;
+  const cross = dir.x * ey - dir.y * ex;
+  if (Math.abs(cross) < 1e-9) return null;
+  const qx = wall.x1 - from.x, qy = wall.y1 - from.y;
+  const t = (qx * ey - qy * ex) / cross;
+  const s = (qx * dir.y - qy * dir.x) / cross;
+  return s >= 0 && s <= 1 && t > 0 ? t : null;
+}
 /**
- * Where a drawn point lands (2026-12-07: snap to 90°/45°, a 100 mm grid and existing wall ends, with a visible mark):
- * 1. an existing corner within `tolerance` mm wins;
- * 2. then, while a wall is drawn from `from`, the direction snaps to the nearest 45° and the length to the grid;
- * 3. else the point snaps to the grid.
- * `free` (Alt held) skips 2 and 3.
+ * Where a drawn point lands (2026-12-07: snap to 90°/45°, a 100 mm grid and existing wall ends, with a visible mark; more
+ * since 2026-12-10, "fler CAD-funktioner"):
+ * 1. an existing corner within `tolerance` mm wins, then the middle of a wall (`walls`);
+ * 2. then, while a wall is drawn from `from` with `ortho` (the default), the direction snaps to the nearest 45° – and the new wall
+ *    ends exactly on a wall it meets near the pointer, else its length snaps to the grid;
+ * 3. else (no `from`, or `ortho` off) a wall under the pointer takes the point: at the foot of the perpendicular from `from` when
+ *    the pointer is near it, else at a round distance from the wall's start;
+ * 4. else the point snaps to the grid.
+ * `free` (Alt held) skips 2–4; `objects: false` skips the corners, middles and walls (only the angle and the grid are left).
+ * Without `walls` the answer is what it was before 2026-12-10.
  */
-export function snapPoint(point: Point, options: { corners: readonly Point[]; from?: Point | null; tolerance: number; grid?: number; free?: boolean }): Snap {
+export function snapPoint(point: Point, options: { corners: readonly Point[]; walls?: readonly Wall[]; from?: Point | null; tolerance: number; grid?: number; free?: boolean; ortho?: boolean; objects?: boolean }): Snap {
   const grid = options.grid ?? GRID_MM;
-  let best: Point | null = null;
-  for (const corner of options.corners) if (distance(corner, point) <= options.tolerance && (!best || distance(corner, point) < distance(best, point))) best = corner;
-  if (best) return { point: { ...best }, kind: "corner", corner: best };
+  const objects = options.objects ?? true;
+  const walls = objects ? options.walls ?? [] : [];
+  if (objects) {
+    let best: Point | null = null;
+    for (const corner of options.corners) if (distance(corner, point) <= options.tolerance && (!best || distance(corner, point) < distance(best, point))) best = corner;
+    if (best) return { point: { ...best }, kind: "corner", corner: best };
+    let middle: { at: Point; wallId: string; d: number } | null = null;
+    for (const wall of walls) {
+      const at = { x: round((wall.x1 + wall.x2) / 2), y: round((wall.y1 + wall.y2) / 2) };
+      const d = distance(at, point);
+      if (d <= options.tolerance && (!middle || d < middle.d)) middle = { at, wallId: wall.id, d };
+    }
+    if (middle) return { point: middle.at, kind: "midpoint", wallId: middle.wallId };
+  }
   if (options.free) return { point: { x: round(point.x), y: round(point.y) }, kind: "free" };
-  if (options.from) {
-    const dx = point.x - options.from.x;
-    const dy = point.y - options.from.y;
+  const from = options.from ?? null;
+  if (from && (options.ortho ?? true)) {
+    const dx = point.x - from.x;
+    const dy = point.y - from.y;
     const length = Math.hypot(dx, dy);
     if (length > 0) {
       const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+      const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+      // A wall the new wall meets near the pointer: it ends exactly there (an inner wall up to an outer one).
+      const along = dx * dir.x + dy * dir.y;
+      let meets: { t: number; wallId: string } | null = null;
+      for (const wall of walls) {
+        const t = rayMeetsWall(from, dir, wall);
+        if (t !== null && t > JOIN_MM && Math.abs(t - along) <= options.tolerance && (!meets || Math.abs(t - along) < Math.abs(meets.t - along))) meets = { t, wallId: wall.id };
+      }
+      if (meets) return { point: { x: round(from.x + dir.x * meets.t), y: round(from.y + dir.y * meets.t) }, kind: "wall", wallId: meets.wallId };
       const snapped = Math.max(grid, Math.round(length / grid) * grid);
-      return { point: { x: round(options.from.x + Math.cos(angle) * snapped), y: round(options.from.y + Math.sin(angle) * snapped) }, kind: "angle" };
+      return { point: { x: round(from.x + dir.x * snapped), y: round(from.y + dir.y * snapped) }, kind: "angle" };
     }
+  }
+  let on: { wall: Wall; offset: number; d: number } | null = null;
+  for (const wall of walls) {
+    if (wallLength(wall) < JOIN_MM) continue;
+    const hit = projectOnWall(wall, point);
+    if (hit.distance <= options.tolerance && (!on || hit.distance < on.d)) on = { wall, offset: hit.offset, d: hit.distance };
+  }
+  if (on) {
+    const { wall, offset } = on;
+    const length = wallLength(wall);
+    const at = (along: number) => ({ x: round(wall.x1 + (wall.x2 - wall.x1) * along / length), y: round(wall.y1 + (wall.y2 - wall.y1) * along / length) });
+    if (from) {
+      const foot = projectOnWall(wall, from);
+      if (foot.t > 0 && foot.t < 1 && foot.distance > JOIN_MM && distance(foot.at, point) <= options.tolerance) return { point: at(foot.offset), kind: "perpendicular", wallId: wall.id };
+    }
+    const even = Math.min(length, Math.max(0, Math.round(offset / grid) * grid));
+    return { point: at(Math.abs(even - offset) <= options.tolerance ? even : offset), kind: "wall", wallId: wall.id };
   }
   return { point: { x: round(point.x / grid) * grid, y: round(point.y / grid) * grid }, kind: "grid" };
 }
@@ -288,6 +345,61 @@ export function pointAtLength(from: Point, toward: Point, lengthMm: number): Poi
   const length = distance(from, toward);
   const dir = length ? { x: (toward.x - from.x) / length, y: (toward.y - from.y) / length } : { x: 1, y: 0 };
   return { x: round(from.x + dir.x * lengthMm), y: round(from.y + dir.y * lengthMm) };
+}
+
+// ---------- Angles and typed measures while drawing (2026-12-10) ----------
+
+/**
+ * The direction from `a` to `b` in degrees as it looks on the sheet: 0° to the right, 90° straight up, counted anticlockwise, 0–360
+ * with one decimal. (The sheet's y grows downwards, so the sign is turned.)
+ */
+export function angleOf(a: Point, b: Point): number {
+  if (a.x === b.x && a.y === b.y) return 0;
+  const degrees = Math.atan2(a.y - b.y, b.x - a.x) * 180 / Math.PI;
+  return (Math.round(degrees * 10) / 10 + 360) % 360;
+}
+/** "45°", "22,5°". */
+export const formatAngle = (degrees: number) => `${(Math.round(degrees * 10) / 10).toLocaleString("sv-SE")}°`;
+/** The point `lengthMm` from `from` in the direction `degrees` (as angleOf counts them). */
+export function pointAtAngle(from: Point, lengthMm: number, degrees: number): Point {
+  const radians = degrees * Math.PI / 180;
+  return { x: round(from.x + Math.cos(radians) * lengthMm), y: round(from.y - Math.sin(radians) * lengthMm) };
+}
+/**
+ * What is typed while a wall is drawn: a length ("4500", "4,5 m") or a length and a direction with `<` between them ("4500<30":
+ * 4 500 mm at 30°). Null when it cannot be read.
+ */
+export function parseDrawInput(text: string): { length: number; angle: number | null } | null {
+  const parts = text.split("<");
+  if (parts.length > 2) return null;
+  const length = parseLength(parts[0]);
+  if (!length) return null;
+  if (parts.length === 1) return { length, angle: null };
+  const raw = parts[1].trim().replace("°", "").replace(",", ".");
+  if (!/^-?\d+(\.\d+)?$/.test(raw)) return null;
+  return { length, angle: ((Number(raw) % 360) + 360) % 360 };
+}
+
+/**
+ * Dela väggen: one wall becomes two that meet at the point of it nearest `at`, so a part of it can be moved or removed and another
+ * wall can be joined there. Doors, gates and windows stay where they sit, each on the piece that holds its middle. Nothing happens
+ * closer than `margin` mm to an end.
+ */
+export function splitWall(plan: FloorPlan, wallId: string, at: Point, newId: string = newPlanId("w"), margin = 50): FloorPlan {
+  const wall = plan.walls.find((item) => item.id === wallId);
+  if (!wall) return plan;
+  const length = wallLength(wall);
+  const hit = projectOnWall(wall, at);
+  if (hit.offset < margin || hit.offset > length - margin) return plan;
+  const cut = { x: round(hit.at.x), y: round(hit.at.y) };
+  const first: Wall = { ...wall, x2: cut.x, y2: cut.y };
+  const second: Wall = { ...wall, id: newId, x1: cut.x, y1: cut.y };
+  const walls = plan.walls.flatMap((item) => item.id === wallId ? [first, second] : [item]);
+  const openings = plan.openings.map((opening) => {
+    if (opening.wallId !== wallId) return opening;
+    return opening.offset <= hit.offset ? clampOpening(opening, first) : clampOpening({ ...opening, wallId: newId, offset: opening.offset - hit.offset }, second);
+  });
+  return { ...plan, walls, openings };
 }
 
 // ---------- A rectangular premises (Ny ritning → Rektangulär lokal) ----------
@@ -311,6 +423,39 @@ export function rectanglePlan(widthMm: number, lengthMm: number, thickness = OUT
   });
   return { plan: { mmPerWidth: round(sheetW), walls, openings: [], rooms: [] }, aspect: Math.round(sheetW / sheetH * 1000) / 1000 };
 }
+// ---------- The example premises (Prova med exempel on a machine or part) ----------
+
+/** The example's sheet: 24 × 15 m (the proportions of SAMPLE_ASPECT in ./image-map.ts). */
+export const SAMPLE_SHEET = { width: 24_000, height: 15_000 };
+/**
+ * Prova med exempel (2026-12-11: "förslagsritningen måste vara mycket bättre"): a drawn premises of 21 × 12 m in real
+ * measures, made of the same walls, doors, gates, windows and room names as the person draws – so everything in it can be chosen,
+ * measured, moved and removed. A pump hall with an entrance and a gate, an electrical room, a control room, an office and a store
+ * with its own gate. Own invented premises; not a picture and not from any drawing.
+ */
+export function samplePremises(): FloorPlan {
+  const wall = (x1: number, y1: number, x2: number, y2: number, thickness = DEFAULT_WALL_MM): Wall => ({ id: newPlanId("w"), x1, y1, x2, y2, thickness });
+  const top = wall(1500, 1500, 22_500, 1500, OUTER_WALL_MM), right = wall(22_500, 1500, 22_500, 13_500, OUTER_WALL_MM);
+  const bottom = wall(1500, 13_500, 22_500, 13_500, OUTER_WALL_MM), left = wall(1500, 1500, 1500, 13_500, OUTER_WALL_MM);
+  // The wall between the hall and the rooms on the right, the rooms' own walls and the entrance in the hall's corner.
+  const middle = wall(13_000, 1500, 13_000, 13_500), underElectrical = wall(13_000, 6000, 22_500, 6000), overStore = wall(13_000, 10_000, 22_500, 10_000);
+  const office = wall(18_000, 6000, 18_000, 10_000), entranceSide = wall(5000, 10_500, 5000, 13_500), entranceTop = wall(1500, 10_500, 5000, 10_500);
+  const opening = (on: Wall, kind: OpeningKind, offset: number, width = DEFAULT_OPENING_MM[kind], flip = false): Opening => ({ id: newPlanId("o"), wallId: on.id, kind, offset, width, flip });
+  const room = (name: string, x: number, y: number): RoomLabel => ({ id: newPlanId("r"), name, x, y });
+  return {
+    mmPerWidth: SAMPLE_SHEET.width,
+    walls: [top, right, bottom, left, middle, underElectrical, overStore, office, entranceSide, entranceTop],
+    openings: [
+      opening(bottom, "door", 1700, 1000, true), opening(bottom, "gate", 7500, 3000), opening(bottom, "gate", 16_300, 2400),
+      opening(entranceTop, "door", 2100), opening(middle, "door", 2300), opening(middle, "door", 6700, 900, true), opening(middle, "door", 10_300),
+      opening(office, "door", 2800),
+      opening(top, "window", 3000, 1500), opening(top, "window", 7000, 1500), opening(left, "window", 2500, 1500), opening(left, "window", 6000, 1500),
+      opening(right, "window", 6500, 1500),
+    ],
+    rooms: [room("Pumprum", 8600, 2900), room("Elrum", 17_750, 2600), room("Kontrollrum", 15_500, 6900), room("Kontor", 20_250, 6900), room("Entré", 3250, 11_400)],
+  };
+}
+
 /** The box round every wall and name, or null for an empty plan. */
 export function planBounds(plan: FloorPlan): { x: number; y: number; w: number; h: number } | null {
   const xs = [...plan.walls.flatMap((wall) => [wall.x1, wall.x2]), ...plan.rooms.map((room) => room.x)];

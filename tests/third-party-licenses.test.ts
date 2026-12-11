@@ -36,7 +36,19 @@ test("the notices carry what the lock does not: the bundle's packages with licen
   const cloud = existsSync("ee/landing/ui/footer-icons.tsx");
   if (cloud) {
     assert.match(notices, /^== Ikoner ==$/m);
-    assert.match(notices, /^Material Symbols Outlined .* – Apache-2.0 – © Google – licenstext: \/landing\/ikoner\/LICENSE-material-symbols-Apache-2\.0\.txt$/m);
     assert.match(notices, /^Font Awesome Free 7\.3\.1.* – CC BY 4\.0 – © Fonticons, Inc\. – licenstext: \/landing\/ikoner\/LICENSE-font-awesome-free\.txt$/m);
+    // The headings' icons are Lucide's since 2026-12-11 (in the package list): the footer has no icon of Google's and no licence text for one.
+    assert.doesNotMatch(notices, /Material Symbols Outlined|landing\/ikoner\/LICENSE-material-symbols/);
+    assert.ok(!existsSync("public/landing/ikoner/LICENSE-material-symbols-Apache-2.0.txt"));
   }
+});
+
+test("no icon set of Google's is listed or shipped any more (2026-12-11): the map's symbols and the footer's headings are Lucide", () => {
+  const notices = readFileSync("public/third-party-licenses.txt", "utf8");
+  assert.doesNotMatch(notices, /Material Symbols|@material-symbols|© Google|material-symbols-Apache/);
+  assert.doesNotMatch(notices, /^== Symboler i bildkartan ==$/m);
+  assert.match(notices, /^lucide-react@\S+ – ISC$/m);
+  for (const file of ["public/licenses/material-symbols-Apache-2.0.txt", "public/landing/ikoner/LICENSE-material-symbols-Apache-2.0.txt"]) assert.ok(!existsSync(file), file);
+  // The collector writes what the file holds: no section or entry of its own for the set.
+  assert.doesNotMatch(readFileSync("scripts/licenses/collect.mjs", "utf8"), /Material Symbols|@material-symbols|© Google/);
 });

@@ -27,6 +27,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.12",
+    date: "2026-12-11",
+    summary: "Rita bildkartan direkt i sidan eller i ett eget fönster, med nya symboler, och skriv ut QR-etiketter i det format du vill.",
+    items: [
+      "På Bildkarta ritar du nu direkt i sidan, med menyn och trädet kvar. Dra in maskiner från trädet. Välj Eget fönster när du vill ha hela skärmen till ritningen.",
+      "Dra en ruta med musen för att markera flera saker på en gång. Du flyttar ritningen med mittknappen eller mellanslag, och zoomen står kvar när du byter våning.",
+      "Prova med exempel visar en riktig planritning med rum, dörrar, portar, ledningar och symboler. Symbolerna på kartan är nya och ritade i samma stil som resten av Workflow.",
+      "QR-etiketterna till en driftrond skriver du ut på A4-ark eller etikettskrivare. Du väljer format, ser hur etiketten blir och kan spara egna format och profiler.",
+    ],
+  },
+  {
     version: "0.99.11",
     date: "2026-12-10",
     summary: "Rensa bland notiserna och låt Workflow AI lägga upp underhåll åt dig.",

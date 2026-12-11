@@ -4,6 +4,8 @@
 //
 // Pure and free of Node imports, so proxy.ts and the unit tests read the same rules.
 
+import { DYMO_ORIGINS } from "../labels/dymo-origins";
+
 /** Where the browser sends what the report-only policy would have blocked (also named in Reporting-Endpoints). */
 export const CSP_REPORT_PATH = "/api/csp-report";
 /** The Reporting API endpoint's name (report-to), declared in the Reporting-Endpoints answer header. */
@@ -38,6 +40,12 @@ export function createNonce(): string {
   return btoa(binary);
 }
 
+/**
+ * The local label printer's service (2026-12-10, godkänt): connect-src only, https on 127.0.0.1, ports 41951–41960 –
+ * the same list the DYMO adapter uses (lib/labels/dymo-origins.ts). No localhost: the adapter never calls the older service name.
+ */
+export const LOCAL_PRINTER_ORIGINS: readonly string[] = DYMO_ORIGINS;
+
 export type PolicyOptions = {
   nonce: string;
   /** next dev: React and the bundler evaluate code and the hot reload talks over a WebSocket. Never in production. */
@@ -53,7 +61,10 @@ export type PolicyOptions = {
  * - img-src: only our own server (2026-11-02): product pictures come through /api/product-image and the map's tiles through
  *   /api/map/tiles, so no page loads a picture from anyone else; data: and blob: for QR codes, signatures and pictures chosen before upload.
  *   A sent mailing's web version (/m/…) has its own policy, since a mail's pictures may be anywhere.
- * - connect-src 'self': every fetch goes to the app's own API; outside services are called by the server only.
+ * - connect-src 'self': every fetch goes to the app's own API; outside services are called by the server only. The one
+ *   exception (2026-12-10, godkänt): the DYMO program's local service on the person's own computer,
+ *   https://127.0.0.1:41951–41960 (LOCAL_PRINTER_ORIGINS), for printing QR labels straight to a LabelWriter
+ *   (lib/labels/dymo.ts). Only those ten addresses and only in connect-src; the browser calls them only when the person asks.
  * - frame-src 'self': the form builder's phone preview and the app column; the mailing preview is a sandboxed srcdoc frame.
  */
 export function cspDirectives({ nonce, development = false }: PolicyOptions): [string, string[]][] {
@@ -64,7 +75,7 @@ export function cspDirectives({ nonce, development = false }: PolicyOptions): [s
     ["style-src", ["'self'", "'unsafe-inline'"]],
     ["img-src", ["'self'", "data:", "blob:"]],
     ["font-src", ["'self'", "data:"]],
-    ["connect-src", ["'self'", ...(development ? ["ws:", "wss:"] : [])]],
+    ["connect-src", ["'self'", ...LOCAL_PRINTER_ORIGINS, ...(development ? ["ws:", "wss:"] : [])]],
     ["media-src", ["'self'", "blob:"]],
     ["worker-src", ["'self'", "blob:"]],
     ["manifest-src", ["'self'"]],

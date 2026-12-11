@@ -124,8 +124,12 @@ test("QR labels from the phone: the round's screen leads to them and the sheet r
   const sheet = text("features/workflow/place-labels.tsx");
   assert.doesNotMatch(sheet, /api\/customer-card/, "the sheet never reads the customer's card");
   assert.match(sheet, /\/api\/form-schedules\?labels=/);
-  assert.match(sheet, /if \(native\)[\s\S]*?\{printButton\}/, "Skriv ut in the app");
-  assert.match(sheet, /createPortal\(sheet\(true\), document\.body\)/, "the printed copy lies directly in body, outside the app's frame");
+  // The shared label printing since 2026-12-10 (features/labels/label-printing.tsx): its settings carry Skriv ut, also in the app.
+  assert.match(sheet, /if \(native\)[\s\S]*?<LabelPrintSettings printing=\{printing\} native \/>/, "Skriv ut in the app");
+  const printing = text("features/labels/label-printing.tsx");
+  assert.match(printing, /if \(native\) return[\s\S]*?\{printButton\}/, "the app's settings hold Skriv ut");
+  assert.match(sheet, /<LabelPrintCopy printing=\{printing\} \/>/);
+  assert.match(printing, /createPortal\(<div className="label-print hidden" aria-hidden="true">[\s\S]*?document\.body\)/, "the printed copy lies directly in body, outside the app's frame");
   assert.match(text("app/api/form-schedules/route.ts"), /params\.get\("labels"\)[\s\S]*?loadRoundLabelPlaces/);
   const server = text("lib/kfid/rounds-server.ts");
   const loader = server.slice(server.indexOf("export async function loadRoundLabelPlaces"));

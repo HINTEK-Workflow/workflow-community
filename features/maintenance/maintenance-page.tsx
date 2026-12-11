@@ -661,7 +661,9 @@ function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, mac
   const mapOwner: MapOwner | null = choice === PLACE_NONE ? null : choice === PLACE_ALL ? { kind: "all" } : { kind: "place", id: choice };
   const [tab, setTab] = useMapTabInAddress<PlaceTab>("Översikt", "Bildkarta");
   const shown: PlaceTab = mapOwner ? tab : "Översikt";
-  const body = shown === "Bildkarta" && mapOwner ? <ImageMapTab key={ownerKey(mapOwner)} owner={mapOwner} tree={mapTree} native={native} /> : content;
+  // Bildkartan is edited under the card, not in it (2026-12-11: in the page, no card in a card).
+  const [mapHost, setMapHost] = useState<HTMLElement | null>(null);
+  const body = shown === "Bildkarta" && mapOwner ? <ImageMapTab key={ownerKey(mapOwner)} owner={mapOwner} tree={mapTree} native={native} editorHost={native ? undefined : mapHost} /> : content;
   if (native) return mapOwner ? <div className="space-y-2">
     <ListGroup>
       <NativePickerRow label="Visa" display={shown} testId="maintenance-place-tab-picker">
@@ -671,10 +673,10 @@ function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, mac
     {machineMap.button && shown === "Översikt" ? <div className="px-1">{machineMap.button}</div> : null}
     <div className="native-group p-4">{body}</div>
   </div> : <div className="space-y-2">{machineMap.button ? <div className="px-1">{machineMap.button}</div> : null}<div className="native-group p-4">{content}</div></div>;
-  return <Panel icon={MapPin} title={name} actions={!empty && shown === "Översikt" ? machineMap.button ?? undefined : undefined}>{mapOwner ? <>
+  return <><Panel icon={MapPin} title={name} actions={!empty && shown === "Översikt" ? machineMap.button ?? undefined : undefined}>{mapOwner ? <>
     <InPageTabs label="Platsens flikar" tabs={PLACE_TABS} current={shown} onSelect={setTab} idBase="maintenance-place" testId="maintenance-place-tabs" tabTestId={(key) => `maintenance-place-tab-${key}`} />
-    <div className="min-h-80" role="tabpanel" id="maintenance-place-panel" aria-labelledby={`maintenance-place-tab-${shown}`} data-testid="maintenance-place-content">{body}</div>
-  </> : content}</Panel>;
+    <div className="min-h-80 has-[[data-map-editing]]:min-h-0" role="tabpanel" id="maintenance-place-panel" aria-labelledby={`maintenance-place-tab-${shown}`} data-testid="maintenance-place-content">{body}</div>
+  </> : content}</Panel>{mapOwner ? <div ref={setMapHost} className="map-editor-host" data-map-editor-host data-testid="image-map-editor-host" /> : null}</>;
 }
 
 // ---------- the chosen part ----------
@@ -683,6 +685,8 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
   onRemove: () => void; /** Why Ta bort cannot be done now (parts under it), said when it is chosen. */ removeRefusal: string | null; onNewChild: () => void }) {
   const [tab, setTab] = useMapTabInAddress<Tab>("Översikt", "Bildkarta");
   const [bigImage, setBigImage] = useState<PartDetail["images"][number] | null>(null);
+  // Bildkartan is edited under the card, not in it (2026-12-11: in the page, no card in a card).
+  const [mapHost, setMapHost] = useState<HTMLElement | null>(null);
   const [confirmImage, confirmImageElement] = useConfirm();
   const { part } = detail;
   const main = detail.images.find((image) => image.isMain) ?? null;
@@ -734,7 +738,7 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     : tab === "Historik" ? <PartHistoryTab partId={part.id} />
     : tab === "Delar" ? <PartsTab detail={detail} parts={parts} onOpenPart={onOpenPart} onNewChild={onNewChild} />
     : tab === "Bilder" ? <Images detail={detail} onChanged={onChanged} onOpen={setBigImage} />
-    : tab === "Bildkarta" ? <ImageMapTab key={ownerKey({ kind: "part", id: part.id })} owner={{ kind: "part", id: part.id }} tree={mapTree} images={detail.images} native={native} />
+    : tab === "Bildkarta" ? <ImageMapTab key={ownerKey({ kind: "part", id: part.id })} owner={{ kind: "part", id: part.id }} tree={mapTree} images={detail.images} native={native} editorHost={native ? undefined : mapHost} />
     : tab === "Dokument" ? <PartDocuments parts={parts} partId={part.id} native={native} />
     : tab === "Händelser" ? <PartMachineEvents partId={part.id} />
     : tab === "Reservdelar" ? <Spares detail={detail} onChanged={onChanged} />
@@ -771,7 +775,7 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     <div className="native-group min-h-80 p-4" data-testid="maintenance-part-content">{content}</div>
     {big}
   </div>;
-  return <Panel icon={partCardIcon(part)} title={part.name} leadingIcon={main
+  return <><Panel icon={partCardIcon(part)} title={part.name} leadingIcon={main
     // eslint-disable-next-line @next/next/no-img-element -- the company's own picture
     ? <img src={partImageUrl(main.id)} alt="" className="size-8 shrink-0 rounded-md border object-cover" data-testid="maintenance-part-thumb" /> : undefined} actions={actions}>
     <div data-testid="maintenance-part">
@@ -779,10 +783,10 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
       {machineMap.map ? <div className="mb-4">{machineMap.map}</div> : null}
       <div className="mb-4">{mainImage}</div>
       <InPageTabs label="Delens flikar" tabs={PART_TABS} current={tab} onSelect={setTab} idBase="maintenance-part" testId="maintenance-tabs" tabTestId={(key) => `maintenance-tab-${key}`} />
-      <div className="min-h-80" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
+      <div className="min-h-80 has-[[data-map-editing]]:min-h-0" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
     </div>
     {big}
-  </Panel>;
+  </Panel><div ref={setMapHost} className="map-editor-host" data-map-editor-host data-testid="image-map-editor-host" /></>;
 }
 
 /** The tab Delar: everything under the part as a tree. A row opens that part's own card; the arrow folds. */

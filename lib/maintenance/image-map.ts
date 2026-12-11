@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { floorPlanSchema, type FloorPlan } from "./floor-plan";
+import { emptyPlan, floorPlanSchema, samplePremises, SAMPLE_SHEET, type FloorPlan } from "./floor-plan";
 
 /**
  * Bildkarta (2026-12-04, made real 2026-12-05): the rules of a picture map in Underhåll without a database – shared by the
@@ -20,7 +20,7 @@ import { floorPlanSchema, type FloorPlan } from "./floor-plan";
 export type MapTarget = { kind: "part"; id: string; floor?: string } | { kind: "place"; id: string; floor?: string } | { kind: "all"; floor?: string } | { kind: "store" } | { kind: "round"; id: string };
 
 /**
- * The symbols (2026-12-05: Material Symbols from Google, downloaded – features/maintenance/image-map/symbols.tsx), in the
+ * The symbols (2026-12-11: Lucide's line icons and Workflow's own drawings – features/maintenance/image-map/symbols.tsx), in the
  * order the chooser shows them. The keys are what a saved map holds; the picture behind a key may change, the key never does.
  */
 export const SYMBOLS = [
@@ -413,51 +413,73 @@ export function newElement(type: ElementType, x = 50, y = 50): MapElement {
 
 const roundTarget = (rounds: readonly RoundPoint[], index: number): MapTarget | null => rounds[index] ? { kind: "round", id: rounds[index].id } : null;
 /**
- * Prova med exempel on a machine or part: the room plan (sample-plan.tsx) with a pipe run, the electrical room and the store, linked
- * to what the part really has (its first part as the button) and to its driftronder, when it has any.
+ * Prova med exempel on a machine or part (2026-12-11: much better): a drawn premises in real measures (samplePremises in
+ * ./floor-plan.ts – walls, doors, gates, windows and room names, all of it the person's to change) with a pipe run and its pump,
+ * valve and meters, the feed from the electrical room, and the store – linked to what the part really has (its first part as the
+ * button) and to its driftronder, when it has any. Places are per cent of the 24 × 15 m sheet.
  */
 export function sampleMap(firstChild: TargetPart | null, rounds: readonly RoundPoint[] = []): ImageMap {
   const id = newElementId;
+  const at = (xMm: number, yMm: number) => ({ x: Math.round(xMm / SAMPLE_SHEET.width * 10_000) / 100, y: Math.round(yMm / SAMPLE_SHEET.height * 10_000) / 100 });
+  const line = (label: string, style: LineStyle, x1: number, y1: number, x2: number, y2: number): MapLine => {
+    const a = at(x1, y1), b = at(x2, y2);
+    return { id: id(), type: "line", label, x1: a.x, y1: a.y, x2: b.x, y2: b.y, style };
+  };
+  const symbol = (kind: SymbolKind, xMm: number, yMm: number, target: MapTarget | null = null): MapSymbol => ({ id: id(), type: "symbol", label: "", ...at(xMm, yMm), symbol: kind, target });
+  const store = at(13_300, 10_250), storeEnd = at(22_250, 13_250);
   return {
-    background: { kind: "sample" }, aspect: SAMPLE_ASPECT,
+    background: { kind: "plan" }, aspect: SAMPLE_ASPECT, plan: samplePremises(),
     elements: [
-      { id: id(), type: "line", label: "Huvudledning", x1: 14, y1: 62, x2: 58, y2: 62, style: "pipe" },
-      { id: id(), type: "line", label: "Matning", x1: 78, y1: 15, x2: 78, y2: 52, style: "cable" },
-      { id: id(), type: "area", label: "Förråd", x: 66, y: 60, w: 26, h: 30, target: { kind: "store" } },
-      { id: id(), type: "button", label: firstChild ? "" : "Välj mål", x: 30, y: 30, target: firstChild && firstChild.kind !== "round" ? { kind: firstChild.kind, id: firstChild.id } : null },
-      { id: id(), type: "symbol", label: "", x: 22.5, y: 62, symbol: "pump", target: roundTarget(rounds, 0) },
-      { id: id(), type: "symbol", label: "", x: 32, y: 62, symbol: "valve", target: roundTarget(rounds, 1) },
-      { id: id(), type: "symbol", label: "", x: 41, y: 62, symbol: "flow", target: null },
-      { id: id(), type: "symbol", label: "", x: 50, y: 62, symbol: "temperature", target: roundTarget(rounds, 2) },
-      { id: id(), type: "symbol", label: "", x: 44, y: 38, symbol: "level", target: null },
-      { id: id(), type: "symbol", label: "", x: 78, y: 11, symbol: "panel", target: null },
-      { id: id(), type: "symbol", label: "", x: 90, y: 30, symbol: "fan", target: null },
-      { id: id(), type: "symbol", label: "", x: 70, y: 44, symbol: "alarm", target: null },
-      { id: id(), type: "symbol", label: "", x: 9, y: 86, symbol: "extinguisher", target: null },
+      line("Huvudledning", "pipe", 2600, 7500, 12_100, 7500),
+      line("Påfyllning", "pipe", 10_800, 3300, 10_800, 7500),
+      line("Matning", "cable", 15_000, 4700, 4500, 4700),
+      line("Matning pump", "cable", 4500, 4700, 4500, 7500),
+      { id: id(), type: "area", label: "Förråd", x: store.x, y: store.y, w: Math.round((storeEnd.x - store.x) * 100) / 100, h: Math.round((storeEnd.y - store.y) * 100) / 100, target: { kind: "store" } },
+      { id: id(), type: "button", label: firstChild ? "" : "Välj mål", ...at(7400, 9800), target: firstChild && firstChild.kind !== "round" ? { kind: firstChild.kind, id: firstChild.id } : null },
+      symbol("pump", 4500, 7500, roundTarget(rounds, 0)),
+      symbol("valve", 6300, 7500, roundTarget(rounds, 1)),
+      symbol("flow", 8100, 7500),
+      symbol("temperature", 9500, 7500, roundTarget(rounds, 2)),
+      symbol("level", 10_800, 3300),
+      symbol("compressor", 10_600, 11_400),
+      symbol("fan", 5200, 3000),
+      symbol("estop", 2700, 9300),
+      symbol("extinguisher", 4350, 12_700),
+      symbol("panel", 15_000, 4700),
+      symbol("generator", 20_400, 3900),
+      symbol("alarm", 15_600, 8700),
     ],
   };
 }
 
 /**
  * Prova med exempel on the main map or a place: the site plan (SampleSite in sample-plan.tsx) with its four buildings as areas that
- * lead down to the first places (else machines) right under the owner, so a click goes on to that place's own map.
+ * lead down to the first places (else machines) right under the owner, so a click goes on to that place's own map; the feed from the
+ * station along the yard, and a scale (the site is 160 m wide), so Mät gives real metres.
  */
 export const SITE_BUILDINGS = [
   { x: 6, y: 10, w: 30, h: 34 }, { x: 46, y: 10, w: 24, h: 30 }, { x: 6, y: 56, w: 22, h: 28 }, { x: 40, y: 56, w: 34, h: 28 },
 ] as const;
+/** The example site's real width: 160 m. */
+export const SAMPLE_SITE_MM = 160_000;
 export function sampleSiteMap(next: readonly TargetPart[], rounds: readonly RoundPoint[] = []): ImageMap {
   const nodes = next.filter((item) => item.kind !== "round");
+  const symbol = (kind: SymbolKind, x: number, y: number, target: MapTarget | null = null): MapSymbol => ({ id: newElementId(), type: "symbol", label: "", x, y, symbol: kind, target });
   return {
-    background: { kind: "sample", drawing: "site" }, aspect: SAMPLE_ASPECT,
+    background: { kind: "sample", drawing: "site" }, aspect: SAMPLE_ASPECT, plan: emptyPlan(SAMPLE_SITE_MM),
     elements: [
       ...SITE_BUILDINGS.map((box, index): MapArea => {
         const target = nodes[index];
         return { id: newElementId(), type: "area", label: target ? "" : "Välj mål", ...box, target: target && target.kind !== "round" ? { kind: target.kind, id: target.id } : null };
       }),
       { id: newElementId(), type: "area", label: "Förråd", x: 80, y: 62, w: 15, h: 24, target: { kind: "store" } },
-      { id: newElementId(), type: "line", label: "Matning", x1: 84, y1: 8, x2: 84, y2: 56, style: "cable" },
-      { id: newElementId(), type: "symbol", label: "", x: 84, y: 8, symbol: "generator", target: null },
-      { id: newElementId(), type: "symbol", label: "", x: 38, y: 50, symbol: "extinguisher", target: roundTarget(rounds, 0) },
+      { id: newElementId(), type: "line", label: "Matning", x1: 84, y1: 8, x2: 84, y2: 50, style: "cable" },
+      { id: newElementId(), type: "line", label: "Matning", x1: 84, y1: 50, x2: 21, y2: 50, style: "cable" },
+      symbol("substation", 84, 8),
+      symbol("extinguisher", 25.5, 47, roundTarget(rounds, 0)),
+      symbol("light", 34, 70),
+      symbol("charger", 90.5, 33),
+      symbol("gate", 70.6, 88.5),
     ],
   };
 }

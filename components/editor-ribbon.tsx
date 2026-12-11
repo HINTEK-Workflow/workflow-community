@@ -91,21 +91,29 @@ export function EditorRibbon({ label, groups, testId = "editor-ribbon", itemTest
  * The sticky editor bar: the command row and, under it, the ribbon in full width. Its height is published as
  * --editor-bar-h, so a panel beside the sheet can stay just under it while scrolling.
  */
-export function EditorBar({ children, ribbon, footer, testId, tour, className }: { children: ReactNode; ribbon?: ReactNode;
+export function EditorBar({ children, ribbon, footer, testId, tour, className, variant = "page" }: { children: ReactNode; ribbon?: ReactNode;
   /** Under the ribbon, e.g. the self-inspection document's folded contents list on smaller screens. */
-  footer?: ReactNode; testId: string; tour?: string; className?: string }) {
+  footer?: ReactNode; testId: string; tour?: string; className?: string;
+  /**
+   * `page` (the default): the sticky card under the app's top bar. `workspace` (Ritläget, 2026-12-10, components/editor-workspace.tsx):
+   * the bar is the top edge of a workspace that fills the window – a plain strip with a line under it, not a card, and it does not
+   * stick or follow the app's top bar, because nothing scrolls under it.
+   */
+  variant?: "page" | "workspace" }) {
   const ref = useRef<HTMLDivElement>(null);
+  const workspace = variant === "workspace";
   useEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
+    if (workspace || !element || typeof ResizeObserver === "undefined") return;
     const root = document.documentElement;
     const publish = () => root.style.setProperty("--editor-bar-h", `${Math.round(element.getBoundingClientRect().height)}px`);
     publish();
     const observer = new ResizeObserver(publish);
     observer.observe(element);
     return () => { observer.disconnect(); root.style.removeProperty("--editor-bar-h"); };
-  }, []);
-  return <div ref={ref} className={cn("sticky top-16 z-30 rounded-xl border bg-card/95 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/90", className)} data-chrome-follow data-editor-bar data-testid={testId} data-tour={tour}>
+  }, [workspace]);
+  return <div ref={ref} className={cn(workspace ? "relative z-10 shrink-0 border-b bg-card" : "sticky top-16 z-30 rounded-xl border bg-card/95 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/90", className)}
+    data-chrome-follow={workspace ? undefined : true} data-editor-bar data-editor-bar-variant={variant} data-testid={testId} data-tour={tour}>
     <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5">{children}</div>
     {ribbon ? <div className="border-t px-2 py-1 max-md:hidden" data-editor-ribbon>{ribbon}</div> : null}
     {footer}

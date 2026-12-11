@@ -99,7 +99,10 @@ test("the app's content policy allows no outside host for scripts, styles, pictu
   for (const development of [false, true]) {
     for (const [name, sources] of cspDirectives({ nonce: "abc123", development })) {
       if (name === "report-uri" || name === "report-to") continue;
-      const outside = sources.filter((source) => !/^'[a-z0-9+/=_-]+'$/i.test(source) && !["data:", "blob:"].includes(source) && !(development && ["ws:", "wss:"].includes(source)));
+      // The one named exception (2026-12-10, godkänt): the DYMO program's local service on the person's own computer,
+      // https on 127.0.0.1 and ports 41951–41960, in connect-src only – not a host on the net (lib/labels/dymo.ts).
+      const localPrinter = (source: string) => name === "connect-src" && /^https:\/\/127\.0\.0\.1:(4195[1-9]|41960)$/.test(source);
+      const outside = sources.filter((source) => !/^'[a-z0-9+/=_-]+'$/i.test(source) && !["data:", "blob:"].includes(source) && !(development && ["ws:", "wss:"].includes(source)) && !localPrinter(source));
       assert.deepEqual(outside, [], `${name} (development=${development}) allows an outside source`);
     }
   }

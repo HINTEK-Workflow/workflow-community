@@ -23,8 +23,10 @@ export type PlanPreview = {
 
 const upright = (degrees: number) => degrees > 90 ? degrees - 180 : degrees < -90 ? degrees + 180 : degrees;
 
-export function PlanLayer({ plan, sheet, pxMm, editing, selected, marked, preview }: {
+export function PlanLayer({ plan, sheet, pxMm, editing, grid = true, selected, marked, preview }: {
   plan: FloorPlan; sheet: { width: number; height: number }; pxMm: number; editing: boolean; selected: string | null;
+  /** Rutnät (the status row's switch): the grid behind the drawing while editing. */
+  grid?: boolean;
   /** Several marked (Markera flera): drawn in the primary colour as the chosen one. */
   marked?: ReadonlySet<string>;
   preview?: PlanPreview;
@@ -38,7 +40,7 @@ export function PlanLayer({ plan, sheet, pxMm, editing, selected, marked, previe
   const gridStep = 1000 / pxMm >= 14 ? 1000 : 10_000;
   const chosenWall = selected ? walls.get(selected) ?? null : null;
   return <svg viewBox={`0 0 ${sheet.width} ${sheet.height}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true" data-testid="image-map-plan">
-    {editing ? <>
+    {editing && grid ? <>
       <defs><pattern id="image-map-grid" width={gridStep} height={gridStep} patternUnits="userSpaceOnUse">
         <path d={`M ${gridStep} 0 H 0 V ${gridStep}`} fill="none" stroke="var(--border)" strokeWidth={px(1)} />
       </pattern></defs>
@@ -89,10 +91,25 @@ export function PlanLayer({ plan, sheet, pxMm, editing, selected, marked, previe
       {[preview.measure.from, preview.measure.to].map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={px(4)} fill="var(--primary)" />)}
     </g> : null}
     {preview?.opening ? <OpeningMark wall={preview.opening.wall} opening={preview.opening.opening} pxMm={pxMm} chosen ghost /> : null}
-    {preview?.snap && preview.snap.kind !== "free" ? preview.snap.kind === "corner"
-      ? <circle cx={preview.snap.point.x} cy={preview.snap.point.y} r={px(7)} fill="none" stroke="var(--primary)" strokeWidth={px(2)} data-testid="image-map-snap" data-snap="corner" />
-      : <rect x={preview.snap.point.x - px(4)} y={preview.snap.point.y - px(4)} width={px(8)} height={px(8)} fill="var(--primary)" data-testid="image-map-snap" data-snap={preview.snap.kind} /> : null}
+    {preview?.snap && preview.snap.kind !== "free" ? <SnapMark snap={preview.snap} pxMm={pxMm} /> : null}
   </svg>;
+}
+
+/**
+ * The mark where the point lands, one shape per kind (2026-12-10) so it can be told without reading: a ring on a corner, a triangle
+ * on the middle of a wall, a cross on a wall, a square corner at the foot of a perpendicular, and a small filled square on the
+ * grid or along a right angle.
+ */
+function SnapMark({ snap, pxMm }: { snap: Snap; pxMm: number }) {
+  const { x, y } = snap.point;
+  const r = 7 * pxMm;
+  const stroke = { fill: "none", stroke: "var(--primary)", strokeWidth: 2 * pxMm };
+  const common = { "data-testid": "image-map-snap", "data-snap": snap.kind };
+  if (snap.kind === "corner") return <circle cx={x} cy={y} r={r} {...stroke} {...common} />;
+  if (snap.kind === "midpoint") return <path d={`M ${x} ${y - r} L ${x + r} ${y + r * 0.8} L ${x - r} ${y + r * 0.8} Z`} {...stroke} {...common} />;
+  if (snap.kind === "wall") return <path d={`M ${x - r} ${y - r} L ${x + r} ${y + r} M ${x + r} ${y - r} L ${x - r} ${y + r}`} {...stroke} {...common} />;
+  if (snap.kind === "perpendicular") return <path d={`M ${x - r} ${y - r} V ${y + r} H ${x + r} M ${x - r} ${y} H ${x} V ${y + r}`} {...stroke} {...common} />;
+  return <rect x={x - 4 * pxMm} y={y - 4 * pxMm} width={8 * pxMm} height={8 * pxMm} fill="var(--primary)" {...common} />;
 }
 
 /** A door (its leaf and dashed swing), a gate (a dashed line across with short jambs) or a window (thin faces and the glass), in the gap of its wall. */

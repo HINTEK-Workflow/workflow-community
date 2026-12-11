@@ -5,8 +5,10 @@ export { CUSTOM_SYMBOL_PREFIX, isCustomSymbol, type CustomSymbolKey } from "./im
 /**
  * Egna symboler på bildkartan (2026-12-07: "skapa på samma sätt som vi gjorde med formulär"): a company's own symbols, made
  * with an external AI (the package below, then Importera) or with the company's own AI inside Workflow (an AI proposal of the kind
- * MAP_SYMBOL, lib/api-handlers/ai-proposals.ts). Each is one filled drawing in the symbols' grid; it is added as a symbol of its own
- * or replaces a built-in symbol's picture for that company only.
+ * MAP_SYMBOL, lib/api-handlers/ai-proposals.ts). Each is one filled drawing in the company symbols' own grid (SYMBOL_VIEWBOX, the grid
+ * every saved company symbol is drawn in); it is added as a symbol of its own or replaces a built-in symbol's picture for that company
+ * only. The built-in symbols are line icons (features/maintenance/image-map/symbols.tsx); the style rules below ask for drawings
+ * that look like them.
  *
  * Nothing but path data is ever kept or drawn: sanitizeSymbolPath reads the text token by token – the commands M L H V C S Q T A Z
  * (and their small forms) and plain numbers, the right number of numbers per command, within a length and a size – and writes it
@@ -14,7 +16,7 @@ export { CUSTOM_SYMBOL_PREFIX, isCustomSymbol, type CustomSymbolKey } from "./im
  * server before anything is saved. Pure: no database, no provider; tested in tests/map-symbols.test.ts.
  */
 export const SYMBOL_VIEWBOX = "0 -960 960 960";
-/** A drawing's longest path text (the built-in ones are under 4 000). */
+/** A drawing's longest path text. */
 export const SYMBOL_PATH_MAX = 12_000;
 /** What the company's own AI may write per drawing: simple shapes, which also keeps the answer small. */
 export const AI_SYMBOL_PATH_MAX = 1_500;
@@ -148,12 +150,16 @@ export function parseSymbolAnswer(text: string): { items: ImportedSymbol[]; erro
 
 // ---------- The rules, the same for an external AI and the company's own ----------
 
-/** What a symbol must be (the owner's own prompt of 2026-12-07, prompt-till-annan-ai.md, as rules). */
+/**
+ * What a symbol must be (the owner's own prompt of 2026-12-07, prompt-till-annan-ai.md, as rules). Since 2026-12-11 the built-in
+ * symbols are line icons, so the style asks for the same look, drawn as filled shapes: an even line about 80 units thick (a stroke of
+ * 2 in a 24 grid), rounded where it can be. No icon set is named or sent.
+ */
 export const SYMBOL_STYLE_RULES = [
   "Symbolen visas som en rund bricka på 40 × 40 px: en fylld blå cirkel med symbolen i vitt i mitten, cirka 26 × 26 px. Den måste gå att känna igen när den är liten, vit och utan färger.",
   `Rita i rutnätet viewBox="${SYMBOL_VIEWBOX}" (x 0–960 åt höger, y -960–0 nedåt till 0). Håll ritningen inom ungefär x 80–880 och y -880 – -80.`,
   "En enda fylld form i en färg (currentColor): path-data med kommandona M, L, H, V, C, S, Q, T, A och Z och tal – inga stroke, ingen SVG-kod, ingen text, inga färger, gradienter eller skuggor.",
-  "Stilen: enkla, raka former med jämn tjocklek (ungefär 60 enheter, som Material Symbols i vikt 400), få detaljer, inga tunna delar som försvinner vid 26 px. Delar som överlappar slås ihop; ett hål ritas åt motsatt håll.",
+  "Stilen: som en linjeikon – enkla former ritade med jämn linjetjocklek (ungefär 80 enheter), gärna med rundade ändar och hörn, få detaljer, inga stora fyllda ytor och inga tunna delar som försvinner vid 26 px. Delar som överlappar slås ihop; ett hål ritas åt motsatt håll.",
   "Rita egna symboler. Kopiera inte symboler ur standarder (till exempel elschemasymboler), manualer eller tillverkares material, och inga varumärken eller logotyper.",
   "Symbolen ska tydligt säga vad den är för en tekniker som tittar snabbt.",
 ];
@@ -171,8 +177,14 @@ export const SYMBOL_ANSWER_FORMAT = [
 ].join("\n");
 
 /**
+ * The package's example drawing, Workflow's own and written here by hand in the style the rules ask for: an Elcentral – a cabinet
+ * (a frame 80 units thick, its inside drawn the other way round as a hole) with a flash in it.
+ */
+export const SYMBOL_AI_EXAMPLE = { key: "panel", name: "Elcentral", path: "M160-920H800V-40H160Z M240-840V-120H720V-840Z M540-700 380-440H470L420-260 580-520H490Z" } as const;
+
+/**
  * Exportera AI-paket: the files an external AI is given – the instructions, the list of symbols, the answer format and an example.
- * Only these texts; nothing of the company. `example` is a drawing of Workflow's own (the Elcentral of the own set).
+ * Only these texts; nothing of the company and no one else's drawing. `example` is SYMBOL_AI_EXAMPLE.
  */
 export function symbolAiPackageFiles(example: { key: string; path: string; name: string }) {
   const list = builtinSymbolList();

@@ -150,7 +150,7 @@ test("every Cloud round has the QR button and row; the sheet has the round's own
   assert.doesNotMatch(rounds, /holder\?\.facilityId \? roundLabelsHref/);
   const sheet = text("features/workflow/place-labels.tsx");
   assert.match(sheet, /\/api\/rounds\/qr\?id=\$\{encodeURIComponent\(round\.id\)\}/);
-  assert.ok(sheet.indexOf('data-testid={print ? undefined : "round-label"}') < sheet.indexOf('data-testid={print ? undefined : "place-label"}'), "the round's label comes first");
+  assert.ok(sheet.indexOf('testId: "round-label"') > 0 && sheet.indexOf('testId: "round-label"') < sheet.indexOf('testId: "place-label"'), "the round's label comes first");
   assert.match(text("lib/kfid/rounds-server.ts"), /where: holder \? roundWhereLabel\(holder\) : ""/, "Var: the place, or the machine and its place");
 });
 

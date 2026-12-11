@@ -114,18 +114,14 @@ const COPIED = [{
 // The public site's footer icons (2026-11-11; ee/landing/ui/footer-icons.tsx, source list public/landing/ikoner/LICENSES.md).
 // Only in the Cloud edition: the Community export drops this section (community/export.mjs), as neither the icons nor the
 // files are published there. CC BY 4.0 asks for an attribution the visitor can see, so the footer links to this file.
+// The headings' icons are Lucide's since 2026-12-11 (lucide-react, in the package list), so only the brand marks are listed here.
 const ICONS_SECTION = "== Ikoner ==";
 const ICONS = [
-  ["Material Symbols Outlined (home_pin, emoji_people, policy, calculate, offline_bolt; @material-symbols/svg-400 0.40.0)", "Apache-2.0", "© Google", "public/landing/ikoner/LICENSE-material-symbols-Apache-2.0.txt"],
   ["Font Awesome Free 7.3.1, brands (square-facebook, linkedin, square-instagram) – https://fontawesome.com – License: https://fontawesome.com/license/free", "CC BY 4.0", "© Fonticons, Inc.", "public/landing/ikoner/LICENSE-font-awesome-free.txt"],
 ];
 
-// Bildkartans symboler (Underhåll, 2026-12-05; features/maintenance/image-map/material-symbols/): downloaded once from npm and
-// drawn from the repository, never fetched from Google. They are part of the app (Community too), so their section stays in the export.
-const MAP_SYMBOLS_SECTION = "== Symboler i bildkartan ==";
-const MAP_SYMBOLS = [
-  ["Material Symbols Rounded (sensors, device_thermostat, speed, water, gas_meter, valve, water_pump, mode_fan, manufacturing, electrical_services, electric_bolt, filter_alt, fire_extinguisher, notifications, warehouse; @material-symbols/svg-400 0.49.0)", "Apache-2.0", "© Google", "public/licenses/material-symbols-Apache-2.0.txt"],
-];
+// Bildkartans symboler (Underhåll; features/maintenance/image-map/symbols.tsx) are Lucide's icons and Workflow's own drawings since
+// 2026-12-11: no section of their own, the note about the app's icons below covers them.
 
 const FONTS = [
   ["DejaVu Sans", "Bitstream Vera-licensen och public domain", "public/fonts/DejaVu-LICENSE.txt"],
@@ -158,16 +154,12 @@ const lines = [
   "plattformsbyggena finns på https://github.com/lovell/sharp-libvips (sharp: https://github.com/lovell/sharp).",
   "jszip anger MIT OR GPL-3.0-or-later; Workflow använder det under MIT.",
   "caniuse-lite är CC-BY-4.0 och kommer via Next.js. elkjs är EPL-2.0 och kommer via Prisma, som kör migreringarna.",
-  "Ikonerna i appen är Lucide (lucide-react, ISC, i paketlistan ovan).",
-  "",
-  MAP_SYMBOLS_SECTION,
-  "",
-  "Symbolerna i Underhållets bildkarta. Filerna ligger i Workflow och hämtas aldrig från Google.",
-  ...MAP_SYMBOLS.map(([name, licence, holder, file]) => `${name} – ${licence} – ${holder} – licenstext: /${file.replace(/^public\//, "")}`),
+  "Ikonerna i appen och symbolerna i Underhållets bildkarta är Lucide (lucide-react, ISC, i paketlistan ovan) och egna ritningar.",
   "",
   ICONS_SECTION,
   "",
-  "Ikonerna i den publika webbplatsens sidfot (bara i molnutgåvan; ingår inte i Community). Filerna ligger på egen server.",
+  "De sociala mediernas märken i den publika webbplatsens sidfot (bara i molnutgåvan; ingår inte i Community). Filerna ligger på",
+  "egen server. Rubrikernas ikoner i sidfoten är Lucide (i paketlistan ovan).",
   ...ICONS.map(([name, licence, holder, file]) => `${name} – ${licence} – ${holder} – licenstext: /${file.replace(/^public\//, "")}`),
   "",
   "== Typsnitt ==",

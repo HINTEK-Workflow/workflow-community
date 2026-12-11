@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  calibrate, clampOpening, cornersOf, emptyPlan, floorPlanSchema, formatArea, formatM, formatMm, moveJoint, moveWall, openingOnWall, parseLength, planFaces, pointAtLength,
-  rectanglePlan, removeWall, rescalePlan, roomAt, scaleBar, setWallLength, sheetOf, snapPoint, wallLength, wallPieces, type FloorPlan, type Wall,
+  angleOf, calibrate, clampOpening, cornersOf, emptyPlan, floorPlanSchema, formatAngle, formatArea, formatM, formatMm, moveJoint, moveWall, openingOnWall, parseDrawInput, parseLength, planFaces, pointAtAngle, pointAtLength,
+  rectanglePlan, removeWall, rescalePlan, roomAt, scaleBar, setWallLength, sheetOf, snapPoint, splitWall, wallLength, wallPieces, type FloorPlan, type Wall,
 } from "../lib/maintenance/floor-plan";
 
 // Bildkartans planritning (2026-12-07): walls in mm, measures, scale, snapping, doors and gates on walls, rooms with areas.
@@ -121,6 +121,72 @@ test("snapping: a corner first, then 45° and the 100 mm grid from the wall's st
   assert.deepEqual(snapPoint({ x: 1234, y: 5678 }, { corners: [], tolerance: 10 }).point, { x: 1200, y: 5700 });
   assert.deepEqual(snapPoint({ x: 1234, y: 5678 }, { corners: [], tolerance: 10, free: true }).point, { x: 1234, y: 5678 });
   assert.deepEqual(pointAtLength({ x: 0, y: 0 }, { x: 0, y: 10 }, 4500), { x: 0, y: 4500 });
+});
+
+// ---------- 2026-12-10: "fler CAD-funktioner" ----------
+
+test("snapping on walls: the middle of a wall, a point on a wall off the grid, and a new wall that ends exactly on the wall it meets", () => {
+  // A slanted wall whose middle and body lie off the 100 mm grid, and a straight one.
+  const slanted = wall("s", 0, 0, 3050, 4050), top = wall("t", 0, 6000, 8000, 6000);
+  const corners = cornersOf({ ...emptyPlan(20_000), walls: [slanted, top] });
+  const middle = snapPoint({ x: 1540, y: 2010 }, { corners, walls: [slanted, top], tolerance: 60 });
+  assert.deepEqual(middle, { point: { x: 1525, y: 2025 }, kind: "midpoint", wallId: "s" });
+  const onWall = snapPoint({ x: 2210, y: 6030 }, { corners, walls: [slanted, top], tolerance: 60 });
+  assert.deepEqual(onWall, { point: { x: 2200, y: 6000 }, kind: "wall", wallId: "t" }, "on the wall, at a round distance from its start");
+  // An inner wall drawn straight down from (2 345, 1 000) towards the wall at y = 6 000: it ends on it, not on the grid beside it.
+  const inner = snapPoint({ x: 2360, y: 5970 }, { corners, walls: [top], from: { x: 2345, y: 1000 }, tolerance: 60 });
+  assert.deepEqual(inner, { point: { x: 2345, y: 6000 }, kind: "wall", wallId: "t" });
+  // The same pointer without the walls is what it was before: the length on the grid.
+  assert.deepEqual(snapPoint({ x: 2360, y: 5970 }, { corners: [], from: { x: 2345, y: 1000 }, tolerance: 60 }), { point: { x: 2345, y: 6000 }, kind: "angle" });
+  assert.equal(snapPoint({ x: 2360, y: 5930 }, { corners: [], from: { x: 2345, y: 1000 }, tolerance: 20 }).point.y, 5900, "5 000 − 100: the grid, with no wall to meet");
+});
+
+test("snapping: at a right angle to a wall with Räta vinklar off, and Fäst off leaves only the angle and the grid", () => {
+  const top = wall("t", 0, 6000, 8000, 6000);
+  // From (3 333, 2 000), free angle: near the foot of the perpendicular the point is that foot.
+  const foot = snapPoint({ x: 3350, y: 5980 }, { corners: [], walls: [top], from: { x: 3333, y: 2000 }, tolerance: 60, ortho: false });
+  assert.deepEqual(foot, { point: { x: 3333, y: 6000 }, kind: "perpendicular", wallId: "t" });
+  // Fäst off: the corner right under the pointer is not taken.
+  const loose = snapPoint({ x: 7990, y: 5990 }, { corners: cornersOf({ ...emptyPlan(20_000), walls: [top] }), walls: [top], tolerance: 60, objects: false });
+  assert.deepEqual(loose, { point: { x: 8000, y: 6000 }, kind: "grid" });
+  assert.equal(snapPoint({ x: 4040, y: 5990 }, { corners: [], walls: [top], tolerance: 60, objects: false }).kind, "grid");
+});
+
+test("angles as they look on the sheet: 0° to the right, 90° up, and a point by length and angle", () => {
+  const from = { x: 1000, y: 1000 };
+  assert.equal(angleOf(from, { x: 2000, y: 1000 }), 0);
+  assert.equal(angleOf(from, { x: 1000, y: 0 }), 90, "up on the sheet is a smaller y");
+  assert.equal(angleOf(from, { x: 0, y: 1000 }), 180);
+  assert.equal(angleOf(from, { x: 1000, y: 2000 }), 270);
+  assert.equal(angleOf(from, { x: 2000, y: 0 }), 45);
+  assert.equal(angleOf(from, from), 0);
+  assert.equal(formatAngle(22.5), "22,5°");
+  assert.deepEqual(pointAtAngle(from, 2000, 90), { x: 1000, y: -1000 });
+  assert.deepEqual(pointAtAngle(from, 2000, 0), { x: 3000, y: 1000 });
+  const slanted = pointAtAngle(from, 4500, 30);
+  assert.equal(Math.round(Math.hypot(slanted.x - from.x, slanted.y - from.y)), 4500);
+  assert.equal(angleOf(from, slanted), 30);
+});
+
+test("typed while drawing: a length, or a length and an angle with < between", () => {
+  assert.deepEqual(parseDrawInput("4500"), { length: 4500, angle: null });
+  assert.deepEqual(parseDrawInput("4,5 m"), { length: 4500, angle: null });
+  assert.deepEqual(parseDrawInput("4500<30"), { length: 4500, angle: 30 });
+  assert.deepEqual(parseDrawInput("2000<-90"), { length: 2000, angle: 270 });
+  assert.deepEqual(parseDrawInput("2000<22,5"), { length: 2000, angle: 22.5 });
+  for (const wrong of ["", "<30", "abc", "4500<", "4500<30<10", "4500<x"]) assert.equal(parseDrawInput(wrong), null, wrong);
+});
+
+test("Dela väggen: two walls that meet at the point, each door on the piece that holds it; nothing right at an end", () => {
+  const plan: FloorPlan = { ...emptyPlan(20_000), walls: [wall("a", 0, 0, 8000, 0), wall("b", 8000, 0, 8000, 4000)],
+    openings: [{ id: "d1", wallId: "a", kind: "door", offset: 1500, width: 900, flip: false }, { id: "d2", wallId: "a", kind: "gate", offset: 6500, width: 2000, flip: false }] };
+  const split = splitWall(plan, "a", { x: 5000, y: 120 }, "a2");
+  assert.deepEqual(split.walls.map((item) => [item.id, item.x1, item.x2]), [["a", 0, 5000], ["a2", 5000, 8000], ["b", 8000, 8000]]);
+  assert.deepEqual(split.openings.map((item) => [item.id, item.wallId, item.offset]), [["d1", "a", 1500], ["d2", "a2", 1500]]);
+  assert.equal(split.walls[1].thickness, 150, "the new piece is the same wall");
+  assert.ok(floorPlanSchema.safeParse(split).success);
+  assert.equal(splitWall(plan, "a", { x: 20, y: 0 }), plan, "too near the end");
+  assert.equal(splitWall(plan, "missing", { x: 4000, y: 0 }), plan);
 });
 
 test("Rektangulär lokal: four joined outer walls, a 4 × 5 m room and a 120 × 60 m hall alike", () => {
