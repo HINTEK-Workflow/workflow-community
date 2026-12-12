@@ -25,11 +25,31 @@ export const WORK_LIST_SORT_LABEL: Record<WorkListSort, string> = { updated: "Se
 
 export const WORK_LIST_VIEWS = ["rows", "cards"] as const;
 export type WorkListView = (typeof WORK_LIST_VIEWS)[number];
-export const WORK_LIST_VIEW_LABEL: Record<WorkListView, string> = { rows: "Rader", cards: "Kort" };
+/**
+ * Arbetsordrar i tre vyer (beslut 2026-12-11): the list (Rader or Kort, as every list), Tavla – a column per status – and
+ * Tidslinje – the orders on a time axis by their dates. One set of filters, search and sorting over all of them; the chosen
+ * view is remembered with the list's other choices (WorkListPrefs). The other lists keep Rader | Kort.
+ */
+export const WORK_ORDER_VIEWS = ["rows", "cards", "board", "timeline"] as const;
+export type WorkOrderView = (typeof WORK_ORDER_VIEWS)[number];
+export const WORK_LIST_VIEW_LABEL: Record<WorkOrderView, string> = { rows: "Rader", cards: "Kort", board: "Tavla", timeline: "Tidslinje" };
 
 export const WORK_LIST_NAMES = ["tasks", "work_orders", "projects"] as const;
 export type WorkListName = (typeof WORK_LIST_NAMES)[number];
 export const WORK_LIST_PAGE_SIZE = 12;
+/** Tavla and Tidslinje show the whole picture, so they read more at a time (the most /api/work-items gives in one page). */
+export const WORK_OVERVIEW_PAGE_SIZE = 48;
+/** The views a list offers: Arbetsordrar all four, the others Rader | Kort. */
+export const workListViews = (list: WorkListName): readonly WorkOrderView[] => list === "work_orders" ? WORK_ORDER_VIEWS : WORK_LIST_VIEWS;
+/**
+ * The app look's own choice over the Jobb list while it holds work orders only (beslut 2026-12-11): Lista is where every
+ * visit starts; Tavla shows one column at a time and Tidslinje the periods as a list.
+ */
+export const WORK_PHONE_VIEWS = ["rows", "board", "timeline"] as const;
+export type WorkPhoneView = (typeof WORK_PHONE_VIEWS)[number];
+export const WORK_PHONE_VIEW_LABEL: Record<WorkPhoneView, string> = { rows: "Lista", board: "Tavla", timeline: "Tidslinje" };
+export const isOverviewView = (view: WorkOrderView) => view === "board" || view === "timeline";
+export const workListPageSize = (view: WorkOrderView) => isOverviewView(view) ? WORK_OVERVIEW_PAGE_SIZE : WORK_LIST_PAGE_SIZE;
 
 /** The scopes a person may choose: "all" only with read permission in the list's area. Never empty. */
 export function workListScopes(input: { canReadArea: boolean }): WorkListScope[] {
@@ -54,16 +74,16 @@ export const workListCountsAllowed = (scope: WorkListScope, admin: boolean) => s
 export const defaultWorkListView = (device: DeviceClass): WorkListView => device === "desktop" ? "rows" : "cards";
 
 /** `basis`: the stamp of the admin's work view the scope was chosen under (lib/workflow/work-view.ts); missing = before any. */
-export type WorkListPrefs = { view?: WorkListView; scope?: WorkListScope; sort?: WorkListSort; basis?: string };
+export type WorkListPrefs = { view?: WorkOrderView; scope?: WorkListScope; sort?: WorkListSort; basis?: string };
 export const workListPrefKey = (list: WorkListName, personId: string) => `hintek.work-list.${list}.${personId || "local"}`;
 
-/** Remembered choices from the device's storage; anything unknown is dropped. */
-export function parseWorkListPrefs(raw: string | null | undefined): WorkListPrefs {
+/** Remembered choices from the device's storage; anything unknown – or a view the list does not offer (`views`) – is dropped. */
+export function parseWorkListPrefs(raw: string | null | undefined, views: readonly WorkOrderView[] = WORK_LIST_VIEWS): WorkListPrefs {
   try {
     const value = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
     if (!value || typeof value !== "object") return {};
     return {
-      ...(WORK_LIST_VIEWS.includes(value.view as WorkListView) ? { view: value.view as WorkListView } : {}),
+      ...(views.includes(value.view as WorkOrderView) ? { view: value.view as WorkOrderView } : {}),
       ...(WORK_LIST_SCOPES.includes(value.scope as WorkListScope) ? { scope: value.scope as WorkListScope } : {}),
       ...(WORK_LIST_SORTS.includes(value.sort as WorkListSort) ? { sort: value.sort as WorkListSort } : {}),
       ...(typeof value.basis === "string" && value.basis.length <= 40 ? { basis: value.basis } : {}),

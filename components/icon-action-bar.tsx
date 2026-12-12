@@ -41,10 +41,15 @@ export type IconBarAction = {
   testId?: string;
 };
 
-export function IconActionBar({ title, line, icon, label, groups, end, testId, className }: {
-  title: string;
+export function IconActionBar({ variant = "card", title, line, icon, label, groups, end, testId, className }: {
+  /**
+   * `row` (beslut 2026-12-11, Underhåll): only the buttons, for a page's top row or a sub-menu's tools – no card, title or icon. The
+   * line is still read out (what the actions act on), and the words show when the page's pane is wide enough (app/globals.css).
+   */
+  variant?: "card" | "row";
+  title?: string;
   /** The line under the title: what the actions act on now. A node for a skeleton. */
-  line: ReactNode;
+  line?: ReactNode;
   /** The card's title icon (the icon standard: a solid square in the page's colour). */
   icon?: ReactNode;
   /** The toolbar's accessible name. */
@@ -67,6 +72,13 @@ export function IconActionBar({ title, line, icon, label, groups, end, testId, c
       </span>}
     </button>;
   };
+  if (variant === "row") return <div className={cn("icon-action-row", className)} data-testid={testId}>
+    <div role="toolbar" aria-label={label} className="icon-action-bar-tools">
+      {groups.filter((group) => group.length).map((group, index) => <div key={index} className="icon-action-group">{group.map(button)}</div>)}
+      {end?.length ? <div className="icon-action-group" data-end="">{end.map(button)}</div> : null}
+    </div>
+    {line ? <p id={lineId} className="sr-only" aria-live="polite" data-testid={testId ? `${testId}-line` : undefined}>{line}</p> : null}
+  </div>;
   return <div className={cn("icon-action-bar-wrap", className)} data-testid={testId}>
     <div className="icon-action-bar">
       <div className="icon-action-bar-head">

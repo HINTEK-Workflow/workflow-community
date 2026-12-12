@@ -23,6 +23,7 @@ import {
   assistantTaskLimits,
   chatTaskKind,
   estimateAssistantInputTokens,
+  outputPerTurnWithin,
 } from "@/lib/ai/task-router";
 import { actionAnswer, isPageQuestion, type RulePlan } from "@/lib/ai/assistant-rules";
 import { answerForPage, answerWithoutAi, answerWithRules, helpSearchAnswer, planAnswer, searchSources, workContext } from "@/lib/ai/assistant-engine";
@@ -64,6 +65,10 @@ import { attachmentImage, chatMediaStatus } from "@/lib/ai/chat-media-server";
 import { executeFormAssistant, FORM_AI_DEFINITION, FORM_AI_MAX_OUTPUT_TOKENS, FORM_AI_MAX_TOOL_CALLS, FORM_AI_OWN_PROTOCOL_REQUIRED, FORM_AI_SURFACE, FORM_AI_TOOL, formAiInstructions, formModeSchema } from "@/lib/ai/form-ai";
 import { createFormProposer, formAiDraftFor, readFormAiSkill } from "@/lib/ai/form-ai-server";
 import { requireFormAdmin } from "@/lib/kfid/form-server";
+import { conversationState, followUpToAi } from "@/lib/ai/follow-up";
+import { conversationNotes, shownCitations, withFoundSources } from "@/lib/ai/conversation-notes";
+import { CARD_KIND, CARD_LOOP_BUDGET_MS, multiStepLikely } from "@/lib/ai/chat-card";
+import type { AzureRouteModel } from "@/lib/ai/azure-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +135,7 @@ function titleFromMessage(content: string) {
 const messageSelect = {
   id: true, content: true, conversationId: true, createdAt: true,
   // citations (#62 etapp 4): an earlier answer's ids go with the compact history (refs), never its source texts.
-  conversation: { select: { title: true, messages: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 12, select: { id: true, role: true, content: true, citations: true } } } },
+  conversation: { select: { title: true, messages: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 12, select: { id: true, role: true, content: true, citations: true, model: true } } } },
 };
 
 /**
@@ -209,7 +214,7 @@ async function answer(request: Request, live?: AssistantLive) {
         runId: existing.id,
         conversation,
         userMessage,
-        message: existing.assistantMessage,
+        message: { ...existing.assistantMessage, citations: shownCitations(existing.assistantMessage.citations) },
         chargedCredits: existing.chargedCredits,
         mode: "AI",
         reused: true,
@@ -255,11 +260,27 @@ async function answer(request: Request, live?: AssistantLive) {
       const early = await getAiSharingPolicy(ctx.organizationId);
       if (early.enabled && early.shareChatContent && chatProposalToolNames(early).length) plan = { kind: "ai", reason: "interpretation", searchQuery: null };
     }
+    // Följdmeddelanden når AI:n (#69, beslut 2026-12-11): while a conversation is going – the latest answer was the model's, or a
+    // proposal waits for Godkänn – "ja, gör det", "fortsätt", "var 6:e månad" or "och hydraulmotorn?" goes to the model, which has the
+    // conversation, instead of becoming a word search or "Varsågod!" (lib/ai/follow-up.ts). Only when the company's AI is on and
+    // shares Tidigare frågor i samma konversation: without them the model would get the follow-up alone. What Godkänn, Avvisa and
+    // Ångra did to the conversation's proposals is read here once, for this and for the notes the model gets (steg 2).
+    const earlier = message.conversation.messages.slice(1);
+    const conversationProposals = earlier.length && !form ? await prisma.aiProposal.findMany({
+      where: { conversationId: message.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id }, orderBy: { createdAt: "desc" }, take: 20,
+      select: { kind: true, status: true, payload: true, result: true, proposedByMessageId: true, createdAt: true },
+    }) : [];
+    const talk = conversationState(earlier, RULES_MODEL, conversationProposals.filter((item) => item.status === "PENDING" && Date.now() - item.createdAt.getTime() < 24 * 60 * 60 * 1000).length);
+    let followUpRules: Exclude<RulePlan, { kind: "ai" }> | null = null;
+    if (plan.kind !== "ai" && followUpToAi(message.content, plan, talk)) {
+      const early = await getAiSharingPolicy(ctx.organizationId);
+      if (early.enabled && early.shareChatContent && early.shareConversationHistory) { followUpRules = plan; plan = { kind: "ai", reason: "interpretation", searchQuery: null }; }
+    }
     const searchQuery = plan.kind === "ai" ? plan.searchQuery : null;
     // Without the AI model a work request still gets the rules' answer: where in Workflow it is done.
     // In form mode the way without Workflow AI is the external AI, beside the import in Skapa formulär.
     const withoutAi = async (reason: string) => form ? { answer: `Formuläret kan inte tas fram med Workflow AI just nu. ${reason} Du kan skapa det med extern AI under Skapa formulär.`, citations: [] }
-      : actionPlan ? actionAnswer(actionPlan.what) : helpFallback ?? runAsAi(aiPerson, () => answerWithoutAi(searchQuery, reason, message.content));
+      : actionPlan ? actionAnswer(actionPlan.what) : helpFallback ?? (followUpRules ? runAsAi(aiPerson, () => answerWithRules(followUpRules!)) : runAsAi(aiPerson, () => answerWithoutAi(searchQuery, reason, message.content)));
     const saveDirect = async (content: string, citations: unknown[]) => {
       const saved = await prisma.$transaction(async (tx) => {
         const created = await tx.aiMessage.create({ data: { conversationId: message.conversationId, organizationId: ctx.organizationId, role: "ASSISTANT", content: content.slice(0, 12_000), citations: citations as never, model: RULES_MODEL } });
@@ -297,7 +318,7 @@ async function answer(request: Request, live?: AssistantLive) {
 
     // Where the answer was asked for, so tokens and cost can be measured per place (plan 2026-10-01, fas 0).
     const isSummary = page?.source === "summary" && Boolean(page.draft);
-    const surface = form ? FORM_AI_SURFACE : attached ? "chat-image" : isSummary ? "summary" : fromTip ? "tip" : page ? "chat-page" : "chat";
+    const baseSurface = form ? FORM_AI_SURFACE : attached ? "chat-image" : isSummary ? "summary" : fromTip ? "tip" : page ? "chat-page" : "chat";
     // Skriv med AI on unchanged material: the text already written is given back, without a new call or credits.
     const cacheKey = isSummary ? resultCacheKey({ organizationId: ctx.organizationId, agentId: "workflow-assistant", model: routeAiModel("SIMPLE_CHAT").model, material: `${page?.label ?? ""}\n${page?.draft ?? ""}` }) : null;
     const cached = cacheKey ? readCachedResult(cacheKey) : null;
@@ -334,7 +355,6 @@ async function answer(request: Request, live?: AssistantLive) {
     // page's and the words' tools, the proposal tools for a work request, and find_tools for the rest (lib/ai/tool-selection.ts).
     const allowedRead = isSummary || fromTip || form ? [] : assistantToolDefinitions(sharingPolicy);
     const allowedProposalDefinitions = proposalNames.map((name) => CHAT_PROPOSAL_DEFINITIONS[name]);
-    const earlier = message.conversation.messages.slice(1);
     const selection = allowedRead.length || allowedProposalDefinitions.length ? selectAssistantTools({
       read: allowedRead, proposals: allowedProposalDefinitions, question: message.content,
       recentUser: earlier.filter((item) => item.role === "USER").slice(0, 2).map((item) => item.content).reverse(),
@@ -344,8 +364,20 @@ async function answer(request: Request, live?: AssistantLive) {
     // Form mode: one tool only, propose_form – no read tools, so nothing of the company's work can be fetched into the answer.
     const toolDefinitions = form ? [FORM_AI_DEFINITION] : selection ? selection.definitions : [];
     const focus = SYSTEM_AGENTS.filter((agent) => agent.kind === "proposal" && agents.get(agent.id)?.on && agents.get(agent.id)?.focus).map((agent) => `${agent.name}: ${focusInstruction(agents.get(agent.id)!.focus)}`).join("\n");
-    const maxCalls = isWorkRequest(message.content) && aiMay(sharingPolicy, "moreToolCalls") ? ASSISTANT_WORK_MAX_TOOL_CALLS : ASSISTANT_MAX_TOOL_CALLS;
-    const proposerOptions = { ctx, policy: sharingPolicy, conversationId: message.conversationId, runId: null as string | null, openTaskId: page?.taskId ?? at?.ids?.taskId ?? null };
+    // Flerstegskortet (#69, beslut 2026-12-11): an answer that is likely to build a card – and only that one – takes the larger model,
+    // the work request's five calls and a longer tool loop. With a photo only when the larger model's card says Bilder.
+    const lastAnswer = earlier.find((item) => item.role === "ASSISTANT")?.content;
+    const cardLikely = !isSummary && !fromTip && !form && multiStepLikely({ question: message.content, cardOffered: Boolean(selection?.definitions.some((tool) => tool.name === "propose_card")), image: Boolean(attached), followUp: Boolean(followUpRules) || talk.aiAnswered, lastAnswer });
+    const multiStep = cardLikely && (!attached || (await chatMediaStatus(ctx.organizationId, routeAiModel("WORKFLOW_PROPOSAL").model as AzureRouteModel)).images.ready);
+    const surface = multiStep ? "chat-card" : baseSurface;
+    const maxCalls = (isWorkRequest(message.content) || multiStep) && aiMay(sharingPolicy, "moreToolCalls") ? ASSISTANT_WORK_MAX_TOOL_CALLS : ASSISTANT_MAX_TOOL_CALLS;
+    // Konversationens anteckningar (#69, steg 2): what the person did with the earlier answers' proposals and what Godkänn created,
+    // and the ids the earlier answers' tools found – sent only when the company shares Tidigare frågor i samma konversation.
+    const sharesHistory = sharingPolicy.shareConversationHistory && !isSummary;
+    const notes = sharesHistory ? conversationNotes(conversationProposals) : { byMessage: new Map<string, string[]>(), createdIds: [] };
+    const knownIds = new Set<string>([...notes.createdIds, ...(sharesHistory ? earlier.flatMap((item) => historyRefs(item.citations)?.map((ref) => ref.id) ?? []) : [])]);
+    const proposerOptions = { ctx, policy: sharingPolicy, conversationId: message.conversationId, runId: null as string | null, openTaskId: page?.taskId ?? at?.ids?.taskId ?? null,
+      knownIds, userTexts: message.conversation.messages.filter((item) => item.role === "USER").map((item) => item.content), photoAvailable: Boolean(read.image) };
     // The draft the form question is about (the one open in the builder, or the one this conversation made), and the package's rules.
     const [formDraft, formSkill] = form ? await Promise.all([formAiDraftFor(ctx, { templateId: form.templateId, conversationId: message.conversationId }), readFormAiSkill()]) : [null, null];
     const formOptions = { ctx, conversationId: message.conversationId, runId: null as string | null, draft: formDraft ? { templateId: formDraft.templateId, draftRevision: formDraft.draftRevision } : null };
@@ -379,17 +411,22 @@ async function answer(request: Request, live?: AssistantLive) {
     // Form mode has its tool, so it answers at the chat's own level (the model whose card says Bilder, lib/ai/chat-media-server.ts);
     // one of its turns may hold the whole form.
     // Routning (#62 etapp 4): a work request that may propose takes the proposal route; everything else the small model, as before.
-    const taskKind = chatTaskKind({ question: message.content, hasTools: Boolean(toolRunner), hasSources: sources.length > 0, proposalsOffered: Boolean(selection?.proposals), fixed: Boolean(form || attached || isSummary || fromTip) });
+    const taskKind = chatTaskKind({ question: message.content, hasTools: Boolean(toolRunner), hasSources: sources.length > 0, proposalsOffered: Boolean(selection?.proposals), fixed: Boolean(form || (attached && !multiStep) || isSummary || fromTip), multiStep });
     const policy = routeAiModel(taskKind);
-    const limits = form ? { ...assistantTaskLimits(taskKind), maxOutputTokens: FORM_AI_MAX_OUTPUT_TOKENS } : assistantTaskLimits(taskKind);
+    // A card's answer on the proposal route keeps within the assistant's own ceiling for a whole answer (outputPerTurnWithin).
+    const routeLimits = assistantTaskLimits(taskKind);
+    const limits = form ? { ...routeLimits, maxOutputTokens: FORM_AI_MAX_OUTPUT_TOKENS }
+      : { ...routeLimits, maxOutputTokens: outputPerTurnWithin(routeLimits.maxOutputTokens, toolRunner ? loopCalls + 1 : 1, agent?.limits.maxOutputTokens ?? routeLimits.maxOutputTokens) };
     const completeHistory = [...message.conversation.messages].reverse().map((item) => ({
       role: item.role,
       content: item.content,
       // Kompakt historik (#62 etapp 4): the ids an earlier answer cited go along, never its source texts.
       ...(item.role === "ASSISTANT" && historyRefs(item.citations) ? { refs: historyRefs(item.citations) } : {}),
+      // Konversationens anteckningar (#69): Godkänn, Avvisa and Ångra on this answer's proposals, with what was created.
+      ...(item.role === "ASSISTANT" && notes.byMessage.get(item.id)?.length ? { notes: notes.byMessage.get(item.id) } : {}),
     }));
     // Older messages go in as their first line only (fewer tokens); the latest ones whole.
-    const history = compactHistory(sharingPolicy.shareConversationHistory && !isSummary
+    const history = compactHistory(sharesHistory
       ? completeHistory
       : completeHistory.slice(-1));
     const estimatedInputTokens = estimateAssistantInputTokens([
@@ -493,7 +530,7 @@ async function answer(request: Request, live?: AssistantLive) {
         pageContext: page,
         alias,
         ...(attached ? { images: [attached.image.dataUrl] } : {}),
-        ...(toolRunner ? { tools: { definitions: toolDefinitions, maxToolCalls: loopCalls, shownCalls: toolRunner.maxCalls, callTool: toolRunner.callTool, citations: toolRunner.citations, moreTools: toolRunner.moreTools, proposalsAllowed: proposalNames.length > 0 } } : {}),
+        ...(toolRunner ? { tools: { definitions: toolDefinitions, maxToolCalls: loopCalls, shownCalls: toolRunner.maxCalls, callTool: toolRunner.callTool, citations: toolRunner.citations, moreTools: toolRunner.moreTools, proposalsAllowed: proposalNames.length > 0, ...(multiStep ? { loopBudgetMs: CARD_LOOP_BUDGET_MS } : {}) } } : {}),
       });
       // Which tools the answer used and which knowledge pack it had (AI-planen 2.1, 2026-10-09), in the run's own log:
       // names, outcome and the version, never what was asked or found. Written for every answer, also without tool calls.
@@ -502,6 +539,8 @@ async function answer(request: Request, live?: AssistantLive) {
         calls: toolRunner?.calls ?? [], definitions: toolDefinitions, loaded: toolRunner?.loadedNames() ?? [], deferredCount: selection?.deferred.length ?? 0,
         turns: "turns" in providerResult && typeof providerResult.turns === "number" ? providerResult.turns : undefined, usage: providerResult.usage,
         taskKind, model: pricing.model, startedAt, firstTextAt: timing.firstTextAt, finishedAt: Date.now(), knowledge: WORKFLOW_KNOWLEDGE_VERSION, historyMessages: history.length,
+        // #69: a follow-up the rules handed over, the larger model for a card, and how many steps the card got – for the cost per card.
+        followUp: Boolean(followUpRules), multiStep, cardSteps: ((proposer?.created.find((item) => item.kind === CARD_KIND)?.payload as { steps?: unknown[] } | undefined)?.steps ?? []).length,
       }) } });
     } catch (error) {
       // Why it failed, without any content: the error kind and our own short reason (2026-10-02: the cause was invisible).
@@ -535,7 +574,9 @@ async function answer(request: Request, live?: AssistantLive) {
         assistantMessage: {
           conversationId: message.conversationId,
           content: providerResult.answer,
-          citations: providerResult.citations,
+          // Verktygens fynd (#69, steg 2): after the cited sources, the kind and id of what the tools found without being cited –
+          // never shown, only for the next turn's refs.
+          citations: withFoundSources(providerResult.citations, toolRunner?.citations.values() ?? []),
           // The model that answered (on Azure the model behind the deployment), as the run records it.
           model: pricing.model,
         },
@@ -562,7 +603,7 @@ async function answer(request: Request, live?: AssistantLive) {
       runId: settled.run.id,
       conversation,
       userMessage,
-      message: { ...(assistantMessage ?? { id: settled.run.id, role: "ASSISTANT", content: providerResult.answer, citations: providerResult.citations, model: pricing.model, createdAt: new Date() }), proposals },
+      message: { ...(assistantMessage ?? { id: settled.run.id, role: "ASSISTANT", content: providerResult.answer, model: pricing.model, createdAt: new Date() }), citations: providerResult.citations, proposals },
       chargedCredits: settled.run.chargedCredits,
       // What is left, shown in the panel instead of only what the answer cost (2026-10-01).
       balance: (await prisma.creditWallet.findUnique({ where: { organizationId: ctx.organizationId }, select: { balance: true } }))?.balance ?? null,

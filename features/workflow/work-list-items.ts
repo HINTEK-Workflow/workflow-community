@@ -1,6 +1,7 @@
 import { ROUND_OPEN_END_LABEL, roundPeriodOpen } from "@/lib/workflow/round-work-orders";
 import { formatSwedish, fromSwedishDateInput, swedishDayKey } from "@/lib/swedish-time";
 import { workStateOf, type WorkState } from "@/lib/workflow/work-list";
+import { boardColumnOf } from "@/lib/workflow/work-board";
 import { progressTone, type IndicatorTone } from "./indicator-tone";
 import { taskNeedsWorkOrder, WORK_ORDER_MISSING_LABEL, workOrderLinkLabel } from "@/lib/workflow/work-order-link";
 import type { WorkListItem } from "./work-list";
@@ -103,6 +104,8 @@ export function taskListItem(task: TaskListSource, today: string): WorkListItem 
     ...(task.kind && taskNeedsWorkOrder({ kind: task.kind, workOrderId: task.workOrderId }) && !cancelled && state !== "done" ? { priority: { label: WORK_ORDER_MISSING_LABEL, tone: "warning" as const } } : {}),
     // Nivå 1 på mobil: grouped by the booked day, else the due day.
     day: task.plannedAt ? swedishDayKey(task.plannedAt) : task.dueDate ?? "", open: state !== "done" && !cancelled, type: typeOfTaskKind(task.kind),
+    // Tavla and Tidslinje (beslut 2026-12-11): the column of the status above, and the days of the bar.
+    id: task.id, column: boardColumnOf(task), rawStatus: task.status, start: task.plannedStartDate ?? "", due: task.dueDate ?? "",
   };
 }
 

@@ -3,6 +3,7 @@ import { currentPrincipal, runVia } from "@/lib/integrations/principal";
 import { isMcpPayload } from "@/lib/mcp/approval";
 import { snapshotBefore } from "@/lib/ai/action-snapshot";
 import { claimable, claimProposal, releaseProposal } from "@/lib/ai/proposal-claim";
+import { CARD_KIND, cardResultMessage, isPlanTool, runCardSteps, type CardStepResult } from "@/lib/ai/chat-card";
 import { NextResponse } from "next/server";
 import * as tasksRoute from "@/app/api/workflow-tasks/route";
 import * as quotesRoute from "@/app/api/quotes/route";
@@ -16,7 +17,7 @@ import { AliasMap } from "@/lib/ai/alias";
 import {
   applyWorkOrderEdits, parseProposalRequest, planningLastDay, planningMaterial, planningOutputSchema, planningPayload, riskMaterial, riskMeasuresOutputSchema,
   riskMeasuresPayload, summaryOutputSchema, taskDeviations, unplannedTasks, workOrderMaterial, workOrderOutputSchema, workOrderPayload,
-  writerInstructions, type PlanningPayload, type ProposalKind, type WorkOrderPayload,
+  writerInstructions, type CardEdits, type PlanningPayload, type ProposalKind, type WorkOrderPayload,
 } from "@/lib/ai/proposals";
 import { readCachedResult, resultCacheKey, storeCachedResult } from "@/lib/ai/result-cache";
 import { routeAiModel } from "@/lib/ai/model-catalog";
@@ -184,7 +185,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ proposal: await decide(ctx, proposal.id, "REJECTED") });
     }
 
-    if (input.action === "apply") return NextResponse.json(await applyProposal(ctx, proposal, { edits: input.edits, selected: input.selected }));
+    if (input.action === "apply") return NextResponse.json(await applyProposal(ctx, proposal, { edits: input.edits, selected: input.selected, card: input.card }));
+
+    if (input.action === "photo") {
+      // Bilden på maskinen (#69, punkt 5): the person's own browser saved the photo through the ordinary route for a part's pictures
+      // (app/api/maintenance/images, with its own checks). Here the card only notes it – for the picture that really is on the part
+      // the card created, in the person's own company.
+      const done = proposal.result as { photo?: { step: number; wanted: boolean; partId: string | null; saved?: boolean } } | null;
+      if (proposal.kind !== CARD_KIND || proposal.status !== "APPLIED" || !done?.photo?.wanted || !done.photo.partId) throw new ApiError(409, "Kortet har ingen bild att spara.");
+      const image = await prisma.machinePartImage.findFirst({ where: { id: input.imageId, organizationId: ctx.organizationId, partId: done.photo.partId }, select: { id: true } });
+      if (!image) throw new ApiError(404, "Bilden hittades inte.");
+      return NextResponse.json({ proposal: await prisma.aiProposal.update({ where: { id: proposal.id }, data: { result: { ...done, photo: { ...done.photo, saved: true, imageId: image.id } } as never }, select: { id: true, kind: true, status: true, result: true } }) });
+    }
 
     // undo
     return NextResponse.json(await undoProposal(ctx, proposal));
@@ -200,7 +212,7 @@ type ProposalRow = Awaited<ReturnType<typeof own>>;
  * with the ordinary tool in the person's own session, with the same permission, validation and history as doing it by hand.
  * `auto` marks the result, so the card says what was saved instead of offering Använd.
  */
-export async function applyProposal(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
+export async function applyProposal(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean; card?: CardEdits }) {
   // Godkänn is the person's own act (#62 etapp 6): never inside a key's, an app's, an agent's or Workflow AI's own call.
   if (currentPrincipal()) throw new ApiError(403, "Förslag godkänns av en person i Workflow.");
   if (proposal.status !== "PENDING") throw new ApiError(409, "Förslaget är redan hanterat.");
@@ -222,10 +234,43 @@ export async function applyProposal(ctx: Context, proposal: ProposalRow, input: 
   }
 }
 
-async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean }) {
+async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?: Parameters<typeof applyWorkOrderEdits>[1]; selected?: number[]; auto?: boolean; card?: CardEdits }) {
   const mark = (result: Record<string, unknown>) => (input.auto ? { ...result, auto: true } : result);
   {
     {
+      if (proposal.kind === CARD_KIND) {
+        // Flerstegskortet (#69, beslut 2026-12-11): one Godkänn runs the steps in order, each as the person with the ordinary tool –
+        // the block list, the tool's own input check and the route's rights again for every step. A later step gets the id of what
+        // an earlier one made. A step that fails stops the card; what was made before it stays and is shown with its link.
+        const policy = await getAiSharingPolicy(ctx.organizationId);
+        if (!aiMay(policy, "chatProposals")) throw new ApiError(403, "Företagets admin har stängt av den här sortens förslag från Workflow AI.");
+        const payload = proposal.payload as { title: string; steps: { tool: string; title: string; input: Row; refs?: Record<string, number> }[]; photo?: { step: number } };
+        const { agentToolAllowed } = await import("@/lib/agents/tool-policy");
+        const { isToolName, TOOL_CATALOG } = await import("@/lib/tools/catalog");
+        // The person's own change of an interval on the card (only a plan step's), checked by the tool's own input below.
+        const intervals = input.card?.intervals ?? {};
+        for (const key of Object.keys(intervals)) if (!isPlanTool(payload.steps[Number(key) - 1]?.tool ?? "")) throw new ApiError(400, "Bara en underhållsplans intervall kan ändras på kortet.");
+        const steps = payload.steps.map((step, index) => ({ tool: step.tool, refs: step.refs ?? {}, input: intervals[String(index + 1)] ? { ...step.input, ...intervals[String(index + 1)] } : step.input }));
+        const result = await runCardSteps(steps, async (step) => {
+          const allowed = agentToolAllowed(step.tool);
+          if (!allowed.ok) throw new ApiError(403, allowed.reason);
+          if (!isToolName(step.tool) || TOOL_CATALOG[step.tool].effect === "read" || TOOL_CATALOG[step.tool].effect === "delete") throw new ApiError(403, "Verktyget är inte tillåtet i ett kort.");
+          const parsed = TOOL_CATALOG[step.tool].input.safeParse(step.input);
+          if (!parsed.success) throw new ApiError(400, parsed.error.issues[0]?.message ?? "Indata stämmer inte för verktyget.");
+          const before = await tool(() => snapshotBefore(step.tool, parsed.data as Row));
+          const created = await tool(() => runTool(step.tool as never, parsed.data)) as Row;
+          return { created, before, url: typeof created.url === "string" ? created.url : "" };
+        }, (error) => (error instanceof ApiError || error instanceof ToolError ? error.message : "Det gick inte just nu."));
+        const done = result.steps.filter((step): step is Extract<CardStepResult, { status: "done" }> => step.status === "done");
+        await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: "ai_action",
+          detail: `Workflow AI körde kortet ”${payload.title.slice(0, 120)}” (${done.length} av ${steps.length} steg: ${done.map((step) => step.tool).join(", ")}) efter Godkänn.` } }).catch(() => undefined);
+        // Bilden (punkt 5): saved by the person's own browser afterwards, only when the step that makes the machine ran and the person left the choice on.
+        const photoStep = payload.photo ? result.steps[payload.photo.step - 1] : null;
+        const partId = photoStep?.status === "done" && typeof photoStep.created.id === "string" ? photoStep.created.id : null;
+        const photo = payload.photo ? { step: payload.photo.step, wanted: input.card?.photo !== false && Boolean(partId), partId } : null;
+        return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ steps: result.steps, failedAt: result.failedAt, url: [...done].reverse().find((step) => step.url)?.url ?? "",
+          message: cardResultMessage(result, payload.steps.map((step) => step.title)), ...(photo ? { photo } : {}), ...(Object.keys(intervals).length ? { intervals } : {}) })) };
+      }
       if (proposal.kind === "ACTION") {
         // Any catalog tool but the deny-list, run as the person; what it changed is kept so Ångra can put it back where it can.
         const payload = proposal.payload as { tool: string; input: Row; title: string };
@@ -368,6 +413,26 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
 export async function undoProposal(ctx: Context, proposal: ProposalRow) {
   {
     if (proposal.status !== "APPLIED") throw new ApiError(409, "Det finns inget att ångra för det här förslaget.");
+    if (proposal.kind === CARD_KIND) {
+      // Flerstegskortet (#69): the steps are taken back in reverse order, each as its own tool would be (undoAction). A step that
+      // cannot be taken back stops Ångra there; the card keeps which steps are back and which remain.
+      const done = proposal.result as { steps: CardStepResult[] } & Row;
+      const steps = [...(done.steps ?? [])];
+      const { toolTitle } = await import("@/lib/agents/tool-policy");
+      for (let index = steps.length - 1; index >= 0; index -= 1) {
+        const step = steps[index]!;
+        if (step.status !== "done") continue;
+        try {
+          await undoAction(step.tool, step.created ?? {}, step.before, step.input);
+          steps[index] = { status: "undone", tool: step.tool };
+        } catch (error) {
+          await prisma.aiProposal.update({ where: { id: proposal.id }, data: { result: { ...done, steps } as never } });
+          if (error instanceof ApiError) throw new ApiError(409, `Steg ${index + 1} (${toolTitle(step.tool)}) gick inte att ångra: ${error.message} Stegen efter det är ångrade; ta bort resten i Workflow om det inte ska finnas.`);
+          throw error;
+        }
+      }
+      return { proposal: await decide(ctx, proposal.id, "UNDONE", { ...done, steps }) };
+    }
     if (proposal.kind === "ACTION") {
       const done = proposal.result as { tool: string; created: Row; before: Row | null };
       await undoAction(done.tool, done.created ?? {}, done.before, (proposal.payload as { input: Row }).input);

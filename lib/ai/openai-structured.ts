@@ -98,7 +98,7 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
     let called = 0;
     const started = Date.now();
     for (let turn = 1; turn <= request.maxToolCalls + 1; turn += 1) {
-      const toolChoice = toolChoiceFor(called, request.maxToolCalls, Date.now() - started);
+      const toolChoice = toolChoiceFor(called, request.maxToolCalls, Date.now() - started, request.loopBudgetMs);
       let streamed = false;
       const onText = request.onText;
       const response = await respond(client, {

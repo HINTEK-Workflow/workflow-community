@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { api, action } from "./api";
 import { AdvisorLevelPicker, AdvisorSettingsProvider } from "@/features/workflow/flow-guide";
 import { sentenceAlreadyShown, toastIsStale, WORKSPACE_TOAST_EVENT, type WorkspaceToast, type WorkspaceToastAction } from "@/lib/workflow/toast";
-import { AdvancedFold, PLANNING_VIEWS, PRODUCT_VIEWS, SETTINGS_VIEWS, SectionTabs, SectionTabsReserve, SettingsGroup, SettingsPart, WORK_ORDER_VIEWS, planningTabs, productTabs, settingsTabs, timeTabs, maintenanceTabs, intervalTabs, boardsTabs, webPostsTabs, WEB_POSTS_VIEWS, workOrderTabs, customerRegisterTabs, customerRegisterHref, selfInspectionTabs } from "@/features/workflow/section-tabs";
+import { AdvancedFold, PLANNING_VIEWS, PRODUCT_VIEWS, SETTINGS_VIEWS, SectionTabs, SettingsFoldPart, SettingsGroup, SettingsPart, WORK_ORDER_VIEWS, planningTabs, productTabs, timeTabs, maintenanceTabs, intervalTabs, boardsTabs, webPostsTabs, WEB_POSTS_VIEWS, workOrderTabs, customerRegisterTabs, customerRegisterHref, selfInspectionTabs } from "@/features/workflow/section-tabs";
 import { selfInspectionHref, selfInspectionTabOf } from "@/lib/self-inspection/tabs";
 import { timeTabDenied, timeTabHref, timeTabOf, timeTabsFor, type TimeTab, type TimeTabRights } from "@/lib/workflow/time-tabs";
 import { TimePayrollTab } from "@/features/payroll/time-payroll-tab";
@@ -33,7 +33,8 @@ import { CoreModelGuide } from "@/features/workflow/core-model-guide";
 import { DialogActions, Modal, Panel, PanelAreaProvider, Field, NoPermission, SwitchRow } from "./ui";
 import { panelAreaOfView } from "@/lib/workflow/panel-area";
 import { FeatureSettings, ModuleSettings } from "@/features/workflow/feature-settings";
-import { moduleInList, normalizeDisabledModules, organizationModuleOn } from "@/lib/workflow/modules";
+import { MODULE_DEFINITIONS, moduleInList, moduleOn, normalizeDisabledModules, organizationModuleOn } from "@/lib/workflow/modules";
+import { SettingsShell } from "@/features/workflow/settings-nav";
 import { AiRulesHelp } from "@/features/ai/ai-rules-help";
 import { OwnAiHelp } from "@/features/ai/own-ai-help";
 import { OWN_AI_GUIDE_KEY } from "@/lib/help/own-ai-guide";
@@ -636,8 +637,8 @@ export function Workspace({
     content = <UsersAdministration notify={notify} personId={user?.id ?? ""}
       operatorAccounts={menuItemAllowed("operator_accounts", { memberRole: shownAdmin ? "ADMIN" : "MEMBER", workflowPermissions: normalizeWorkflowPermissionProfile(user?.workflowPermissions), localStorageMode: localMode, modules: user?.modules })}
       log={!localMode ? (searchParams?.get("section") === "log" ? "open" : "folded") : null} local={localMode}>
-      {shownAdmin && !localMode ? <CompanySecurity notify={notify} /> : null}
-      {shownAdmin && !localMode ? <AccessReview notify={notify} /> : null}
+      {shownAdmin && !localMode ? <SettingsPart id="security"><CompanySecurity notify={notify} /></SettingsPart> : null}
+      {shownAdmin && !localMode ? <SettingsPart id="review"><AccessReview notify={notify} /></SettingsPart> : null}
     </UsersAdministration>;
   // Operatörskonton (a button on Användare, 2026-11-02): Cloud admins, and the demo's invented accounts.
   else if (view === "operator_accounts")
@@ -647,7 +648,7 @@ export function Workspace({
   // below carry colours and the logo. company_settings (Rapporter och logotyp) opens this page (app/page.tsx).
   else if (view === "company" || view === "company_settings" || view === "credits")
     content = <Administration notify={notify}>
-      {overview?.admin ? <Panel icon={Image} title="Logotyp och dokumentprofil" description="Färgerna och logotypen används i företagets PDF- och Excel-rapporter, inte i själva programmet.">
+      {overview?.admin ? <SettingsPart id="brand"><Panel icon={Image} title="Logotyp och dokumentprofil" description="Färgerna och logotypen används i företagets PDF- och Excel-rapporter, inte i själva programmet.">
         <div>
           <div className="mb-4 flex items-center justify-between gap-3">
             <p className="flex items-center gap-2 text-sm font-medium">
@@ -789,7 +790,7 @@ export function Workspace({
           </p>
           <LogoVariantsField settings={overview?.settings} admin={Boolean(overview?.admin)} onChanged={refresh} notify={notify} />
         </div>
-      </Panel> : null}
+      </Panel></SettingsPart> : null}
       {/* Abonnemang och fakturor (UX-granskningen C2, 2026-10-22): part of Företag; ?view=credits lands here (Stripe's return,
           e-mails). Local shows what Cloud adds. Only when the installation sells or counts credits. */}
       {/* The public demo has no payment or credits (2026-11-04: its billing read answered 403 and showed a red line). */}
@@ -845,10 +846,11 @@ export function Workspace({
       </SettingsGroup> : null}
       {/* Kom igång (C2): the guide is reopened from Företag (and the card on Översikt), no longer from Mina inställningar. */}
       {/* A card with one way on (hela kortet klickbart, 2026-10-24): the whole card opens the guide. */}
-      {overview?.admin ? <Panel link icon={Rocket} title="Ställ in Workflow" description="Guiden går igenom avtalet, företaget, säkerheten, Workflow AI och de första stegen."><Button asChild variant="outline"><Link href="/?view=setup" className="stretched-link"><Rocket />Öppna guiden</Link></Button></Panel> : null}
+      {/* In the settings list the guide's card is a piece of the first part, Företagsuppgifter och avtal (beslut 2026-12-11). */}
+      {overview?.admin ? <SettingsPart id="details" anchor={false}><Panel link icon={Rocket} title="Ställ in Workflow" description="Guiden går igenom avtalet, företaget, säkerheten, Workflow AI och de första stegen."><Button asChild variant="outline"><Link href="/?view=setup" className="stretched-link"><Rocket />Öppna guiden</Link></Button></Panel></SettingsPart> : null}
       {/* Avancerat (C2): how long the history is kept, deletion by hand and the latest changes, folded at the foot; an address
           that lands on the history (?section=history, the older ?view=history_retention) opens it. */}
-      {overview?.admin ? <AdvancedFold summary="Historik och lagring: hur länge historiken sparas, radering för hand och senaste ändringar"
+      {overview?.admin ? <SettingsFoldPart id="history" anchor={false} summary="Historik och lagring: hur länge historiken sparas, radering för hand och senaste ändringar"
         open={searchParams.get("section") === "history"} openKey={searchParams.get("section") ?? ""}>
         {/* Historik och lagring (2026-10-15: one page per tab): how long the company's history is kept and manual
             deletion, part of Företaget; Cloud only. The older ?view=history_retention lands here (app/page.tsx). */}
@@ -856,7 +858,7 @@ export function Workspace({
           {/* Local keeps its history in the company's own file: the same short answer as every server page there (QA 2026-10-15). */}
           {localMode ? <ViewRequirement text="Det här finns bara med serverlagring." cloudLink /> : <HistoryRetention notify={notify} embedded />}
         </SettingsGroup> : null}
-      </AdvancedFold> : null}
+      </SettingsFoldPart> : null}
     </Administration>;
   // Arbetssätt (2026-10-07, one page since 2026-10-15): the company's on/off choices, one place per choice, and
   // – Cloud with Workflow AI – what Workflow AI may read and do (formerly its own tab; ?view=ai_settings lands on it). The
@@ -868,8 +870,8 @@ export function Workspace({
       <FeatureSettings values={featureSettingsOf(overview.settings)} busy={busy} local={localMode}
         onChange={(action, on, message) => void perform({ action, data: { on } }, message)} />
       {/* Företagets moduler (0.39.0): the menu and Hem come from the server's page, so it is read again after a change. */}
-      <ModuleSettings disabled={normalizeDisabledModules(overview.organization.disabledModules)} busy={busy} local={localMode} notify={notify}
-        onChange={(changes, message) => perform({ action: "modules", data: changes }, message).then((saved) => { if (saved) router.refresh(); return saved; })} />
+      <SettingsPart id="modules"><ModuleSettings disabled={normalizeDisabledModules(overview.organization.disabledModules)} busy={busy} local={localMode} notify={notify}
+        onChange={(changes, message) => perform({ action: "modules", data: changes }, message).then((saved) => { if (saved) router.refresh(); return saved; })} /></SettingsPart>
       {!localMode && overview.prices?.visible !== false ? <SettingsGroup id="prices" title="Priser och offert" description="Det som fylls i från början på nya prisrader, offerter och fakturaunderlag.">
         <PriceSettingsPanel accounting={false} />
       </SettingsGroup> : null}
@@ -1267,10 +1269,11 @@ export function Workspace({
   else if (view === "settings") {
     // Mina inställningar in four groups (2026-10-09 natt): Visning · Mobil · Notiser och tips · Konto, the same
     // groups as the rows at level 1 on a phone (MY_SETTINGS_GROUPS). Tabeller och mätningar and Kompakt are gone as choices.
-    const settingsGroup = (title: string, children: React.ReactNode) => <section className="space-y-4" aria-label={title} data-testid="settings-group">
+    // Each group is a part of the settings list (beslut 2026-12-11, lib/workflow/settings-structure.ts): one at a time beside the list.
+    const settingsGroup = (id: string, title: string, children: React.ReactNode) => <SettingsPart id={id}><section className="space-y-4" aria-label={title} data-testid="settings-group">
       <NativeScreen show={[]}><h2 className="section-title">{title}</h2></NativeScreen>
       {children}
-    </section>;
+    </section></SettingsPart>;
     const displaySettings = <div className="space-y-5" data-testid="detail-level-settings">
                 <NativeScreen show={["display"]}><div className="space-y-3">
                 {native ? <p className="px-1 text-[0.8125rem] leading-5 text-muted-foreground">{thisDevice === "phone" ? "Mobilen visar alltid appvyn. Visa mer längst ned på en sida visar resten. Valet ändrar aldrig vad du får göra." : "Enkel är appvyn för arbete ute. Lagom och Allt är sidorna för kontoret. Valet ändrar aldrig vad du får göra."}</p> : <p className="text-xs leading-5 text-muted-foreground">Enkel visar appvyn. Lagom och Allt visar samma sidor, men Lagom visar färre förklaringar och tips. På mobilen visas alltid appvyn. Fält och knappar döljs aldrig, och valet ändrar inte vad du får göra.</p>}
@@ -1392,9 +1395,9 @@ export function Workspace({
             Notiser on the page and the rest folded under Avancerat. Tema, Textstorlek and Anpassa menyn stay here, not in the
             profile menu or at the foot of the menu (2026-10-22); Anpassa menyn opens its choices in a popup. Hem is
             arranged on Hem. At level 1 on a phone the rows and screens are unchanged. */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="settings-columns grid gap-6 lg:grid-cols-2">
           <div className="space-y-6">
-            {settingsGroup("Utseende", <NativeUnwrap wrap={(children) => <Panel icon={Palette} title="Tema, text och meny" description="Det du väljer här gäller på alla dina enheter.">{children}</Panel>}>
+            {settingsGroup("appearance", "Utseende", <NativeUnwrap wrap={(children) => <Panel icon={Palette} title="Tema, text och meny" description="Det du väljer här gäller på alla dina enheter.">{children}</Panel>}>
               <div className="space-y-5">
                 <NativeScreen show={["theme"]}><div className="grid gap-4 sm:grid-cols-2">
                   {/* Ljust, Mörkt or Som enheten (D5, 2026-10-21): still two themes; Som enheten follows the device. */}
@@ -1431,29 +1434,29 @@ export function Workspace({
                 </Modal> : null}
               </div>
             </NativeUnwrap>)}
-            {settingsGroup("Konto", <>
+            {settingsGroup("account", "Konto", <>
               <NativeScreen show={["profile"]} lead><Profile notify={notify} /></NativeScreen>
               <NativeScreen show={["install"]} lead><InstallApp /></NativeScreen>
             </>)}
-            {settingsGroup("Inloggningssätt", <>
+            {settingsGroup("signin", "Inloggningssätt", <>
               {/* Säkerhet (2026-10-10): the person's own sign-in, in every storage mode. */}
               <NativeScreen show={["security"]} lead><SecuritySettings notify={notify} /></NativeScreen>
             </>)}
           </div>
           <div className="space-y-6">
-            {settingsGroup("Notiser", <>
+            {settingsGroup("notices", "Notiser", <>
               <NativeScreen show={["notices"]} lead><NoticeSettings notify={notify} cloud={!localMode} superadmin={user?.role === "SUPERADMIN"} /></NativeScreen>
             </>)}
             {/* Kalenderlänk (PL14, 2026-11-01): a server fetches the file, so never in Local. */}
-            {!localMode ? settingsGroup("Kalender", <NativeScreen show={["calendar"]} lead><CalendarLinkSettings notify={notify} /></NativeScreen>) : null}
+            {!localMode ? settingsGroup("calendar", "Kalender", <NativeScreen show={["calendar"]} lead><CalendarLinkSettings notify={notify} /></NativeScreen>) : null}
             {/* An address that names a part under Avancerat (?step=start, erase) opens it there; ?step=display opens Visning per
                 enhet and ?step=advisor or ai the popup Workflow AI (without AI the card stands open below). */}
             {/* Without AI, Tips och förslag is the only one left of the AI choices: an open card, not folded (2026-10-24).
                 Anslutna appar always stands open here: the apps are the person's own AI, never Workflow AI (2026-11-21). */}
-            {!native && !aiPopup ? tipsSettings : null}
-            {!native ? appSettings : null}
-            {native ? advancedSettings : <AdvancedFold summary="Startsida och radera konto"
-              open={["start", "erase"].includes(searchParams.get("step") ?? "")} openKey={searchParams.get("step") ?? ""}>{advancedSettings}</AdvancedFold>}
+            {!native && !aiPopup ? <SettingsPart id="tips">{tipsSettings}</SettingsPart> : null}
+            {!native && appSettings ? <SettingsPart id="apps">{appSettings}</SettingsPart> : null}
+            {native ? advancedSettings : <SettingsFoldPart id="start" summary="Startsida och radera konto"
+              open={["start", "erase"].includes(searchParams.get("step") ?? "")} openKey={searchParams.get("step") ?? ""}>{advancedSettings}</SettingsFoldPart>}
           </div>
         </div>
       </NativeScreenFrame>
@@ -1535,16 +1538,35 @@ export function Workspace({
   const tabProfile = normalizeWorkflowPermissionProfile(user?.workflowPermissions);
   const workListTabs = { workOrders: shownAdmin || hasWorkflowPermission(tabProfile, "work-order", "read"),
     tasks: shownAdmin || (["kfid", "risk-assessment", "forms"] as const).some((subject) => hasWorkflowPermission(tabProfile, subject, "read") || hasWorkflowPermission(tabProfile, subject, "create")) };
-  // Användare's own pages (a person, an invitation, Bjud in) stand without the tab row, like every sub-page.
-  const usersSubPage = view === "administration" && Boolean(searchParams.get("person") || searchParams.get("invitation") || searchParams.get("page"));
+  // Användare's own pages (a person, an invitation, Bjud in) stand without the tab row, like every sub-page. A person's and an
+  // invitation's page are pages of their own (the address names them); Bjud in is a form opened over the list.
+  const usersOwnPage = view === "administration" && Boolean(searchParams.get("person") || searchParams.get("invitation"));
+  const usersSubPage = usersOwnPage || (view === "administration" && Boolean(searchParams.get("page")));
   const releaseLine = releaseNotice && view === "stats" && !nativeHomeShown ? <ReleaseNotice version={releaseNotice} onSeen={markReleaseSeen} /> : null;
   const serverLine = serverUpdates ? <ServerUpdatesNotice notice={serverUpdates} /> : null;
   // Provperiodens slut (0.99.3, Cloud): on every page while the company is in read mode after its trial (ee/ only).
   const trialLine = TrialNotice && user && overview && !overview.legalRequired && !localMode && !demo && !user.viewAs ? <TrialNotice admin={shownAdmin} companyId={overview.organization.id} /> : null;
   const underHeadingNow = underHeading || setupBanner || reviewBanner || releaseLine || serverLine || trialLine ? <>{serverLine}{trialLine}{underHeading}{setupBanner}{reviewBanner}{releaseLine}</> : null;
-  const sectionTabs = usersSubPage ? null : view === "administration" && !overview && user && tabRow ? <SectionTabsReserve />
-    : (SETTINGS_VIEWS as readonly string[]).includes(view) && !overview?.legalRequired && user && tabRow
-    ? <SectionTabs label="Inställningar" current={view} tabs={settingsTabs({ admin: shownAdmin, credits: instance.features.billing || instance.features.credits, cloud: !localMode, ai: Boolean(SharingPolicyPanel) && instance.features.ai, integrations: Boolean(IntegrationKeys) && instance.features.integrations })} />
+  // Inställningar som lista med sök (beslut 2026-12-11; features/workflow/settings-nav.tsx): the list of areas and parts beside ONE
+  // part at a time replaces the tab row of Inställningar – where the row stood, by the same rule. Användare's own pages stand without
+  // it, like every sub-page, and so does Local's Värden och referenser (drawn by LocalWorkspace under the page).
+  // A form opened as a page from the list (Bjud in, ?page=…) keeps the list under it, as a form opened from any other part of
+  // Inställningar does (Företagsuppgifter): the page covers the list while it is open. Leaving the list out there drew the whole
+  // page again, and the form that had just been opened was gone – Bjud in did nothing (found before 0.99.13 was released).
+  const settingsNav = !usersOwnPage && (SETTINGS_VIEWS as readonly string[]).includes(view) && !overview?.legalRequired && Boolean(user) && tabRow && !(localMode && view === "company_values");
+  const disabledModules = normalizeDisabledModules(overview?.organization.disabledModules);
+  const settingsOptions = {
+    admin: shownAdmin, credits: instance.features.billing || instance.features.credits, cloud: !localMode, ai: Boolean(SharingPolicyPanel) && instance.features.ai,
+    integrations: Boolean(IntegrationKeys) && instance.features.integrations, prices: overview?.prices?.visible !== false,
+    // What the pages themselves leave out (the same rules as the cards'): a part the page does not draw is not listed.
+    has: { tips: localMode || !instance.features.ai, apps: Boolean(clientExtensions.MyAppConnections), billing: !demo, invoicing: Boolean(CustomerInvoiceSettings),
+      machines: moduleOn(disabledModules, "upkeep"), web: moduleOn(disabledModules, "web_posts"),
+      // The demo has no page for the company's notices (lib/demo.ts, DEMO_VIEWS): the area is not listed there.
+      company_notices: !demo },
+  };
+  const settingsFacts = { theme: THEME_CHOICE_LABEL[preferences.theme], ...(overview && shownAdmin ? { company: overview.organization.name,
+    modules: { total: MODULE_DEFINITIONS.length, on: MODULE_DEFINITIONS.filter((item) => moduleOn(disabledModules, item.key)).length } } : {}) };
+  const sectionTabs = usersSubPage || settingsNav ? null
     : (PRODUCT_VIEWS as readonly string[]).includes(view) && user?.role === "SUPERADMIN" && tabRow
       // Beteendeanalys is a page of Webbplats only once the landing page is public (2026-10-09 natt; tab 2026-10-15).
       ? <SectionTabs label="Installation" current={view} tabs={productTabs({ landingEditor: Boolean(LandingEditor) && instance.features.landingEditor, pricing: Boolean(PricingAdministration), ai: Boolean(ProviderAdministration) || Boolean(AiUsageAdministration), serverKeys: Boolean(ServerKeysAdministration), landingPublished, companies: customerCompaniesTab })} />
@@ -1559,12 +1581,12 @@ export function Workspace({
           : view === "time" && user && overview && !overview.legalRequired && tabRow && !searchParams.get("step")
             ? <SectionTabs label="Tid" current={timeTab} hrefOf={(key) => timeTabHref(key as TimeTab)} tabs={timeTabs(timeTabsFor(timeTabRights))} />
           // Underhåll · Förråd (2026-11-02): the shared tab row, not buttons in the head; not over an underhållspost's own page, and the
-          // phone's level 1 has its segmented control.
+          // phone's level 1 has its segmented control. Anläggning has the two views in its sub-menu (beslut 2026-12-11), so the row is Förråd's.
           // Intervall (ärende #25, 2026-12-04): Driftronder · Underhållsplaner, not over Ny driftrond's or Ändra rond's page; the
           // phone's level 1 keeps the rounds' own list.
           : view === "rounds" && user && overview && !native && intervalPlansAllowed && searchParams.get("new") !== "1" && searchParams.get("edit") !== "1"
             ? <SectionTabs label="Intervall" current={intervalTabOf(searchParams.get("tab"))} hrefOf={intervalTabHref} tabs={intervalTabs({ plans: true })} />
-          : view === "maintenance" && user && overview && !localMode && !native && !searchParams.get("item")
+          : view === "maintenance" && user && overview && !localMode && !native && !searchParams.get("item") && searchParams.get("tab") === "store"
             ? <SectionTabs label="Underhåll" current={maintenanceViewOf(searchParams.get("tab"))} hrefOf={(key) => maintenanceViewHref(key, searchParams)} tabs={maintenanceTabs()} />
           // Tavlor · Tabeller · Skärmar · Länkar (2026-11-18): over the lists and, since 2026-11-19, a board's own page too (its
           // head is the list's: name, description, the tabs with Tavlor marked); not over the editor or a table's own page.
@@ -1589,16 +1611,6 @@ export function Workspace({
     <WorkspaceDataScope scope={dataScope}>
     <PanelAreaProvider area={panelAreaOfView(view, taskType)}>
     <AdvisorSettingsProvider value={overview ? preferences.advisor : undefined} onSave={overview ? (next) => saveAdvisor({ ...next, autofill: Boolean(next.autofill) }) : undefined}>
-      {toast && (
-        <ToastCard ref={toastElement} error={Boolean(toast.error)} warning={toast.warning} onClose={() => setToast(null)} className="pointer-events-none [&_button]:pointer-events-auto">
-          <div className="max-w-md">
-            <p className="text-sm leading-6">{toast.text}</p>
-            {toast.actions?.length ? <div className="mt-2 flex flex-wrap gap-2">
-              {toast.actions.map((item) => <Button key={item.label} type="button" size="sm" variant="outline" data-testid="toast-action" onClick={() => { setToast(null); item.run(); }}>{item.label}</Button>)}
-            </div> : null}
-          </div>
-        </ToastCard>
-      )}
       {/* Fasta platser (2026-10-30): the tab row stands under the page's heading, so the heading is where it is on
           every other page (SectionTabsPlacement puts it after the first PageHeader). What Översikt has for the moment goes the
           same way, right under the heading: the setup banner, the demo's start card and, after an update (2026-10-06), a
@@ -1606,7 +1618,7 @@ export function Workspace({
           (A5, 2026-10-21; before: every page but Hjälp, at level 1 only Hem). On a phone's Hem the notice is a row of Hem's own
           (features/workflow/native-home.tsx). */}
       <SectionTabsPlacement tabs={sectionTabs || underHeadingNow ? <>{sectionTabs}{underHeadingNow}</> : null}>
-      {content}
+      {settingsNav ? <SettingsShell view={view} options={settingsOptions} facts={settingsFacts} scope={`${overview?.organization.id ?? ""}:${user?.id ?? ""}`}>{content}</SettingsShell> : content}
       {/* A page for a larger screen drawn on a phone with Visa mer ("Visa sidan"): Visa mindre puts it back (2026-12-08). */}
       {overview && thisDevice === "phone" && nativeHidesView(native, 1, view, searchParams) && !nativeHidesView(native, contentLevel, view, searchParams) ? <ShowMoreMarker /> : null}
       <ReauthHost />
@@ -1629,6 +1641,18 @@ export function Workspace({
         </div>
       )}
       </SectionTabsPlacement>
+      {/* Last in the page, never first: the page's top row (app/globals.css, "Sidans topprad") is given to a heading that comes
+          first after the breadcrumbs, so a message drawn before it moved the whole page while it showed. */}
+      {toast && (
+        <ToastCard ref={toastElement} error={Boolean(toast.error)} warning={toast.warning} onClose={() => setToast(null)} className="pointer-events-none [&_button]:pointer-events-auto">
+          <div className="max-w-md">
+            <p className="text-sm leading-6">{toast.text}</p>
+            {toast.actions?.length ? <div className="mt-2 flex flex-wrap gap-2">
+              {toast.actions.map((item) => <Button key={item.label} type="button" size="sm" variant="outline" data-testid="toast-action" onClick={() => { setToast(null); item.run(); }}>{item.label}</Button>)}
+            </div> : null}
+          </div>
+        </ToastCard>
+      )}
     </AdvisorSettingsProvider>
     </PanelAreaProvider>
     </WorkspaceDataScope>

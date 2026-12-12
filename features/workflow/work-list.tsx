@@ -13,8 +13,13 @@ import { cn } from "@/lib/utils";
 import { deviceClass } from "@/lib/workflow/detail-level";
 import {
   defaultWorkListView, parseWorkListPrefs, resolveWorkListScope, WORK_LIST_SCOPE_LABEL, WORK_LIST_SORT_LABEL, WORK_LIST_SORTS,
-  WORK_LIST_NAMES, workListPrefKey, type WorkListName, type WorkListPrefs,type WorkListScope, type WorkListSort, type WorkListView,
+  WORK_LIST_NAMES, WORK_PHONE_VIEW_LABEL, WORK_PHONE_VIEWS, workListPrefKey, workListViews, type WorkPhoneView, type WorkListName, type WorkListPrefs,type WorkListScope, type WorkListSort, type WorkListView, type WorkOrderView,
 } from "@/lib/workflow/work-list";
+import type { WorkBoardColumn } from "@/lib/workflow/work-board";
+import { WorkBoard, type WorkBoardControl } from "./work-board";
+import { WorkTimeline } from "./work-timeline";
+import { rowClasses, useWorkSplit } from "./work-split-context";
+import "./work-order-views.css";
 import { workListStartScope, workViewStamp } from "@/lib/workflow/work-view";
 import { useWorkView } from "./use-work-view";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH_MD, type IndicatorTone } from "./indicator-tone";
@@ -64,29 +69,41 @@ export type WorkListItem = {
   type?: TypeKey;
   /** A project's people as name badges (2026-10-22): on the card, and in the row's Ansvarig column. */
   people?: readonly ProjectPerson[];
+  /**
+   * Tavla and Tidslinje (beslut 2026-12-11): the job's own id, the column it stands in with its stored status (what moving it
+   * does, lib/workflow/work-board.ts), and its days – Start and Klart senast (YYYY-MM-DD, "" = none).
+   */
+  id?: string;
+  column?: WorkBoardColumn;
+  rawStatus?: string;
+  start?: string;
+  due?: string;
 };
 
 export type WorkListFilter<F extends string> = { value: F; label: string; count: number | null };
 /** An extra filter: its name (the select's label), the choice "" = all first among the options, and the select's look. */
 export type WorkListExtraFilter = ListExtraFilter;
 
-function readPrefs(list: WorkListName, personId: string) {
-  try { return parseWorkListPrefs(window.localStorage.getItem(workListPrefKey(list, personId))); } catch { return {}; }
+function readPrefs(list: WorkListName, personId: string): WorkListPrefs {
+  try { return parseWorkListPrefs(window.localStorage.getItem(workListPrefKey(list, personId)), workListViews(list)); } catch { return {}; }
 }
+/** The views of a list: Arbetsordrar also Tavla and Tidslinje (lib/workflow/work-list.ts workListViews). */
+export type WorkListViewOf<L extends WorkListName> = L extends "work_orders" ? WorkOrderView : WorkListView;
 
 /**
  * View, scope and sort remembered per person and list on this device (like Visningsnivå, which is per device): a phone
  * may show cards while the computer shows rows. Display only; the server decides what each scope contains.
  */
-export function useWorkListPrefs(list: WorkListName, personId: string, scopes: readonly WorkListScope[]) {
+export function useWorkListPrefs<L extends WorkListName>(list: L, personId: string, scopes: readonly WorkListScope[]) {
   // Arbetsvy (2026-10-08): Mina or Alla starts as the admin's work view says, unless the person chose under that view.
   const workView = useWorkView();
   const [prefs, setPrefs] = useState(() => {
-    if (typeof window === "undefined") return { view: "rows" as WorkListView, scope: scopes[0] ?? "mine", sort: "updated" as WorkListSort };
+    if (typeof window === "undefined") return { view: "rows" as WorkListViewOf<L>, scope: scopes[0] ?? "mine", sort: "updated" as WorkListSort };
     const saved = readPrefs(list, personId);
     const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     return {
-      view: saved.view ?? defaultWorkListView(deviceClass(window.innerWidth, touch, window.innerHeight)),
+      // A view the list does not offer was dropped by the parse, so the remembered view is always one of the list's own.
+      view: (saved.view ?? defaultWorkListView(deviceClass(window.innerWidth, touch, window.innerHeight))) as WorkListViewOf<L>,
       scope: resolveWorkListScope(workListStartScope(saved, workView), scopes),
       sort: saved.sort ?? "updated" as WorkListSort,
     };
@@ -160,29 +177,56 @@ const CELLS = {
   priority: { status: "md:col-start-3 xl:col-start-6", progress: "md:col-start-4 xl:col-start-7", action: "md:col-start-5 xl:col-start-8" },
 } as const;
 
+/** The table's columns, the same wherever the rows are drawn; `fit` gives the classes of a list drawn beside an open order (rowClasses). */
+const workColumns = (priority: boolean, fit: (classes: string) => string = (classes) => classes) => [
+  { label: "Rubrik" },
+  { label: "Kund och plats", className: fit("hidden xl:block") },
+  { label: "Ansvarig", className: fit("hidden xl:block") },
+  { label: "Datum", className: fit("hidden xl:block") },
+  ...(priority ? [{ label: "Prioritet" }] : []),
+  { label: "Status" },
+  { label: "Progression" },
+  // The whole row opens the item; the last column only says how (Starta, Fortsätt, Öppna): Öppna, as every list.
+  LIST_OPEN_COLUMN,
+];
+
+/**
+ * Arbetsorderlistans egna rader på en annan sida (beslut 2026-12-11; Underhåll › a machine's tab Arbetsordrar): the same table,
+ * columns and row as Arbetsordrar – and at level 1 on a phone the same grouped rows – so a work order looks and opens the same
+ * wherever it is listed. The page gives the items (taskListItem) and its own heading, filter and Visa fler.
+ */
+export function WorkOrderRows({ label, items, busy = false, testId }: { label: string; items: readonly WorkListItem[]; busy?: boolean; testId: string }) {
+  const native = useNativeMode();
+  if (native) return <NativeJobGroups items={items} responsible />;
+  return <ListTable label={label} busy={busy} testId={`${testId}-table`} grid={HEAD_GRID.priority} columns={workColumns(true)}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn />)}</ListTable>;
+}
+
 function WorkRow({ item, priorityColumn = false }: { item: WorkListItem; priorityColumn?: boolean }) {
   const facts = [where(item), item.responsible, dateText(item)].filter(Boolean).join(" · ");
   const actionId = useId();
   const layout = priorityColumn ? "priority" : "plain";
-  return <div role="row" data-work-key={item.key} data-urgent={item.urgent || undefined} className={cn("tap-card group grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]", HEAD_GRID[layout], item.urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
+  // Beside an open order the list has a part of the window: the row takes its narrower layout, and the open order's row is marked.
+  const split = useWorkSplit();
+  const fit = (classes: string) => rowClasses(classes, split.rows);
+  return <div role="row" data-work-key={item.key} data-urgent={item.urgent || undefined} data-open-beside={split.openHref === item.href || undefined} className={fit(cn("tap-card group grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]", HEAD_GRID[layout], item.urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]"))}>
     <div role="cell" className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
       <ItemIcon item={item} />
       <div className="min-w-0">
         <Link href={item.href} aria-describedby={actionId} className="stretched-link line-clamp-2 text-sm font-semibold group-hover:text-primary">{item.title}</Link>
         <p className="line-clamp-2 break-words text-xs text-muted-foreground">{[item.kindLabel, item.context].filter(Boolean).join(" · ")}</p>
-        {facts ? <p className="line-clamp-2 break-words text-xs text-muted-foreground xl:hidden" title={facts}>{facts}</p> : null}
-        {item.people?.length ? <div className="mt-1 xl:hidden"><PersonAvatars people={item.people} /></div> : null}
+        {facts ? <p className={fit("line-clamp-2 break-words text-xs text-muted-foreground xl:hidden")} title={facts}>{facts}</p> : null}
+        {item.people?.length ? <div className={fit("mt-1 xl:hidden")}><PersonAvatars people={item.people} /></div> : null}
       </div>
     </div>
     {/* Shortened names and dates carry the whole text as a tooltip (plan 1A, 2026-10-11). */}
-    <div role="cell" className="hidden min-w-0 text-xs text-muted-foreground xl:col-start-2 xl:row-start-1 xl:block"><p className="truncate" title={item.customer || undefined}>{item.customer || "Ingen kund"}</p>{item.place ? <p className="truncate" title={item.place}>{item.place}</p> : null}</div>
-    {item.people ? <div role="cell" className="hidden min-w-0 xl:col-start-3 xl:row-start-1 xl:block"><PersonAvatars people={item.people} /></div>
-      : <div role="cell" className="hidden min-w-0 truncate text-xs text-muted-foreground xl:col-start-3 xl:row-start-1 xl:block" title={item.responsible || undefined}>{item.responsible || "Inte tilldelad"}</div>}
-    <div role="cell" className="hidden min-w-0 text-xs xl:col-start-4 xl:row-start-1 xl:block">{item.date ? <><p className="text-muted-foreground">{item.date.label}</p><p className={cn("tabular-nums", item.date.tone ? `font-semibold ${indicatorText(item.date.tone)}` : "text-foreground")}>{item.date.value}</p></> : <span className="text-muted-foreground">–</span>}</div>
-    {priorityColumn ? <div role="cell" className="hidden min-w-0 md:col-start-2 md:row-start-1 md:block xl:col-start-5"><PriorityBadge priority={item.priority} /></div> : null}
-    <div role="cell" className={cn("col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 md:row-start-1", CELLS[layout].status)}>{priorityColumn && item.priority ? <span className="md:hidden"><PriorityBadge priority={item.priority} /></span> : null}<StatusBadge status={item.status} column /></div>
-    <div role="cell" className={cn("col-start-2 row-start-2 min-w-0 md:row-start-1", CELLS[layout].progress)}><ProgressBar progress={item.progress} /></div>
-    <div role="cell" className={cn("col-start-2 row-start-1 flex min-w-0 justify-end", CELLS[layout].action)}>
+    <div role="cell" className={fit("hidden min-w-0 text-xs text-muted-foreground xl:col-start-2 xl:row-start-1 xl:block")}><p className="truncate" title={item.customer || undefined}>{item.customer || "Ingen kund"}</p>{item.place ? <p className="truncate" title={item.place}>{item.place}</p> : null}</div>
+    {item.people ? <div role="cell" className={fit("hidden min-w-0 xl:col-start-3 xl:row-start-1 xl:block")}><PersonAvatars people={item.people} /></div>
+      : <div role="cell" className={fit("hidden min-w-0 truncate text-xs text-muted-foreground xl:col-start-3 xl:row-start-1 xl:block")} title={item.responsible || undefined}>{item.responsible || "Inte tilldelad"}</div>}
+    <div role="cell" className={fit("hidden min-w-0 text-xs xl:col-start-4 xl:row-start-1 xl:block")}>{item.date ? <><p className="text-muted-foreground">{item.date.label}</p><p className={cn("tabular-nums", item.date.tone ? `font-semibold ${indicatorText(item.date.tone)}` : "text-foreground")}>{item.date.value}</p></> : <span className="text-muted-foreground">–</span>}</div>
+    {priorityColumn ? <div role="cell" className={fit("hidden min-w-0 md:col-start-2 md:row-start-1 md:block xl:col-start-5")}><PriorityBadge priority={item.priority} /></div> : null}
+    <div role="cell" className={fit(cn("col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 md:row-start-1", CELLS[layout].status))}>{priorityColumn && item.priority ? <span className={fit("md:hidden")}><PriorityBadge priority={item.priority} /></span> : null}<StatusBadge status={item.status} column /></div>
+    <div role="cell" className={fit(cn("col-start-2 row-start-2 min-w-0 md:row-start-1", CELLS[layout].progress))}><ProgressBar progress={item.progress} /></div>
+    <div role="cell" className={fit(cn("col-start-2 row-start-1 flex min-w-0 justify-end", CELLS[layout].action))}>
       <ActionHint id={actionId} label={item.action} />
     </div>
   </div>;
@@ -191,7 +235,8 @@ function WorkRow({ item, priorityColumn = false }: { item: WorkListItem; priorit
 /** A card: the whole card opens the item, with a chevron and the action at the bottom. */
 function WorkCard({ item }: { item: WorkListItem }) {
   const actionId = useId();
-  return <article data-work-key={item.key} data-urgent={item.urgent || undefined} className={cn("workflow-card tap-card group flex min-w-0 flex-col gap-3 p-4", item.urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
+  const split = useWorkSplit();
+  return <article data-work-key={item.key} data-urgent={item.urgent || undefined} data-open-beside={split.openHref === item.href || undefined} className={cn("workflow-card tap-card group flex min-w-0 flex-col gap-3 p-4", item.urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
     <div className="flex min-w-0 items-start gap-3">
       <ItemIcon item={item} />
       <div className="min-w-0 flex-1">
@@ -214,7 +259,7 @@ function WorkCard({ item }: { item: WorkListItem }) {
   </article>;
 }
 
-export type WorkListProps<F extends string> = {
+export type WorkListProps<F extends string, V extends WorkOrderView = WorkListView> = {
   list: WorkListName;
   title: string;
   description: string;
@@ -234,8 +279,14 @@ export type WorkListProps<F extends string> = {
   searchPlaceholder: string;
   sort: WorkListSort;
   onSort: (sort: WorkListSort) => void;
-  view: WorkListView;
-  onView: (view: WorkListView) => void;
+  view: V;
+  onView: (view: V) => void;
+  /** The views offered when the list has more than Rader | Kort (Arbetsordrar: Tavla and Tidslinje, beslut 2026-12-11). */
+  views?: readonly V[];
+  /** Tavla: moving a card (features/workflow/work-board.tsx); without it the board is read only (Local). */
+  board?: WorkBoardControl;
+  /** The app look's Lista | Tavla | Tidslinje (the Jobb list with Arbetsordrar chosen); without it the app look is the list alone. */
+  phoneView?: { value: WorkPhoneView; onChange: (view: WorkPhoneView) => void };
   /** null while the first page is read. */
   items: WorkListItem[] | null;
   total: number;
@@ -261,7 +312,7 @@ export type WorkListProps<F extends string> = {
 };
 
 /** The shared list page: heading, the same filter bar, and rows or cards with "Visa fler". */
-export function WorkList<F extends string>(props: WorkListProps<F>) {
+export function WorkList<F extends string, V extends WorkOrderView = WorkListView>(props: WorkListProps<F, V>) {
   // Nivå 1 på mobil (2026-10-09): the same list as the phone's settings, grouped by day.
   if (useNativeMode()) return <NativeWorkList {...props} />;
   return <ClassicWorkList {...props} />;
@@ -284,7 +335,7 @@ export function NativeJobGroups({ items, responsible = false, rowTestId = "nativ
  * Nivå 1 på mobil: a large title, a compact search, Mina/Alla and the filter, and the rows in groups – Försenat, I dag,
  * Denna vecka, Senare – by the booked or due day. The same items, scope, filters and paging as the ordinary list.
  */
-function NativeWorkList<F extends string>(props: WorkListProps<F>) {
+function NativeWorkList<F extends string, V extends WorkOrderView>(props: WorkListProps<F, V>) {
   const { items } = props;
   // M1: the top bar names the list and goes back to Hem; the page keeps no large title of its own.
   // The Jobb tab's list is a root (no back); "Ny" sits at the bar's right, not alone on a row of its own (2026-10-12).
@@ -304,6 +355,7 @@ function NativeWorkList<F extends string>(props: WorkListProps<F>) {
       {/* Mina | Alla as the phone's segmented control, full width; the filter as a field that opens the phone's own list. */}
       {props.scopes.length > 1 ? <NativeSegmented label="Mina eller alla" testId={`${props.testId}-scope`} value={props.scope} onChange={props.onScope} options={props.scopes.map((value) => [value, WORK_LIST_SCOPE_LABEL[value]] as const)} /> : null}
       <NativeWorkListFilter {...props} filterText={filterText} />
+      {props.phoneView ? <div className="pt-2"><NativeSegmented label="Vy" testId={`${props.testId}-phone-view`} value={props.phoneView.value} onChange={props.phoneView.onChange} options={WORK_PHONE_VIEWS.map((value) => [value, WORK_PHONE_VIEW_LABEL[value]] as const)} /></div> : null}
       {props.nativeLinks}
       {props.error ? <p role="alert" className="notice mt-3 text-destructive">{props.error}</p> : null}
       {/* The rows' own grey shape while the first page is read, so nothing jumps when they come (ListSkeleton, 2026-10-15). */}
@@ -315,7 +367,9 @@ function NativeWorkList<F extends string>(props: WorkListProps<F>) {
         : props.isEmpty ? <div className="pt-3 [&>*]:rounded-[.875rem] [&>*]:border-0 [&>*]:bg-card">{props.empty}</div>
         : items.length ? <div aria-busy={props.busy} data-testid={`${props.testId}-native-rows`}>
           {/* In Alla the rows also name who has the job; in Mina it is the person's own. */}
-          <NativeJobGroups items={items} responsible={props.scope === "all"} />
+          {props.phoneView?.value === "board" ? <WorkBoard items={items} control={props.board} testId={props.testId} busy={props.busy} />
+            : props.phoneView?.value === "timeline" ? <WorkTimeline items={items} testId={props.testId} busy={props.busy} />
+            : <NativeJobGroups items={items} responsible={props.scope === "all"} />}
           <ShowMore shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
         </div>
         : <ListGroup><ListEmpty>Inget matchar urvalet. Ändra filter eller sökning.</ListEmpty></ListGroup>}
@@ -328,7 +382,7 @@ function NativeWorkList<F extends string>(props: WorkListProps<F>) {
  * status filter alone it is one picker row that opens the phone's own list; with extra filters (Mina arbetsordrar: type
  * of upkeep, priority) the row Filter shows what is chosen and folds out a picker row for each, and Rensa filter.
  */
-function NativeWorkListFilter<F extends string>(props: WorkListProps<F> & { filterText: (filter: WorkListFilter<F>) => string }) {
+function NativeWorkListFilter<F extends string, V extends WorkOrderView>(props: WorkListProps<F, V> & { filterText: (filter: WorkListFilter<F>) => string }) {
   const [open, setOpen] = useState(false);
   const current = props.filters.find((filter) => filter.value === props.filter) ?? props.filters[0];
   const statusSelect = <select aria-label={props.filterLabel} value={props.filter} onChange={(event) => props.onFilter(event.target.value as F)}>
@@ -361,8 +415,12 @@ function NativeWorkListFilter<F extends string>(props: WorkListProps<F> & { filt
   </ListGroup>;
 }
 
-function ClassicWorkList<F extends string>(props: WorkListProps<F>) {
-  const { items, view } = props;
+function ClassicWorkList<F extends string, V extends WorkOrderView>(props: WorkListProps<F, V>) {
+  const { items } = props;
+  const view: WorkOrderView = props.view;
+  // Beside an open order (features/workflow/work-order-split.tsx) the list's column is narrower than the window says.
+  const { rows } = useWorkSplit();
+  const fit = (classes: string) => rowClasses(classes, rows);
   return <div className="space-y-5" data-testid={`${props.testId}-list`} data-view={view} data-scope={props.scope}>
     <PageHeader title={props.title} description={props.description}
       actions={props.actions || props.create ? <>{props.actions}{props.create ? <Button asChild><Link href={props.create.href}><Plus />{props.create.label}</Link></Button> : null}</> : null} />
@@ -375,24 +433,17 @@ function ClassicWorkList<F extends string>(props: WorkListProps<F>) {
       search={{ label: props.searchLabel, placeholder: props.searchPlaceholder, value: props.query, onChange: props.onQuery }}
       extras={props.extraFilters}
       sort={{ value: props.sort, options: WORK_LIST_SORT_OPTIONS, onChange: props.onSort }}
-      view={{ value: view, onChange: props.onView }} />
+      view={{ value: props.view, onChange: props.onView, views: props.views }} />
     {/* The rows' grey shape in the list's frame while the first page is read (stabil sidladdning steg 6), seen after ~150 ms. */}
     {!items ? <DelayedSkeleton testId={`${props.testId}-loading`}><div className="rounded-lg border bg-card px-4 py-3"><RowsSkeleton rows={7} label="Hämtar…" /></div></DelayedSkeleton>
       : props.isEmpty ? props.empty
       : items.length ? <>
-        {view === "rows"
-          ? <ListTable label={props.title} busy={props.busy} testId={`${props.testId}-table`} grid={HEAD_GRID[props.priorityColumn ? "priority" : "plain"]} columns={[
-            { label: "Rubrik" },
-            { label: "Kund och plats", className: "hidden xl:block" },
-            { label: "Ansvarig", className: "hidden xl:block" },
-            { label: "Datum", className: "hidden xl:block" },
-            ...(props.priorityColumn ? [{ label: "Prioritet" }] : []),
-            { label: "Status" },
-            { label: "Progression" },
-            // The whole row opens the item; the last column only says how (Starta, Fortsätt, Öppna): Öppna, as every list.
-            LIST_OPEN_COLUMN,
-          ]}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</ListTable>
-          : <div aria-busy={props.busy} data-testid={`${props.testId}-cards`} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">{items.map((item) => <WorkCard key={item.key} item={item} />)}</div>}
+        {/* Tavla and Tidslinje (beslut 2026-12-11) draw the same items as the rows and the cards. */}
+        {view === "board" ? <WorkBoard items={items} control={props.board} testId={props.testId} busy={props.busy} />
+          : view === "timeline" ? <WorkTimeline items={items} testId={props.testId} busy={props.busy} />
+          : view === "rows"
+          ? <ListTable label={props.title} busy={props.busy} testId={`${props.testId}-table`} grid={fit(HEAD_GRID[props.priorityColumn ? "priority" : "plain"])} columns={workColumns(Boolean(props.priorityColumn), fit)}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</ListTable>
+          : <div aria-busy={props.busy} data-testid={`${props.testId}-cards`} className={fit("grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4")}>{items.map((item) => <WorkCard key={item.key} item={item} />)}</div>}
         <ShowMore always shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
       </> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>}
   </div>;

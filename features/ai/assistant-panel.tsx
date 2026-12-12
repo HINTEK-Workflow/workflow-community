@@ -22,6 +22,7 @@ import { SHOW_CHROME_EVENT } from "@/lib/workflow/shell-events";
 import { ASSISTANT_FULL_SCREEN_QUERY } from "@/lib/workflow/floating-nav";
 import { chatDayLabel } from "@/lib/ai/chat-day";
 import { ChatProposalCards, type ChatProposal } from "@/features/ai/chat-proposals";
+import { keepChatPhoto } from "@/features/ai/chat-photo-store";
 import { IconButton } from "@/components/ui/icon-button";
 import { AnswerBody, CHAT_ANSWER, CHAT_FIELD, CHAT_USER_BUBBLE, ChatChip, ChatSendButton, ThinkingBubble } from "@/features/ai/chat-parts";
 import { splitFollowUps } from "@/lib/ai/follow-ups";
@@ -327,6 +328,8 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       // A streamed answer has already been read as it came; only an answer that arrived whole is revealed word by word.
       setFreshId(streamed ? null : result.message.id);
       setMessages((current) => [...current.filter((message) => message.id !== pendingId && message.id !== streamId), result.userMessage, result.message]);
+      // Bilden på maskinen (#69): a card that offers to save the photo keeps the file in this page's memory until Godkänn.
+      if (image?.kind === "file") for (const proposal of result.message.proposals ?? []) if (proposal.kind === "CARD" && (proposal.payload as { photo?: unknown } | null)?.photo) keepChatPhoto(proposal.id, image.file);
       setImage(null);
       setOwnProtocol(false);
       // No line per answer about where it came from or what it cost (2026-11-21); the week's quota is in the header.
@@ -531,12 +534,14 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
           {/* Gummibandet (2026-11-23: "lite gummiband känsla på scrollen … inte bara när man måste scrolla"): what the thread shows is
               always a pixel taller than the thread (min-h-[calc(100%+1px)]), so it is always a scroll area and the phone's own elastic
               edge works with one short answer too; overscroll-contain keeps the bounce in the thread. */}
+          {/* No scroll anchoring in the thread (2026-12-11): when a card is approved and grows, the browser would otherwise scroll the
+              thread to keep a row inside the card still, and the card itself would jump. New messages follow by `stick` alone. */}
           <div ref={thread} onScroll={(event) => {
             const box = event.currentTarget;
             stick.current = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
             const back = !stick.current && box.scrollHeight > box.clientHeight + 64;
             if (back !== readingBack) setReadingBack(back);
-          }} className="assistant-thread min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3" aria-live="polite" data-testid="assistant-thread">
+          }} className="assistant-thread min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3 [overflow-anchor:none]" aria-live="polite" data-testid="assistant-thread">
             {!status && !error ? <div className="flex min-h-[calc(100%+1px)] flex-col justify-end"><ThinkingBubble label="Kontrollerar AI-beredskap" /></div>
               : error ? <div className="min-h-[calc(100%+1px)] py-6 text-sm text-destructive" role="alert">AI-status kunde inte hämtas. <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => void load()}>Försök igen</Button></div>
               : loadingThread ? <div className="flex min-h-[calc(100%+1px)] flex-col justify-end"><ThinkingBubble label="Läser in konversationen" /></div>

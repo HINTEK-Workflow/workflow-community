@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
@@ -133,11 +133,26 @@ export function customerRegisterTabs(): Tab[] {
 }
 
 /**
- * A part of a tab's page that used to be a page of its own and is one card (Visa som, Administrationshistorik): only an
- * anchor, so an older address or ?section=<id> lands on it. The card's own title names it.
+ * Inställningar som lista (beslut 2026-12-11, features/workflow/settings-nav.tsx): the list shows ONE part of a settings page
+ * at a time. The shell names the open part here; every `SettingsPart`/`SettingsGroup` of the page with another id is hidden
+ * (still mounted, so what it has read and what is typed in it stay). Null – Installation, the phone's level 1 and
+ * every other page – shows every part, as the long pages always did. Inside an open part the value is null again, so a part's
+ * own groups (the keys' groups under Kopplingar) are never hidden by it.
  */
-export function SettingsPart({ id, children }: { id: string; children: React.ReactNode }) {
-  return <div id={settingsPartAnchor(id)} className="scroll-mt-24" data-settings-part={id}>{children}</div>;
+const OpenPartContext = createContext<string | null>(null);
+export const SettingsOpenPart = OpenPartContext.Provider;
+export const useSettingsOpenPart = () => useContext(OpenPartContext);
+
+/**
+ * A part of a tab's page that used to be a page of its own and is one card (Visa som, Administrationshistorik): only an
+ * anchor, so an older address or ?section=<id> lands on it. The card's own title names it. `anchor={false}`: a second
+ * piece of the same part further down the page (no second element with the same id).
+ */
+export function SettingsPart({ id, anchor = true, children }: { id: string; anchor?: boolean; children: React.ReactNode }) {
+  const open = useSettingsOpenPart();
+  return <div id={anchor ? settingsPartAnchor(id) : undefined} className="scroll-mt-24" data-settings-part={id} hidden={open !== null && open !== id}>
+    <SettingsOpenPart value={null}>{children}</SettingsOpenPart>
+  </div>;
 }
 
 /**
@@ -146,12 +161,13 @@ export function SettingsPart({ id, children }: { id: string; children: React.Rea
  */
 export function SettingsGroup({ id, title, description, children }: { id: string; title: string; description?: React.ReactNode; children: React.ReactNode }) {
   const anchor = settingsPartAnchor(id);
-  return <section id={anchor} aria-labelledby={`${anchor}-title`} className="scroll-mt-24 space-y-4 pt-2" data-settings-part={id} data-testid="settings-part-group">
+  const open = useSettingsOpenPart();
+  return <section id={anchor} aria-labelledby={`${anchor}-title`} className="scroll-mt-24 space-y-4 pt-2" data-settings-part={id} data-testid="settings-part-group" hidden={open !== null && open !== id}>
     <div>
       <h2 id={`${anchor}-title`} className="section-title">{title}</h2>
       {description ? <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
     </div>
-    <div className="space-y-6">{children}</div>
+    <div className="space-y-6"><SettingsOpenPart value={null}>{children}</SettingsOpenPart></div>
   </section>;
 }
 
@@ -169,6 +185,17 @@ const foldStorageKey = (remember: string) => `workflow:fold:${remember}`;
 export function AdvancedFold({ openKey, ...props }: FoldProps & { openKey?: string }) {
   // A new address (openKey) starts the fold anew; otherwise the person opens and closes it.
   return <Fold key={openKey ?? ""} {...props} />;
+}
+
+/**
+ * Avancerat at the foot of a settings page that is a part of its own in the settings list (Historik och lagring, Startsida och
+ * konto): the fold on the long page, and – when the list shows one part at a time – the part itself, open, without the fold.
+ * `anchor={false}` when a group inside carries the part's anchor.
+ */
+export function SettingsFoldPart({ id, anchor = true, ...fold }: FoldProps & { id: string; anchor?: boolean; openKey?: string }) {
+  const open = useSettingsOpenPart();
+  if (open === null) return <AdvancedFold {...fold} />;
+  return <SettingsPart id={id} anchor={anchor}><div className="space-y-6">{fold.children}</div></SettingsPart>;
 }
 
 function Fold({ title = "Avancerat", summary, open, testId = "settings-advanced", remember, children }: FoldProps) {
@@ -202,8 +229,10 @@ function Fold({ title = "Avancerat", summary, open, testId = "settings-advanced"
  * the person has touched, scrolled or typed. Display only.
  */
 export function useRollToPart(part: string | null, view: string) {
+  // The settings list shows the part alone, at the top of its pane: nothing to roll to, and the page must not move.
+  const alone = useSettingsOpenPart() !== null;
   useEffect(() => {
-    if (!part || typeof window === "undefined") return;
+    if (alone || !part || typeof window === "undefined") return;
     const anchor = settingsPartAnchor(part);
     let active = true;
     const align = () => { if (active) document.getElementById(anchor)?.scrollIntoView({ block: "start" }); };
@@ -220,7 +249,7 @@ export function useRollToPart(part: string | null, view: string) {
     const timer = window.setTimeout(stop, 4000);
     align();
     return stop;
-  }, [part, view]);
+  }, [part, view, alone]);
 }
 
 /**

@@ -97,7 +97,7 @@ export const PUBLIC_SITE_POST_PATHS = ["/api/analytics/event", "/api/csp-report"
 // The feature pages (/funktioner/<adress>, 2026-11-14) are the landing page's and decide on their own (404 while hidden).
 // The film page (/filmer, 2026-11-20, and each film's own address /filmer/<kortnamn>, 2026-11-24) and the news page (/nytt, 2026-11-21) the same way.
 // A personal film link (/film/<token>, 2026-11-26): 32 letters, digits, - and _.
-const PUBLIC_PAGES = [/^\/$/, /^\/legal\/[a-z-]+\/?$/, /^\/funktioner\/[a-z0-9-]+\/?$/, /^\/filmer(?:\/[a-z0-9-]{1,60})?\/?$/, /^\/nytt\/?$/, /^\/film\/[A-Za-z0-9_-]{32}\/?$/];
+const PUBLIC_PAGES = [/^\/$/, /^\/legal\/[a-z-]+\/?$/, /^\/funktioner\/[a-z0-9-]+\/?$/, /^\/filmer(?:\/[a-z0-9-]{1,60})?\/?$/, /^\/nytt\/?$/, /^\/mallar(?:\/[a-z0-9-]{1,60})?\/?$/, /^\/film\/[A-Za-z0-9_-]{32}\/?$/];
 /**
  * Files the pages above need. Next's own files (/_next/…) always pass. llms.txt and IndexNow's key file /<key>.txt (2026-11-28,
  * lib/seo/indexing.ts) are the site's own and decide on their own (404 unless the landing page is published and it is the own key).

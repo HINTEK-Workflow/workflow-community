@@ -90,7 +90,7 @@ export type PlaceTreeDrag<T> = {
  * (`.place-row[data-selected]` in app/globals.css); the icon keeps a tone per level (address blue, object turquoise,
  * sub-object amber).
  */
-export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, onFoldAll, selected, onOpen, testId = "place-tree", icon = placeIcon, line: lineOf = placeTreeLine, label = "Kundens adresser och objekt", drag, compare, rail = false }: {
+export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, onFoldAll, selected, onOpen, testId = "place-tree", icon = placeIcon, line: lineOf = placeTreeLine, label = "Kundens adresser och objekt", drag, compare, rail = false, railMark }: {
   places: readonly T[];
   /** The order among siblings when it is not by name (Egenkontroll's roles keep the company's own order, 2026-11-24). */
   compare?: (a: T, b: T) => number;
@@ -117,6 +117,8 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
    * tree's order, with its name as the tooltip and accessible name; a click opens it and a drag works as in the whole tree.
    */
   rail?: boolean;
+  /** The rail's status dot on a row's icon (Underhåll: what is wrong on the node or under it); the colour is never the only sign – the row's name says it in the whole tree. */
+  railMark?: (item: T) => "danger" | "warning" | null;
 }) {
   const forest = useMemo(() => placeForest(places, compare), [places, compare]);
   const [over, setOver] = useState<string | null>(null);
@@ -149,6 +151,7 @@ export function PlaceTreeView<T extends FacilityItem>({ places, open, onToggle, 
       <button type="button" className="place-rail-button" onClick={() => onOpen(place)} aria-current={chosen ? "true" : undefined} aria-label={placeName(place)} title={placeName(place)}
         data-selected={chosen ? "" : undefined} data-drop={verdict && verdict !== "same" ? verdict : undefined} data-testid="place-rail-button" {...dragProps}>
         <span className="place-icon" data-level={level} aria-hidden="true"><Icon /></span>
+        {railMark?.(place) ? <span className="place-rail-mark" data-tone={railMark(place)} data-testid="place-rail-mark" aria-hidden="true" /> : null}
       </button>
       {isOpen && foldable ? <ul className="place-children" role="group">{node.children.map((child) => render(child, depth + 1))}</ul> : null}
     </li>;

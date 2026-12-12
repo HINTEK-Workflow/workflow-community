@@ -29,7 +29,11 @@ export const aiSharingPolicySchema = z.object({
   shareCustomers: z.boolean().default(false),
   shareControls: z.boolean().default(false),
   shareDocuments: z.boolean().default(false),
+  // Tidigare frågor i samma konversation. On from the start when a company switches AI on (#69, beslut 2026-12-11; historyDefault below):
+  // without it a follow-up ("ja, gör det") reaches the model alone. A policy saved before that keeps what it has.
   shareConversationHistory: z.boolean().default(false),
+  /** The admin has chosen Tidigare frågor themselves (then switching AI on never changes it). Set by the server. */
+  historyChosen: z.boolean().optional(),
   // The person own tasks, work orders and projects in numbers and short rows, names as aliases (2026-10-01).
   shareWork: z.boolean().default(false),
   // Dagsammanställningen (2026-10-02): the one thing Workflow AI does while nobody uses the app – a short digest of the
@@ -80,6 +84,18 @@ export const disabledAiSharingPolicy: AiSharingPolicy = {
   allowedModules: [],
   abilities: allAiAbilities(),
 };
+
+/**
+ * Tidigare frågor i samma konversation – på från början (#69, beslut 2026-12-11). When a save switches the company's AI on (it was
+ * off as saved) and the admin has never chosen Tidigare frågor themselves, it is switched on with it; the admin sees the tick and may
+ * take it away. A company whose AI is already on keeps what it has saved – nothing is changed for it here or by any data fill – and
+ * once the admin has changed the choice, switching AI off and on again leaves it alone. Pure.
+ */
+export function historyDefault(before: Pick<AiSharingPolicy, "enabled" | "shareConversationHistory" | "historyChosen">, sent: Pick<AiSharingPolicy, "enabled" | "shareConversationHistory">) {
+  const historyChosen = Boolean(before.historyChosen) || sent.shareConversationHistory !== before.shareConversationHistory;
+  const byDefault = sent.enabled && !before.enabled && !historyChosen;
+  return { shareConversationHistory: byDefault ? true : sent.shareConversationHistory, historyChosen };
+}
 
 /** Whether the company's admin lets Workflow AI do this (on unless switched off). */
 export function aiMay(policy: { abilities?: Partial<Record<AiAbility, boolean>> } | null | undefined, ability: AiAbility) {

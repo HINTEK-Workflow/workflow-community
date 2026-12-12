@@ -27,6 +27,10 @@ export function answerMeasurement(input: {
   finishedAt: number;
   knowledge: string;
   historyMessages: number;
+  /** #69 (2026-12-11): the message was a follow-up the rules handed to the model; the answer took the larger model for a card; the card's steps. */
+  followUp?: boolean;
+  multiStep?: boolean;
+  cardSteps?: number;
 }) {
   const sent = toolDefinitionsSize(input.definitions);
   const own = input.calls.filter((call) => !call.preloaded && call.name !== "find_tools");
@@ -50,5 +54,8 @@ export function answerMeasurement(input: {
     firstTextMs: Math.max(0, (input.firstTextAt ?? input.finishedAt) - input.startedAt),
     totalMs: Math.max(0, input.finishedAt - input.startedAt),
     historyMessages: input.historyMessages,
+    ...(input.followUp ? { followUp: true } : {}),
+    ...(input.multiStep ? { multiStep: true } : {}),
+    ...(input.cardSteps ? { cardSteps: input.cardSteps } : {}),
   };
 }

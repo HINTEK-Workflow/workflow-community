@@ -206,7 +206,7 @@ test("Mina inställningar: the part exists on both looks and is left out in Loca
   assert.equal(MY_SETTINGS_GROUPS.filter((group) => group.sections.includes("calendar")).length, 1);
   const workspace = readFileSync("features/kfid/workspace.tsx", "utf8");
   assert.match(workspace, /calendar: !localMode/);
-  assert.match(workspace, /!localMode \? settingsGroup\("Kalender"/);
+  assert.match(workspace, /!localMode \? settingsGroup\("calendar", "Kalender"/);
   // The database and screen tests are not in the Community export.
   if (existsSync("scripts/qa/lib/manifest.cjs")) {
     assert.ok(existsSync("tests/calendar-feed.integration.ts"));

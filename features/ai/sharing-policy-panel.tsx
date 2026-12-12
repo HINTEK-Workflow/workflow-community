@@ -58,7 +58,7 @@ const reads: { key: ShareKey; title: string; help: string }[] = [
   { key: "shareWork", title: "Uppgifter och projekt", help: "Rubrik, status, datum och antal – för den som frågar." },
   { key: "shareCustomers", title: "Kunder och anläggningar", help: "Det sökningen hittar, som källor till svaret." },
   { key: "shareDocuments", title: "Dokument och bilagor", help: "Filnamn, och filer någon själv låter AI analysera i Import." },
-  { key: "shareConversationHistory", title: "Tidigare frågor i samma konversation", help: "Gör att följdfrågor förstås. Bara personens egna frågor." },
+  { key: "shareConversationHistory", title: "Tidigare frågor i samma konversation", help: "Gör att följdfrågor som ”ja, gör det” förstås. Bara personens egna frågor, svaren och vad personen godkände." },
 ];
 
 // Vad Workflow AI får göra (2026-10-09: "Vad AI får göra är en admin-inställning, men ju mer den kan desto

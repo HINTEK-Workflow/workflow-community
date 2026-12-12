@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/session";
 import { serverExtensions } from "@/lib/extensions/server";
 import { publicInstance } from "@/lib/instance";
@@ -11,12 +11,14 @@ export const dynamic = "force-dynamic";
 /**
  * Funktionssidorna (2026-11-14): each feature on the landing page has its own page here, with the landing page's top and
  * footer and the texts from the landing editor (ee/landing/ui/landing-subpage.tsx). Without the landing page (Community, or
- * LANDING_EDITOR_ENABLED=false) and for a hidden or unknown page the address answers 404.
+ * LANDING_EDITOR_ENABLED=false) and for a hidden or unknown page the address answers 404. An address a page had before it was
+ * renamed is sent on, permanently, to the address the page has now (2026-12-11).
  */
 async function decide(slug: string) {
   if (!publicInstance().features.landingEditor || !serverExtensions.landingPage) return null;
   const user = await getCurrentUser().catch(() => null);
   const shown = await serverExtensions.landingPage({ slug, superadmin: user?.role === "SUPERADMIN" });
+  if (shown.kind === "moved") permanentRedirect(shown.to);
   return shown.kind === "render" ? shown : null;
 }
 

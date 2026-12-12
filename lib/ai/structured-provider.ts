@@ -52,6 +52,8 @@ export type ToolLoopRequest<T> = StructuredProviderRequest<T> & {
   maxToolCalls: number;
   /** Runs one call and returns its result as text (data for the model). Refusals are returned as text, not thrown. */
   callTool(name: string, argumentsJson: string): Promise<string>;
+  /** Flerstegskortet (#69, 2026-12-11): this answer's own time for the tool loop; default TOOL_LOOP_BUDGET_MS. */
+  loopBudgetMs?: number;
   /**
    * Färre verktyg per fråga (#62 etapp 4): definitions loaded during the answer (find_tools), sent after `tools` from the next turn
    * on. Read before every turn; a name already in `tools` is not sent twice.
@@ -72,8 +74,8 @@ export function turnTools(tools: readonly ProviderTool[], more: readonly Provide
 export const TOOL_LOOP_BUDGET_MS = 20_000;
 
 /** Whether the next turn may call a tool: within the call limit and the time budget. */
-export function toolChoiceFor(called: number, maxToolCalls: number, elapsedMs: number): "auto" | "none" {
-  return called < maxToolCalls && elapsedMs < TOOL_LOOP_BUDGET_MS ? "auto" : "none";
+export function toolChoiceFor(called: number, maxToolCalls: number, elapsedMs: number, budgetMs = TOOL_LOOP_BUDGET_MS): "auto" | "none" {
+  return called < maxToolCalls && elapsedMs < budgetMs ? "auto" : "none";
 }
 
 export type ToolLoopResult<T> = StructuredProviderResult<T> & { turns: number };

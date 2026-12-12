@@ -349,6 +349,18 @@ export function roundStartAction(schedule: Pick<FormSchedule, "id" | "templateId
  * A usage control as the machine's card shows it (Kontroller vid användning, release B): its state, its validity in words, what
  * Starta does now and Ny kontroll while one is going. The same for Cloud and the demo. Null for a calendar round.
  */
+/**
+ * A round in a machine's tab Ronder (beslut 2026-12-11, "allt om en maskin på ett ställe"): what it is, how often, whether it is
+ * paused, the day to do now and the next one, and what Starta does now – read from the round's own view, nothing made up.
+ */
+export function machineRoundOf(view: ScheduleView) {
+  return {
+    id: view.id, title: view.title, ruleText: view.ruleText, active: view.active, templateMissing: Boolean(view.templateMissing),
+    current: view.overview.current?.date ?? null, next: view.overview.next ?? null, usage: Boolean(view.overview.usage), action: roundStartAction(view),
+  };
+}
+export type MachineRound = ReturnType<typeof machineRoundOf>;
+
 export function machineCheckOf(view: ScheduleView) {
   const usage = view.overview.usage;
   if (!usage) return null;

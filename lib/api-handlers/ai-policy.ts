@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { publicInstance } from "@/lib/instance";
 import { prisma } from "@/lib/db";
-import { aiSharingPolicySchema, getAiSharingPolicy, getStoredAiSharingPolicy, operatorPausedText } from "@/lib/ai/sharing-policy";
+import { aiSharingPolicySchema, getAiSharingPolicy, getStoredAiSharingPolicy, historyDefault, operatorPausedText } from "@/lib/ai/sharing-policy";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
 import { azureSettings } from "@/lib/ai/azure-settings-server";
 import { parseCompanyKey } from "@/lib/ai/company-key";
@@ -48,7 +48,9 @@ export async function POST(request: Request) {
     // The MCP switch is changed only through /api/integration-keys (API och MCP, and the AI page's own box): this save keeps what is
     // saved, whatever it sends.
     // So is the company's own weekly quota, which only the superadmin sets, and the company's own AI key (its own card and endpoint).
-    const policy = { ...sent, profile: euByDefault ? "eu" as const : sent.profile, profileChosen, mcpAllowed: before.mcpAllowed, weeklyQuotaKr: before.weeklyQuotaKr, continueOnCredits: before.continueOnCredits, ownKey: before.ownKey, pausedByOperator: before.pausedByOperator };
+    // Tidigare frågor i samma konversation is on from the start when AI is switched on (#69, beslut 2026-12-11), unless the admin has
+    // chosen it themselves; a company whose AI is already on keeps its saved choice.
+    const policy = { ...sent, ...historyDefault(before, sent), profile: euByDefault ? "eu" as const : sent.profile, profileChosen, mcpAllowed: before.mcpAllowed, weeklyQuotaKr: before.weeklyQuotaKr, continueOnCredits: before.continueOnCredits, ownKey: before.ownKey, pausedByOperator: before.pausedByOperator };
 
     // EU-kravet med egen AI-nyckel (2026-11-27): the requirement switched on pauses an OpenAI key or an unattested Azure resource; the
     // history says so, and every AI call says it too.

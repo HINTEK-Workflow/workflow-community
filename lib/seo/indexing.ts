@@ -22,8 +22,8 @@ export const CLOSED_ROBOTS_TXT = "User-agent: *\nAllow: /login$\nDisallow: /\n";
  */
 // The film page and the news page (2026-11-21) are in the sitemap, so robots.txt lets them be crawled too. llms.txt (2026-11-28) too.
 // Each film's own page /filmer/<kortnamn> is in the sitemap as well (2026-12-03: Search Console reported them blocked);
-// the subtitle files under /landing-films/ stay closed.
-export const PUBLIC_CRAWL_ALLOW = ["/$", "/legal/", "/funktioner/", "/filmer$", "/filmer/", "/nytt$", "/_next/", "/landing/", "/landing-images/", "/fonts/", "/picture/", "/icons/", "/brand/", "/opengraph-image", "/favicon.ico", "/sitemap.xml", "/llms.txt$"] as const;
+// the subtitle files under /landing-films/ stay closed. The template pages /mallar and /mallar/<namn> (2026-12-11, ärende #68) likewise.
+export const PUBLIC_CRAWL_ALLOW = ["/$", "/legal/", "/funktioner/", "/filmer$", "/filmer/", "/nytt$", "/mallar$", "/mallar/", "/_next/", "/landing/", "/landing-images/", "/fonts/", "/picture/", "/icons/", "/brand/", "/opengraph-image", "/favicon.ico", "/sitemap.xml", "/llms.txt$"] as const;
 
 /**
  * IndexNow's key file on the public site (2026-11-28, ee/landing/indexnow.ts): /<key>.txt with 8–128 letters, digits and hyphens.

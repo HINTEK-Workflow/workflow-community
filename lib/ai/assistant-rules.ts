@@ -48,6 +48,11 @@ const WEEKDAYS = ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag",
  */
 const VOCABULARY = ["arbetsorder", "arbetsordrar", "arbetsordern", "arbetsordrarna", "uppgift", "uppgifter", "uppgiften", "uppgifterna", "kontroll", "kontroller", "kontrollen", "kontrollerna", "protokoll", "protokollet", "riskbedömning", "riskbedömningar", "projekt", "projektet", "projekten", "kunder", "kunden", "kunderna", "kundregistret", "planering", "planeringen", "planerat", "planerade", "påminnelser", "påminnelse", "förfallet", "försenat", "försenade", "förfallna", "förfallen", "tidrapport", "tidrapporten", "timmar", "pågående", "slutförda", "slutföra", "slutför", "färdigställa", "färdigställd", "avslutade", "arkiverade", "veckan", "vecka", "månaden", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag", "imorgon", "ansvarig", "status", "statusen", "notiser", "många", "rapporterad", "rapporterat", "behöver", "åtgärdas", "driftronder", "ronder"];
 const VOCABULARY_SET = new Set(VOCABULARY);
+/**
+ * Ordinary Swedish words that are one letter from a word of the vocabulary and must never be "corrected" (#69, 2026-12-11: "under"
+ * became "kunder", so "vad finns under kraftstationen?" was read as a question about customers).
+ */
+const NOT_TYPOS = new Set(["under", "undre", "kunde", "bunden", "hunden", "runda", "väcka", "tacka", "månad", "månader", "manga"]);
 
 /** Optimal string alignment distance, stopping early above the limit. */
 function distance(a: string, b: string, limit: number) {
@@ -70,7 +75,7 @@ function distance(a: string, b: string, limit: number) {
 /** The question with obvious misspellings of Workflow's own words corrected; names and numbers are left alone. */
 export function correctTypos(text: string) {
   return text.split(" ").map((word) => {
-    if (word.length < 5 || VOCABULARY_SET.has(word) || STOP_WORDS.has(word) || /[\d"'”“]/.test(word)) return word;
+    if (word.length < 5 || VOCABULARY_SET.has(word) || NOT_TYPOS.has(word) || STOP_WORDS.has(word) || /[\d"'”“]/.test(word)) return word;
     // An inflection of a known word ("måndags", "projektets") is not a typo.
     if (VOCABULARY.some((value) => word.startsWith(value) && word.length - value.length <= 3)) return word;
     const limit = word.length >= 9 ? 2 : 1;

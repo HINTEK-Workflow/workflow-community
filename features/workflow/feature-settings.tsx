@@ -9,6 +9,7 @@ import { FEATURE_DEFINITIONS, type FeatureKey, type FeatureSettings as FeatureVa
 import { ALWAYS_ON_PARTS, applyModuleChanges, MODULE_DEFINITIONS, MODULE_EFFECTS, moduleOn, moduleTitle, type ModuleChanges, type ModuleKey } from "@/lib/workflow/modules";
 import type { ModuleImpactRow } from "@/lib/workflow/modules-server";
 import { PageHeader } from "@/components/page-shell";
+import { SettingsPart } from "@/features/workflow/section-tabs";
 
 type ChangeFeature = (action: string, on: boolean, message: string) => void;
 
@@ -95,8 +96,8 @@ export function ModuleSettings({ disabled, busy, local, notify, onChange }: {
 export function FeatureSettings({ values, busy, local, onChange }: { values: FeatureValues; busy: boolean; local: boolean; onChange: ChangeFeature }) {
   return <div className="space-y-6" data-testid="feature-settings">
     <PageHeader title="Arbetssätt" description="Slå på det som företaget använder. Det du stänger av döljs, men allt som redan är skrivet finns kvar." />
-    <Panel title="Valfria funktioner" description="Valet gäller hela företaget." icon={SlidersHorizontal}>
+    <SettingsPart id="functions"><Panel title="Valfria funktioner" description="Valet gäller hela företaget." icon={SlidersHorizontal}>
       <FeatureSwitches keys={["maintenance", "riskException"]} values={values} busy={busy} local={local} onChange={onChange} />
-    </Panel>
+    </Panel></SettingsPart>
   </div>;
 }

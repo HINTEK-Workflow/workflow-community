@@ -27,7 +27,11 @@ export type SettingsTabDef = {
   aliases?: Record<string, string | null>;
 };
 
-export type SettingsTabOptions = { admin: boolean; cloud: boolean; ai: boolean; integrations: boolean; credits: boolean; prices?: boolean };
+/**
+ * `has`: what the pages themselves leave out beyond the options (lib/workflow/settings-structure.ts, a part's `needs`): only an
+ * explicit false hides a part of the settings list, so the widest structure lists everything.
+ */
+export type SettingsTabOptions = { admin: boolean; cloud: boolean; ai: boolean; integrations: boolean; credits: boolean; prices?: boolean; has?: Readonly<Record<string, boolean>> };
 /** `companies`: whether Kundföretag is a tab (Community: only when the installation has more than its own company, 2026-11-10). */
 export type ProductTabOptions = { landingEditor: boolean; pricing: boolean; ai: boolean; serverKeys?: boolean; landingPublished?: boolean; companies?: boolean };
 

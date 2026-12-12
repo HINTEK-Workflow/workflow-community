@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PLAN_UNITS } from "@/lib/maintenance/plan-model";
 import { SYMBOL_AI_DESCRIPTION_MAX, SYMBOL_AI_TASK } from "@/lib/maintenance/map-symbols";
 import { ALIAS_INSTRUCTION } from "@/lib/ai/alias";
 import { TOOL_CATALOG } from "@/lib/tools/catalog";
@@ -201,8 +202,19 @@ const createSchema = z.discriminatedUnion("kind", [
   z.object({ action: z.literal("create"), kind: z.literal("PROJECT_PLANNING"), projectId: id }).strict(),
   z.object({ action: z.literal("create"), kind: z.literal("MAP_SYMBOL"), description: z.string().trim().min(2, "Beskriv symbolen.").max(SYMBOL_AI_DESCRIPTION_MAX) }).strict(),
 ]);
+/**
+ * Flerstegskortet (#69, beslut 2026-12-11): what the person changed on the card before Godkänn – a plan step's interval (by step
+ * number), and whether the photo is to be saved on the machine the card creates (false = not).
+ */
+const cardEditsSchema = z.object({
+  intervals: z.record(z.string().regex(/^[1-9]$/), z.object({ every: z.number().int().min(1).max(1_000_000), unit: z.enum(PLAN_UNITS) }).strict()).optional(),
+  photo: z.boolean().optional(),
+}).strict();
+export type CardEdits = z.infer<typeof cardEditsSchema>;
 const decideSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("apply"), id, edits: workOrderEditsSchema.optional(), selected: z.array(z.number().int().min(0).max(50)).max(30).optional() }).strict(),
+  z.object({ action: z.literal("apply"), id, edits: workOrderEditsSchema.optional(), selected: z.array(z.number().int().min(0).max(50)).max(30).optional(), card: cardEditsSchema.optional() }).strict(),
+  // The card's photo, saved by the person's own upload after Godkänn (the ordinary route for a part's pictures): noted on the card.
+  z.object({ action: z.literal("photo"), id, imageId: id }).strict(),
   z.object({ action: z.literal("undo"), id }).strict(),
   z.object({ action: z.literal("dismiss"), id }).strict(),
 ]);

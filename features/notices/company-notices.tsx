@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { reportSettingsFacts } from "@/features/workflow/settings-facts";
+import { useCallback, useEffect, useState } from "react";
 import { BellRing, History, MessageSquare, Send, SlidersHorizontal, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -42,6 +43,9 @@ export function CompanyNotices({ notify }: { notify: (text: string, error?: bool
     catch (cause) { setError((cause as Error).message); }
   }, []);
   useLoadEffect(load);
+  // The settings list's status line (SMS: På/Av) reads what this page has read.
+  const smsOn = view?.sms.on;
+  useEffect(() => { if (smsOn !== undefined) reportSettingsFacts({ sms: smsOn }); }, [smsOn]);
   const post = useCallback(async (payload: Record<string, unknown>) => {
     const result = await api<{ notices: CompanyNoticeView; ok?: boolean | null; message?: string }>("/api/notice-settings/company", { method: "POST", body: JSON.stringify(payload) });
     setView(result.notices);

@@ -105,6 +105,13 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   // and Underhåll are off (MODULES_OF_SHARED).
   { id: "documents", label: "Dokument", href: "/?view=documents", keywords: "mer verktyg dokument filer fil ritning intyg avtal bilaga ladda upp ladda ner kund anläggning maskin manual papperskorg",
     shown: (a) => !a.local && ((a.can("customers", "read") && moduleInList(a.modules, "customers")) || (a.can("maintenance", "read") && moduleInList(a.modules, "upkeep"))) },
+  // Parts of the settings pages that had no entry of their own (beslut 2026-12-11, Inställningar som lista): each opens its part
+  // (lib/workflow/settings-structure.ts; tests/settings-structure.test.ts checks that every address here names a part that exists).
+  { id: "connections_web", label: "Webb och sociala medier", href: "/?view=advanced&section=web", keywords: "kopplingar webbplats wordpress facebook instagram linkedin youtube sociala medier konto", shown: (a) => a.admin && !a.local && a.features.integrations },
+  { id: "user_groups", label: "Grupper", href: "/?view=administration&section=groups", keywords: "inställningar användare grupp grupper gruppansvarig yrkesgrupp", shown: (a) => a.admin && !a.local },
+  { id: "company_security", label: "Säkerhet", href: "/?view=administration&section=security", keywords: "inställningar användare företaget kräv tvåstegsverifiering supportåtkomst säkerhetslogg logga ut", shown: (a) => a.admin && !a.local },
+  { id: "company_goals", label: "Mål", href: "/?view=company_features&section=goals", keywords: "inställningar arbetssätt mål målvärde statistik ekonomi nyckeltal", shown: (a) => a.admin && !a.local },
+  { id: "customer_invoicing", label: "Fakturering", href: "/?view=company_features&section=invoicing", keywords: "inställningar arbetssätt fakturor fakturanummer nummerserie betalningsvillkor iban ocr", shown: (a) => a.admin && !a.local },
   { id: "history_retention", label: "Historik och lagring", href: "/?view=company&section=history", keywords: "inställningar företaget historik lagringstid radering", shown: (a) => a.admin && !a.local },
   { id: "administration_log", label: "Administrationshistorik", href: "/?view=administration&section=log", keywords: "användare logg händelser historik", shown: (a) => a.admin && !a.local },
   { id: "help", label: "Hjälp", href: "/?view=help", keywords: "hjälp kalkylator manual", shown: () => true },

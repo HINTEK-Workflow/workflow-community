@@ -5,6 +5,8 @@ import {
   type ChatProposalTool,
 } from "@/lib/ai/chat-proposals";
 import { planningLastDay, planningPayload, unplannedTasks } from "@/lib/ai/proposals";
+import { AI_INTERVAL_NOTE, CARD_KIND, cardStepIds, cardStepRefs, intervalText, isPlanTool, planIntervalSource, planWordingProblem } from "@/lib/ai/chat-card";
+import { fieldLabel, type ActionLine } from "@/lib/tools/field-labels";
 import { aiMay, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import * as projectsRoute from "@/app/api/projects/route";
@@ -36,7 +38,29 @@ async function checked<T>(run: () => Promise<T>): Promise<T> {
  * rules of the kind (open work order, time within bounds, an extended risk assessment). Then only an `AiProposal` is
  * saved for the person who asked, in the conversation; nothing else is changed.
  */
-export function createChatProposer(options: { ctx: Context; policy: AiSharingPolicy; conversationId: string; runId: string | null; openTaskId?: string | null; now?: Date }) {
+/** Where a card's step hangs on an earlier step, in the card's own words. */
+const REF_LABEL: Record<string, string> = { placeId: "Plats", parentId: "Sitter i", partId: "Maskin eller del", workOrderId: "Arbetsorder", customerId: "Kund", projectId: "Projekt", taskId: "Arbetsorder" };
+
+/**
+ * A plan's interval in the card's words ("Intervall: var 6:e månad" instead of a number and a unit code), and – when the person
+ * never named it – marked as Workflow AI's own proposal (beslut 2026-12-11, punkt 6; the server decides, not the model).
+ */
+export function planStepExtras(tool: string, input: Row, lines: ActionLine[], userTexts: readonly string[]): { lines: ActionLine[]; aiInterval?: { every: number; unit: string; text: string; note: string } } {
+  if (!isPlanTool(tool) || input.every === undefined || input.unit === undefined) return { lines };
+  const text = intervalText(input.every, input.unit);
+  if (!text) return { lines };
+  const rest = lines.filter((line) => line.label !== fieldLabel("every") && line.label !== fieldLabel("unit"));
+  const shown = [...rest.slice(0, 1), { label: "Intervall", to: text }, ...rest.slice(1)];
+  return planIntervalSource(userTexts, input) === "ai" ? { lines: shown, aiInterval: { every: Number(input.every), unit: String(input.unit), text, note: AI_INTERVAL_NOTE } } : { lines: shown };
+}
+
+export function createChatProposer(options: { ctx: Context; policy: AiSharingPolicy; conversationId: string; runId: string | null; openTaskId?: string | null; now?: Date;
+  /** #69 (2026-12-11): ids the server itself wrote into the conversation – what Godkänn created and what earlier answers' tools found. */
+  knownIds?: ReadonlySet<string>;
+  /** The person's own latest messages, for whether an interval is theirs or the AI's own proposal. */
+  userTexts?: readonly string[];
+  /** A new photo came with this question (it can be saved on a machine a card creates, on Godkänn). */
+  photoAvailable?: boolean }) {
   const { ctx, policy } = options;
   const created: { id: string; kind: string; status: string; payload: unknown }[] = [];
 
@@ -56,7 +80,7 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     const parsed = chatProposalInput[tool].safeParse(raw);
     if (!parsed.success) return refusal(parsed.error.issues[0]?.message ?? "Förslagets indata stämmer inte.");
     // Links only to what the server itself read in this answer, or the task the person has open.
-    const known = (value: string | null | undefined) => !value || value === options.openTaskId || seen.has(value);
+    const known = (value: string | null | undefined) => !value || value === options.openTaskId || seen.has(value) || Boolean(options.knownIds?.has(value));
 
     if (tool === "propose_work_order") {
       const input = chatProposalInput.propose_work_order.parse(raw);
@@ -182,13 +206,64 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       if (!parsedArgs.success) return refusal(parsedArgs.error.issues[0]?.message ?? "Indata stämmer inte för verktyget.");
       const ids = Object.entries(parsedArgs.data as Row).filter(([key, value]) => /Id$/.test(key) && typeof value === "string").map(([, value]) => String(value));
       if (!ids.every((value) => known(value))) return refusal("Använd bara id som du har hämtat med ett verktyg.");
+      // Intervall ur allmän kunskap (#69): never leaning on a manufacturer or a manual, and marked as the AI's own when the person did not name it.
+      const wording = isPlanTool(input.tool) ? planWordingProblem(parsedArgs.data as Row) : null;
+      if (wording) return refusal(wording);
       // Godkänn-kortet (#62): the fields in Workflow's own words, with what they are now where the record can be read, and whether it removes something.
       const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
       const { actionLines } = await import("@/lib/tools/field-labels");
       const { runAsAi } = await import("@/lib/integrations/principal");
       const before = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore(input.tool, parsedArgs.data as Row)).catch(() => null);
+      const extras = planStepExtras(input.tool, parsedArgs.data as Row, actionLines(parsedArgs.data as Row, before), options.userTexts ?? []);
       return save("ACTION", { type: "CHAT", id: options.conversationId }, { tool: input.tool, input: parsedArgs.data as Row, title: toolTitle(input.tool),
-        lines: actionLines(parsedArgs.data as Row, before), removes: definition.effect === "delete" });
+        lines: extras.lines, removes: definition.effect === "delete", ...(extras.aiInterval ? { aiInterval: extras.aiInterval } : {}) });
+    }
+
+    if (tool === "propose_card") {
+      // Flerstegskortet (#69, beslut 2026-12-11): every step is checked as a propose_action would be – the block list, the tool's own
+      // input, ids only the server has read – and a reference may only point at an earlier step that creates something. Nothing is
+      // run here; on Godkänn each step runs as the person, and the route checks the rights again.
+      const input = chatProposalInput.propose_card.parse(raw);
+      const { agentToolAllowed, toolTitle } = await import("@/lib/agents/tool-policy");
+      const { TOOL_CATALOG } = await import("@/lib/tools/catalog");
+      const { actionLines } = await import("@/lib/tools/field-labels");
+      const shapes: { tool: string; effect: string; input: Row }[] = [];
+      for (const [index, step] of input.steps.entries()) {
+        const at = `Steg ${index + 1}`;
+        const allowed = agentToolAllowed(step.tool);
+        if (!allowed.ok) return refusal(`${at}: ${allowed.reason}`);
+        const definition = TOOL_CATALOG[step.tool as keyof typeof TOOL_CATALOG];
+        if (definition.effect === "read") return refusal(`${at}: läsverktyg används direkt, inte som steg i ett kort.`);
+        if (definition.effect === "delete") return refusal(`${at}: ett kort tar aldrig bort något. Föreslå det för sig med propose_action.`);
+        let args: unknown;
+        try { args = JSON.parse(step.input || "{}"); } catch { return refusal(`${at}: indata gick inte att läsa som JSON.`); }
+        const parsedArgs = definition.input.safeParse(args);
+        if (!parsedArgs.success) return refusal(`${at}: ${parsedArgs.error.issues[0]?.message ?? "indata stämmer inte för verktyget."}`);
+        shapes.push({ tool: step.tool, effect: definition.effect, input: parsedArgs.data as Row });
+      }
+      const steps: Row[] = [];
+      for (const [index, shape] of shapes.entries()) {
+        const refs = cardStepRefs(shapes, index);
+        if ("error" in refs) return refusal(refs.error);
+        if (!cardStepIds(shape.input).every((value) => known(value))) return refusal(`Steg ${index + 1}: använd bara id som du har hämtat med ett verktyg, eller @1, @2 … för det ett tidigare steg skapar.`);
+        const wording = isPlanTool(shape.tool) ? planWordingProblem(shape.input) : null;
+        if (wording) return refusal(`Steg ${index + 1}: ${wording}`);
+        const linked: ActionLine[] = Object.entries(refs.refs).map(([key, step]) => ({ label: REF_LABEL[key] ?? fieldLabel(key), to: `det som steg ${step} skapar` }));
+        const extras = planStepExtras(shape.tool, shape.input, actionLines(shape.input, null), options.userTexts ?? []);
+        steps.push({ tool: shape.tool, title: toolTitle(shape.tool), input: shape.input, refs: refs.refs, lines: [...extras.lines.slice(0, 1), ...linked, ...extras.lines.slice(1)], ...(extras.aiInterval ? { aiInterval: extras.aiInterval } : {}) });
+      }
+      // Bilden på maskinen (#69, punkt 5): only with a new photo in this very question, and only on a step that creates a machine or part.
+      let photo: { step: number } | null = null;
+      if (input.photoOnStep) {
+        if (!options.photoAvailable) return refusal("photoOnStep går bara när personen har bifogat en ny bild i den här frågan. Sätt photoOnStep till null.");
+        if (shapes[input.photoOnStep - 1]?.tool !== "create_maintenance_part") return refusal("photoOnStep måste peka på ett steg som skapar en maskin eller del (create_maintenance_part).");
+        photo = { step: input.photoOnStep };
+      }
+      const saved = await save(CARD_KIND, { type: "CHAT", id: options.conversationId }, { title: input.title, steps, ...(photo ? { photo } : {}) });
+      // A new card replaces the conversation's earlier cards that still wait ("var 6:e månad i stället" gives a new card): the old one
+      // can no longer be approved, so the same machine is never made twice.
+      await prisma.aiProposal.updateMany({ where: { conversationId: options.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, kind: CARD_KIND, status: "PENDING", id: { not: saved.proposal.id } }, data: { status: "EXPIRED" } });
+      return saved;
     }
 
     // propose_risk_hazards

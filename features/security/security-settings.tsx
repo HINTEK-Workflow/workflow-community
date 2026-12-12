@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { reportSettingsFacts } from "@/features/workflow/settings-facts";
+import { useCallback, useEffect, useState } from "react";
 import { signOutAndForget } from "@/features/auth/sign-out";
 import { History, KeyRound, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,9 @@ export function SecuritySettings({ notify, gate = false }: { notify: (message: s
     try { setData(await api<Data>("/api/security", { cache: "no-store" })); } catch (error) { notify((error as Error).message, true); }
   }, [notify]);
   useLoadEffect(load);
+  // The settings list's status line (Tvåstegsverifiering: På/Av) reads what this card has read.
+  const twoStepOn = data?.twoFactor.enabled;
+  useEffect(() => { if (twoStepOn !== undefined) reportSettingsFacts({ twoStep: twoStepOn }); }, [twoStepOn]);
 
   async function post<T = Record<string, unknown>>(input: Record<string, unknown>) {
     setBusy(true);

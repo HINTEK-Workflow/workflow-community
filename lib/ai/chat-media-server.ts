@@ -17,9 +17,9 @@ import { workflowSubjectForTask } from "@/lib/workflow/permissions";
 export const CHAT_IMAGE_LEVEL = routeAiModel("WORKFLOW_SEARCH").model as AzureRouteModel;
 
 /** Whether the chat's image and microphone buttons work for this company right now, with a plain reason when not (2026-11-21). */
-export async function chatMediaStatus(organizationId: string) {
+export async function chatMediaStatus(organizationId: string, level: AzureRouteModel = CHAT_IMAGE_LEVEL) {
   const [{ choice, azure }, cards] = await Promise.all([providerChoiceFor(organizationId), openAiModelCards()]);
-  return chatMediaSupport({ choice, azure, openAiCards: cards, level: CHAT_IMAGE_LEVEL, operator: publicInstance().operator });
+  return chatMediaSupport({ choice, azure, openAiCards: cards, level, operator: publicInstance().operator });
 }
 
 /**

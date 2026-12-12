@@ -101,7 +101,7 @@ test("the register's API and page check Kunder on the server and in the workspac
 });
 
 test("the timeline's day labels and Egenkontroll's section links pass axe (webbplatskartan 2026-10-24)", () => {
-  for (const file of ["../features/workflow/project-schedule.tsx", "../features/workflow/project-portfolio.tsx"]) {
+  for (const file of ["../features/workflow/project-schedule.tsx", "../features/workflow/project-portfolio.tsx", "../features/workflow/gantt-frame.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(source, /cell\.off && "text-muted-foreground\/60"/, file);
   }

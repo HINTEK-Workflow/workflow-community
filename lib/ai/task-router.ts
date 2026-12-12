@@ -19,11 +19,17 @@ export function classifyAssistantTask(content: string): AiTaskKind {
  *   proposal route (the stronger model: it builds a change from several tool answers);
  * - everything else with tools or sources is a search answer, and a plain question without them a simple chat (both the small model);
  * - a document question is a search answer too: the chat reads documents' names, never their contents;
+ * - since #69 (beslut 2026-12-11) an answer that is likely to build a multi-step card takes the proposal route (the larger model) –
+ *   the only chat answer that does; its run is logged with that task kind and the surface "chat-card", so the cost can be measured;
  * - a tip, a summary, a photo and the form mode keep their fixed routes (`fixed`; a photo needs the level whose model reads images).
  */
-export function chatTaskKind(input: { question: string; hasTools: boolean; hasSources: boolean; proposalsOffered: boolean; fixed?: boolean }): AiTaskKind {
+export function chatTaskKind(input: { question: string; hasTools: boolean; hasSources: boolean; proposalsOffered: boolean; fixed?: boolean;
+  /** Flerstegskortet (#69, beslut 2026-12-11): the answer is likely to build a multi-step card (lib/ai/chat-card.ts multiStepLikely). */
+  multiStep?: boolean }): AiTaskKind {
   const search: AiTaskKind = input.hasTools || input.hasSources ? "WORKFLOW_SEARCH" : "SIMPLE_CHAT";
   if (input.fixed) return search;
+  // The larger model only when a multi-step card is built (beslut 2026-12-11): several reads and linked steps in one proposal.
+  if (input.multiStep && input.hasTools && input.proposalsOffered) return "WORKFLOW_PROPOSAL";
   // Förslag stay on the chat's own model (2026-12-09, #62: lower cost; the stronger one costs about ten times more per answer).
   return search;
 }
@@ -43,6 +49,15 @@ export function assistantTaskLimits(taskKind: AiTaskKind) {
     KFID_CONTROL_REVIEW: { minimumInputTokens: 4_000, maxOutputTokens: 6_000 },
     WRITING: { minimumInputTokens: 2_000, maxOutputTokens: 3_000 },
   }[taskKind];
+}
+
+/**
+ * The output per turn within the agent's own ceiling for a whole answer (#69, 2026-12-11): the proposal route's 4 000 per turn times a
+ * card's turns (five calls, find_tools and the answer) would pass the assistant's 20 000 and the reservation would be refused, so the
+ * turn's limit is lowered to what fits. The other routes already fit and are unchanged.
+ */
+export function outputPerTurnWithin(maxOutputTokensPerTurn: number, turns: number, agentMaxOutputTokens: number) {
+  return Math.max(1, Math.min(maxOutputTokensPerTurn, Math.floor(agentMaxOutputTokens / Math.max(1, turns))));
 }
 
 /**

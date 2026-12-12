@@ -1,0 +1,34 @@
+/*
+ * Arbetsordrar: Tavla, Tidslinje and the order beside the list (beslut 2026-12-11). Kept in a file of its own, read by
+ * features/workflow/work-list.tsx, so the rules stand together with the views they belong to.
+ *
+ * .work-scroll-line – a part of the page that scrolls inside itself shows the menu's thin line (.menu-scroll-line in
+ * app/globals.css: 3 px, the muted text colour at 30 %, 55 % under the pointer) instead of the browser's wide scrollbar:
+ * a 7 px scrollbar whose thumb has a 2 px transparent border leaves a 3 px line.
+ */
+.work-scroll-line { --work-scroll: color-mix(in srgb, var(--muted-foreground) 30%, transparent); }
+.work-scroll-line:hover { --work-scroll: color-mix(in srgb, var(--muted-foreground) 55%, transparent); }
+.work-scroll-line::-webkit-scrollbar { width: 7px; height: 7px; }
+.work-scroll-line::-webkit-scrollbar-track, .work-scroll-line::-webkit-scrollbar-corner { background: transparent; }
+.work-scroll-line::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 7px; background: var(--work-scroll); background-clip: content-box; }
+.work-scroll-line::-webkit-scrollbar-button { display: none; }
+@supports not selector(::-webkit-scrollbar) { .work-scroll-line { scrollbar-width: thin; scrollbar-color: var(--work-scroll) transparent; } }
+
+/*
+ * The order beside the list (features/workflow/work-order-split.tsx). Closed, the wrapper is an ordinary block and the page
+ * scrolls as a whole. Open ([data-open], only where the list has room), the list and the pane stand beside each other and
+ * fill the window from the list's top to the page's foot (--work-split-h, measured), each scrolling inside itself with the
+ * thin line – so the window has nothing to scroll and there is never a second scrollbar. The pane's width is the same rule as
+ * workSplitPaneWidth: 36 % of the room, between 24 and 36 rem.
+ */
+.work-split { min-width: 0; }
+.work-split[data-open] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(24rem, 36%, 36rem); gap: 1rem; align-items: stretch; height: var(--work-split-h, auto); }
+/* A little room on the left and at the top, so a focus ring at the column's edge is not cut by the scroll box. */
+.work-split[data-open] > .work-split-list { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; margin: -3px 0 0 -3px; padding: 3px .375rem 1rem 3px; }
+.work-split-pane { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: .75rem; background: var(--background); }
+.work-split-pane-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The rows drawn as on a phone (a narrow list column) have no column headings, as on a phone. */
+.work-split[data-rows="narrow"] [data-list-table-head] { display: none; }
+/* The row, card or bar of the order shown in the pane. */
+.work-split [data-open-beside] { background: color-mix(in srgb, var(--primary) 9%, var(--card)); box-shadow: inset 3px 0 0 var(--primary); }
+.work-split a[data-open-beside] { box-shadow: 0 0 0 2px var(--primary); }

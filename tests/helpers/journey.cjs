@@ -60,7 +60,7 @@ const measureHead = (page) => page.evaluate(() => {
   return {
     titleTop: title ? Math.round(title.getBoundingClientRect().top) : null,
     titleLeft: title ? Math.round(title.getBoundingClientRect().left) : null,
-    headerRight: header ? Math.round(header.getBoundingClientRect().right) : null,
+    headerRight: header ? Math.round(header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight || "0")) : null,
     groupRight: group ? Math.round(group.getBoundingClientRect().right) : null,
     buttons,
     tabsAboveTitle: Boolean(title && [...document.querySelectorAll('[data-testid="section-tabs-area"]')].some((tabs) => visible(tabs) && tabs.getBoundingClientRect().bottom <= title.getBoundingClientRect().top)),
@@ -174,7 +174,14 @@ async function openJourney(browser, { base, device = "desktop", name }) {
     async step(locator, { to, trail = "strict", what } = {}) {
       const before = page.url();
       await locator.first().click();
-      await page.waitForURL((url) => url.href !== before && (!to || (to instanceof RegExp ? to.test(url.href) : to(url))), { timeout: 60_000 });
+      const wanted = (url) => !to || (to instanceof RegExp ? to.test(url.href) : to(url));
+      await page.waitForURL((url) => url.href !== before, { timeout: 60_000 });
+      // Arbetsordern bredvid listan (beslut 2026-12-11): on a wide screen the press shows the order beside the list (?oppnat=);
+      // its own page is one press on Öppna in the pane.
+      if (to && !wanted(new URL(page.url())) && new URL(page.url()).searchParams.has("oppnat")) {
+        await page.getByTestId("work-order-pane-open").click();
+      }
+      await page.waitForURL((url) => url.href !== before && wanted(url), { timeout: 60_000 });
       await journey.settled();
       steps += 1;
       await journey.check({ trail, what });

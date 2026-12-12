@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { shownCitations } from "@/lib/ai/conversation-notes";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import {
@@ -88,7 +89,8 @@ export async function GET(request: Request) {
         },
       });
       if (!conversation) throw new ApiError(404, "AI-konversationen finns inte.");
-      return NextResponse.json({ conversation });
+      // Verktygens fynd (#69): the ids kept with an answer for the next turn are never shown as sources.
+      return NextResponse.json({ conversation: { ...conversation, messages: conversation.messages.map((item) => ({ ...item, citations: shownCitations(item.citations) })) } });
     }
 
     // Sök i konversationerna (#62, 2026-12-09): the title or any message, only the person's own conversations in the company.

@@ -77,7 +77,7 @@ test("a move sends the part's own fields and leaves the run hours out, so a mach
 test("the page has one tree, Delar and Flytta stay, and the drag uses the same actions and no new dependency", () => {
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
   assert.doesNotMatch(page, /maintenance-machines|machineList|Maskiner · /, "the separate list of machines is gone");
-  assert.match(page, /"Delar", "Bilder"/, "the tab Delar stays");
+  assert.match(page, /"Bildkarta", "Delar", "Historik"/, "the tab Delar stays");
   assert.match(page, /testId: "maintenance-move"/, "Flytta stays for touch and keyboard");
   assert.match(page, /function MovePartDialog/);
   assert.match(page, /canEdit && !native \? \{/, "only with the right to change, and never on the phone");

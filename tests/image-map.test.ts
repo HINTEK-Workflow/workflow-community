@@ -361,7 +361,7 @@ test("Ritläget: in the page first, then alone in a window – its bar, surface,
   assert.match(tab, /placement=\{inWindow \? "window" : "page"\} host=\{editorHost === undefined \? ownHost : editorHost\}/);
   assert.match(tab, /style=\{\{ minHeight: held \|\| undefined \}\}/, "the page under Ritläget in its own window keeps the height it had");
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
-  assert.equal(page.match(/data-map-editor-host/g)?.length, 2, "a place and a machine both edit the map under their card, not in it");
+  assert.equal(page.match(/data-map-editor-host/g)?.length, 2, "a place and a machine both edit the map under their tabs and content, not in them");
   assert.match(readFileSync("app/globals.css", "utf8"), /\.place-pane > \.map-editor-host:empty \{ display: none; \}/);
   // Another floor does not draw Ritläget anew (the bar, the cards, the helps and the keyboard's focus stay): no key on the editing canvas.
   assert.match(tab, /<ImageMapCanvas sheetKey=\{floorId\}[^>]*? editing selected=/);

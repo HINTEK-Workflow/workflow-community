@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { RowChevron } from "@/components/row-chevron";
 import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronRight, LayoutGrid, Rows3, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronRight, Columns3, GanttChart, LayoutGrid, Rows3, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { ListSearch } from "@/components/list-search";
 import { ListGroup, ListRow, NativePickerRow, NativeSearch, NativeSegmented } from "@/components/native/list";
 import { NativeSheet } from "@/components/native/sheet";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { deviceClass } from "@/lib/workflow/detail-level";
 import { chipsAllLast, listChipText, listPrefKey, parseListPrefs } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
-import { defaultWorkListView, resolveWorkListScope, WORK_LIST_SCOPE_LABEL, WORK_LIST_VIEW_LABEL, WORK_LIST_VIEWS, type WorkListScope, type WorkListView } from "@/lib/workflow/work-list";
+import { defaultWorkListView, resolveWorkListScope, WORK_LIST_SCOPE_LABEL, WORK_LIST_VIEW_LABEL, WORK_LIST_VIEWS, type WorkListScope, type WorkListView, type WorkOrderView } from "@/lib/workflow/work-list";
 
 /**
  * Den gemensamma toppvisningen (2026-10-31): the filter bar of Uppgifter (features/workflow/work-list.tsx, the model)
@@ -197,12 +197,17 @@ export function SortSelect<S extends string>({ value, options, onChange, testId 
   </select>;
 }
 
-/** Rader | Kort. */
-export function ViewToggle({ value, onChange, testId }: { value: WorkListView; onChange: (view: WorkListView) => void; testId?: string }) {
-  return <Segmented label="Visa som" testId={testId} value={value} onChange={onChange} options={WORK_LIST_VIEWS.map((view) => ({ value: view, label: WORK_LIST_VIEW_LABEL[view], icon: view === "rows" ? <Rows3 aria-hidden="true" /> : <LayoutGrid aria-hidden="true" /> }))} />;
+const VIEW_ICON: Record<WorkOrderView, LucideIcon> = { rows: Rows3, cards: LayoutGrid, board: Columns3, timeline: GanttChart };
+/**
+ * Rader | Kort – and, as a named variant (`views`, beslut 2026-12-11), the views a list offers beside them: Arbetsordrar adds
+ * Tavla and Tidslinje (lib/workflow/work-list.ts workListViews). One control, the same place in every list.
+ */
+export function ViewToggle<V extends WorkOrderView = WorkListView>({ value, onChange, views, testId }: { value: V; onChange: (view: V) => void; views?: readonly V[]; testId?: string }) {
+  const offered = views ?? (WORK_LIST_VIEWS as readonly WorkOrderView[] as readonly V[]);
+  return <Segmented label="Visa som" testId={testId} value={value} onChange={onChange} options={offered.map((view) => { const Icon: LucideIcon = VIEW_ICON[view]; return { value: view, label: WORK_LIST_VIEW_LABEL[view], icon: <Icon aria-hidden="true" /> }; })} />;
 }
 
-export type ListFilterBarProps<F extends string, S extends string> = {
+export type ListFilterBarProps<F extends string, S extends string, V extends WorkOrderView = WorkListView> = {
   /** The prefix of the parts' test ids: `${testId}-scope`, `${testId}-view`. */
   testId: string;
   scope?: { value: WorkListScope; scopes: readonly WorkListScope[]; onChange: (scope: WorkListScope) => void };
@@ -213,7 +218,8 @@ export type ListFilterBarProps<F extends string, S extends string> = {
   search?: { label: string; placeholder: string; value: string; onChange: (value: string) => void; testId?: string; onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void };
   extras?: readonly ListExtraFilter[];
   sort?: { value: S; options: readonly { value: S; label: string }[]; onChange: (value: S) => void };
-  view?: { value: WorkListView; onChange: (view: WorkListView) => void };
+  /** `views`: the list's own set when it offers more than Rader | Kort (Arbetsordrar: Tavla and Tidslinje). */
+  view?: { value: V; onChange: (view: V) => void; views?: readonly V[] };
   label?: string;
   className?: string;
   /**
@@ -227,7 +233,7 @@ export type ListFilterBarProps<F extends string, S extends string> = {
  * The filter bar in its fixed places (docs/ui-system.md, Verktygsraden): row 1 Mina | Alla and the chips; row 2 the search,
  * extra filters, the sort and Rader | Kort. A row without parts is not drawn.
  */
-export function ListFilterBar<F extends string, S extends string>(props: ListFilterBarProps<F, S>) {
+export function ListFilterBar<F extends string, S extends string, V extends WorkOrderView = WorkListView>(props: ListFilterBarProps<F, S, V>) {
   const native = useNativeMode();
   if (native && !props.inForm) return <NativeListFilterBar {...props} />;
   const first = (props.scope && props.scope.scopes.length > 1) || props.chips;
@@ -242,7 +248,7 @@ export function ListFilterBar<F extends string, S extends string>(props: ListFil
       {props.search ? <ListSearch {...props.search} /> : null}
       {props.extras?.map((extra) => <ExtraFilterSelect key={extra.key} filter={extra} />)}
       {props.sort ? <SortSelect value={props.sort.value} options={props.sort.options} onChange={props.sort.onChange} testId={`${props.testId}-sort`} /> : null}
-      {props.view ? <ViewToggle value={props.view.value} onChange={props.view.onChange} testId={`${props.testId}-view`} /> : null}
+      {props.view ? <ViewToggle value={props.view.value} onChange={props.view.onChange} views={props.view.views} testId={`${props.testId}-view`} /> : null}
     </div> : null}
   </ListToolbar>;
 }
@@ -252,14 +258,14 @@ export function ListFilterBar<F extends string, S extends string>(props: ListFil
  * control, and one row Filter that opens a bottom sheet with the status, the extra filters and the sort as the phone's own
  * pickers. Rader | Kort is not offered – the app shows its rows. Every choice is the list's own; nothing else changes.
  */
-function NativeListFilterBar<F extends string, S extends string>(props: ListFilterBarProps<F, S>) {
+function NativeListFilterBar<F extends string, S extends string, V extends WorkOrderView>(props: ListFilterBarProps<F, S, V>) {
   const [open, setOpen] = useState(false);
   const chip = props.chips?.chips.find((item) => item.value === props.chips!.value);
   const moreChip = props.moreChips?.chips.find((item) => item.value === props.moreChips!.value);
   const chosen = (props.extras ?? []).filter((extra) => extra.value);
   const summary = [chip?.label, moreChip && props.moreChips!.value ? moreChip.label : "", ...chosen.map((extra) => extra.options.find((option) => option.value === extra.value)?.label ?? extra.value)].filter(Boolean).join(" · ");
   const filtered = Boolean(props.chips || props.moreChips || props.extras?.length || props.sort);
-  const chipsRow = (group: NonNullable<ListFilterBarProps<F, S>["chips"]> | NonNullable<ListFilterBarProps<F, S>["moreChips"]>, current: ListChip<string> | undefined) =>
+  const chipsRow = (group: NonNullable<ListFilterBarProps<F, S, V>["chips"]> | NonNullable<ListFilterBarProps<F, S, V>["moreChips"]>, current: ListChip<string> | undefined) =>
     <NativePickerRow label={group.label} display={current ? (group.counts === false ? current.label : listChipText(current.label, current.count)) : ""} testId={group.testId}>
       <select aria-label={group.label} value={group.value} onChange={(event) => (group.onChange as (value: string) => void)(event.target.value)}>
         {chipsAllLast(group.chips).map((item) => <option key={item.value} value={item.value}>{group.counts === false ? item.label : listChipText(item.label, item.count)}</option>)}

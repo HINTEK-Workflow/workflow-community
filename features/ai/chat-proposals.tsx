@@ -8,6 +8,7 @@ import { Check, RotateCcw, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { proposalRequest } from "@/features/ai/proposal-client";
 import { showFormAiDraft } from "@/features/ai/form-ai-store";
+import { ChatCard } from "@/features/ai/chat-card";
 import { FORM_AI_KIND } from "@/lib/ai/form-ai-text";
 import { cn } from "@/lib/utils";
 import type { ActionLine } from "@/lib/tools/field-labels";
@@ -96,7 +97,10 @@ function lines(kind: string, payload: Row): string[] {
 }
 
 export function ChatProposalCards({ proposals, onNavigate }: { proposals: ChatProposal[]; onNavigate?: () => void }) {
-  return <div className="mt-2 space-y-2" data-testid="chat-proposals">{proposals.map((item) => <ProposalCard key={item.id} proposal={item} onNavigate={onNavigate} />)}</div>;
+  return <div className="mt-2 space-y-2" data-testid="chat-proposals">{proposals.map((item) => item.kind === "CARD"
+    // Flerstegskortet (#69, 2026-12-11): several linked steps, one Godkänn (features/ai/chat-card.tsx).
+    ? <ChatCard key={item.id} proposal={item} onNavigate={onNavigate} />
+    : <ProposalCard key={item.id} proposal={item} onNavigate={onNavigate} />)}</div>;
 }
 
 function ProposalCard({ proposal, onNavigate }: { proposal: ChatProposal; onNavigate?: () => void }) {
@@ -110,6 +114,8 @@ function ProposalCard({ proposal, onNavigate }: { proposal: ChatProposal; onNavi
   const change = form && Boolean(payload.templateId);
   const applyLabel = form ? (change ? "Ändra utkastet" : "Skapa utkast") : "Godkänn";
   const removes = proposal.kind === "ACTION" && payload.removes === true;
+  // Intervall ur allmän kunskap (#69, 2026-12-11): an interval the person never named is marked as Workflow AI's own proposal.
+  const aiInterval = proposal.kind === "ACTION" && payload.aiInterval && typeof (payload.aiInterval as Row).note === "string" ? String((payload.aiInterval as Row).note) : "";
   const run = async (action: "apply" | "dismiss" | "undo") => {
     setBusy(true); setMessage("");
     try {
@@ -132,6 +138,7 @@ function ProposalCard({ proposal, onNavigate }: { proposal: ChatProposal; onNavi
     <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles className="size-4" />{auto && state.status === "APPLIED" ? "Sparat" : "Förslag"}: {change ? "Ändring av formuläret" : TITLES[proposal.kind] ?? "Ändring"}</p>
     {auto && state.status === "APPLIED" && savedText ? <p className="mt-1 text-sm" data-testid="chat-proposal-saved">{savedText}</p> : null}
     <ul className="mt-1.5 space-y-1 break-words text-sm leading-5">{lines(proposal.kind, payload).filter(Boolean).map((line, index) => <li key={index} className={index === 0 && !line.startsWith("•") ? "font-medium" : "text-muted-foreground"}>{line}</li>)}</ul>
+    {aiInterval ? <p className="mt-1.5 text-xs font-medium" data-testid="chat-proposal-ai-interval">{pending ? aiInterval : "Intervallet var Workflow AI:s förslag."}{pending ? " Vill du ha ett annat intervall, skriv det i chatten." : ""}</p> : null}
     {pending && removes ? <p className="mt-1.5 text-[0.75rem] font-medium text-destructive" data-testid="chat-proposal-removes">Det här tas bort när du klickar på Godkänn.</p> : null}
     {pending ? <p className="mt-1.5 text-xs text-muted-foreground">{form ? `Inget sparas förrän du klickar på ${applyLabel}. Workflow AI publicerar aldrig formuläret.` : "Inget sparas förrän du klickar på Godkänn."}</p> : null}
     <div className="mt-2 flex flex-wrap items-center gap-2">

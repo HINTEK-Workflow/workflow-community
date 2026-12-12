@@ -5,7 +5,7 @@ import { ApiError, requireModule, requireWorkflowPermission, type Context } from
 import { roundPlanRefusal } from "@/lib/workflow/round-planning";
 import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundStartableOn, roundWhereLabel, scheduleViews, taskRound, usageStatus, usageValidityText, type FormSchedule } from "@/lib/workflow/form-schedule";
 import type { ScanRound } from "@/lib/workflow/place-scan";
-import { machineCheckOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
+import { machineCheckOf, machineRoundOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundPeriodRunning, roundRunningReason, startedRoundPeriod } from "@/lib/workflow/round-work-orders";
 import { workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { planningRounds } from "@/lib/workflow/planning-rounds";
 import { placeName, placePath, placeSubtree, placeTree } from "@/lib/workflow/customer-facility";
@@ -197,9 +197,16 @@ export async function loadMachineChecks(ctx: RoundsContext, partId: string) {
     select: { roundScheduleId: true }, distinct: ["roundScheduleId"], take: 50,
   });
   const ids = holders.flatMap((row) => row.roundScheduleId ? [row.roundScheduleId] : []);
-  if (!ids.length) return { checks: [] };
-  const views = await loadScheduleViews(ctx, today, { ids, places: false });
-  return { checks: views.flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }) };
+  // Ronder on the machine (beslut 2026-12-11, the machine's tab Ronder): every round with a work order standing at the machine that
+  // has not gone out – today's, a coming one or an older one – within the rounds' visibility, as the checks.
+  const stood = await prisma.workflowTask.findMany({
+    where: { organizationId: ctx.organizationId, kind: "WORK_ORDER", machinePartId: partId, roundScheduleId: { not: null }, status: { not: "CANCELLED" } },
+    select: { roundScheduleId: true }, distinct: ["roundScheduleId"], take: 50,
+  });
+  const roundIds = [...new Set([...ids, ...stood.flatMap((row) => row.roundScheduleId ? [row.roundScheduleId] : [])])];
+  if (!roundIds.length) return { checks: [], rounds: [] };
+  const views = await loadScheduleViews(ctx, today, { ids: roundIds, places: false });
+  return { checks: views.filter((view) => ids.includes(view.id)).flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }), rounds: views.map(machineRoundOf) };
 }
 
 /**

@@ -1163,6 +1163,18 @@ export function demoMaintenance(ctx: MaintenanceContext, request: Request) {
 /** The plans' items exist before a work order is opened (a round's work order holds one, 2026-11-27). */
 export const seedDemoMaintenance = (ctx: MaintenanceContext) => { state(ctx); };
 
+/**
+ * Maskinens arbetsordrar (beslut 2026-12-11), as the server's filter on /api/work-items: the machine with the parts under it, and
+ * the work orders that hold a maintenance item on one of them. Null when the part is not in the demo's tree.
+ */
+export function demoMachineWorkOrders(ctx: MaintenanceContext, partId: string): { parts: ReadonlySet<string>; orders: ReadonlySet<string> } | null {
+  let s: State;
+  try { s = state(ctx); } catch { return null; }
+  if (!s.parts.some((part) => part.id === partId)) return null;
+  const ids = subtreeIds(shape(s), partId);
+  return { parts: new Set(ids), orders: new Set(allItems(ctx, s).flatMap((row) => ids.includes(row.partId) && row.workOrderId ? [row.workOrderId] : [])) };
+}
+
 /** The part names of the demo's tree, for tests and the audit. */
 export const demoPartCount = (ctx: MaintenanceContext) => state(ctx).parts.length;
 

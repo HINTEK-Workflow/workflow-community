@@ -6,21 +6,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Activity, Boxes, ChevronsDownUp, ChevronsUpDown, ClipboardList, Cog, Factory, FileText, Gauge, History, ImageIcon, Layers, LayoutTemplate, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Repeat, Rows3, Trash2, Wallet, type LucideIcon,
+  Activity, Boxes, CalendarClock, ChevronsDownUp, ClipboardCheck, ChevronsUpDown, ClipboardList, Cog, Factory, FileText, Gauge, History, ImageIcon, Layers, LayoutTemplate, ListTree, MapPin, Move, PackageMinus, Pencil, Plus, Repeat, Rows3, Trash2, Wallet, type LucideIcon,
 } from "lucide-react";
-import { AreaIcon } from "@/components/area-icon";
 import { IconActionBar } from "@/components/icon-action-bar";
 import { useEntryState } from "@/components/history-nav";
-import { ListFilterBar } from "@/components/list-filter-bar";
-import { PageHeader, PageSkeleton } from "@/components/page-shell";
+import { ListFilterBar, StatusChips } from "@/components/list-filter-bar";
+import { ListSearch } from "@/components/list-search";
+import { PageBackButton, PageHeader, PageSkeleton } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components/native/list";
-import { DialogActions, Empty, Field, FormPage, FormPanel, Modal, Panel, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
+import { DialogActions, Empty, Field, FormPage, FormPanel, Modal, PanelAreaProvider, RowsSkeleton } from "@/features/kfid/ui";
 import { DocumentsSection } from "@/features/documents/documents-panel";
-import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
-import { SideTreeFoldButton, SideTreeRail, useSideTreeFold } from "@/components/side-tree-fold";
+import { InPageTabs, tabIconClass, tabPillClass, type InPageTab } from "@/features/workflow/in-page-tabs";
+import { SubMenu } from "@/components/sub-menu";
 import { useConfirm } from "@/features/kfid/confirm";
 import { PartMachineEvents, PartMachineKeyFigures } from "@/features/integrations/machine-status";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -48,10 +48,12 @@ import { PlantTemplatePicker, readRecentTemplates, rememberRecentTemplate, SINGL
 import { PART_CHILDREN_REFUSAL, partRemovalStep } from "@/lib/maintenance/removal";
 import { hoursText, kronor, maintenanceGet, maintenancePost, partImageUrl, partRemovalOf, uploadPartImage, type Cost, type ItemRow, type PartDetail, type Spare, type Tree } from "./maintenance-api";
 import { MaintenanceItemEditor, NewItemDialog, WithdrawDialog } from "./maintenance-item-editor";
-import { MaintenanceHeader, NEW_BUTTON_WIDTH, type MaintenanceView } from "./maintenance-header";
+import { MAINTENANCE_VIEWS, MaintenanceHeader, maintenanceViewHref, NEW_BUTTON_WIDTH, type MaintenanceView } from "./maintenance-header";
 import { StoreView } from "./maintenance-store";
 import { PartPlans } from "./maintenance-plans";
-import { MachineChecks } from "./machine-checks";
+import { MachineChecks, type MachineCheck } from "./machine-checks";
+import { MachineRounds, useMachineRounds } from "./machine-rounds";
+import { MachineWorkOrders, useMachineWorkOrders } from "./machine-work-orders";
 import { PlanFollowUpCard } from "./maintenance-follow-up";
 import { PartHistoryTab } from "./maintenance-history";
 import { FigureBox } from "./maintenance-figures";
@@ -77,10 +79,13 @@ import { TabTop } from "./part-tab";
 // Historik (2026-11-27): everything that happened on the part and below in one list, next to the overview.
 // Dokument (2026-12-01): the owner's documents beside the pictures. The row is the shared InPageTabs (role="tab", arrow keys).
 // Bildkarta (2026-12-04, a real tab since 2026-12-05; ./image-map/README.md): a picture of the plant that leads into the tree.
-const TABS = ["Översikt", "Historik", "Delar", "Bilder", "Bildkarta", "Dokument", "Händelser", "Reservdelar", "Underhållsposter", "Planer", "Kostnad"] as const;
+// Allt om en maskin på ett ställe (beslut 2026-12-11): the six first – Översikt, Arbetsordrar (the machine's work orders as the work order
+// list draws them), Ronder (the rounds standing at the machine), Underhållsplaner (before: Planer), Dokument (documents and pictures;
+// before: Bilder and Dokument) and Bildkarta. What the card had beside them stays after them, so nothing is lost; the tabs that do
+// not fit go under Mer, as before. A tab the person may not read (work orders, rounds) is not shown.
+const TABS = ["Översikt", "Arbetsordrar", "Ronder", "Underhållsplaner", "Dokument", "Bildkarta", "Delar", "Historik", "Händelser", "Reservdelar", "Underhållsposter", "Kostnad"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Historik: History, Delar: ListTree, Bilder: ImageIcon, Bildkarta: IMAGE_MAP_ICON, Dokument: FileText, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Planer: Repeat, Kostnad: Wallet };
-const PART_TABS: readonly InPageTab<Tab>[] = TABS.map((key) => ({ key, label: key, icon: TAB_ICONS[key] }));
+const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Arbetsordrar: ClipboardCheck, Ronder: Repeat, Underhållsplaner: CalendarClock, Dokument: FileText, Bildkarta: IMAGE_MAP_ICON, Delar: ListTree, Historik: History, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Kostnad: Wallet };
 // Bildkarta on a place and on Alla platser (the main map, 2026-12-05): the place's card gets the same tab row, Översikt and Bildkarta.
 type PlaceTab = "Översikt" | "Bildkarta";
 const PLACE_TABS: readonly InPageTab<PlaceTab>[] = [{ key: "Översikt", label: "Översikt", icon: Gauge }, { key: "Bildkarta", label: "Bildkarta", icon: IMAGE_MAP_ICON }];
@@ -123,8 +128,6 @@ const partIcon = (part: Pick<TreeItem, "name" | "partType">, level: PlaceTreeLev
  * hammer, not a cog). The tree and the part card use the same rule, so they always agree.
  */
 const machineIcon = (part: Pick<TreeItem, "name" | "partType">): LucideIcon => /linje/i.test(part.partType) ? Rows3 : typeIcon(`${part.partType} ${part.name}`) ?? Factory;
-/** A part card: the same symbol as its row in the tree (a part is always at least two steps in). */
-const partCardIcon = (part: Pick<TreeItem, "name" | "partType" | "parentId">): LucideIcon => part.parentId ? partIcon(part, "sub") : machineIcon(part);
 /**
  * Where to begin, in the words the page shows (betatestrapporten #23: "Börja med Ny plats" while the bar showed Ny plats as a pin
  * only, its label hidden below 64 rem): on a computer Ny maskin top right and the pin in Hantera anläggning; on a phone both are rows at the bottom.
@@ -170,8 +173,13 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   const [q, setQ] = useEntryState("maintenance.q", "");
   const [filter, setFilter] = useEntryState<PartFilter>("maintenance.status", "all");
   const [editing, setEditing] = useState<{ mode: "place" | "edit-place" } | { mode: "move" } | null>(null);
-  // Fäll ihop trädet i sidled (2026-12-05): the tree column folds to a rail, remembered on this device (components/side-tree-fold.tsx).
-  const treeFold = useSideTreeFold("maintenance.tree");
+  // Undermenyn (beslut 2026-12-11): the tree is the page's sub-menu (components/sub-menu.tsx), which folds to a rail and remembers it
+  // on this device under the key the tree had before ("maintenance.tree"). Beside the sub-menu the page is a pane of its own;
+  // narrower, the column is the first screen and the chosen node the second (a new entry, so Bakåt leads to the column).
+  const search = useSearchParams();
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  const setPane = useCallback((element: HTMLDivElement | null) => { paneRef.current = element; }, []);
+  const beside = useCallback(() => !paneRef.current || getComputedStyle(paneRef.current).overflowY === "auto", []);
   // Ny maskin, Ny del and Redigera open the form's own page (a new entry, so Bakåt and Avbryt lead back here).
   const openForm = useCallback((mode: MachineForm) => setQuery({ machine: mode }, true), [setQuery]);
   const [detail, setDetail] = useState<PartDetail | null>(null);
@@ -220,8 +228,9 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   }, [chosen]);
   useLoadEffect(loadDetail);
   // On the phone a part is a screen of its own (a new entry, so Bakåt leads to the tree); beside the tree it replaces the entry.
-  const selectPart = useCallback((id: string) => setQuery({ part: id, place: null }, native), [native, setQuery]);
-  const selectPlace = (id: string) => setQuery({ place: id === PLACE_ALL ? null : id, part: null });
+  const selectPart = useCallback((id: string) => setQuery({ part: id, place: null }, native || !beside()), [beside, native, setQuery]);
+  // Alla platser has no address of its own beside the tree; as a screen of its own (narrow) it is named, so the screen opens.
+  const selectPlace = (id: string) => setQuery({ place: id === PLACE_ALL && (native || beside()) ? null : id, part: null }, !native && !beside());
   const parents = [...placeParentIds(placeRows), ...placeParentIds(noneRows)];
   // From the start the places and Utan plats are folded out, the machines folded; the chosen row is always reachable (below).
   const startOpen = [PLACE_NONE, ...placeIds];
@@ -335,21 +344,51 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   // back leads to them. The screen has the part's name as its heading, no view choice and no filter row.
   const partScreen = native && Boolean(partId) && (!tree || Boolean(chosen));
   const partActions = { onEdit: () => openForm("edit"), onMove: () => setEditing({ mode: "move" }), onRemove: () => void removePart(), removeRefusal: partHasChildren ? PART_CHILDREN_REFUSAL : null } as const;
+  const newMachine = <Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
+    disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>;
   const top = partScreen ? null : <>
-    <MaintenanceHeader view="machines" action={<Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
-      disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>} />
+    <MaintenanceHeader view="machines" action={newMachine} />
     <ListFilterBar testId="maintenance-tree-filter"
       chips={{ label: "Driftstatus för maskiner och delar", chips: PART_FILTERS.map((value) => ({ value, label: PART_FILTER_LABEL[value], count: tree ? listed.counts[value] : null })), value: filter, onChange: setFilter, testId: "maintenance-status-filter" }}
       search={{ label: "Sök bland maskiner och delar", placeholder: "Sök namn, typ eller märkning", value: q, onChange: setQ, testId: "maintenance-search" }} />
   </>;
   const rootClass = native ? "space-y-2" : "space-y-5";
-  if (error) return <div className={rootClass}>{top}<p role="alert" className="notice text-destructive">{error}</p></div>;
-  if (!tree) return <div className={rootClass}>{top}<PageSkeleton title={false} label="Hämtar anläggningen…" /></div>;
+  // The sub-menu's tools stand still over the tree: the views, the search, the tree's two fold buttons and the status filter.
+  const tools = <div className="space-y-2" data-testid="maintenance-tree-filter">
+    <div role="group" aria-label="Underhållets vyer" className="flex gap-2" data-testid="maintenance-view-tabs">
+      {MAINTENANCE_VIEWS.map(([key, label, Icon]) => <Link key={key} href={maintenanceViewHref(key, search)} scroll={false} aria-current={key === "machines" ? "page" : undefined} data-testid={`maintenance-view-${key}`}
+        className={cn(tabPillClass(key === "machines"), "flex-1 justify-center")}><Icon className={tabIconClass(key === "machines")} aria-hidden="true" /><span className="min-w-0 truncate">{label}</span></Link>)}
+    </div>
+    <div className="flex items-center gap-1">
+      <ListSearch label="Sök bland maskiner och delar" placeholder="Sök namn, typ eller märkning" value={q} onChange={setQ} testId="maintenance-search" />
+      <IconActionBar variant="row" label="Fäll trädet" testId="maintenance-tree-folds" groups={[]} end={[
+        { key: "open-all", label: "Fäll ut alla", icon: ChevronsUpDown, iconOnly: true, disabledReason: parents.every((id) => treeOpen.has(id)) ? "Allt i trädet är redan utfällt." : null, onClick: () => { setFilterFolded(EMPTY_SET); setOpen(new Set(parents)); } },
+        { key: "fold-all", label: "Fäll ihop alla", icon: ChevronsDownUp, iconOnly: true, disabledReason: parents.some((id) => treeOpen.has(id)) ? null : "Allt i trädet är redan hopfällt.", onClick: () => { setFilterFolded(new Set(parents)); setOpen(new Set()); } },
+      ]} />
+    </div>
+    <div className="flex min-w-0 flex-wrap gap-1">
+      <StatusChips label="Driftstatus för maskiner och delar" chips={PART_FILTERS.map((value) => ({ value, label: PART_FILTER_LABEL[value], count: tree ? listed.counts[value] : null }))} value={filter} onChange={setFilter} testId="maintenance-status-filter" />
+    </div>
+    {/* Alone on a narrow screen the column has Ny maskin too; beside the page it stands in the page's top row. */}
+    <div className="split-panes-narrow"><Button type="button" className="w-full" data-testid="maintenance-new-root-first" onClick={() => openForm("new")} disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button></div>
+  </div>;
+  // The page beside the sub-menu: a top row with the chosen node's name and its actions, then the node's tabs and content.
+  const frame = (list: React.ReactNode, rail: React.ReactNode, title: React.ReactNode, actions: React.ReactNode, pane: React.ReactNode) => <SubMenu title="Underhåll" name="trädet" label="Platser och maskiner" foldKey="maintenance.tree"
+    chosen={Boolean(partId || placeParam)} testId="maintenance-explorer" contentRef={setPane} tools={tools} list={list} rail={rail}
+    ids={{ nav: "maintenance-sub-menu", title: "maintenance-title", top: "maintenance-sub-menu-top", fold: "side-tree-fold", unfold: "side-tree-unfold", scroll: "maintenance-tree-scroll", rail: "side-tree-rail" }}>
+    <div className="split-panes-narrow mb-4"><PageBackButton href="/?view=maintenance" label="Underhåll" testId="maintenance-back" /></div>
+    <PageHeader title={title} actions={actions} />
+    {pane}
+  </SubMenu>;
+  if (error) return native ? <div className={rootClass}>{top}<p role="alert" className="notice text-destructive">{error}</p></div>
+    : frame(null, null, "Underhåll", newMachine, <p role="alert" className="notice text-destructive">{error}</p>);
+  if (!tree) return native ? <div className={rootClass}>{top}<PageSkeleton title={false} label="Hämtar anläggningen…" /></div>
+    : frame(<RowsSkeleton rows={6} label="Hämtar anläggningen…" />, null, "Underhåll", newMachine, <PageSkeleton title={false} label="Hämtar anläggningen…" />);
   const choiceName = choice === PLACE_ALL ? "Alla platser" : choice === PLACE_NONE ? "Utan plats" : realPlace?.name ?? "";
   const selectedLine = chosen && chosenItem
     ? [...pathOf(chosenRoot?.placeId ?? null), ...partPath(items, chosen), chosenItem.name].join(" › ")
     : realPlace ? pathOf(realPlace.id).join(" › ") : choiceName;
-  const bar = <IconActionBar title="Hantera anläggning" label="Hantera anläggning" icon={<AreaIcon area="maintenance" icon={ListTree} tone="solid" />} line={`Vald: ${selectedLine}`} testId="maintenance-actions"
+  const bar = <IconActionBar variant="row" label="Hantera anläggning" line={`Vald: ${selectedLine}`} testId="maintenance-actions"
     groups={[
       [
         { key: "new-place", label: "Ny plats", icon: MapPin, testId: "maintenance-new-place", disabledReason: noEdit, onClick: () => setEditing({ mode: "place" }) },
@@ -362,10 +401,7 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
         { key: "delete", label: "Ta bort", icon: Trash2, tone: "danger", testId: "maintenance-delete", disabledReason: noEdit ?? partPending ?? (part || realPlace ? null : "Välj en plats, maskin eller del först.") ?? (!part && realPlace && placeHasContent ? "Platsen har platser eller maskiner under sig. Flytta dem först med Flytta." : null) ?? (partHasChildren ? PART_CHILDREN_REFUSAL : null), onClick: () => void (part ? removePart() : removePlace()) },
       ],
     ]}
-    end={[
-      { key: "open-all", label: "Fäll ut alla", icon: ChevronsUpDown, iconOnly: true, disabledReason: parents.every((id) => treeOpen.has(id)) ? "Allt i trädet är redan utfällt." : null, onClick: () => { setFilterFolded(EMPTY_SET); setOpen(new Set(parents)); } },
-      { key: "fold-all", label: "Fäll ihop alla", icon: ChevronsDownUp, iconOnly: true, disabledReason: parents.some((id) => treeOpen.has(id)) ? null : "Allt i trädet är redan hopfällt.", onClick: () => { setFilterFolded(new Set(parents)); setOpen(new Set()); } },
-    ]} />;
+    />;
   const rowLine = (row: WholeRow) => {
     if (row.treeKind === "machine" || row.treeKind === "part") {
       const part = row as TreeItem;
@@ -377,7 +413,12 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   // A row of the tree is a way out of a Bildkarta being edited: changes not saved are asked about first (Spara-regeln, byte av rad).
   const openRow = (row: WholeRow) => void confirmLeave().then((ok) => { if (!ok) return; if (row.treeKind === "machine" || row.treeKind === "part") selectPart(row.id); else selectPlace(row.id); });
   const treeSelected = chosen ?? choice;
-  const treeProps = { selected: treeSelected, icon: wholeIcon, line: rowLine, onOpen: openRow, drag: treeDrag } as const;
+  // Folded, a row is its icon; what is wrong on it or under it is a dot on the icon (red: Ur drift, yellow: Felanmäld or Service snart).
+  const railMark = (row: WholeRow) => {
+    const sum = row.treeKind === "machine" || row.treeKind === "part" ? rollups.get(row.id) : placeSums.get(row.id);
+    return sum?.outOfService ? "danger" as const : sum?.reported || sum?.serviceSoon ? "warning" as const : null;
+  };
+  const treeProps = { selected: treeSelected, icon: wholeIcon, line: rowLine, onOpen: openRow, drag: treeDrag, railMark } as const;
   // The folded tree's rail (2026-12-07): the same rows as icons, so they can still be opened and dragged onto a map.
   const railTree = <>
     <PlaceTreeView<WholeRow> {...treeProps} rail places={[{ ...ALL_PLACES, treeKind: "place" }]} open={EMPTY_SET} onToggle={() => undefined} label="Alla platser" testId="maintenance-rail-all" />
@@ -398,12 +439,16 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
   const placePane = <PlacePane choice={choice} place={realPlace} sum={placeSums.get(choice)} name={choiceName} path={realPlace ? pathOf(realPlace.parentId) : []} native={native} empty={!places.length && !parts.length} mapTree={mapTree}
     machines={machinesAt(parts, places, choice)} places={places} />;
 
-  // The tree's card beside the content; its header has the button that folds it to the side (two columns only).
-  const treePanel = <div id={treeFold.controls}>
-    <Panel icon={ListTree} title="Platser och maskiner" className="place-tree-panel" actions={<SideTreeFoldButton collapsed={false} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus} />}>
-      <nav aria-label="Platser och maskiner" data-testid="maintenance-tree">{placeTree}</nav>
-      {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
-    </Panel>
+  // The chosen node's name in the page's top row, a machine's main picture before it.
+  const mainPicture = part?.images.find((image) => image.isMain) ?? null;
+  const nodeTitle = <>
+    {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture */}
+    {mainPicture ? <img src={partImageUrl(mainPicture.id)} alt="" className="size-8 shrink-0 rounded-md border object-cover" data-testid="maintenance-part-thumb" /> : null}
+    <span className="min-w-0 truncate" data-testid="maintenance-node-name">{chosenItem ? chosenItem.name : choiceName}</span>
+  </>;
+  const treeList = <div data-testid="maintenance-tree">
+    {placeTree}
+    {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
   </div>;
   const view = native ? (!partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
       {top}
@@ -419,18 +464,12 @@ function MachinesView({ partId, placeParam, form }: { partId: string | null; pla
       <PageHeader title={part?.part.name ?? "Maskin"} />
       {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} native onChanged={reload} onOpenPart={selectPart} {...partActions} onNewChild={() => openForm("child")} /> : <RowsSkeleton rows={4} label="Hämtar delen…" />}
       {dialog}{confirmElement}
-    </div>) : <div className={rootClass}>{top}<div className="place-explorer-wrap" data-testid="maintenance-explorer"><div className={cn("place-explorer", treeFold.gridClass)}>
-    <div className="place-explorer-bar">{bar}</div>
-    <div className="place-explorer-tree">
-      {treeFold.collapsed ? <SideTreeRail title="Platser och maskiner" icon={ListTree} controls={treeFold.controls} onToggle={treeFold.onToggle} focus={treeFold.focus} rail={railTree}>{treePanel}</SideTreeRail> : treePanel}
-    </div>
-    <div className="place-pane">
+    </div>) : frame(treeList, <div className="w-full" data-testid="side-tree-rail-icons">{railTree}</div>, nodeTitle, <>{bar}{newMachine}</>, <>
       {part ? <PartPane key={part.part.id} detail={part} parts={parts} mapTree={mapTree} onChanged={reload} onOpenPart={selectPart} {...partActions} onNewChild={() => openForm("child")} />
-        : chosen ? <Panel icon={Cog} title="Hämtar delen…"><RowsSkeleton rows={4} label="Hämtar delen…" /></Panel>
+        : chosen ? <RowsSkeleton rows={4} label="Hämtar delen…" />
         : placePane}
-    </div>
-    {dialog}{confirmElement}
-  </div></div></div>;
+      {dialog}{confirmElement}
+    </>);
   if (!form) return view;
   // The form's page (2026-12-01, docs/ui-system.md Popupstorlek): Avbryt goes one step back, Spara to the machine.
   const backHref = `/?${new URLSearchParams({ view: "maintenance", ...(chosen ? { part: chosen } : placeParam ? { place: placeParam } : {}) })}`;
@@ -673,10 +712,15 @@ function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, mac
     {machineMap.button && shown === "Översikt" ? <div className="px-1">{machineMap.button}</div> : null}
     <div className="native-group p-4">{body}</div>
   </div> : <div className="space-y-2">{machineMap.button ? <div className="px-1">{machineMap.button}</div> : null}<div className="native-group p-4">{content}</div></div>;
-  return <><Panel icon={MapPin} title={name} actions={!empty && shown === "Översikt" ? machineMap.button ?? undefined : undefined}>{mapOwner ? <>
-    <InPageTabs label="Platsens flikar" tabs={PLACE_TABS} current={shown} onSelect={setTab} idBase="maintenance-place" testId="maintenance-place-tabs" tabTestId={(key) => `maintenance-place-tab-${key}`} />
+  // Beside the sub-menu (beslut 2026-12-11): no card – the page's top row has the name, and the tabs come directly under it.
+  return <>{mapOwner ? <>
+    <div className="pane-tabs flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="min-w-0 flex-1"><InPageTabs label="Platsens flikar" tabs={PLACE_TABS} current={shown} onSelect={setTab} idBase="maintenance-place" testId="maintenance-place-tabs" tabTestId={(key) => `maintenance-place-tab-${key}`} className="w-full" /></div>
+      {!empty && shown === "Översikt" ? machineMap.button : null}
+    </div>
     <div className="min-h-80 has-[[data-map-editing]]:min-h-0" role="tabpanel" id="maintenance-place-panel" aria-labelledby={`maintenance-place-tab-${shown}`} data-testid="maintenance-place-content">{body}</div>
-  </> : content}</Panel>{mapOwner ? <div ref={setMapHost} className="map-editor-host" data-map-editor-host data-testid="image-map-editor-host" /> : null}</>;
+    <div ref={setMapHost} className="map-editor-host mt-3 empty:hidden" data-map-editor-host data-testid="image-map-editor-host" />
+  </> : <>{!empty && machineMap.button ? <div className="mb-3 flex justify-end">{machineMap.button}</div> : null}{content}</>}</>;
 }
 
 // ---------- the chosen part ----------
@@ -717,7 +761,7 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     <span className="inline-flex items-center gap-1" data-testid="maintenance-position-text"><MapPin className="size-3.5" aria-hidden="true" />{positionFact(part.position ?? null, Boolean(part.parentId))}</span>
   </div>;
   // The machine's own buttons (2026-12-07, "Knappar uppe till höger": the object's actions at the object): Redigera, Visa på
-  // karta and Mer with Flytta and Ta bort – in the card's head on a computer, under the facts on a phone; never loose in a tab.
+  // karta and Mer with Flytta and Ta bort – under the facts on a phone; never loose in a tab. On a computer Redigera, Flytta and Ta bort are the page's top row's (beslut 2026-12-11), and Visa på karta stands beside the facts.
   const machineMap = useMachineMap({ position: part.position ?? null, name: part.name });
   const actions = detail.canEdit || machineMap.button ? <div className="flex flex-wrap items-center gap-2" data-testid="maintenance-part-actions">
     {detail.canEdit ? <Button type="button" variant="outline" size="sm" onClick={onEdit} data-testid="maintenance-part-edit"><Pencil />Redigera</Button> : null}
@@ -731,19 +775,29 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     {main ? <button type="button" className="block size-full" onClick={() => setBigImage(main)} aria-label={`Visa ${main.name}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture, read through the server's access check */}
       <img src={partImageUrl(main.id)} alt={main.name} className="size-full object-cover" />
-    </button> : <button type="button" className="flex size-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground" onClick={() => setTab("Bilder")}>
-      <ImageIcon className="size-6" aria-hidden="true" />Ingen bild – lägg till under Bilder</button>}
+    </button> : <button type="button" className="flex size-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground" onClick={() => setTab("Dokument")}>
+      <ImageIcon className="size-6" aria-hidden="true" />Ingen bild – lägg till under Dokument</button>}
   </div>;
-  const content = tab === "Översikt" ? <Overview detail={detail} onChanged={onChanged} />
+  // Read once when the machine is opened: its work orders and its rounds, so their tabs can say how many there are.
+  const workOrders = useMachineWorkOrders(part.id);
+  const rounds = useMachineRounds(part.id);
+  const hidden = new Set<Tab>([...(workOrders.denied ? ["Arbetsordrar" as const] : []), ...(rounds.denied ? ["Ronder" as const] : [])]);
+  const counts: Partial<Record<Tab, number>> = { ...(workOrders.page ? { Arbetsordrar: workOrders.page.total } : {}), ...(rounds.rounds ? { Ronder: rounds.rounds.length } : {}) };
+  const partTabs: InPageTab<Tab>[] = TABS.filter((key) => !hidden.has(key)).map((key) => ({ key, label: counts[key] === undefined ? key : `${key} (${counts[key]})`, icon: TAB_ICONS[key] }));
+  const content = tab === "Översikt" || hidden.has(tab) ? <Overview detail={detail} checks={rounds.checks} onChanged={onChanged} />
+    : tab === "Arbetsordrar" ? <MachineWorkOrders name={part.name} state={workOrders} />
+    : tab === "Ronder" ? <MachineRounds name={part.name} state={rounds} />
     : tab === "Historik" ? <PartHistoryTab partId={part.id} />
     : tab === "Delar" ? <PartsTab detail={detail} parts={parts} onOpenPart={onOpenPart} onNewChild={onNewChild} />
-    : tab === "Bilder" ? <Images detail={detail} onChanged={onChanged} onOpen={setBigImage} />
     : tab === "Bildkarta" ? <ImageMapTab key={ownerKey({ kind: "part", id: part.id })} owner={{ kind: "part", id: part.id }} tree={mapTree} images={detail.images} native={native} editorHost={native ? undefined : mapHost} />
-    : tab === "Dokument" ? <PartDocuments parts={parts} partId={part.id} native={native} />
+    : tab === "Dokument" ? <div className="space-y-6">
+      <section className="space-y-3" aria-label="Bilder"><h3 className="text-sm font-semibold">Bilder</h3><Images detail={detail} onChanged={onChanged} onOpen={setBigImage} /></section>
+      <section className="space-y-3" aria-label="Dokument"><h3 className="text-sm font-semibold">Dokument</h3><PartDocuments parts={parts} partId={part.id} native={native} /></section>
+    </div>
     : tab === "Händelser" ? <PartMachineEvents partId={part.id} />
     : tab === "Reservdelar" ? <Spares detail={detail} onChanged={onChanged} />
     : tab === "Underhållsposter" ? <Items detail={detail} onChanged={onChanged} />
-    : tab === "Planer" ? <PartPlans partId={part.id} />
+    : tab === "Underhållsplaner" ? <PartPlans partId={part.id} />
     : <CostTab partId={part.id} />;
   // Spara-regeln (2026-12-02: inget tas bort utan fråga): a removed picture cannot be brought back, so Ta bort asks first.
   const removeImage = async (image: PartDetail["images"][number]) => {
@@ -769,24 +823,21 @@ function PartPane({ detail, parts, mapTree, native = false, onChanged, onOpenPar
     {mainImage}
     <ListGroup>
       <NativePickerRow label="Visa" display={tab} testId="maintenance-tab-picker">
-        <select aria-label="Delens flik" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{TABS.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+        <select aria-label="Delens flik" value={tab} onChange={(event) => setTab(event.target.value as Tab)}>{partTabs.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
       </NativePickerRow>
     </ListGroup>
     <div className="native-group min-h-80 p-4" data-testid="maintenance-part-content">{content}</div>
     {big}
   </div>;
-  return <><Panel icon={partCardIcon(part)} title={part.name} leadingIcon={main
-    // eslint-disable-next-line @next/next/no-img-element -- the company's own picture
-    ? <img src={partImageUrl(main.id)} alt="" className="size-8 shrink-0 rounded-md border object-cover" data-testid="maintenance-part-thumb" /> : undefined} actions={actions}>
-    <div data-testid="maintenance-part">
-      <div className="mb-3">{facts}</div>
-      {machineMap.map ? <div className="mb-4">{machineMap.map}</div> : null}
-      <div className="mb-4">{mainImage}</div>
-      <InPageTabs label="Delens flikar" tabs={PART_TABS} current={tab} onSelect={setTab} idBase="maintenance-part" testId="maintenance-tabs" tabTestId={(key) => `maintenance-tab-${key}`} />
-      <div className="min-h-80 has-[[data-map-editing]]:min-h-0" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
-    </div>
-    {big}
-  </Panel><div ref={setMapHost} className="map-editor-host" data-map-editor-host data-testid="image-map-editor-host" /></>;
+  // Beside the sub-menu (beslut 2026-12-11): the page's top row has the name, Redigera, Flytta and Ta bort; here the tabs come first,
+  // then the facts with Visa på karta, and the main picture on Översikt.
+  return <><div data-testid="maintenance-part">
+    <div className="pane-tabs"><InPageTabs label="Delens flikar" tabs={partTabs} current={hidden.has(tab) ? "Översikt" : tab} onSelect={setTab} idBase="maintenance-part" testId="maintenance-tabs" tabTestId={(key) => `maintenance-tab-${key}`} className="w-full" /></div>
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">{facts}{machineMap.button ? <div className="flex flex-wrap items-center gap-2" data-testid="maintenance-part-actions">{machineMap.button}</div> : null}</div>
+    {machineMap.map ? <div className="mb-4">{machineMap.map}</div> : null}
+    {tab === "Översikt" ? <div className="mb-4">{mainImage}</div> : null}
+    <div className="min-h-80 has-[[data-map-editing]]:min-h-0" role="tabpanel" id="maintenance-part-panel" aria-labelledby={`maintenance-part-tab-${tab}`} data-testid="maintenance-part-content">{content}</div>
+  </div>{big}<div ref={setMapHost} className="map-editor-host mt-3 empty:hidden" data-map-editor-host data-testid="image-map-editor-host" /></>;
 }
 
 /** The tab Delar: everything under the part as a tree. A row opens that part's own card; the arrow folds. */
@@ -819,7 +870,7 @@ function hoursHint(part: PartDetail["part"]) {
   return `Från maskinen ${when(part.runHoursAt)}${part.runHoursFeed ? ` · ${part.runHoursFeed.sourceName}, ${part.runHoursFeed.signalName}` : ""}`;
 }
 
-function Overview({ detail, onChanged }: { detail: PartDetail; onChanged: () => Promise<void> }) {
+function Overview({ detail, checks, onChanged }: { detail: PartDetail; /** Kontroller vid användning, read with the machine's rounds. */ checks: readonly MachineCheck[] | null; onChanged: () => Promise<void> }) {
   const { part } = detail;
   const [cost, setCost] = useState<Cost | null>(null);
   const load = useCallback(async () => { try { setCost(await maintenanceGet<Cost>(`part=cost&id=${encodeURIComponent(part.id)}`)); } catch { setCost(null); } }, [part.id]);
@@ -843,7 +894,7 @@ function Overview({ detail, onChanged }: { detail: PartDetail; onChanged: () => 
     </div> : null}
     {part.notes ? <p className="whitespace-pre-wrap text-sm">{part.notes}</p> : null}
     {/* Kontroller vid användning (release B): the machine's usage controls with what holds now and Starta kontroll. the edit and move buttons and the map pin sit in the header (maskinsidan). */}
-    <MachineChecks partId={part.id} />
+    <MachineChecks checks={checks} />
     <PartMachineKeyFigures partId={part.id} />
   </div>;
 }

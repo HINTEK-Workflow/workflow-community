@@ -69,6 +69,7 @@ import { PullRefresh } from "@/components/native/pull-refresh";
 import { SplitPane } from "@/components/native/split-pane";
 import { VisitHistoryProvider } from "@/components/history-nav";
 import { FloatingNav } from "@/components/floating-nav";
+import { MENU_ID, MenuFold } from "@/components/menu-fold";
 import { FoldOwnerProvider } from "@/features/workflow/use-fold-memory";
 import { BOTTOM_BAR_ICON, BottomBarButton, BottomBarLinkContent } from "@/components/bottom-bar";
 import { appColumnDevice, DETAIL_LEVEL_EVENT, deviceClass, displayLevelsFor, offersShowMore, type DetailLevels, type DeviceClass } from "@/lib/workflow/detail-level";
@@ -606,7 +607,7 @@ export function AppShell({
   function navItem(key: View, active = view === key, options: { label?: string; testId?: string; indent?: boolean; href?: string; title?: string; className?: string; icon?: typeof Ellipsis } = {}) {
     const item = views[key];
     return (
-      <Link key={key} href={options.href && user ? options.href : route(key)} onClick={() => setMobileOpen(false)} data-testid={options.testId} title={options.title}
+      <Link key={key} href={options.href && user ? options.href : route(key)} onClick={() => setMobileOpen(false)} data-testid={options.testId} title={options.title ?? options.label ?? item.label}
         aria-current={active ? "page" : undefined} className={cn(itemClass(active), options.indent && "pl-5", options.className)}>
         {/* The icon standard (2026-10-24): the function's own colour, soft as in a list; in Light the navy menu shows it
             as a light tone on a small dark square of the colour (answer 13, the rule in app/globals.css). */}
@@ -767,8 +768,10 @@ export function AppShell({
   const profileInitials = profileName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const sidebar = (
     <div className="workspace-sidebar flex min-h-full flex-col bg-card">
-      <div className="workspace-sidebar-brand flex h-16 shrink-0 items-center border-b px-5">
+      <div className="workspace-sidebar-brand flex h-16 shrink-0 items-center gap-2 border-b pl-5 pr-2">
         <WorkflowBrand branding={branding} />
+        {/* Fäll in menyn i sidled (beslut 2026-12-11): on a computer, in the menu's top row; the rows stay as they are. */}
+        {user ? <span className="workspace-menu-fold-slot ml-auto shrink-0"><FoldOwnerProvider ownerId={user.id}><MenuFold /></FoldOwnerProvider></span> : null}
       </div>
       <nav aria-label="Huvudmeny" className="flex flex-1 flex-col px-3 pt-6">
         <p className="mb-3 px-3 text-xs font-medium text-muted-foreground">
@@ -803,12 +806,12 @@ export function AppShell({
         <div className="workspace-sidebar-foot sticky bottom-0 mt-auto -mx-3 space-y-1 border-t bg-card px-3 pt-2 pb-2" data-testid="menu-foot">
           {navItem("settings", settingsActive)}
           {/* Logga ut is always within reach in the menu, also far down a long page (2026-10-03). */}
-          {user ? <button type="button" onClick={() => void logout()} data-testid="menu-logout"
+          {user ? <button type="button" onClick={() => void logout()} data-testid="menu-logout" title={demo ? "Avsluta demon" : "Logga ut"}
             className="workspace-menu-item flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-muted">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><LogOut className="size-4" /></span>
             <span>{demo ? "Avsluta demon" : "Logga ut"}</span>
           </button> : null}
-          {demo ? null : <div className="flex items-center justify-between gap-2 px-3">{/* Under Logga ut, for a quick look (2026-10-23); also under Hjälp → Om Workflow. */}<p className="workspace-sidebar-version text-xs text-muted-foreground" data-testid="menu-version">Version {process.env.NEXT_PUBLIC_APP_VERSION}</p><CookieButton className="size-8" /></div>}
+          {demo ? null : <div className="workspace-sidebar-version-row flex items-center justify-between gap-2 px-3">{/* Under Logga ut, for a quick look (2026-10-23); also under Hjälp → Om Workflow. */}<p className="workspace-sidebar-version text-xs text-muted-foreground" data-testid="menu-version">Version {process.env.NEXT_PUBLIC_APP_VERSION}</p><CookieButton className="size-8" /></div>}
         </div>
       </nav>
       {/* The demo explains its invented data. */}
@@ -856,11 +859,11 @@ export function AppShell({
       >
         Hoppa till innehåll
       </a>
-      <aside ref={asideRef} className="workspace-aside fixed inset-y-0 left-0 z-30 hidden w-64 overflow-y-auto border-r lg:block">
+      <aside ref={asideRef} id={MENU_ID} className="workspace-aside fixed inset-y-0 left-0 z-30 hidden w-64 overflow-y-auto border-r lg:block">
         {sidebar}
         <MenuScrollLine target={asideRef} />
       </aside>
-      <div className="lg:pl-64">
+      <div className="workspace-shell-pad lg:pl-64">
         <header
           className="workspace-header sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b bg-card px-4 tabular-nums sm:px-8"
           aria-hidden={chromeHidden || undefined}

@@ -36,6 +36,9 @@ const querySchema = z.object({
   // Rondordrar (2026-10-26): the work orders of rounds, the others, or one round's (a schedule's id).
   origin: z.enum(WORK_ORDER_ORIGINS).default(""),
   round: z.string().min(1).max(100).optional(),
+  // Maskinens arbetsordrar (beslut 2026-12-11, Underhåll › the machine's tab Arbetsordrar): only the work orders on this machine or
+  // a part under it, or holding a maintenance item on one – the rule of the machine's history (lib/maintenance/follow-up-server.ts).
+  machine: z.string().min(1).max(100).optional(),
   // Dashboard etapp 3 (2026-10-28): completed jobs only from this Swedish day ("Klara, 30 dagar"; completedFrom).
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
 });
@@ -70,6 +73,13 @@ export async function GET(request: Request) {
           where a."plannedActivityId" = pa.id and a."organizationId" = pa."organizationId" and m."userId" = ${ctx.user.id}))`;
     // Grupper (2026-12-04): a group's open job is each member's; one created for a group is not its creator's by that.
     const mineTask = Prisma.sql`(t."assignedToUserId" = ${ctx.user.id} or (t."assignedToUserId" is null and t."assignedGroupId" is null and t."createdBy" = ${ctx.user.id}) or ${myGroupJobSql("t", ctx.organizationId, ctx.user.id)} or t.id in (${bookedTasks}))`;
+    // The machine and every part under it, within the company (a part's tree is small; the recursion follows the parent index).
+    const machineParts = input.machine ? Prisma.sql`with recursive sub(id) as (
+        select mp.id from "MachinePart" mp where mp.id = ${input.machine} and mp."organizationId" = ${ctx.organizationId}
+        union all select c.id from "MachinePart" c join sub on c."parentId" = sub.id where c."organizationId" = ${ctx.organizationId})
+      select id from sub` : null;
+    const machineSql = machineParts ? Prisma.sql`and t.kind = 'WORK_ORDER' and (t."machinePartId" in (${machineParts})
+      or exists (select 1 from "MaintenanceItem" i where i."organizationId" = t."organizationId" and i."workOrderId" = t.id and i."partId" in (${machineParts})))` : Prisma.empty;
     const parts: Prisma.Sql[] = [];
     if (readable) parts.push(Prisma.sql`
       select t.id, t.kind, t.title, t.status, t."updatedAt", t."projectId", p.name as "projectName", t.progress,
@@ -88,6 +98,7 @@ export async function GET(request: Request) {
         ${input.kind === "WORK_ORDER" ? Prisma.sql`and t.kind = 'WORK_ORDER'` : input.kind === "TASK" ? Prisma.sql`and t.kind <> 'WORK_ORDER'` : Prisma.empty}
         ${input.kind === "WORK_ORDER" ? workOrderItemFilterSql(input) : Prisma.empty}
         ${input.round ? Prisma.sql`and t."roundScheduleId" = ${input.round}` : input.origin === "rounds" ? Prisma.sql`and t."roundScheduleId" is not null` : input.origin === "other" ? Prisma.sql`and t."roundScheduleId" is null` : Prisma.empty}
+        ${machineSql}
         ${input.from ? Prisma.sql`and (t.status <> 'COMPLETED' or to_char((t."completedAt" at time zone 'UTC') at time zone 'Europe/Stockholm', 'YYYY-MM-DD') >= ${input.from})` : Prisma.empty}
         ${input.scope === "mine" ? Prisma.sql`and ${mineTask}` : Prisma.empty}`);
     const withCounts = workListCountsAllowed(input.scope, ctx.admin);
@@ -155,7 +166,9 @@ export async function GET(request: Request) {
       dueDate: row.dueDate ?? "", plannedAt: plannedAt.get(row.id) ?? null, isMine: row.isMine,
       // Hör till arbetsorder (Fas 2): shown compactly in the row; the title only for those who may read work orders.
       ...(row.workOrderId ? { workOrderId: row.workOrderId, workOrderTitle: row.workOrderTitle ?? "" } : {}),
-      ...(row.roundScheduleId ? { roundScheduleId: row.roundScheduleId, plannedStartDate: row.plannedStartDate } : {}),
+      ...(row.roundScheduleId ? { roundScheduleId: row.roundScheduleId } : {}),
+      // Start for every row (Tidslinje, beslut 2026-12-11: a bar runs from Start to Klart senast); a round's order has used it since #60.
+      plannedStartDate: row.plannedStartDate ?? "",
     });
     return NextResponse.json({
       items: rows.map((row) => ({ ...shared(row), kind: row.kind, progress: row.progress ?? 0, assignedToName: row.responsibleName ?? "",

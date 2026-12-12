@@ -50,7 +50,9 @@ test("the card's buttons stand together at the card: Redigera, Visa på karta an
   assert.match(pane, /data-testid="maintenance-part-actions"/);
   assert.ok(pane.indexOf("maintenance-part-edit") < pane.indexOf("{machineMap.button}") && pane.indexOf("{machineMap.button}") < pane.indexOf("maintenance-part-more"), "Redigera, Visa på karta, Mer");
   assert.match(pane, /label: "Flytta"[\s\S]*?label: "Ta bort"/);
-  assert.match(pane, /actions=\{actions\}>/, "in the card's head on a computer");
+  // On a computer (beslut 2026-12-11) the page's top row beside the sub-menu has the node's actions; Visa på karta stands beside the facts.
+  assert.match(pane, /\{facts\}\{machineMap\.button \? <div className="flex flex-wrap items-center gap-2" data-testid="maintenance-part-actions">\{machineMap\.button\}<\/div> : null\}/);
+  assert.match(read("features/maintenance/maintenance-page.tsx"), /nodeTitle, <>\{bar\}\{newMachine\}<\/>/, "the top row: the chosen node's actions, then Ny maskin");
   assert.match(pane, /\{facts\}\{actions\}/, "under the facts on a phone");
   const overview = page.slice(page.indexOf("function Overview"), page.indexOf("function Images"));
   assert.doesNotMatch(overview, /Redigera|Flytta|MachinePositionCard/, "nothing loose in Översikt");

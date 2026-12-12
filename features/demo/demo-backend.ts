@@ -37,13 +37,13 @@ import { DemoConnectionsError, demoIntegrationKeys, demoMachineSources } from ".
 import { claimClosedText, claimDecision, claimTakenText } from "@/lib/machine/alarm-notice";
 import { DEMO_MACHINE_CREATORS, demoMachineNotices } from "./machine/orders";
 import { isDemoBrowserKey } from "@/lib/analytics/catalog";
-import { DemoMaintenanceError, demoDormantTaskIds, demoMachineLookup, demoMachinePlace, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
+import { DemoMaintenanceError, demoDormantTaskIds, demoMachineLookup, demoMachinePlace, demoMachineWorkOrders, demoMaintenance, seedDemoMaintenance } from "./demo-maintenance";
 import { formUsedAs } from "@/lib/workflow/work-order-form";
 import { applyFormPrefill } from "@/lib/workflow/form-prefill";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
 import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
 import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
-import { machineCheckOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
+import { machineCheckOf, machineRoundOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRequired, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import { projectTimeState } from "@/lib/workflow/time-owner";
 import { parseWorkOrderOrigin, workOrderOriginMatches } from "@/lib/workflow/work-items";
@@ -423,7 +423,9 @@ function formSchedules(ctx: Context, request: Request) {
     if (machine) {
       const held = new Set(ctx.db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.machinePartId === machine && task.roundScheduleId && !task.roundOccurrence
         && task.status !== "CANCELLED" && task.status !== "COMPLETED" && (task.plannedStartDate ?? "") <= today && (task.dueDate ?? "") >= today).map((task) => task.roundScheduleId!));
-      return { checks: views.filter((view) => held.has(view.id)).flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }) };
+      // Ronder on the machine (beslut 2026-12-11): every round with a work order standing at it that has not gone out, as the server.
+      const stood = new Set(ctx.db.tasks.filter((task) => task.kind === "WORK_ORDER" && task.machinePartId === machine && task.roundScheduleId && task.status !== "CANCELLED").map((task) => task.roundScheduleId!));
+      return { checks: views.filter((view) => held.has(view.id)).flatMap((view) => { const check = machineCheckOf(view); return check ? [check] : []; }), rounds: views.filter((view) => stood.has(view.id)).map(machineRoundOf) };
     }
     const hidden =!views.length && !ctx.admin && ctx.db.schedules.length > 0;
     // Ny driftrond i ett steg (2026-12-02): the demo makes the round's work order with it, as Cloud does (the film is recorded here).
@@ -1852,8 +1854,12 @@ function workItems(ctx: Context, request: Request) {
   const customerName = (customerId: string | null) => { const customer = ctx.db.customers.find((item) => item.id === customerId); return customer ? customerTitle(customer) : ""; };
   const placeName = (facilityId: string | null | undefined) => facilitySummary(ctx, facilityId)?.name ?? "";
   const booked = bookedForMe(ctx);
+  // Maskinens arbetsordrar (beslut 2026-12-11): only those on the machine or a part under it, or holding an item on one.
+  const machineId = params.get("machine");
+  const machine = machineId ? demoMachineWorkOrders(ctx, machineId) : null;
+  const atMachine = (task: DemoTask) => !machineId || (task.kind === "WORK_ORDER" && Boolean(machine) && (machine!.parts.has(task.machinePartId ?? "") || machine!.orders.has(task.id)));
   const entries = [
-    ...listedTasks(ctx).filter((task) => (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
+    ...listedTasks(ctx).filter((task) => atMachine(task) && (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
       const item = { id: task.id, kind: task.kind, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, projectName: projectName(task.projectId), progress: workflowTaskProgress(task),
         customerName: customerName(task.customerId), placeName: listPlaceLabel(task.facilityId ? placeName(task.facilityId) : task.kind === "WORK_ORDER" ? demoMachinePlace(ctx, task.machinePartId)?.label ?? "" : "", tempPlaceOf(task.data)), responsibleName: task.assignedToName, assignedToName: task.assignedToName, dueDate: task.dueDate,
         plannedAt: nextPlannedAt(ctx.db.activities.filter((activity) => activity.workflowTaskId === task.id), new Date(ctx.now)), isMine: isMine(ctx, task) || booked.has(task.id),

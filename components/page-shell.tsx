@@ -406,12 +406,109 @@ export function HubCards({ items, area }: { items: { href: string; title: string
  * page's places (`.place-explorer`, a container query, the list sticky beside the content). One changes area without going back
  * through an overview, and nothing above moves. Narrower than the two columns (a phone, a narrow window): the list first and the
  * area on its own once one is chosen (`chosen`: the address names it), with the ordinary way back. Pure CSS, so nothing jumps.
+ *
+ * Varianten `panes` (Inställningar som lista, beslut 2026-12-11): the list and the content are two panes of the window's height
+ * that scroll inside themselves, so choosing something in the list never moves the page – the window itself has nothing to
+ * scroll. For a list that is the whole page's navigation (many areas, each with parts), where `page` – the list beside a page
+ * that scrolls – would move the content under the person. Two panes from 56 rem of room on a wide screen (1024 px and up); below
+ * that the same rule as `page`: the list first, the chosen part alone.
+ *
+ * The list is a column like the menu beside it (beslut 2026-12-11: "sträcka sig hela vägen lodrätt"): from the top bar to the
+ * foot of the window and against the menu, with no strip under it. The component measures what the page has around it (the
+ * top bar's foot, the page's own padding on the left, above and under) and the CSS draws the two panes over that padding; the
+ * content keeps its place, so the page's heading stands where it stands on every other page. `rail` with `folded` folds the
+ * list in sideways to a 3 rem rail on the wide layout only – narrower, the whole list is shown as always. Both panes scroll with
+ * the menu's thin line (`.thin-scroll`).
  */
-export function SplitPane({ list, children, chosen, testId }: { list: ReactNode; children: ReactNode; chosen: boolean; testId?: string }) {
+export function SplitPane({ list, children, chosen, testId, variant = "page", contentRef, rail, folded = false }: { list: ReactNode; children: ReactNode; chosen: boolean; testId?: string;
+  variant?: "page" | "panes"; contentRef?: (element: HTMLDivElement | null) => void;
+  /** Variant panes: what the list is when folded in sideways (one icon per row), and whether it is folded now. */
+  rail?: ReactNode; folded?: boolean }) {
+  if (variant === "panes") return <SplitPanes list={list} chosen={chosen} testId={testId} contentRef={contentRef} rail={rail} folded={folded}>{children}</SplitPanes>;
   return <div className="place-explorer-wrap">
     <div className="place-explorer split-pane" data-chosen={chosen ? "" : undefined} data-testid={testId}>
       <div className="place-explorer-tree split-pane-list">{list}</div>
       <div className="split-pane-content min-w-0">{children}</div>
+    </div>
+  </div>;
+}
+
+/** The window gets its own scrollbar back (another page, or the panes no longer beside each other). */
+function clearPanes() {
+  const html = document.documentElement;
+  delete html.dataset.panes;
+  html.style.removeProperty("--page-scrollbar-w");
+  html.style.removeProperty("--panes-list-right");
+}
+
+function SplitPanes({ list, children, chosen, testId, contentRef, rail, folded }: { list: ReactNode; children: ReactNode; chosen: boolean; testId?: string; contentRef?: (element: HTMLDivElement | null) => void; rail?: ReactNode; folded: boolean }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = wrap.current;
+    if (!element || typeof window === "undefined") return;
+    const measure = () => {
+      // What stands under the panes: the padding and borders of everything they are inside, so the window gets nothing to scroll.
+      let below = 0;
+      for (let node = element.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        const style = window.getComputedStyle(node);
+        below += (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) + (parseFloat(style.marginBottom) || 0);
+      }
+      const box = element.getBoundingClientRect();
+      const top = box.top + window.scrollY;
+      // The column reaches the top bar and the menu: the page's own padding above and to the left is counted off – above only
+      // when nothing else stands there (a notice over the page keeps its row, and the panes start under it).
+      const header = document.querySelector<HTMLElement>(".workspace-header");
+      const main = element.closest("main");
+      let up = 0;
+      let left = 0;
+      if (header && main) {
+        const head = header.getBoundingClientRect();
+        const headFoot = (header.parentElement?.getBoundingClientRect().top ?? 0) + window.scrollY + head.height;
+        const mainTop = main.getBoundingClientRect().top + window.scrollY + (parseFloat(window.getComputedStyle(main).paddingTop) || 0);
+        if (top - mainTop < 1) up = Math.max(0, Math.round(top - headFoot));
+        left = Math.max(0, Math.round(box.left - head.left));
+      }
+      const height = Math.max(240, Math.floor(window.innerHeight - top + up));
+      const set = (name: string, value: number) => { if (element.style.getPropertyValue(name) !== `${value}px`) element.style.setProperty(name, `${value}px`); };
+      set("--split-panes-h", height);
+      set("--split-up", up);
+      set("--split-left", left);
+      set("--split-down", Math.round(below));
+      // Ingen dubbel rullning (beslut 2026-12-11: "Jag vill inte ha dubbelscroll"): while the two panes stand beside each other
+      // the window itself has nothing to scroll and shows no scrollbar – only the panes scroll, with the thin line. The page
+      // says so on <html> (data-panes), with the width its scrollbar had (the top bar keeps its buttons where they were) and
+      // where the list column ends (the band of the floating buttons starts there, so the column reaches the window's foot).
+      const html = document.documentElement;
+      const content = element.querySelector<HTMLElement>(":scope > .split-panes > .split-pane-content");
+      const listColumn = element.querySelector<HTMLElement>(":scope > .split-panes > .split-pane-list");
+      const two = Boolean(content && window.getComputedStyle(content).overflowY === "auto");
+      if (two) {
+        if (html.dataset.panes !== "1") {
+          html.style.setProperty("--page-scrollbar-w", `${Math.max(0, window.innerWidth - html.clientWidth)}px`);
+          html.dataset.panes = "1";
+        }
+        // After the attribute: the window is as wide as it will be.
+        const right = Math.max(0, Math.round(html.clientWidth - element.getBoundingClientRect().right));
+        set("--split-right", right);
+        const listRight = `${Math.round(listColumn?.getBoundingClientRect().right ?? 0)}px`;
+        if (html.style.getPropertyValue("--panes-list-right") !== listRight) html.style.setProperty("--panes-list-right", listRight);
+      } else if (html.dataset.panes === "1") clearPanes();
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(document.body);
+    const column = element.querySelector<HTMLElement>(":scope > .split-panes > .split-pane-list");
+    if (column) observer?.observe(column);
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); clearPanes(); };
+  }, []);
+  return <div ref={wrap} className="split-panes-wrap">
+    <div className="split-pane split-panes" data-chosen={chosen ? "" : undefined} data-folded={folded && rail ? "" : undefined} data-testid={testId}>
+      <div className="split-pane-list min-w-0" data-testid="split-panes-list">
+        {rail ? <div className="split-panes-rail" data-testid="split-panes-rail">{rail}</div> : null}
+        <div className="split-panes-full">{list}</div>
+      </div>
+      <div ref={contentRef} className="split-pane-content thin-scroll min-w-0" data-testid="split-panes-content">{children}</div>
     </div>
   </div>;
 }

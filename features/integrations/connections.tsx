@@ -9,6 +9,8 @@ import { KeyCardGrid } from "./key-card";
 import { IntegrationKeys } from "./integration-keys";
 import { MachineSourcesPanel } from "./machine-sources";
 import { useModules } from "@/features/workflow/use-modules";
+import { SettingsOpenPart, useSettingsOpenPart } from "@/features/workflow/section-tabs";
+import { reportSettingsFacts } from "@/features/workflow/settings-facts";
 import {
   accountingAreaStatus, activeExternalProviders, apiAreaStatus, AREA_STATE_LABEL, AREA_STATE_TONE, CONNECTION_AREAS, connectionArea, connectionAreaHref, CONNECTIONS_HREF,
   machinesAreaStatus, payrollAreaStatus, webAreaStatus, type AreaStatus, type ConnectionArea, type ConnectionAreaKey,
@@ -31,6 +33,8 @@ type Notify = (text: string, error?: boolean) => void;
  * API och MCP the keys Workflow issues, and older keys of no connection under Övriga nycklar until they are removed; Webb och
  * sociala medier the WordPress site of Min webbsida and Facebook och Instagram for Inlägg (2026-11-10), both under Mer › Webb och inlägg
  * since 2026-11-20 and listed here while that module is on.
+ * In the settings list (beslut 2026-12-11, features/workflow/settings-nav.tsx) the areas are parts of the main list: this page then
+ * draws the open area alone, without a list of its own – never a list inside a list. Elsewhere (the phone's own pages) as before.
  * Company admins only, as before; every endpoint checks the session, company and role on its own. A module that is off hides its
  * area from the list; its direct address still opens it, and the shell says that the module is off (moduleOfPage).
  */
@@ -42,10 +46,25 @@ export function ConnectionsPage({ notify, area, simulator = false }: { notify: N
   const shown = asked ?? listed[0] ?? null;
   // The trail names the area when the address does (the phone's list is then the page above).
   useSubPageTrail(asked ? { label: asked.title, href: CONNECTIONS_HREF } : null);
+  const inList = useSettingsOpenPart();
+  // The settings list shows each area's state on its row: said here from what the page has already read, never read again.
+  useEffect(() => {
+    reportSettingsFacts({ connections: Object.fromEntries(Object.entries(statuses).flatMap(([key, status]) => (status && status.state !== "unknown"
+      ? [[key, { label: AREA_STATE_LABEL[status.state], tone: AREA_STATE_TONE[status.state], detail: status.detail }]] : []))) });
+  }, [statuses]);
+  const header = <PageHeader title="Kopplingar" description="Här kopplar du företaget till andra system och sparar nycklarna som behövs."
+    actions={<CompanyKeyFileActions notify={notify} />} />;
+  // The settings list names the area (its first one when the address names none); an area the list does not have falls back to the first.
+  const part = inList === null ? null : asked ?? connectionArea(inList) ?? shown;
+  if (inList !== null) return <div className="space-y-6" data-testid="connections-overview">
+    {header}
+    <SettingsOpenPart value={null}>
+      {part ? <ConnectionAreaContent key={part.key} area={part} notify={notify} externalProviders={externalProviders} onStatus={setStatus} simulator={simulator} /> : null}
+    </SettingsOpenPart>
+  </div>;
   return <div className="space-y-6" data-testid="connections-overview">
     {/* Exportera och läs in företagets nycklar (2026-11-26): the page's main actions, the company admin's own keys. */}
-    <PageHeader title="Kopplingar" description="Här kopplar du företaget till andra system och sparar nycklarna som behövs."
-      actions={<CompanyKeyFileActions notify={notify} />} />
+    {header}
     <SplitPane chosen={Boolean(asked)} testId="connections-split" list={<SplitPaneNav label="Områden" area="admin" items={listed.map((item) => {
       const status = statuses[item.key];
       return { href: connectionAreaHref(item.key), title: item.title, icon: AREA_ICON[item.key], testId: `connection-area-${item.key}`, current: item.key === shown?.key,

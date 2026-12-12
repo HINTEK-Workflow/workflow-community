@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { reportSettingsFacts } from "@/features/workflow/settings-facts";
+import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +53,9 @@ export function CompanySecurity({ notify }: { notify: (message: string, error?: 
     try { setData(await api<Data>("/api/security/company", { cache: "no-store" })); } catch (error) { notify((error as Error).message, true); }
   }, [notify]);
   useLoadEffect(load);
+  // The settings list's status line (Kräv tvåstegsverifiering: På/Av) reads what this card has read.
+  const required = data?.required;
+  useEffect(() => { if (required !== undefined) reportSettingsFacts({ requireTwoStep: required }); }, [required]);
   async function post(input: Record<string, unknown>, done: string) {
     setBusy(true);
     try { await api("/api/security/company", { method: "POST", body: JSON.stringify(input) }); notify(done); await load(); }

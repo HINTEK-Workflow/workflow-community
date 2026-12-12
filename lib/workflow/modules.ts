@@ -185,7 +185,7 @@ const MODULE_OF_VIEW: Readonly<Record<string, ModuleKey>> = {
   purchases: "purchasing", purchase: "purchasing", articles: "purchasing",
   self_inspection: "self_inspection",
   boards: "boards",
-  web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts",
+  web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts", connections_web: "web_posts",
   news: "news",
   // documents: shared by Kunder and Underhåll (MODULES_OF_SHARED).
 };

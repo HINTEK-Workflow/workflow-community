@@ -19,6 +19,7 @@ import { LegalDocumentContent } from "@/components/legal-document";
 import { useInstance } from "@/components/instance-provider";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
+import { SettingsPart } from "@/features/workflow/section-tabs";
 import { OwnCompanyPlacesButton } from "./own-company-places";
 // Workflow AI lives in ee/ (not in the community edition, 2026-09-30); without it this is null.
 type Company = {
@@ -369,6 +370,8 @@ export function Administration({
               <Link href="/?view=customer_companies"><Building2 /> Hantera kundföretag</Link>
             </Button>
           )} />
+        {/* The first part of Företag in the settings list (beslut 2026-12-11): the agreements and the company's own card. */}
+        <SettingsPart id="details"><div className="space-y-6">
         <LegalPanel notify={notify} />
         <Panel icon={Building2} title="Företag" description="Här ändrar du företagsuppgifter, platser och användare.">
           {/* Only with more than one company to choose among (D9, UX punkt 8: an empty field with nothing to find). */}
@@ -493,6 +496,7 @@ export function Administration({
             />
           )}
         </Panel>
+        </div></SettingsPart>
         {children}
         <DialogPage
           pageKey="foretag"

@@ -27,6 +27,23 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.13",
+    date: "2026-12-12",
+    summary: "Nytt utseende med undermeny och samma topprad på alla sidor, arbetsordrar som tavla eller tidslinje, Workflow AI som gör flera steg i ett svar och en ny sida med mallar.",
+    items: [
+      "Inställningar och Underhåll har fått en undermeny bredvid sidan. Inställningar är nu en lista med sökfält, och både huvudmenyn och undermenyn kan fällas in så att bara ikonerna syns. Varje sida har sin rubrik och sina knappar på en rad högst upp.",
+      "Arbetsordrar kan nu visas som Tavla och Tidslinje. På tavlan står arbetsordrarna i en kolumn per status, och du byter status genom att dra kortet. På breda skärmar öppnas en arbetsorder bredvid listan, så att listan står kvar med dina filter.",
+      "En maskin i Underhåll har fått flikarna Arbetsordrar och Ronder, så att du ser maskinens arbetsordrar och ronder direkt på maskinen. Bilderna ligger nu under Dokument, och Planer heter Underhållsplaner.",
+      "Workflow AI kan nu föreslå flera saker i ett svar, till exempel en maskin med delar och en underhållsplan utifrån en bild. Du ser stegen i ett kort och godkänner alla med ett tryck på Godkänn. Har företaget slagit på Tidigare frågor i samma konversation kan du fortsätta med en följdfråga eller en ändring.",
+      "På startsidan finns den nya sidan Mallar, som du når från sidfoten. Där ser du mallarna för driftronder, tillsyn och riskbedömning som följer med Workflow. Du kan läsa vad varje mall innehåller och ladda ner den som tom PDF eller som formulärfil.",
+    ],
+    highlights: [
+      "Undermeny och samma topprad på alla sidor",
+      "Arbetsordrar som tavla och tidslinje",
+      "Workflow AI gör flera steg i ett kort",
+    ],
+  },
+  {
     version: "0.99.12",
     date: "2026-12-11",
     summary: "Rita bildkartan direkt i sidan eller i ett eget fönster, med nya symboler, och skriv ut QR-etiketter i det format du vill.",

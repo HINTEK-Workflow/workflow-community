@@ -2,6 +2,7 @@ import { z } from "zod";
 import { aiMay, sharesWork, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import type { ProviderTool } from "@/lib/ai/structured-provider";
 import { TOOL_CATALOG } from "@/lib/tools/catalog";
+import { CARD_MAX_STEPS } from "@/lib/ai/chat-card";
 import { formLeafBlocks, type FormDocument, type FormValues } from "@/lib/workflow/form-document";
 
 /**
@@ -15,12 +16,12 @@ import { formLeafBlocks, type FormDocument, type FormValues } from "@/lib/workfl
  *
  * Pure: the tool definitions the model sees, the input checks and the payloads. No database, no provider.
  */
-export const CHAT_PROPOSAL_TOOLS = ["propose_work_order", "propose_work_order_fill", "propose_time_entry", "propose_planning", "propose_quote", "propose_risk_hazards", "propose_place_nameplate", "propose_post_draft", "propose_agent_mission", "propose_action"] as const;
+export const CHAT_PROPOSAL_TOOLS = ["propose_work_order", "propose_work_order_fill", "propose_time_entry", "propose_planning", "propose_quote", "propose_risk_hazards", "propose_place_nameplate", "propose_post_draft", "propose_agent_mission", "propose_action", "propose_card"] as const;
 export type ChatProposalTool = (typeof CHAT_PROPOSAL_TOOLS)[number];
 export const CHAT_PROPOSAL_KIND: Record<ChatProposalTool, string> = {
   propose_work_order: "WORK_ORDER", propose_work_order_fill: "WORK_ORDER_FILL", propose_time_entry: "TIME_ENTRY",
   propose_planning: "PROJECT_PLANNING", propose_quote: "QUOTE", propose_risk_hazards: "RISK_HAZARDS", propose_place_nameplate: "PLACE_NAMEPLATE",
-  propose_post_draft: "POST_DRAFT", propose_agent_mission: "AGENT_MISSION", propose_action: "ACTION",
+  propose_post_draft: "POST_DRAFT", propose_agent_mission: "AGENT_MISSION", propose_action: "ACTION", propose_card: "CARD",
 };
 
 /**
@@ -46,7 +47,7 @@ export function chatProposalToolNames(policy: AiSharingPolicy): ChatProposalTool
   return CHAT_PROPOSAL_TOOLS.filter((name) => name === "propose_risk_hazards" ? aiMay(policy, "riskTogether") : aiMay(policy, "chatProposals"));
 }
 
-const WORK_REQUEST = /(^|[\s,.!?])(skapa|gör (en|ett|om|klart)|lägg (till|in)|fyll i|fyll på|registrera|rapportera|skriv (in |upp )?tid|skriv in|planera|boka|ändra|uppdatera|flytta|ta fram|föreslå|offert|riskbedöm|faror|material(rader)?|skriv (ett|en) |varje (dag|vecka|månad|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)|inlägg|uppdrag)/;
+const WORK_REQUEST = /(^|[\s,.!?])(skapa|gör (en|ett|om|klart)|lägg (till|in|upp)|lägg(er|a) upp|fyll i|fyll på|registrera|rapportera|skriv (in |upp )?tid|skriv in|planera|boka|ändra|uppdatera|flytta|ta fram|föreslå|offert|riskbedöm|faror|material(rader)?|skriv (ett|en) |varje (dag|vecka|månad|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)|inlägg|uppdrag)/;
 /** Whether the question asks Workflow AI to do something (it then may use up to five tool calls and propose). */
 export function isWorkRequest(question: string) {
   return WORK_REQUEST.test(` ${question.toLocaleLowerCase("sv")}`);
@@ -90,6 +91,10 @@ export const CHAT_PROPOSAL_DEFINITIONS: Record<ChatProposalTool, ProviderTool> =
   propose_action: { name: "propose_action",
     description: "Föreslå en ändring i Workflow med ett av katalogens verktyg (till exempel update_task för att sätta ansvarig eller ändra datum, create_planned_activity för att boka, create_customer, update_project, cancel_task, add_material_rows, report_obstacle). tool: verktygets namn. input: verktygets indata som JSON-text, bara med id du har fått från ett verktyg. Ett verktyg som tar bort något (till exempel delete_planned_activity) går bra – personen ser det tydligt på kortet. Signera, färdigställ, radera permanent, skicka till kund och ändra roller, behörigheter, nycklar eller inställningar finns inte. Personen ser förslaget med Godkänn och Avvisa; inget sparas förrän personen klickar Godkänn.",
     parameters: obj({ tool: str, input: str }) },
+  // Flerstegskortet (#69, beslut 2026-12-11): several linked changes as one card with one Godkänn.
+  propose_card: { name: "propose_card",
+    description: `Föreslå flera ändringar som hör ihop som ETT kort med ett enda Godkänn – till exempel plats → maskin → del → underhållsplan i Underhåll. title: en kort rad om vad kortet gör. steps: 1–${CARD_MAX_STEPS} steg i den ordning de ska göras; varje steg är ett av katalogens verktyg (tool) med indata som JSON-text (input), som i propose_action. Ett senare steg pekar på det ett tidigare steg skapar genom att skriva "@1", "@2" … där id:t ska stå (till exempel placeId "@1", parentId "@2", partId "@3"). Alla andra id måste komma från ett verktyg eller från notes och refs i conversation. Finns platsen, maskinen eller delen redan: använd dess id och hoppa över steget. Ett steg får inte ta bort något. photoOnStep: numret på steget som skapar maskinen eller delen som den bifogade bilden visar, om bilden ska sparas på den – annars null. Misslyckas ett steg stannar kortet där, och det som redan skapats ligger kvar. Inget sparas förrän personen klickar Godkänn.`,
+    parameters: obj({ title: str, steps: { type: "array", items: obj({ tool: str, input: str }) }, photoOnStep: { type: ["integer", "null"] } }) },
 };
 
 export function chatProposalDefinitions(policy: AiSharingPolicy): ProviderTool[] {
@@ -115,6 +120,7 @@ export const chatProposalInput = {
   propose_post_draft: z.object({ heading: z.string().trim().min(1).max(120), body: z.string().trim().max(300).default(""), caption: z.string().trim().max(2_000).default("") }),
   propose_agent_mission: z.object({ text: z.string().trim().min(5).max(1_000) }),
   propose_action: z.object({ tool: z.string().trim().min(3).max(40), input: z.string().max(20_000) }),
+  propose_card: z.object({ title: z.string().trim().min(1).max(120), steps: z.array(z.object({ tool: z.string().trim().min(3).max(40), input: z.string().max(20_000) })).min(1, "Kortet har inga steg.").max(CARD_MAX_STEPS, `Ett kort har högst ${CARD_MAX_STEPS} steg.`), photoOnStep: z.number().int().min(1).max(CARD_MAX_STEPS).nullish() }),
 } satisfies Record<ChatProposalTool, z.ZodType>;
 
 // ---------- Märkskylt till platsens objekt ----------
@@ -274,6 +280,7 @@ export function chatProposalSummary(kind: string, payload: Payload): string {
   if (kind === "PLACE_NAMEPLATE") return `Märkskyltens uppgifter till ${String(payload.placeName ?? "objektet")}.`;
   if (kind === "POST_DRAFT") return `Utkast till inlägg ”${String(payload.heading ?? "")}”.`;
   if (kind === "ACTION") return `${String(payload.title ?? "Ändring")}.`;
+  if (kind === "CARD") { const steps = (payload.steps as Payload[] | undefined) ?? []; return `Kort ”${String(payload.title ?? "")}” med ${steps.length} steg: ${steps.map((step) => String(step.title ?? "")).join(", ")}.`; }
   if (kind === "AGENT_MISSION") { const draft = payload.draft as Payload | undefined; return `Agentuppdrag ”${String(draft?.name ?? "")}”, ${String(payload.scheduleText ?? "")}.`; }
   return "Förslag.";
 }

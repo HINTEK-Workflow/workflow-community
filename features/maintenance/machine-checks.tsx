@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleDashed, ClipboardCheck, Play } from "lucide-react";
@@ -8,10 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
-import { useLoadEffect } from "@/lib/use-load-effect";
 import { announce } from "@/lib/workflow/toast";
 
-type Check = {
+export type MachineCheck = {
   id: string; title: string; ruleText: string; active: boolean; templateMissing: boolean;
   status: { label: string; tone: "success" | "warning" | "danger" | "neutral" }; text: string;
   action: { href: string; label: string; kind: "continue" | "start" | "create"; date: string } | null; newCheck: string | null;
@@ -22,17 +21,13 @@ type Check = {
  * truck, "kan startas från utrustningen"): the controls whose work order stands at the machine today, each with what holds now
  * (godkänd i dag, underkänd, no check today) and Starta kontroll – the same start as under Driftronder and on the round's QR label
  * (GET/POST /api/form-schedules). Nothing shows when the machine has none; nothing is made until the person presses Starta.
+ * The checks are read once for the machine together with its rounds (./machine-rounds.tsx useMachineRounds) and given here.
  */
-export function MachineChecks({ partId }: { partId: string }) {
+export function MachineChecks({ checks }: { checks: readonly MachineCheck[] | null }) {
   const router = useRouter();
-  const [checks, setChecks] = useState<Check[] | null>(null);
   const [starting, setStarting] = useState(false);
-  const load = useCallback(async () => {
-    try { setChecks((await api<{ checks: Check[] }>(`/api/form-schedules?machine=${encodeURIComponent(partId)}`)).checks); } catch { setChecks([]); }
-  }, [partId]);
-  useLoadEffect(load);
   // Without a work order holding today, Starta makes it (as Starta rond does), then the protocol opens.
-  const start = async (check: Check) => {
+  const start = async (check: MachineCheck) => {
     if (starting || !check.action) return;
     setStarting(true);
     try { const { href } = await api<{ href: string }>("/api/form-schedules", { method: "POST", body: JSON.stringify({ action: "start_round", scheduleId: check.id, occurrence: check.action.date }) }); router.push(href); }

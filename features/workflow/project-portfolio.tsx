@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, CircleAlert, Diamond, Briefcase, GanttChart } from "lucide-react";
 import { api } from "@/features/kfid/api";
 import { useWorkspaceData } from "@/features/kfid/use-workspace-data";
@@ -10,14 +10,14 @@ import { DelayedSkeleton, RowsSkeleton, SkeletonText } from "@/components/skelet
 import { Panel } from "@/features/kfid/ui";
 import { ListEmpty, ListGroup, ListRow, ListSkeleton, NativeSegmented } from "@/components/native";
 import { Segmented } from "@/features/workflow/work-list";
-import { useFittedDayWidth } from "@/features/workflow/use-fitted-day-width";
+import { GANTT_ROW, GanttFrame } from "@/features/workflow/gantt-frame";
 import { taskHref } from "@/features/workflow/next-steps";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH, type IndicatorTone } from "@/features/workflow/indicator-tone";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { cn } from "@/lib/utils";
 import { effortHours } from "@/lib/workflow/project-effort";
 import type { Portfolio, PortfolioIssue, PortfolioRow } from "@/lib/workflow/project-portfolio";
-import { axisGroupLabel, barGeometry, daysBetween, scheduleAxis, scheduleRange, shortDay, type ScheduleZoom } from "@/lib/workflow/schedule";
+import { barGeometry, daysBetween, scheduleRange, shortDay, type ScheduleZoom } from "@/lib/workflow/schedule";
 
 /**
  * Portföljen (plan 1M, 2026-10-11): the table with one row per project, the list of obstacles and delays and the
@@ -192,7 +192,6 @@ export function PortfolioIssues({ issues, projectId, title = "Hinder och förfal
   </Panel>;
 }
 
-const ROW = 52;
 
 /** The plan's own grey shape while the projects are read: the same box, header and row height as the timeline. */
 function GanttSkeleton({ rows }: { rows: number }) {
@@ -200,7 +199,7 @@ function GanttSkeleton({ rows }: { rows: number }) {
     <span role="status" className="sr-only">Hämtar projekten…</span>
     <div aria-hidden="true" className="max-sm:hidden overflow-hidden rounded-xl border bg-card">
       <div className="h-12 border-b bg-muted/40" />
-      {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-4 border-b px-3.5" style={{ height: ROW }}>
+      {Array.from({ length: rows }, (_, index) => <div key={index} className="flex items-center gap-4 border-b px-3.5" style={{ height: GANTT_ROW }}>
         <span className="w-48 shrink-0 text-sm"><SkeletonText className={["w-3/5", "w-1/2", "w-2/5"][index % 3]} /></span>
         <span className="native-skeleton h-6 rounded-md" style={{ width: `${30 + ((index * 17) % 40)}%` }} />
       </div>)}
@@ -224,61 +223,36 @@ export function PortfolioGantt({ portfolio, error, expectedRows = 0 }: { portfol
   const undated = rows.filter((row) => !row.bar);
   const today = portfolio?.today ?? "";
   const range = useMemo(() => scheduleRange({ jobs: drawn.map((row) => ({ plannedStartDate: row.bar!.start, dueDate: row.bar!.end })), today: today || "2026-01-01", zoom }), [drawn, today, zoom]);
-  const axis = useMemo(() => scheduleAxis(range, zoom), [range, zoom]);
-  const scroller = useRef<HTMLDivElement | null>(null);
-  const dayWidth = useFittedDayWidth(scroller, zoom, range.days);
-  const x = (day: string) => daysBetween(range.from, day) * dayWidth;
-  // Today in view when it lies beyond the first screen; otherwise the plan starts at its left edge so no bar is cut.
-  useEffect(() => { const box = scroller.current; if (box && today) { const target = daysBetween(range.from, today) * dayWidth; box.scrollLeft = target > box.clientWidth * 0.6 ? Math.max(0, target - 160) : 0; } }, [zoom, range.from, range.days, today, dayWidth, portfolio]);
   if (native) return null;
   const zoomControl = <span className="max-sm:hidden"><Segmented label="Skala" value={zoom} onChange={setZoom} testId="portfolio-zoom" options={[{ value: "week", label: "Vecka" }, { value: "month", label: "Månad" }]} /></span>;
-  const todayOffset = today ? daysBetween(range.from, today) : -1;
-  const width = range.days * dayWidth;
   return <Panel icon={GanttChart} title="Tidplan över projekten" description="Varje rad är ett projekt, från start till slut. Stapeln visar hur mycket som är klart, och romben är en milstolpe." actions={drawn.length ? zoomControl : undefined}>
     <div className="space-y-4" data-testid="portfolio-gantt">
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {!portfolio && !error ? <DelayedSkeleton>{expectedRows > 0 ? <GanttSkeleton rows={expectedRows} /> : <RowsSkeleton rows={4} dense label="Hämtar projekten…" />}</DelayedSkeleton> : null}
       {portfolio && !drawn.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Inga pågående projekt med datum än.</p> : null}
       {drawn.length ? <>
-        <div className="max-sm:hidden overflow-hidden rounded-xl border bg-card" data-testid="portfolio-timeline" data-zoom={zoom}>
-          <div className="flex">
-            <div className="w-56 shrink-0 border-r">
-              <div className="flex h-12 items-end border-b bg-muted/40 px-3.5 pb-1.5 text-xs font-medium text-muted-foreground">Projekt</div>
-              {drawn.map((row) => <div key={row.id} className="flex flex-col justify-center border-b px-3.5" style={{ height: ROW }} data-testid="portfolio-gantt-label">
-                <Link href={projectHref(row.id)} className="block truncate text-sm font-medium hover:text-primary">{row.name}</Link>
-                <p className="truncate text-xs text-muted-foreground">{[row.customer, row.obstacles ? `${row.obstacles} hinder` : ""].filter(Boolean).join(" · ") || statusLabel(row)}</p>
-              </div>)}
-            </div>
-            <div ref={scroller} className="min-w-0 flex-1 overflow-x-auto" tabIndex={0} role="region" aria-label="Tidslinje">
-              <div className="relative" style={{ width }}>
-                {axis.offDays.map((off) => <div key={off.offset} aria-hidden="true" title={off.title} className="absolute bottom-0 top-12 bg-muted/70" style={{ left: off.offset * dayWidth, width: dayWidth }} />)}
-                {today ? <div aria-hidden="true" data-testid="portfolio-today" className="absolute bottom-0 top-12 z-10 w-0.5 bg-primary" style={{ left: x(today) + dayWidth / 2 - 1 }} /> : null}
-                <div className="relative h-12 border-b bg-muted/40 text-xs text-muted-foreground">
-                  {axis.groups.map((group) => <div key={`${group.label}-${group.offset}`} className="absolute top-0 flex h-6 items-center truncate border-l px-1.5 font-medium text-foreground/80" style={{ left: group.offset * dayWidth, width: group.span * dayWidth }} title={group.label}>{axisGroupLabel(group.label, group.span * dayWidth)}</div>)}
-                  {axis.cells.map((cell) => { const now = todayOffset >= cell.offset && todayOffset < cell.offset + cell.span; return <div key={cell.key} title={now ? `I dag · ${cell.title}` : cell.title} data-today={now || undefined}
-                    className={cn("absolute bottom-0 flex h-6 items-center justify-center border-l tabular-nums", !cell.off && "text-foreground/80", now && "bg-primary/10 font-semibold text-primary")} style={{ left: cell.offset * dayWidth, width: cell.span * dayWidth }}>{cell.label}</div>; })}
-                </div>
-                {drawn.map((row) => {
-                  const geometry = barGeometry(range, row.bar!.start, row.bar!.end, dayWidth);
-                  const tone: IndicatorTone = row.overdue || row.lateJobs ? "danger" : row.completion >= 100 ? "success" : row.frame.state === "BEHIND" || row.obstacles ? "warning" : "info";
-                  const label = `${row.name}: ${shortDay(row.bar!.start)} – ${shortDay(row.bar!.end)}, ${row.completion} % klart${row.obstacles ? `, ${row.obstacles} hinder` : ""}`;
-                  return <div key={row.id} className="relative border-b" style={{ height: ROW }} data-testid="portfolio-gantt-row" data-project-id={row.id}>
-                    {geometry ? <Link href={projectHref(row.id)} aria-label={label} title={label} data-testid="portfolio-bar" data-start={row.bar!.start} data-end={row.bar!.end}
-                      className={cn("absolute top-3 flex h-6 items-center overflow-hidden rounded-md border text-[11px] font-semibold shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40", indicatorBadge(tone))}
-                      style={{ left: geometry.left + 1, width: Math.max(8, geometry.width - 2) }}>
-                      <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 opacity-30", indicatorBar(tone))} style={{ width: `${row.completion}%` }} />
-                      {geometry.width > 44 ? <span className="relative truncate px-1.5 tabular-nums">{row.completion} %</span> : null}
-                    </Link> : null}
-                    {row.milestones.filter((milestone) => daysBetween(range.from, milestone.day) >= 0 && daysBetween(range.from, milestone.day) < range.days).map((milestone, index) => <span key={`${milestone.day}-${index}`} title={`${milestone.title} · ${shortDay(milestone.day)}`} data-testid="portfolio-milestone"
-                      className="absolute bottom-1 -translate-x-1/2 text-amber-600 dark:text-amber-400" style={{ left: x(milestone.day) + dayWidth / 2 }}><Diamond aria-hidden="true" className="size-3.5 fill-current" /></span>)}
-                    {row.obstacles && row.obstacleSince && daysBetween(range.from, row.obstacleSince) >= 0 && daysBetween(range.from, row.obstacleSince) < range.days
-                      ? <span title={`${row.obstacles} hinder sedan ${shortDay(row.obstacleSince)}`} data-testid="portfolio-obstacle" className={cn("absolute top-0.5 -translate-x-1/2", indicatorText("warning"))} style={{ left: x(row.obstacleSince) + dayWidth / 2 }}><AlertTriangle aria-hidden="true" className="size-3.5 fill-amber-100 dark:fill-amber-950" /></span> : null}
-                  </div>;
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+        <GanttFrame prefix="portfolio" head="Projekt" className="max-sm:hidden" zoom={zoom} range={range} today={today} watch={portfolio} rows={drawn} rowKey={(row) => row.id} rowAttrs={(row) => ({ "data-project-id": row.id })}
+          label={(row) => <>
+            <Link href={projectHref(row.id)} className="block truncate text-sm font-medium hover:text-primary">{row.name}</Link>
+            <p className="truncate text-xs text-muted-foreground">{[row.customer, row.obstacles ? `${row.obstacles} hinder` : ""].filter(Boolean).join(" · ") || statusLabel(row)}</p>
+          </>}
+          bar={(row, { dayWidth, x }) => {
+            const geometry = barGeometry(range, row.bar!.start, row.bar!.end, dayWidth);
+            const tone: IndicatorTone = row.overdue || row.lateJobs ? "danger" : row.completion >= 100 ? "success" : row.frame.state === "BEHIND" || row.obstacles ? "warning" : "info";
+            const label = `${row.name}: ${shortDay(row.bar!.start)} – ${shortDay(row.bar!.end)}, ${row.completion} % klart${row.obstacles ? `, ${row.obstacles} hinder` : ""}`;
+            return <>
+            {geometry ? <Link href={projectHref(row.id)} aria-label={label} title={label} data-testid="portfolio-bar" data-start={row.bar!.start} data-end={row.bar!.end}
+              className={cn("absolute top-3 flex h-6 items-center overflow-hidden rounded-md border text-[11px] font-semibold shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40", indicatorBadge(tone))}
+              style={{ left: geometry.left + 1, width: Math.max(8, geometry.width - 2) }}>
+              <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 opacity-30", indicatorBar(tone))} style={{ width: `${row.completion}%` }} />
+              {geometry.width > 44 ? <span className="relative truncate px-1.5 tabular-nums">{row.completion} %</span> : null}
+            </Link> : null}
+            {row.milestones.filter((milestone) => daysBetween(range.from, milestone.day) >= 0 && daysBetween(range.from, milestone.day) < range.days).map((milestone, index) => <span key={`${milestone.day}-${index}`} title={`${milestone.title} · ${shortDay(milestone.day)}`} data-testid="portfolio-milestone"
+              className="absolute bottom-1 -translate-x-1/2 text-amber-600 dark:text-amber-400" style={{ left: x(milestone.day) + dayWidth / 2 }}><Diamond aria-hidden="true" className="size-3.5 fill-current" /></span>)}
+            {row.obstacles && row.obstacleSince && daysBetween(range.from, row.obstacleSince) >= 0 && daysBetween(range.from, row.obstacleSince) < range.days
+              ? <span title={`${row.obstacles} hinder sedan ${shortDay(row.obstacleSince)}`} data-testid="portfolio-obstacle" className={cn("absolute top-0.5 -translate-x-1/2", indicatorText("warning"))} style={{ left: x(row.obstacleSince) + dayWidth / 2 }}><AlertTriangle aria-hidden="true" className="size-3.5 fill-amber-100 dark:fill-amber-950" /></span> : null}
+            </>;
+          }} />
         <div className="sm:hidden" data-testid="portfolio-gantt-list">
           <ul className="divide-y overflow-hidden rounded-xl border bg-card">{drawn.map((row) => <li key={row.id}><Link href={projectHref(row.id)} className="block px-3.5 py-2.5"><p className="truncate text-sm font-semibold">{row.name}</p><p className="truncate text-xs text-muted-foreground">{shortDay(row.bar!.start)} – {shortDay(row.bar!.end)} · {row.completion} % klart{row.obstacles ? ` · ${row.obstacles} hinder` : ""}</p></Link></li>)}</ul>
         </div>

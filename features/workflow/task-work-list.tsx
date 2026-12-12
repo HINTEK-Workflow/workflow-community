@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/features/kfid/api";
 import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { parseWorkItemType, parseWorkOrderOrigin, WORK_ITEM_FILTERS, WORK_ITEM_TYPE_LABEL, WORK_ITEM_TYPES, WORK_ORDER_ORIGIN_LABEL, WORK_ORDER_ORIGINS, workItemKindMatches, workItemTypeKind, workOrderOriginMatches, type WorkItemFilter, type WorkItemType, type WorkOrderOrigin } from "@/lib/workflow/work-items";
-import { completedFrom, listWork, WORK_FILTER_LABEL, WORK_LIST_PAGE_SIZE, workListScopes, workStateMatches, type WorkState } from "@/lib/workflow/work-list";
+import { completedFrom, listWork, WORK_FILTER_LABEL, workListPageSize, workListScopes, workListViews, workStateMatches, type WorkPhoneView, type WorkState } from "@/lib/workflow/work-list";
+import { useWorkOrderMoves } from "./work-board";
+import { WorkOrderSplit } from "./work-order-split";
 import { WorkList, useWorkListPrefs, type WorkListExtraFilter } from "./work-list";
 import { isUrgentOpen, MAINTENANCE_PRIORITIES, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPES, MAINTENANCE_TYPE_LABELS, type MaintenanceListFilter } from "@/lib/workflow/maintenance";
 import { listDate, taskKindLabel, taskListItem, taskWorkState, type TaskListSource } from "./work-list-items";
@@ -85,6 +87,13 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   const withTypes = list === "tasks" && types && (native || typeFromAddress);
   const type: WorkItemType = withTypes || typeFromAddress ? parseWorkItemType(chosenType) : list === "tasks" && !native ? "tasks" : "all";
   const kind = list === "work_orders" ? "WORK_ORDER" as const : workItemTypeKind(type);
+  // The app look (beslut 2026-12-11): while the Jobb list holds work orders only it offers Lista | Tavla | Tidslinje. Lista is
+  // where every visit starts; the choice is kept for the visit, so Bakåt from an order comes back to the same view.
+  const [phoneChoice, setPhoneView] = useEntryState<WorkPhoneView>(`${list}.phoneView`, "rows");
+  const phoneViews = native && !local && kind === "WORK_ORDER";
+  const phoneView: WorkPhoneView = phoneViews ? phoneChoice : "rows";
+  // Tavla and Tidslinje show the whole picture: they read more orders at a time than the rows and the cards.
+  const pageSize = workListPageSize(native ? phoneView : view);
   // Underhåll (2026-10-06; the facts on maintenance items since 2026-10-30): Mina arbetsordrar filters on the items'
   // type and priority; the Jobb tab does so when Arbetsordrar is chosen. Cloud and the demo only – Local has no items.
   const withUpkeep = !local && (list === "work_orders" || kind === "WORK_ORDER");
@@ -105,14 +114,14 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
       urgent: task.kind === "WORK_ORDER" && isUrgentOpen(task.status, task.maintenance),
       search: [task.title, task.projectName ?? "", task.customerName ?? "", task.responsibleName ?? task.assignedToName ?? "", taskKindLabel(task.kind), task.workOrderTitle ?? ""],
     }));
-    const result = listWork(entries, { filters: WORK_ITEM_FILTERS, matches: workStateMatches, filter, scope, sort, q: search, page: 1, limit: WORK_LIST_PAGE_SIZE * localPage });
+    const result = listWork(entries, { filters: WORK_ITEM_FILTERS, matches: workStateMatches, filter, scope, sort, q: search, page: 1, limit: pageSize * localPage });
     return { ...result, page: localPage };
-  }, [local, kind, filter, scope, sort, search, localPage, upkeepFilter.mtype, upkeepFilter.priority, originFilter, round, doneFrom]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [local, kind, filter, scope, sort, search, localPage, pageSize, upkeepFilter.mtype, upkeepFilter.priority, originFilter, round, doneFrom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Steg 7 (stabil sidladdning): the first page through the workspace's memory cache – Bakåt to the list draws the rows
   // kept from before at once (and the pages Visa fler added), while the same page is read again; a new choice keeps the
   // old rows (aria-busy) until its answer comes. "Visa fler" adds pages to what is kept.
-  const listParams = (page: number) => new URLSearchParams({ scope, filter, sort, page: String(page), limit: String(WORK_LIST_PAGE_SIZE), ...(search ? { q: search } : {}), ...(kind ? { kind } : {}), ...(upkeepFilter.mtype ? { mtype: upkeepFilter.mtype } : {}), ...(upkeepFilter.priority ? { priority: upkeepFilter.priority } : {}), ...(originFilter ? { origin: originFilter } : {}), ...(round ? { round } : {}), ...(doneFrom ? { from: doneFrom } : {}) });
+  const listParams = (page: number) => new URLSearchParams({ scope, filter, sort, page: String(page), limit: String(pageSize), ...(search ? { q: search } : {}), ...(kind ? { kind } : {}), ...(upkeepFilter.mtype ? { mtype: upkeepFilter.mtype } : {}), ...(upkeepFilter.priority ? { priority: upkeepFilter.priority } : {}), ...(originFilter ? { origin: originFilter } : {}), ...(round ? { round } : {}), ...(doneFrom ? { from: doneFrom } : {}) });
   const remoteKey = local ? null : `/api/work-items?${listParams(1)}`;
   const read = useWorkspaceData<Page>(remoteKey, (signal) => api<Page>(remoteKey!, { signal }), { keepPrevious: true, merge: keepLoadedPages });
   const remote = read.data ?? null;
@@ -131,6 +140,16 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
     }
   }
 
+  // A card moved on the board (or a status changed in the pane beside the list): the row says so at once, and the list – its
+  // counts too – is read again. Local's open file has no such moves.
+  const { mutate, reload } = read;
+  const [changes, setChanges] = useState(0);
+  const moved = useCallback((id: string, status: string | null) => {
+    setChanges((value) => value + 1);
+    if (status) mutate((current) => current ? { ...current, items: current.items.map((item) => item.id === id ? { ...item, status } : item) } : current as unknown as Page);
+    void reload();
+  }, [mutate, reload]);
+  const moves = useWorkOrderMoves({ onChanged: moved });
   const shown = local ? localResult : remote;
   const today = swedishDayKey(new Date());
   const items = shown ? shown.items.map((task) => taskListItem(task, today)) : null;
@@ -156,7 +175,8 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   const fromFilters: WorkListExtraFilter[] = doneFrom ? [{ key: "from", label: "Färdigställda", testId: "work-done-from", className: "sm:w-52 sm:flex-none", value: doneFrom,
     options: [{ value: "", label: "Alla datum" }, { value: doneFrom, label: `Från ${listDate(doneFrom)}` }], onChange: (value) => setDoneFrom(filterDay(value) ?? "") }] : [];
   const extraFilters = [...typeFilters, ...upkeepFilters, ...originFilters, ...fromFilters];
-  return <WorkList
+  // Arbetsordern bredvid listan (beslut 2026-12-11): on a computer or tablet with room for it, Cloud and the demo.
+  return <>{moves.element}<WorkOrderSplit enabled={list === "work_orders" && !native && !local} items={items} control={moves.control} refreshKey={changes}><WorkList
     list={list} testId={list === "tasks" ? "task" : "work-order"}
     title={copy.title} description={scope === "all" ? copy.all : copy.mine}
     create={canCreate ? copy.create : null}
@@ -167,11 +187,13 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
     searchLabel={copy.searchLabel} searchPlaceholder={copy.searchPlaceholder}
     sort={sort} onSort={(value) => prefs.update({ sort: value })}
     view={view} onView={(value) => prefs.update({ view: value })}
+    views={list === "work_orders" ? workListViews(list) : undefined} board={(list === "work_orders" || phoneViews) && !local ? moves.control : undefined}
+    phoneView={phoneViews ? { value: phoneView, onChange: setPhoneView } : undefined}
     items={items} total={shown?.total ?? 0} busy={busy} error={error}
     onMore={() => { if (local) setLocalPage((page) => page + 1); else if (remote) void more(remote); }}
     // A chosen type that has nothing says "Inget matchar urvalet", not that there is no work at all.
     isEmpty={Boolean(counts && counts.all === 0 && !search && type === "all" && !upkeepFilter.mtype && !upkeepFilter.priority && !originFilter && !round && !doneFrom)} empty={empty}
     priorityColumn={list === "work_orders"}
     extraFilters={extraFilters.length ? extraFilters : undefined}
-  />;
+  /></WorkOrderSplit></>;
 }

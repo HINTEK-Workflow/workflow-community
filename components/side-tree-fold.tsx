@@ -41,10 +41,12 @@ export function useSideTreeFold(foldKey: string) {
 }
 
 /** The button in the tree panel's header row: folds the tree to the side. */
-export function SideTreeFoldButton({ collapsed, controls, onToggle, focus = false, className }: { collapsed: boolean; controls: string; onToggle: () => void; focus?: boolean; className?: string }) {
-  const label = collapsed ? "Fäll ut trädet" : "Fäll ihop trädet åt sidan";
+export function SideTreeFoldButton({ collapsed, controls, onToggle, focus = false, className, labels, testId = "side-tree-fold" }: { collapsed: boolean; controls: string; onToggle: () => void; focus?: boolean; className?: string;
+  /** The button's words where what folds is not a tree (the list of settings, beslut 2026-12-11). */
+  labels?: { fold: string; unfold: string }; testId?: string }) {
+  const label = collapsed ? labels?.unfold ?? "Fäll ut trädet" : labels?.fold ?? "Fäll ihop trädet åt sidan";
   // Only in the two-column layout: one column has no side to fold to.
-  return <IconButton label={label} aria-expanded={!collapsed} aria-controls={controls} onClick={onToggle} autoFocus={focus} className={cn("hidden @[44rem]:inline-flex", className)} data-testid="side-tree-fold">
+  return <IconButton label={label} aria-expanded={!collapsed} aria-controls={controls} onClick={onToggle} autoFocus={focus} className={cn("hidden @[44rem]:inline-flex", className)} data-testid={testId}>
     {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
   </IconButton>;
 }

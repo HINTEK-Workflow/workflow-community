@@ -1,4 +1,5 @@
 "use client";
+import { reportSettingsFacts } from "@/features/workflow/settings-facts";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -198,6 +199,9 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
   // Visa fler (2026-12-06): the list a page at a time from the server, with the chip, the search and the sort; a new choice is a
   // new list from its first page. Nothing is read while a person's or an invitation's page is open.
   const list = usePagedList<UserListItem, UsersAnswer>(pageOpen ? null : userListHref({ filter, q: query, sort: prefs.sort }), { keyOf: (item) => `${item.kind}-${item.id}`, delayMs: query ? 250 : 0 });
+  // The settings list's status line reads the number of users from what this list has read (no request of its own).
+  const allCount = list.data?.counts?.all;
+  useEffect(() => { if (allCount !== undefined) reportSettingsFacts({ users: allCount }); }, [allCount]);
   const reloadList = list.reload;
   useEffect(() => { if (revision) void reloadList(); }, [revision, reloadList]);
   // The person's or the invitation's own page reads that one alone (404: it is not in this company, or it is gone).
@@ -593,6 +597,8 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
         <PageHeader title="Användare" description={`Medarbetare, inbjudningar och behörigheter${members ? ` i ${members.name}` : ""}.`}
           actions={<>{operatorAccounts ? <Button asChild variant="outline"><Link href={OPERATOR_ADMIN_HREF} data-testid="users-operator-accounts"><HardHat />Operatörskonton</Link></Button> : null}
             {!data || members ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
+        {/* The list is the first part of Användare in the settings list (beslut 2026-12-11); the heading and Bjud in stand over every part. */}
+        <SettingsPart id="users">
         <ListFilterBar testId="users"
           chips={{ label: "Visa", chips: USER_FILTERS.map((value) => ({ value, label: USER_FILTER_LABEL[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "users-filter" }}
           search={{ label: "Sök användare", placeholder: "Sök namn, e-post eller roll", value: query, onChange: setQuery, testId: "users-search" }}
@@ -616,10 +622,11 @@ export function UsersAdministration({ notify, personId, log = null, operatorAcco
             </section>}
           {rowsRead ? <ShowMore shown={visible.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="users-more" /> : null}
         </div>
+        </SettingsPart>
         {form}
       </div>
       {/* Grupper (2026-12-04): who gets a job – Snickare, Elektriker – with an optional Gruppansvarig; Cloud only. */}
-      {members && !local ? <WorkGroupsPanel people={people ?? []} /> : null}
+      {members && !local ? <SettingsPart id="groups"><WorkGroupsPanel people={people ?? []} /></SettingsPart> : null}
       {children}
       {/* Administrationshistorik (one page per tab, 2026-10-15): folded at the end, open when the address asks for it. */}
       {log && data ? <SettingsPart id="log">

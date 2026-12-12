@@ -31,7 +31,7 @@ test("Workflow agents stay tenant-scoped and read-only", () => {
     "count_work", "count_work_period", "count_time", "count_deviations",
     // #62 etapp 5: the read tools of Underhåll, driftronderna, Min dag, kapaciteten, statistiken, ändringshistoriken, inköpen, nyheterna och tavlorna.
     "list_maintenance_places", "get_maintenance_item", "list_store_items", "list_rounds", "list_round_follow_ups", "get_my_day", "get_planning_capacity",
-    "get_project_statistics", "get_project_portfolio", "get_task_statistics", "list_record_changes", "list_purchases", "list_news", "list_boards", "propose_work_order", "propose_work_order_fill", "propose_time_entry", "propose_planning", "propose_quote", "propose_risk_hazards", "propose_place_nameplate", "propose_post_draft", "propose_agent_mission", "propose_action", "propose_form"]);
+    "get_project_statistics", "get_project_portfolio", "get_task_statistics", "list_record_changes", "list_purchases", "list_news", "list_boards", "propose_work_order", "propose_work_order_fill", "propose_time_entry", "propose_planning", "propose_quote", "propose_risk_hazards", "propose_place_nameplate", "propose_post_draft", "propose_agent_mission", "propose_action", "propose_card", "propose_form"]);
   assert.ok(assistant.tools.every((tool) => (tool.name.startsWith("propose_") ? tool.effect === "PROPOSE" : tool.effect === "READ") && tool.strict && tool.parameters.additionalProperties === false));
   assert.ok(!assistant.tools.some((tool) => tool.effect === "MUTATE"));
   // 3 per answer, 5 for a work request when the company allows it (AI-beslut 2).

@@ -268,7 +268,7 @@ export type ServerExtensions = {
    * A feature page (/funktioner/<adress>, 2026-11-14) while the landing page is published and the page is shown; a
    * superadmin also sees a hidden one (as the editor's preview). Hidden, unknown and without ee/: the route answers 404.
    */
-  landingPage?(input: { slug: string; superadmin: boolean }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "hidden" }>;
+  landingPage?(input: { slug: string; superadmin: boolean }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "moved"; to: string } | { kind: "hidden" }>;
   /**
    * The film page (/filmer, 2026-11-20): every film on the landing pages, while the landing page is published, the film page
    * is switched on and has a film; a superadmin also sees it otherwise. Without ee/: the route answers 404. `slug` (2026-11-24): a
@@ -291,7 +291,14 @@ export type ServerExtensions = {
    * is published and the page is switched on; a superadmin also sees it otherwise. Without ee/: the route answers 404.
    */
   landingNews?(input: { superadmin: boolean }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "hidden" }>;
-  /** The addresses of the feature pages (the film page and the news page too) visitors may open, for the sitemap; empty while the landing page is hidden. */
+  /**
+   * The template pages (/mallar and /mallar/<namn>, beslut 2026-12-11, ärende #68): the built-in templates on the public list
+   * (lib/workflow/template-bank-list.ts) as readable pages, while the landing page is published and the page is switched on; a
+   * superadmin also sees it otherwise. `slug`: one template's own page (an unknown or hidden one shows the list with a short line).
+   * Without ee/: the route answers 404.
+   */
+  landingTemplates?(input: { superadmin: boolean; slug?: string }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "hidden" }>;
+  /** The addresses of the feature pages (the film page, the news page and the template pages too) visitors may open, for the sitemap; empty while the landing page is hidden. */
   landingPagePaths?(): Promise<string[]>;
   /**
    * llms.txt (Growth Engine paket 2, 2026-11-28): the public site in short for AI services, made from the landing page or the

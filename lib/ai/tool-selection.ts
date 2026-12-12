@@ -110,11 +110,13 @@ const PROPOSAL_WORD_TOOLS: [RegExp, string][] = [
   [/märkskylt|typskylt|\bskylt|märkdata/i, "propose_place_nameplate"],
   [/inlägg/i, "propose_post_draft"],
   [/agent|uppdrag|varje (dag|vecka|månad|måndag|tisdag|onsdag|torsdag|fredag)|återkommande/i, "propose_agent_mission"],
+  // Flerstegskortet (#69, 2026-12-11): a setup in Underhåll – a place, a machine, a part, a plan – is one card.
+  [/underhåll|maskin|kraftstation|anläggning|komponent|\bmotor|\bpump|\bdel(en|ar)?\b|\bplats(en)?\b|intervall|\bservice|lägg upp|lägga upp|flera steg|\bkort(et)?\b/i, "propose_card"],
 ];
 function proposalToolsFor(text: string, image: boolean): Set<string> {
   const named = new Set<string>(["propose_action"]);
   for (const [pattern, tool] of PROPOSAL_WORD_TOOLS) if (pattern.test(text)) named.add(tool);
-  if (image) named.add("propose_place_nameplate");
+  if (image) { named.add("propose_place_nameplate"); named.add("propose_card"); }
   // Nothing more specific: a new work order is the most common request.
   if (named.size === 1) named.add("propose_work_order");
   return named;
@@ -156,7 +158,7 @@ export function selectAssistantTools(input: {
   return { definitions, deferred, groups: [...groups], proposals };
 }
 
-const PROPOSAL_WORDS = /förslag|föreslå|godkänn|skapa|lägg (till|in)|fyll i|registrera|rapportera|planera|boka|ändra|uppdatera|flytta|ta bort|utgå|hinder|offertutkast|inlägg|agent|uppdrag|märkskylt|riskbedöm|faror/i;
+const PROPOSAL_WORDS = /förslag|föreslå|godkänn|skapa|lägg (till|in|upp)|flera steg|fyll i|registrera|rapportera|planera|boka|ändra|uppdatera|flytta|ta bort|utgå|hinder|offertutkast|inlägg|agent|uppdrag|märkskylt|riskbedöm|faror/i;
 const tokens = (text: string) => new Set(text.toLocaleLowerCase("sv").split(/[^a-zåäö0-9_]+/).filter((word) => word.length >= 3));
 
 /**

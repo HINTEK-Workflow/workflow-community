@@ -43,12 +43,14 @@ test("the rail keeps the title and icon in two columns, and shows the whole tree
   assert.match(html, /<div class="@\[44rem\]:hidden"><nav id="tree">trädet<\/nav><\/div>/, "one column: the tree as usual");
 });
 
-test("Underhåll uses the fold: the button in the tree panel's head, the rail when folded, the columns on the explorer", () => {
+test("Underhåll uses the fold through the shared sub-menu (beslut 2026-12-11): the same fold memory, the button in the sub-menu's top row, the rail when folded", () => {
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
-  assert.match(page, /const treeFold = useSideTreeFold\("maintenance\.tree"\)/);
-  assert.match(page, /className=\{cn\("place-explorer", treeFold\.gridClass\)\}/);
-  assert.match(page, /actions=\{<SideTreeFoldButton collapsed=\{false\} controls=\{treeFold\.controls\}/);
-  assert.match(page, /treeFold\.collapsed \? <SideTreeRail title="Platser och maskiner" icon=\{ListTree\}/);
+  assert.match(page, /<SubMenu title="Underhåll" name="trädet" label="Platser och maskiner" foldKey="maintenance\.tree"/, "the tree's own fold key, so a remembered fold is kept");
+  assert.match(page, /fold: "side-tree-fold", unfold: "side-tree-unfold"[^}]*rail: "side-tree-rail"/, "the test ids the tree had");
+  assert.doesNotMatch(page, /place-explorer|SideTreeRail|treeFold/, "no explorer grid of its own any more");
+  const menu = readFileSync("components/sub-menu.tsx", "utf8");
+  assert.match(menu, /const fold = useSideTreeFold\(foldKey\)/);
+  assert.match(menu, /<SideTreeFoldButton collapsed=\{false\} controls=\{fold\.controls\}/);
   // The folded grid sits in the same container query as the explorer's two columns (app/globals.css).
   assert.match(readFileSync("app/globals.css", "utf8"), /@container \(min-width: 44rem\) \{\s*\/\*[^*]*\*\/\s*\.place-explorer \{ grid-template-columns/);
   assert.match(readFileSync("components/side-tree-fold.tsx", "utf8"), /gridClass: collapsed \? "@\[44rem\]:grid-cols-\[3\.25rem_minmax\(0,1fr\)\]!" : undefined/);
@@ -66,6 +68,9 @@ test("folded, the rail keeps the tree's icons (2026-12-07): each row an icon but
   assert.match(rail, /aria-label="Hall 2"[^>]*title="Hall 2"[^>]*data-selected=""[^>]*draggable="true"/);
   assert.doesNotMatch(rail, /place-name/, "no text, only the icon");
   const page = readFileSync("features/maintenance/maintenance-page.tsx", "utf8");
-  assert.match(page, /rail=\{railTree\}/);
+  assert.match(page, /data-testid="side-tree-rail-icons">\{railTree\}<\/div>/, "the same rows as icons in the folded sub-menu");
+  assert.match(page, /railMark/, "with the status dot of what is wrong on the row or under it");
+  const marked = renderToStaticMarkup(h(PlaceTreeView, { places: [row], open: new Set<string>(), onToggle: () => undefined, onOpen: () => undefined, rail: true, railMark: () => "danger" as const }));
+  assert.match(marked, /class="place-rail-mark" data-tone="danger" data-testid="place-rail-mark" aria-hidden="true"/);
   assert.match(page, /\[MAP_NODE_MIME\.part\]: JSON\.stringify/, "a machine dragged from the tree carries itself for the map");
 });
