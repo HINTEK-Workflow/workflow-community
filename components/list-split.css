@@ -1,0 +1,50 @@
+/*
+ * .work-scroll-line – a part of the page that scrolls inside itself shows the menu's thin line (.menu-scroll-line in
+ * app/globals.css: 3 px, the muted text colour at 30 %, 55 % under the pointer) instead of the browser's wide scrollbar:
+ * a 7 px scrollbar whose thumb has a 2 px transparent border leaves a 3 px line.
+ */
+.work-scroll-line { --work-scroll: color-mix(in srgb, var(--muted-foreground) 30%, transparent); }
+.work-scroll-line:hover { --work-scroll: color-mix(in srgb, var(--muted-foreground) 55%, transparent); }
+.work-scroll-line::-webkit-scrollbar { width: 7px; height: 7px; }
+.work-scroll-line::-webkit-scrollbar-track, .work-scroll-line::-webkit-scrollbar-corner { background: transparent; }
+.work-scroll-line::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 7px; background: var(--work-scroll); background-clip: content-box; }
+.work-scroll-line::-webkit-scrollbar-button { display: none; }
+@supports not selector(::-webkit-scrollbar) { .work-scroll-line { scrollbar-width: thin; scrollbar-color: var(--work-scroll) transparent; } }
+
+/*
+ * Lista med förhandsvisning (components/list-split.tsx). Closed, the wrapper is an ordinary block and the page
+ * scrolls as a whole. Open ([data-open], only where the list has room), the list and the preview are two columns of the same page
+ * (2026-12-13: "delarna ser inte integrerade ut"), as the sub-menu and its page: from the top bar to the window's foot and
+ * from the menu to the right edge (measured, --work-split-…), with one line between them and their top rows in line. Each scrolls
+ * inside itself with the thin line, so the window has nothing to scroll. The pane's width is the same rule as workSplitPaneWidth:
+ * 36 % of the room, between 24 and 36 rem.
+ */
+.work-split { min-width: 0; }
+.work-split[data-open] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(24rem, 36%, 36rem); align-items: stretch; height: var(--work-split-h, auto);
+  margin: 0 calc(-1 * var(--work-split-right, 0px)) calc(-1 * var(--work-split-down, 0px)) calc(-1 * var(--work-split-left, 0px)); }
+/* position: what is placed absolutely in a row (text for screen readers) belongs to the column, or it would give the window something to scroll. */
+.work-split[data-open] > .work-split-list { position: relative; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 .5rem calc(1rem + var(--work-split-spare, 0px)) max(3px, var(--work-split-left, 0px)); }
+/* The heading keeps its place over the list (2026-12-13: the rows slid over the white row), as beside the sub-menu
+   (.split-pane-content .page-header): the page's top row stays, and the list passes under it. */
+@media (min-width: 1024px) {
+  html:not([data-native]) .work-split[data-open] > .work-split-list .page-header { position: sticky; top: 0; z-index: 5; margin-inline: calc(-1 * max(3px, var(--work-split-left, 0px))) -.5rem; padding-inline: max(3px, var(--work-split-left, 0px)) .5rem;
+    background: linear-gradient(var(--border), var(--border)) 0 calc(var(--workspace-header-h) - 1px) / 100% 1px no-repeat,
+      var(--row-face, linear-gradient(var(--card), var(--card))) 0 0 / 100% var(--workspace-header-h) no-repeat, var(--background); }
+  /* The air under the heading covers the rows that pass, without taking height: nothing moves when the preview opens. */
+  html:not([data-native]) .work-split[data-open] > .work-split-list .page-header::after { content: ""; position: absolute; inset: 100% 0 auto; height: .75rem; background: var(--background); pointer-events: none; }
+}
+/* The floating buttons at the window's foot have a band of their own: both columns end above it, as beside the sub-menu. */
+html[data-panes]:has(.floating-nav[data-placement="right"] button) .work-split[data-open] > * { margin-bottom: 5.25rem; }
+/* The preview is one white card (2026-12-15: "gör förhandsgranskningen vit som ett enda stort kort"): its facts stand on it, in line with the title. */
+.work-split-pane { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); background: var(--card); }
+.work-split-pane-top { display: flex; flex: none; align-items: center; gap: .5rem; height: var(--workspace-header-h); padding: 0 1rem 0 1.5rem; border-bottom: 1px solid var(--border); background: var(--card); }
+.work-split-pane-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* Rounded and lifted a little off the page (2026-12-15: "Runda av förhandsgranskningens hörn som det blir lite overlay känsla"; "nästan ända till toppen, och i sidled samma som i botten"). */
+.work-split[data-open] > .work-split-pane { margin: .375rem .375rem .375rem 0; border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: 0 10px 28px rgb(15 23 42 / .12), 0 2px 6px rgb(15 23 42 / .06); }
+/* The rows drawn as on a phone (a narrow list column) have no column headings, as on a phone. */
+.work-split[data-rows="narrow"] [data-list-table-head]:not([data-fluid]) { display: none; }
+/* The row, card or bar of what is shown in the pane: its line in the page's own colour, the colour of the page's icon
+   (2026-12-16) ("Markerad rad: kantlinjen har samma temafärg som sidans ikon, inte alltid blå"; --page-tone from the shell, HINTEK Blue
+   for Inställningar and Produktadministration). */
+.work-split [data-open-beside] { --open-tone: var(--page-tone, var(--primary)); background: color-mix(in srgb, var(--open-tone) 9%, var(--card)); box-shadow: inset 3px 0 0 var(--open-tone); }
+.work-split a[data-open-beside]:not([role="row"]) { box-shadow: 0 0 0 2px var(--open-tone); }

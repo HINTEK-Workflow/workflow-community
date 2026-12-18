@@ -1,0 +1,63 @@
+/*
+ * Färgtoning (2026-12-14: "så det går från hintekblå till ikon färg"): the look of the start page's carousel card inside
+ * Workflow – HINTEK blue that glides in a soft radial light into the area's icon colour in the top right corner. One set of
+ * rules for the whole app, drawn only while <html data-colour-wash="on"> (Mina inställningar › Utseende › Färgtoning); without
+ * it not one rule here applies, so off is exactly the plain look. The area's colour comes from --page-tone (the shell, from the
+ * address), --panel-tone (Panel, Modal) or --wash-tone (a box of its own), all from the --type-* tokens.
+ *
+ * Only backgrounds and text colours: never a size, a margin, a border width, a transition or a filter – on and off take the same
+ * room. Never behind a table, a list row or a field. Only on a screen with the person's own colours allowed (not in print, not
+ * in forced colours, not where more contrast is asked for). The simulator, the operator's pages and the public pages never get
+ * the attribute. The surfaces:
+ *   .workspace-header   the top bar, on every page
+ *   .wash-hero          the dark card on top of Översikt
+ *   .workspace-sidebar-brand  the menu's logo row, the top bar's left end
+ *   .card-head          a card's title row: only a faint wash that fades out (förslag L, 2026-12-15)
+ * Empty states, dialogs and the phone's tiles keep their plain look (2026-12-15: "färga endast denna och denna").
+ */
+@media screen and (forced-colors: none) and (not (prefers-contrast: more)) {
+  html[data-colour-wash="on"] {
+    /* A card's own area. Inställningar's icon is light blue in Mörkt, too light to lie behind text: there the band keeps HINTEK Blue. */
+    & .app-panel[data-panel-area] { --wash-tone: var(--panel-tone); }
+    & .app-panel[data-panel-area="admin"] { --wash-tone: var(--hintek-action); }
+
+    /* The top bar (förslag I, 2026-12-15: "som på landningssidan", "över hela sidans bredd"): HINTEK's navy that glides
+       into the area's colour at the window's right edge, one gradient over the whole width – the menu's logo row and the bar
+       take it from the window (fixed), so it runs on unbroken. White text; every area colour carries it (4.5:1). */
+    & :is(.workspace-header, .workspace-sidebar-brand) {
+      --ring: #ffffff;
+      background: linear-gradient(90deg, var(--hintek-navy) 30%, color-mix(in srgb, var(--page-tone, var(--hintek-action)) 86%, var(--hintek-navy))) fixed;
+    }
+
+    /* The app look's bar on a phone is light in Ljust, with dark text: it takes the light surface. */
+    &[data-native] .workspace-header { --ring: var(--primary); background: var(--card); }
+
+    /* Sök and the calculator on the coloured bar (2026-12-15: "andra färger … så det blir bättre kontrast beroende på
+       färg"): a see-through navy box with a light edge, so they stand out the same on navy and on every area's colour, white text. */
+    &:not([data-native]) .workspace-header {
+      --search-surface: color-mix(in srgb, var(--hintek-navy) 45%, transparent);
+      --workflow-field-border: rgb(255 255 255 / .45);
+      --workflow-field-border-hover: rgb(255 255 255 / .7);
+      --surface-hover: color-mix(in srgb, var(--hintek-navy) 70%, transparent);
+      --border: rgb(255 255 255 / .35);
+    }
+    &:not([data-native]) .workspace-header :is(.workspace-search-button, .workspace-calculator-button) { background: color-mix(in srgb, var(--hintek-navy) 45%, transparent); color: #ffffff; }
+    &:not([data-native]) .workspace-header :is(.workspace-search-button, .workspace-calculator-button):hover { background: color-mix(in srgb, var(--hintek-navy) 70%, transparent); color: #ffffff; }
+    &:not([data-native]) .workspace-header .workspace-search-button kbd { background: transparent; color: #ffffff; }
+
+    /* The cards' title rows (förslag L, 2026-12-15: "Prova L som tonar ut"): a faint wash of the icon's colour at the
+       icon, fading to the plain grey band by two thirds of the row. The title keeps its own dark (Ljust) or light (Mörkt) text. */
+    &:not([data-native]) .workspace-shell .card-head {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--wash-tone, var(--page-tone, var(--hintek-action))) 16%, var(--card)), var(--card-head) 65%);
+    }
+    &[data-theme="dark"]:not([data-native]) .workspace-shell .card-head {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--wash-tone, var(--page-tone, var(--hintek-action))) 28%, var(--card)), var(--card-head) 65%);
+    }
+
+    & .wash-hero {
+      background: radial-gradient(75% 130% at 95% 0%, color-mix(in srgb, var(--wash-tone, var(--page-tone, var(--hintek-action))) 82%, transparent), transparent 76%), var(--hintek-navy);
+      color: #ffffff;
+    }
+    & .wash-hero > :first-child > p { color: rgb(255 255 255 / .9); }
+  }
+}

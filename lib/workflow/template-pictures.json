@@ -1,0 +1,68 @@
+{
+  "skyddsrond": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "a90e3aec4d47aa3d"
+  },
+  "riskbedomning": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "389ad7aa8c098ba8"
+  },
+  "brandskydd": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "7e740232d54f3ab6"
+  },
+  "lyft-och-fallskydd": {
+    "pages": 2,
+    "width": 1100,
+    "height": 1556,
+    "form": "04b04f68bbaaec71"
+  },
+  "daglig-tillsyn-truck": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "277122666ba7d2b9"
+  },
+  "reservkraft": {
+    "pages": 2,
+    "width": 1100,
+    "height": 1556,
+    "form": "ccfc00f28694779e"
+  },
+  "tillsyn-vattenkraft": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "61846b5e0b0f6eb3"
+  },
+  "tillsyn-pumpstation": {
+    "pages": 2,
+    "width": 1100,
+    "height": 1556,
+    "form": "05ba7e1361f71036"
+  },
+  "tillsyn-ventilation": {
+    "pages": 2,
+    "width": 1100,
+    "height": 1556,
+    "form": "635f21fe40300619"
+  },
+  "tillsyn-tryckkarl": {
+    "pages": 2,
+    "width": 1100,
+    "height": 1556,
+    "form": "154ad4bd7ead69fb"
+  },
+  "tillsyn-hiss": {
+    "pages": 3,
+    "width": 1100,
+    "height": 1556,
+    "form": "90113d597bac09e1"
+  }
+}
