@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { context, failure, requireCloudStorage } from "@/lib/kfid/server";
 import { hasWorkflowPermission, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { buildOverviewWork, OVERVIEW_WORK_FILTERS, OVERVIEW_WORK_SORTS, selectOverviewWork } from "@/lib/workflow/overview-work";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { projectPeople } from "@/lib/workflow/project-people";
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         const visible = readable.map((task) => ({ status: task.status, progress: task.progress }));
         return {
           id: project.id, name: project.name, updatedAt: project.updatedAt.toISOString(), dueDate: project.dueDate,
-          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: own, activities: project.plannedActivities }),
+          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: own, activities: planningThatHolds(project.plannedActivities, ctx.organization) }),
           tasks: visible,
           // Name badges (2026-10-22): the responsible person and who has the jobs the member may read.
           people: projectPeople(project, readable),

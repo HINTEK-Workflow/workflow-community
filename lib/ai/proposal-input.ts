@@ -12,12 +12,12 @@
  */
 import { z } from "zod";
 import { intervalsInText, isPlanTool } from "@/lib/ai/chat-card";
+import { withoutEmptyFields, type JsonSchema } from "@/lib/ai/empty-fields";
 import { TOOL_CATALOG, type ToolName } from "@/lib/tools/catalog";
 import { fieldLabel } from "@/lib/tools/field-labels";
 import { swedishDayKey } from "@/lib/swedish-time";
 
 type Row = Record<string, unknown>;
-type JsonSchema = { type?: string | string[]; enum?: unknown[]; const?: unknown; properties?: Record<string, JsonSchema>; required?: string[]; items?: JsonSchema; anyOf?: JsonSchema[]; oneOf?: JsonSchema[]; format?: string; pattern?: string };
 
 const schemas = new Map<string, JsonSchema>();
 const definitionOf = (tool: string) => (TOOL_CATALOG as Record<string, { input: z.ZodType; effect: string } | undefined>)[tool];
@@ -113,7 +113,7 @@ export function readProposalInput(tool: string, raw: Row, facts: ProposalFacts =
     const every = Number(input.every ?? 1);
     if (unit) { input.unit = unit[1]; if (Number.isFinite(every)) input.every = every * unit[2]; }
   }
-  const out = coerceRow(input, schema);
+  const out = withoutEmptyFields(definitionOf(tool)!.input, coerceRow(input, schema));
   const missing = (key: string) => out[key] === undefined || out[key] === "";
   if (tool === "create_maintenance_plan") {
     const said = namedInterval(facts.userTexts ?? []);

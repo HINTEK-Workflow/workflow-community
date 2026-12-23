@@ -2,12 +2,15 @@
 
 import { reportSettingsFacts } from "@/features/workflow/settings-facts";
 import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { LogOut, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
 import { api } from "@/features/kfid/api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { Panel, SwitchRow } from "@/features/kfid/ui";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { ActivityLog } from "@/features/workflow/activity-log";
@@ -65,6 +68,21 @@ export function CompanySecurity({ notify }: { notify: (message: string, error?: 
     catch (error) { notify((error as Error).message, true); }
     finally { setBusy(false); }
   }
+  // Markera flera (2026-12-21): Logga ut överallt for the marked. Stäng av koden stays one person at a time: it is for one lost phone.
+  const list = useListMarks({ items: data?.members ?? [], idOf: (member) => member.id, nameOf: (member) => member.name });
+  const { marks, marked } = list;
+  const waiting = busy || list.busy;
+  const me = marked.some((member) => member.id === data?.me);
+  const codeOff = async () => {
+    const member = marked[0]!;
+    if (!(await confirm({ title: "Stäng av tvåstegsverifiering?", message: `${member.name} loggar sedan in med bara lösenordet, tills tvåstegsverifieringen slås på igen. Gör så när telefonen har tappats och reservkoderna saknas.`, confirmLabel: "Stäng av", tone: "danger" }))) return;
+    await post({ action: "member_two_factor_off", userId: member.id }, "Tvåstegsverifieringen är avstängd för personen.");
+  };
+  const signOut = () => list.run({ confirm, noun: ["person", "personer"], done: ["utloggad överallt", "utloggade överallt"], after: () => { setRevision((value) => value + 1); return load(); },
+    question: marked.length === 1 ? { title: "Logga ut överallt?", message: `Alla ${me ? "dina" : `${marked[0]!.name}s`} inloggningar avslutas. Kontot finns kvar och personen kan logga in igen.`, confirmLabel: "Logga ut överallt", tone: "danger" }
+      : { title: `Logga ut ${marked.length} personer överallt?`, message: `Alla deras inloggningar avslutas${me ? ", också dina egna" : ""}. Kontona finns kvar och de kan logga in igen.`, list: markedNames(marked.map((member) => member.name)), confirmLabel: "Logga ut överallt", tone: "danger" },
+    // Yourself last: your own sign-in ends with it, and the rest could not be sent.
+    work: (ids) => removeEach([...ids.filter((id) => id !== data?.me), ...ids.filter((id) => id === data?.me)], (userId) => api("/api/security/company", { method: "POST", body: JSON.stringify({ action: "member_signout", userId }) })) });
   return <Panel title="Säkerhet" foldKey="company-security" description="Tvåstegsverifiering, supportåtkomst, utloggning och säkerhetslogg." collapsible defaultCollapsed
     icon={ShieldCheck}>
     {confirmElement}
@@ -80,22 +98,19 @@ export function CompanySecurity({ notify }: { notify: (message: string, error?: 
 
       <div className="space-y-2">
         <p className="text-sm font-medium">Medarbetare</p>
-        <ul className="divide-y rounded-lg border text-sm">
-          {data.members.map((member) => <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <span className="min-w-0"><span className="block font-medium">{member.name}</span>
-              <span className="block text-xs text-muted-foreground">{member.twoFactor ? "Tvåstegsverifiering på" : "Tvåstegsverifiering av"}{member.google ? " · Google kopplat" : ""}</span></span>
-            <span className="flex flex-wrap gap-2">
-              {member.twoFactor && member.id !== data.me ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={async () => {
-                if (!(await confirm({ title: "Stäng av tvåstegsverifiering?", message: `${member.name} loggar sedan in med bara lösenordet, tills tvåstegsverifieringen slås på igen. Gör så när telefonen har tappats och reservkoderna saknas.`, confirmLabel: "Stäng av", tone: "danger" }))) return;
-                await post({ action: "member_two_factor_off", userId: member.id }, "Tvåstegsverifieringen är avstängd för personen.");
-              }}>Stäng av koden</Button> : null}
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={async () => {
-                if (!(await confirm({ title: "Logga ut överallt?", message: `Alla ${member.id === data.me ? "dina" : `${member.name}s`} inloggningar avslutas. Kontot finns kvar och personen kan logga in igen.`, confirmLabel: "Logga ut överallt", tone: "danger" }))) return;
-                await post({ action: "member_signout", userId: member.id }, "Personen är utloggad överallt.");
-              }}>Logga ut överallt</Button>
-            </span>
-          </li>)}
-        </ul>
+        <div className="overflow-hidden rounded-lg border text-sm">
+          {listMarksHead({ marks, testId: "company-members", actions: <>
+            <MarkedButton icon={LogOut} reason={marked.length ? null : markFirst("personer")} busy={waiting} onClick={() => void signOut()} testId="company-members-signout-marked">Logga ut överallt</MarkedButton>
+            <MarkedButton icon={ShieldOff} reason={markOne(marked.length, "en person", "stänga av koden") ?? (me ? "Din egen tvåstegsverifiering ändrar du under Mina inställningar." : marked[0]!.twoFactor ? null : "Personen har inte tvåstegsverifiering på.")} busy={waiting} onClick={() => void codeOff()} testId="company-members-code-off-marked">Stäng av koden</MarkedButton>
+          </> })}
+          <ul className="divide-y">
+            {data.members.map((member) => <li key={member.id} className="flex items-center gap-1 py-1 pr-3" data-marked={marks.selected.includes(member.id) || undefined}>
+              <MarkBox marks={marks} id={member.id} name={member.name} />
+              <span className="min-w-0"><span className="block font-medium">{member.name}</span>
+                <span className="block text-xs text-muted-foreground">{member.twoFactor ? "Tvåstegsverifiering på" : "Tvåstegsverifiering av"}{member.google ? " · Google kopplat" : ""}</span></span>
+            </li>)}
+          </ul>
+        </div>
       </div>
 
       <div className="space-y-2">

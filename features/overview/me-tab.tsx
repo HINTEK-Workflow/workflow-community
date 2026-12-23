@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlarmClock, Bell, CalendarDays, CircleSlash, Clock3, FilePlus2, ListChecks, Play, Square, OctagonAlert } from "lucide-react";
+import { AlarmClock, Bell, CalendarDays, CircleSlash, Clock, FilePlus2, ListChecks, Play, Square, OctagonAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useModuleOn } from "@/features/workflow/use-modules";
 import { CardColumns } from "@/components/card-columns";
@@ -72,7 +72,7 @@ function TodayLines({ lines }: { lines: readonly TimeLine[] }) {
         <p className="tabular-nums text-muted-foreground">{line.start}–{line.end ?? "pågår"}</p>
       </div>
       {line.end ? <span className="font-semibold tabular-nums">{clockText(line.minutes)}</span> : <Pill tone="info" className="shrink-0">Pågår</Pill>}
-    </li>)}</ul> : <EmptyNote compact icon={Clock3} title="Ingen tid rapporterad i dag" />}
+    </li>)}</ul> : <EmptyNote compact icon={Clock} title="Ingen tid rapporterad i dag" />}
   </section>;
 }
 const clockText = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
@@ -252,7 +252,7 @@ function Greeting({ data, name, footer }: { data: MeTabData; name: string; foote
     title={`${greetingWord(Number(swedishClock().slice(0, 2)))}${who ? `, ${who}` : ""}`} sentence={greetingSentence(data)}
     chips={[
       { count: figures.overdue, label: figures.overdue === 1 ? "förfallen" : "förfallna", href: "#forfallet", icon: AlarmClock, tone: "danger", testId: "greeting-overdue" },
-      { count: figures.today, label: "i dag", href: "#tidslinje", icon: Clock3, tone: "info", testId: "greeting-today" },
+      { count: figures.today, label: "i dag", href: "#tidslinje", icon: Clock, tone: "info", testId: "greeting-today" },
       { count: figures.deviations, label: figures.deviations === 1 ? "avvikelse" : "avvikelser", href: "#mina-avvikelser", icon: OctagonAlert, tone: data.deviations?.overdue ? "danger" : "warning", testId: "greeting-deviations" },
       { count: figures.laterThisWeek, label: "senare i veckan", href: "#min-plan", icon: CalendarDays, tone: "neutral", testId: "greeting-week" },
     ]} />;
@@ -304,12 +304,12 @@ export function MeTab({ data, level, notifications = [], userName = "", onChange
       return <Row key={row.id} row={row} area={look.area} icon={look.icon} columns pillColumn={false}
         meta={<Progression kind={row.kind} status={row.status} progress={row.progress} />} action={<RowAction kind={row.kind} href={row.href} title={row.title} />} />; })}</RowList> : <Calm text="Inget är förfallet" />}
   </Box> });
-  if (deviations) boxes.push({ key: "deviations", empty: !deviations.rows.length, node: <Box title="Mina avvikelser" area="tools" icon={OctagonAlert} anchor="mina-avvikelser"
+  if (deviations) boxes.push({ key: "deviations", empty: !deviations.rows.length, node: <Box title="Mina avvikelser" area="risk" icon={OctagonAlert} anchor="mina-avvikelser"
     action={<span className="flex flex-wrap items-baseline gap-x-3">
       <CountLink href={deviations.mineHref} count={deviations.count}>öppna</CountLink>
       {deviations.overdue ? <span className={cn("text-xs font-medium tabular-nums", indicatorText("danger"))}>{deviations.overdue} förfallna</span> : null}
     </span>}>
-    {deviations.rows.length ? <RowList testId="overview-deviations">{deviations.rows.map((row) => <Row key={row.id} row={row} area="tools" icon={OctagonAlert} columns pillColumn={false}
+    {deviations.rows.length ? <RowList testId="overview-deviations">{deviations.rows.map((row) => <Row key={row.id} row={row} area="risk" icon={OctagonAlert} columns pillColumn={false}
       meta={<Progression kind="DEVIATION" status={row.status} />} action={<RowAction kind="DEVIATION" href={row.href} title={row.title} />} />)}</RowList> : <Calm text="Inga öppna avvikelser" />}
   </Box> });
       if (notices.length) boxes.push({ key: "notices", empty: false, node: <Box title="Notiser" area="notice" icon={Bell} extra
@@ -339,7 +339,7 @@ export function MeTab({ data, level, notifications = [], userName = "", onChange
   const listBox = (odd: number) => listBoxes.filter((_, index) => index % 2 === odd).map((box) => <div key={box.key} className="min-w-0">{box.node}</div>);
   const lowerLeft = <>
     {listBox(0)}
-    <PlanCalendar plan={data.plan} today={data.today} level={level} narrow legendApart dayList={false} onDay={(day, items) => setChosenDay({ day, items })} />
+    <PlanCalendar plan={data.plan} today={data.today} level={level} narrow dayList={false} onDay={(day, items) => setChosenDay({ day, items })} />
   </>;
   const lowerRight = <>
     {listBox(1)}
@@ -350,9 +350,9 @@ export function MeTab({ data, level, notifications = [], userName = "", onChange
     {/* Two columns from 1024 px, each card right under the one above it all the way down (2026-12-14; before two rows of
         columns, with a hole under Mina avvikelser where the second row began). In one column the work lists come before the
         plan, so there the lower cards stand in a stack of their own; Tid and the work lists keep their place in both. */}
-    <CardColumns from="screen" gap={BOX_GAP} testId="overview-me-columns"
+    <CardColumns from="screen" gap={BOX_GAP} module testId="overview-me-columns"
       left={<>
-        {!timeOn ? null : <Box title="Tid" area="time" icon={Clock3} anchor="tid"><TimeCard week={data.week} today={data.today} recent={data.recent} todayEntries={data.todayEntries} chosen={pickedPost} onClear={() => setPickedPost(null)} /></Box>}
+        {!timeOn ? null : <Box title="Tid" area="time" icon={Clock} anchor="tid"><TimeCard week={data.week} today={data.today} recent={data.recent} todayEntries={data.todayEntries} chosen={pickedPost} onClear={() => setPickedPost(null)} /></Box>}
         {deviationsBox}
         {twoColumns ? lowerLeft : null}
       </>}

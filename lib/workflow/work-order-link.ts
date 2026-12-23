@@ -275,12 +275,44 @@ export function workOrderRemovalRefusal(tasks: readonly WorkOrderRemovalTask[]):
   return `Arbetsordern har ${kept.length === 1 ? "ett färdigställt eller signerat protokoll" : `${kept.length} färdigställda eller signerade protokoll`} och kan inte tas bort. Färdigställ arbetsordern eller markera den som Utgår i stället, så att historiken finns kvar.`;
 }
 
+/**
+ * Ta bort ett protokoll (#83 B3, 2026-12-19): a completed or signed protocol or risk assessment is never removed on its own
+ * either – it is evidence of the work. A signed one that will not be finished is set to Utgår; a completed one stays as it
+ * was signed. Work orders follow workOrderRemovalRefusal. Returns the refusal, or null.
+ */
+export function taskRemovalRefusal(task: { kind: string; status: string; signed?: boolean }): string | null {
+  if (task.kind === "WORK_ORDER") return null;
+  if (task.status === "COMPLETED") return "Ett färdigställt protokoll kan inte tas bort. Det sparas med sin historik.";
+  if (task.signed) return "Ett signerat protokoll kan inte tas bort. Markera det som Utgår i stället, så att historiken finns kvar.";
+  return null;
+}
+
 /** What the confirmation before removal lists: the tasks that go with the work order. */
 export function workOrderRemovalSummary(tasks: readonly Pick<WorkOrderRemovalTask, "title">[]) {
   if (!tasks.length) return "Arbetsordern har inga uppgifter.";
   const names = tasks.slice(0, 10).map((task) => task.title.trim() || "(utan rubrik)");
   const more = tasks.length > names.length ? ` och ${tasks.length - names.length} till` : "";
   return `${tasks.length === 1 ? "Uppgiften" : `De ${tasks.length} uppgifterna`} tas bort med arbetsordern: ${names.join(", ")}${more}.`;
+}
+
+/** What the server (or the Local file) says about removing one work order: the refusal, the sentence of its tasks, and the tasks. */
+export type WorkOrderRemovalCheck = { refusal: string | null; summary: string; tasks: readonly { title: string }[] };
+/**
+ * The question before the marked work orders are removed from the list (0.99.27): one keeps the order's own words, several say how many
+ * and how many tasks go with them, and that the ones with a completed or signed protocol stay. `blocked`: none of them can be removed.
+ */
+export function workOrdersRemovalQuestion(checks: readonly WorkOrderRemovalCheck[]): { blocked: boolean; title: string; message: string } {
+  const removable = checks.filter((check) => !check.refusal);
+  const kept = checks.length - removable.length;
+  if (!removable.length) return { blocked: true, title: checks.length === 1 ? "Arbetsordern kan inte tas bort" : "Arbetsordrarna kan inte tas bort",
+    message: checks.length === 1 ? checks[0].refusal ?? "" : "De har färdigställda eller signerade protokoll. Färdigställ arbetsordrarna eller markera dem som Utgår i stället, så att historiken finns kvar." };
+  if (checks.length === 1) return { blocked: false, title: "Ta bort arbetsordern?", message: `${checks[0].summary} Det går inte att ångra.` };
+  const tasks = removable.reduce((sum, check) => sum + check.tasks.length, 0);
+  return { blocked: false, title: `Ta bort ${removable.length} ${removable.length === 1 ? "arbetsorder" : "arbetsordrar"}?`, message: [
+    tasks ? `${tasks === 1 ? "Uppgiften i dem" : `De ${tasks} uppgifterna i dem`} tas också bort.` : "De har inga uppgifter.",
+    kept ? `${kept} av de markerade har färdigställda eller signerade protokoll och blir kvar.` : "",
+    "Det går inte att ångra.",
+  ].filter(Boolean).join(" ") };
 }
 
 /** Whether a stored task carries a signature or approval that removal would lose (a protocol's signature, a risk assessment's approval). */

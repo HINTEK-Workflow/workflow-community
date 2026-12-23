@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { ArrowDown, ArrowUp, Clock, Pencil, Plus } from "lucide-react";
+import { Clock, Pencil, Plus, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
+import { DragHandle, SortableItem, SortableRows } from "@/components/sortable-list";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
@@ -45,10 +47,18 @@ export function TimeTypesSection({ onChanged, framed = true }: { onChanged?: () 
     finally { setBusy(false); }
   }
   const list = types ? orderedTimeTypes(types) : [];
-  const remove = async (type: TimeTypeView) => {
-    if (await confirm({ title: "Ta bort tidstypen?", message: `${type.name} tas bort ur listan. Har tid rapporterats med typen stänger du av den i stället.`, confirmLabel: "Ta bort", tone: "danger" }))
-      await post({ action: "time_type_remove", id: type.id }, "Tidstypen är borttagen.");
-  };
+  // Markera flera (2026-12-21: never a button on each row): Redigera and Ta bort once, in the list's head.
+  const marking = useListMarks({ items: list, idOf: (type) => type.id, nameOf: (type) => type.name, can: () => canEdit });
+  const { marked } = marking;
+  const removeMarked = () => marking.run({ confirm, noun: ["tidstyp", "tidstyper"], after: async () => { await load(); onChanged?.(); },
+    question: marked.length === 1 ? { title: "Ta bort tidstypen?", message: `${marked[0]!.name} tas bort ur listan. Har tid rapporterats med typen stänger du av den i stället.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} tidstyper?`, message: "Typerna tas bort ur listan. En typ som tid har rapporterats med blir kvar; stäng av den i stället.", list: markedNames(marked.map((type) => type.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "time_type_remove", id }) })) });
+  const waiting = busy || marking.busy;
+  const marksHead = listMarksHead({ marks: marking.marks, testId: "time-types", cards: true, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en tidstyp")} busy={waiting} onClick={() => setEditing({ ...marked[0]!, policy: draftPolicy(marked[0]!) })} testId="time-types-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("tidstyper") : marked.some((type) => type.isDefault) ? "Standardtypen kan inte tas bort." : null} busy={waiting} onClick={() => void removeMarked()} testId="time-types-remove-marked">Ta bort</MarkedButton>
+  </> });
   const newButton = canEdit ? <Button type="button" size="sm" variant="outline" disabled={busy || !types} onClick={() => setEditing({ name: "", payrollCode: "", active: true, policy: defaultTimeTypePolicy("") })} data-testid="time-type-new"><Plus />Ny tidstyp</Button> : null;
   const content = <section className={cn("space-y-2", framed && "rounded-lg border p-3")} data-testid="time-types" aria-labelledby={framed ? "time-types-heading" : undefined} aria-label={framed ? undefined : "Tidstyper"}>
     {framed ? <div className="flex flex-wrap items-center justify-between gap-2">
@@ -59,23 +69,22 @@ export function TimeTypesSection({ onChanged, framed = true }: { onChanged?: () 
       {newButton}
     </div> : null}
     {error ? <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
-    {!types ? <p className="text-sm text-muted-foreground">Läser…</p> : <ul className="divide-y rounded-lg border text-sm">
-      {list.map((type, index) => <li key={type.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2" data-testid="time-type-row">
+    {!types ? <p className="text-sm text-muted-foreground">Läser…</p> : <div>{marksHead}<SortableRows className="text-sm" id="time-types-order" items={list.map((type) => type.id)} disabled={!canEdit || busy}
+      name={(id) => list.find((type) => type.id === id)?.name ?? "Tidstypen"}
+      onMove={(_order, from, to) => void post({ action: "time_type_move", id: list[from]!.id, step: to - from }, "Ordningen är sparad.")}>
+      {list.map((type) => <SortableItem key={type.id} id={type.id} disabled={!canEdit || busy} className={cn("flex items-center bg-card px-3", canEdit ? "gap-x-1" : "py-2")} testId="time-type-row">{(handle) => <>
+        {canEdit ? <DragHandle handle={handle} disabled={busy} label={`Flytta ${type.name}`} className="-ml-1.5" testId="time-type-drag" /> : null}
+        <MarkBox marks={marking.marks} id={type.id} name={type.name} />
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("font-medium [overflow-wrap:anywhere]", !type.active && "text-muted-foreground")}>{type.name}</span>
+          {canEdit ? <button type="button" disabled={waiting} className={cn("min-h-11 text-left font-medium [overflow-wrap:anywhere] hover:text-primary", !type.active && "text-muted-foreground")} onClick={() => setEditing({ ...type, policy: draftPolicy(type) })}>{type.name}</button>
+            : <span className={cn("font-medium [overflow-wrap:anywhere]", !type.active && "text-muted-foreground")}>{type.name}</span>}
           <span className="text-xs text-muted-foreground">{type.payrollCode ? `Kod ${type.payrollCode}` : "Ingen kod"}</span>
           {type.policy ? <span className="text-xs text-muted-foreground" data-testid="time-type-policy">{timeTypePolicyText(type.policy)}</span> : null}
           {type.isDefault ? <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", indicatorBadge("success"))}>Standard</span> : null}
           {!type.active ? <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", indicatorBadge("warning"))}>Avstängd</span> : null}
         </span>
-        {canEdit ? <span className="flex shrink-0">
-          <IconButton size="icon-sm" label={`Flytta upp ${type.name}`} disabled={busy || index === 0} onClick={() => void post({ action: "time_type_move", id: type.id, step: -1 }, "Ordningen är sparad.")}><ArrowUp /></IconButton>
-          <IconButton size="icon-sm" label={`Flytta ned ${type.name}`} disabled={busy || index === list.length - 1} onClick={() => void post({ action: "time_type_move", id: type.id, step: 1 }, "Ordningen är sparad.")}><ArrowDown /></IconButton>
-          <IconButton size="icon-sm" label={`Redigera ${type.name}`} disabled={busy} onClick={() => setEditing({ ...type, policy: draftPolicy(type) })}><Pencil /></IconButton>
-          <RemoveButton size="icon-sm" label={`Ta bort ${type.name}`} disabled={busy || type.isDefault} disabledReason={type.isDefault ? "Standardtypen kan inte tas bort." : undefined} onClick={() => void remove(type)} />
-        </span> : null}
-      </li>)}
-    </ul>}
+      </>}</SortableItem>)}
+    </SortableRows></div>}
     {editing ? <TimeTypeEditor value={editing} busy={busy} error={error} onClose={() => { setEditing(null); setError(""); }}
       onSave={async (draft) => { if (await post({ action: "time_type_save", type: { id: draft.id, name: draft.name, payrollCode: draft.payrollCode, active: draft.active, policy: draft.policy } }, "Tidstypen är sparad.")) setEditing(null); }} /> : null}
     {confirmElement}
@@ -96,7 +105,7 @@ function TimeTypeEditor({ value, busy, error, onClose, onSave }: { value: Draft;
       {value.isDefault ? <p className="text-xs text-muted-foreground">Standardtypen används för tid där ingen typ är vald. Den är alltid på.</p>
         : <CheckboxRow checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} data-testid="time-type-active" label="Kan väljas när man rapporterar tid" />}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", type: "submit", busy, busyLabel: "Sparar…", testId: "time-type-save" }} />
+      <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", icon: <Save />, type: "submit", busy, busyLabel: "Sparar…", testId: "time-type-save" }} />
     </form>
   </Modal>;
 }

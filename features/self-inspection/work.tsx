@@ -128,7 +128,7 @@ export function AssignmentPanel({ work, target, canEdit, inspectorInProtocol, re
     try { await act({ action: "set_assignment", target: target.kind, targetId: target.id, activityType }); } catch (issue) { announce((issue as Error).message, true); } finally { setBusy(false); }
   };
   const prefix = `si-work-${target.kind}`;
-  return <Panel icon={BadgeCheck} title="Egenkontroll" description={target.kind === "project" ? "Vilken typ av arbete projektet gäller, enligt egenkontrollprogrammet." : "Krävd nivå, nivåer och vilken typ av arbete uppgiften gäller, enligt egenkontrollprogrammet."}
+  return <Panel icon={BadgeCheck} area="tools" title="Egenkontroll" description={target.kind === "project" ? "Vilken typ av arbete projektet gäller, enligt egenkontrollprogrammet." : "Krävd nivå, nivåer och vilken typ av arbete uppgiften gäller, enligt egenkontrollprogrammet."}
     collapsible={!native} defaultCollapsed={!openForView && !warnings.length && !(risk && levels.enforced)} keepOpen={openForView}>
     <div className="space-y-4" data-testid="self-inspection-assignment">
       {risk ? <div className="space-y-2" data-testid="self-inspection-level-facts">

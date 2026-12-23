@@ -81,6 +81,7 @@ const load = {
   behavior: () => import("@/features/workflow/behavior-analytics"),
   viewAs: () => import("@/features/workflow/view-as-panel"),
   lantmateriet: () => import("@/features/workflow/lantmateriet-settings"),
+  connectorTemplates: () => import("@/features/integrations/connector-templates"),
   microsoft: () => import("@/features/workflow/microsoft-settings"),
   platformSecurity: () => import("@/features/security/platform-security"),
   siteMap: () => import("@/features/workflow/site-map"),
@@ -90,7 +91,11 @@ const load = {
   accessReview: () => import("@/features/security/access-review"),
   operatorAccounts: () => import("@/features/operator/operator-accounts-admin"),
   operatorProduct: () => import("@/features/operator/operator-product-settings"),
+  calculatorProduct: () => import("@/features/calculators/calculator-product-settings"),
   providerKey: () => import("@/features/ai/provider-key-panel"),
+  // Säkerhet under Inställningar and the superadmin's Azure card (2026-12-23; the first page was 755 kB packed, the budget 750).
+  securitySettings: () => import("@/features/security/security-settings"),
+  azureProvider: () => import("@/features/ai/azure-provider-panel"),
   // Tid (Min tid, Teamet) and Lön och export (2026-12-16): out of the first page, fetched when Tid opens.
   time: () => import("@/features/workflow/time-report"),
   payroll: () => import("@/features/payroll/time-payroll-tab"),
@@ -169,6 +174,8 @@ export const CompanyLookupSettings = dynamic(() => load.loginSettings().then((mo
 export const BehaviorAnalytics = dynamic(() => load.behavior().then((module) => module.BehaviorAnalytics), { loading: ViewLoading });
 export const ViewAsPanel = dynamic(() => load.viewAs().then((module) => module.ViewAsPanel), { loading: PartLoading });
 export const LantmaterietSettings = dynamic(() => load.lantmateriet().then((module) => module.LantmaterietSettings), { loading: PartLoading });
+// Kopplingsbiblioteket (#77, 2026-12-19) on Tjänster och nycklar.
+export const ConnectorTemplatesPanel = dynamic(() => load.connectorTemplates().then((module) => module.ConnectorTemplatesPanel), { loading: PartLoading });
 export const MicrosoftSignInSettings = dynamic(() => load.microsoft().then((module) => module.MicrosoftSignInSettings), { loading: PartLoading });
 export const PlatformSecurity = dynamic(() => load.platformSecurity().then((module) => module.PlatformSecurity), { loading: PartLoading });
 export const PlatformSecurityLog = dynamic(() => load.platformSecurity().then((module) => module.PlatformSecurityLog), { loading: PartLoading });
@@ -178,12 +185,14 @@ export const SiteMap = dynamic(() => load.siteMap().then((module) => module.Site
 // Servrar och uppdateringar on Drift och säkerhet (2026-10-25): the servers' status, read when the part is drawn.
 export const ServerUpdates = dynamic(() => load.serverUpdates().then((module) => module.ServerUpdates), { loading: PartLoading });
 export const ServerJobs = dynamic(() => load.serverJobs().then((module) => module.ServerJobs), { loading: PartLoading });
+export const ServerJobsAlert = dynamic(() => load.serverJobs().then((module) => module.ServerJobsAlert));
 export const CompanySecurity = dynamic(() => load.companySecurity().then((module) => module.CompanySecurity), { loading: PartLoading });
 // Granska behörigheter (K2.4, 2026-11-28), under Användare for the company's admin.
 export const AccessReview = dynamic(() => load.accessReview().then((module) => module.AccessReview), { loading: PartLoading });
 // Operatörskonton (2026-10-30; a menu button of its own 2026-10-31), Cloud admins.
 export const OperatorAccountsAdmin = dynamic(() => load.operatorAccounts().then((module) => module.OperatorAccountsAdmin), { loading: ViewLoading });
 export const OperatorProductSettings = dynamic(() => load.operatorProduct().then((module) => module.OperatorProductSettings), { loading: PartLoading });
+export const CalculatorProductSettings = dynamic(() => load.calculatorProduct().then((module) => module.CalculatorProductSettings), { loading: PartLoading });
 // Nytt i version … and the running version's age, under Hjälp: every version's texts come with them, so not with the first page.
 export const ReleaseNotesPanel = dynamic(() => load.releaseNotes().then((module) => module.ReleaseNotesPanel), { loading: PartLoading });
 export const ReleaseNotesArchive = dynamic(() => load.releaseNotes().then((module) => module.ReleaseNotesArchive), { loading: PartLoading });
@@ -191,6 +200,8 @@ export const RunningVersionAge = dynamic(() => load.releaseNotes().then((module)
 export const TimeReport = dynamic(() => load.time().then((module) => module.TimeReport), { loading: ViewLoading });
 export const TimePayrollTab = dynamic(() => load.payroll().then((module) => module.TimePayrollTab), { loading: ViewLoading });
 export const ProviderKeyPanel = dynamic(() => load.providerKey().then((module) => module.ProviderKeyPanel), { loading: PartLoading });
+export const SecuritySettings = dynamic(() => load.securitySettings().then((module) => module.SecuritySettings), { loading: PartLoading });
+export const AzureProviderPanel = dynamic(() => load.azureProvider().then((module) => module.AzureProviderPanel), { loading: PartLoading });
 
 type Loader = () => Promise<unknown>;
 // Which code a view's page needs; a view that is not here is in the first bundle (or loads its parts itself).
@@ -203,7 +214,7 @@ const VIEW_CODE: Record<string, Loader[]> = {
   company: [load.administration], company_settings: [load.administration], credits: [load.administration],
   customer_companies: [load.customerCompanies],
   product_overview: [load.productOverview],
-  setup: [load.setup],
+  setup: [load.setup], settings: [load.securitySettings],
   time: [load.time, load.payroll],
   help: [load.releaseNotes],
   customers: [load.registerSwitch, load.records, load.customerCard], tools: [load.tools],
@@ -215,9 +226,9 @@ const VIEW_CODE: Record<string, Loader[]> = {
   company_values: [load.companyValues], risk_questions: [load.riskQuestions], company_notices: [load.companyNotices], history_retention: [load.administration, load.historyRetention],
   mailings: [load.mailings], behavior_analytics: [load.behavior], pdf_templates: [load.pdfTemplates], plc_devices: [load.plcDevices],
   login_settings: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs], view_as: [load.loginSettings, load.mailSettings, load.platformSecurity, load.viewAs],
-  server_keys: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey],
-  services: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey],
-  mail_settings: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey],
+  server_keys: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey, load.azureProvider],
+  services: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey, load.azureProvider],
+  mail_settings: [load.loginSettings, load.microsoft, load.lantmateriet, load.mailSettings, load.providerKey, load.azureProvider],
 };
 
 /** Starts the code of the page in the address (and Översikt's on a computer) without waiting for it. */

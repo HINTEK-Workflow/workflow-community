@@ -66,7 +66,8 @@ export const BOX_GAP = "gap-[var(--section-gap)] [html[data-detail='2']_&]:gap-3
  * each column the cards right under each other at their own height, so no card leaves air (the shared CardColumns).
  */
 export function Columns({ left, right, testId }: { left: ReactNode; right: ReactNode; testId?: string }) {
-  return <CardColumns from="screen" gap={BOX_GAP} left={left} right={right} testId={testId} />;
+  // #82: the cards of a row are as high as each other (components/module-height.tsx).
+  return <CardColumns from="screen" gap={BOX_GAP} left={left} right={right} module testId={testId} />;
 }
 
 export function Halves({ children, wide = false, testId }: { children: ReactNode; wide?: boolean; testId?: string }) {
@@ -77,7 +78,9 @@ export function Halves({ children, wide = false, testId }: { children: ReactNode
   </div>;
 }
 
-/** The same rows as a skeleton, so a tab on its way has the shape it will have. */
+/**
+ * The same rows as a skeleton, so a tab on its way has the shape it will have.
+ */
 export const ROWS_SKELETON = [
   { span: "lg:col-span-12", height: "h-20" },
   { span: "lg:col-span-6", height: "h-64" }, { span: "lg:col-span-6", height: "h-64" },
@@ -95,7 +98,7 @@ export const ONLY_LEVEL_3 = { "data-detail-min": "3" } as const;
 export function Box({ title, area, icon, action, className, children, label, extra = false, anchor }: {
   title?: string;
   area?: PanelArea;
-  /** The title's icon; left out = the area's own, null = none (Min plan under its own Visa i kalendern, 2026-10-29). */
+  /** The title's icon; left out = the area's own, null = none. */
   icon?: LucideIcon | null;
   action?: ReactNode;
   className?: string;

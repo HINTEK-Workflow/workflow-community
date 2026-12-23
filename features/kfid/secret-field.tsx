@@ -61,7 +61,10 @@ export function SecretField({ id, label, hint, value, onChange, stored, tail, pl
   minLength?: number;
   className?: string;
   testId?: string;
-  /** A value that password managers should neither offer to save nor fill in (PLC-simulatorns nyckel, 2026-11-02). */
+  /**
+   * A value that password managers should neither offer to save nor fill in (PLC-simulatorns nyckel, 2026-11-02). Chrome fills a
+   * saved password into a field marked `off` (Läs in nycklar, 2026-12-22), so such a field says `new-password`.
+   */
   noManager?: boolean;
   /**
    * The bin is always beside the field (the key cards, 2026-11-11: field and bin, field and bin): with a saved value it removes it
@@ -71,7 +74,7 @@ export function SecretField({ id, label, hint, value, onChange, stored, tail, pl
 }) {
   const shown = removed ? removedPlaceholder : stored ? secretDots(tail) : placeholder;
   return <KeyField id={id} label={label} hint={hint} className={className}>
-    <Input id={id} type="password" autoComplete={autoComplete} spellCheck={false} value={value} disabled={disabled} placeholder={shown} aria-label={ariaLabel} required={required} minLength={minLength} aria-describedby={hint ? `${id}-hint` : undefined} data-testid={testId} {...(noManager ? MANAGER_OFF : {})}
+    <Input id={id} type="password" autoComplete={noManager && autoComplete === "off" ? "new-password" : autoComplete} spellCheck={false} value={value} disabled={disabled} placeholder={shown} aria-label={ariaLabel} required={required} minLength={minLength} aria-describedby={hint ? `${id}-hint` : undefined} data-testid={testId} {...(noManager ? MANAGER_OFF : {})}
       onChange={(event) => onChange(event.target.value)} className={cn("min-w-0 flex-1", actions && "basis-56", mono && "font-mono")} />
     {actions}
     {removed && onUndo ? <Button type="button" variant="outline" className="shrink-0" disabled={busy} onClick={onUndo}><RotateCcw />Ångra</Button>

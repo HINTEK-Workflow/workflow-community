@@ -2,7 +2,7 @@
 
 import { plural } from "@/lib/plural";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, LoaderCircle, Pencil, Search, Tags, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, LoaderCircle, Pencil, Search, Tags, Upload } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -19,12 +19,12 @@ import { parseStarts } from "@/lib/catalogue/file/fixed-width";
 import { priceAgeHint, priceDateText, type CatalogueHit, offerFacts, offerWarning } from "@/lib/catalogue/snapshot";
 import { BASE_PRICE_NOTE, PRICE_KIND_LABELS, PRICE_KINDS, type PriceKind } from "@/lib/catalogue/price-kind";
 import type { RebatePreview } from "@/lib/catalogue/rebate-server";
-import { announce } from "@/lib/workflow/toast";
 import { verdictOf } from "@/lib/catalogue/verdict";
 import { WHOLESALER_LABELS, WHOLESALERS, type WholesalerId } from "@/lib/wholesale/model";
 import { formatPrice } from "@/lib/workflow/expenses";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { companyRowLimitMessage, companyRowsAfter, wholesalerBoxText, type ImportGateReason } from "@/lib/catalogue/gate-text";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
@@ -521,22 +521,26 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
   }, [page, query, supplierId, filter]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 250); return () => window.clearTimeout(timer); }, [load, version]);
 
+  // Markera flera (2026-12-21): Redigera and Ta bort once over each list, never on the rows.
+  const canEdit = Boolean(data?.access.edit);
+  const suppliers = useListMarks({ items: data?.suppliers ?? [], idOf: (item) => item.id, nameOf: (item) => item.name, can: () => canEdit });
+  const imports = useListMarks({ items: data?.imports ?? [], idOf: (item) => item.id, nameOf: (item) => item.fileName, can: () => canEdit });
+
   if (hidden || !data) return null;
-  const canEdit = data.access.edit;
+  const waiting = busy || suppliers.busy || imports.busy;
+  const send = (body: Record<string, unknown>) => api("/api/catalogue", { method: "POST", body: JSON.stringify(body) });
   const act = async (body: Record<string, unknown>) => {
     setBusy(true); setError("");
-    try { await api("/api/catalogue", { method: "POST", body: JSON.stringify(body) }); onChanged(); await load(); return true; }
+    try { await send(body); onChanged(); await load(); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Åtgärden misslyckades."); return false; } finally { setBusy(false); }
   };
-  const removeImport = async (item: ImportRow) => {
-    if (!(await confirm({ title: "Ta bort importen?", message: `Priserna från ${item.fileName} tas bort ur katalogen. Artiklar som då saknar pris tas också bort. Offerter, inköp och arbetsordrar behåller de priser de redan fått.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    if (await act({ action: "delete_import", id: item.id })) announce("Importen är borttagen.");
-  };
-  const removeSupplier = async (supplier: Supplier) => {
-    if (!(await confirm({ title: "Ta bort leverantören?", message: `${supplier.name} tas bort med ${supplier.articles} artiklar, alla priser, importer, rabattbrev och sparade kolumnval. Det går inte att ångra. Arbetsordrar behåller de priser de redan fått.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    if (supplierId === supplier.id) setSupplierId("");
-    if (await act({ action: "delete_supplier", id: supplier.id })) announce("Leverantören är borttagen.");
-  };
+  const removeImports = () => imports.run({ confirm, noun: ["import", "importer"], after: () => { onChanged(); return load(); }, work: (ids) => removeEach(ids, (id) => send({ action: "delete_import", id })),
+    question: imports.marked.length === 1 ? { title: "Ta bort importen?", message: `Priserna från ${imports.marked[0]!.fileName} tas bort ur katalogen. Artiklar som då saknar pris tas också bort. Offerter, inköp och arbetsordrar behåller de priser de redan fått.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${imports.marked.length} importer?`, message: "Priserna från filerna tas bort ur katalogen. Artiklar som då saknar pris tas också bort. Offerter, inköp och arbetsordrar behåller de priser de redan fått.", list: markedNames(imports.marked.map((item) => `${item.fileName} · ${item.supplierName}`)), confirmLabel: "Ta bort", tone: "danger" } });
+  const removeSuppliers = () => suppliers.run({ confirm, noun: ["leverantör", "leverantörer"], after: (removed) => { if (removed.includes(supplierId)) setSupplierId(""); onChanged(); return load(); }, work: (ids) => removeEach(ids, (id) => send({ action: "delete_supplier", id })),
+    question: suppliers.marked.length === 1 ? { title: "Ta bort leverantören?", message: `${suppliers.marked[0]!.name} tas bort med ${suppliers.marked[0]!.articles} artiklar, alla priser, importer, rabattbrev och sparade kolumnval. Det går inte att ångra. Arbetsordrar behåller de priser de redan fått.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${suppliers.marked.length} leverantörer?`, message: "De tas bort med alla sina artiklar, priser, importer, rabattbrev och sparade kolumnval. Det går inte att ångra. Arbetsordrar behåller de priser de redan fått.", list: markedNames(suppliers.marked.map((item) => `${item.name} (${plural(item.articles, "artikel", "artiklar")})`)), confirmLabel: "Ta bort", tone: "danger" } });
+  const editSupplier = (supplier: Supplier) => setEditing({ id: supplier.id, name: supplier.name, customerNumber: supplier.customerNumber, wholesaler: supplier.wholesaler ?? null });
   const pages = Math.max(1, Math.ceil(data.articleCount / data.pageSize));
   return <div data-testid="catalogue-panel"><Panel icon={Tags} title="Artiklar och priser" description="Företagets katalog från egna prisfiler. Släpp en prisfil ovanför för att lägga till priser.">
     <div className="space-y-4">
@@ -548,7 +552,12 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
       {!data.suppliers.length ? <p className="text-sm text-muted-foreground">Inga leverantörer ännu. Släpp en prisfil i rutan ovanför.</p> : <>
         <div>
           <h3 className="text-sm font-semibold">Leverantörer</h3>
-          <ul className="mt-2 divide-y rounded-lg border">{data.suppliers.map((supplier) => <li key={supplier.id} className="flex flex-wrap items-center gap-2 p-3 text-sm" data-testid="catalogue-supplier-row">
+          <div className="mt-2 overflow-hidden rounded-lg border">{listMarksHead({ marks: suppliers.marks, testId: "catalogue-suppliers", actions: <>
+            <MarkedButton icon={Pencil} reason={markOne(suppliers.marked.length, "en leverantör")} busy={waiting} onClick={() => editSupplier(suppliers.marked[0]!)} testId="catalogue-suppliers-edit-marked">Redigera</MarkedButton>
+            <MarkedButton danger reason={suppliers.marked.length ? null : markFirst("leverantörer")} busy={waiting} onClick={() => void removeSuppliers()} testId="catalogue-suppliers-remove-marked">Ta bort</MarkedButton>
+          </> })}<ul className="divide-y">{data.suppliers.map((supplier) => <li key={supplier.id} className={cn("flex items-center text-sm", canEdit ? "pr-3" : "p-3")} data-marked={suppliers.marks.selected.includes(supplier.id) || undefined} data-testid="catalogue-supplier-row">
+            <MarkBox marks={suppliers.marks} id={supplier.id} name={supplier.name} />
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 pl-1">
             {editing?.id === supplier.id ? <>
               <Input className="max-w-56" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} maxLength={120} aria-label="Leverantörens namn" />
               <Input className="max-w-40" value={editing.customerNumber} onChange={(event) => setEditing({ ...editing, customerNumber: event.target.value })} maxLength={60} placeholder="Kundnummer" aria-label="Kundnummer" />
@@ -559,19 +568,19 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
               <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>Avbryt</Button>
             </> : <>
               <Tags className="size-4 text-primary" />
-              <span className="min-w-0 flex-1 truncate font-medium">{supplier.name}{supplier.wholesaler && !supplier.name.toLowerCase().includes(WHOLESALER_LABELS[supplier.wholesaler].toLowerCase()) ? <span className="ml-2 text-xs font-normal text-muted-foreground">{WHOLESALER_LABELS[supplier.wholesaler]}</span> : null}{supplier.customerNumber ? <span className="ml-2 text-xs font-normal text-muted-foreground">kundnr {supplier.customerNumber}</span> : null}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{canEdit ? <button type="button" disabled={waiting} className="min-h-11 text-left font-medium hover:text-primary" onClick={() => editSupplier(supplier)}>{supplier.name}</button> : supplier.name}{supplier.wholesaler && !supplier.name.toLowerCase().includes(WHOLESALER_LABELS[supplier.wholesaler].toLowerCase()) ? <span className="ml-2 text-xs font-normal text-muted-foreground">{WHOLESALER_LABELS[supplier.wholesaler]}</span> : null}{supplier.customerNumber ? <span className="ml-2 text-xs font-normal text-muted-foreground">kundnr {supplier.customerNumber}</span> : null}</span>
               <span className="text-xs text-muted-foreground">{supplier.wholesaler && !data.gateReasons?.[supplier.wholesaler] ? `${supplier.articles} ${supplier.articles === 1 ? "kopplad artikel" : "kopplade artiklar"} mot prisfil` : `${supplier.articles} ${supplier.articles === 1 ? "artikel" : "artiklar"}`}</span>
-              {canEdit ? <><IconButton size="icon-sm" label={`Redigera ${supplier.name}`} disabled={busy} onClick={() => setEditing({ id: supplier.id, name: supplier.name, customerNumber: supplier.customerNumber, wholesaler: supplier.wholesaler ?? null })}><Pencil /></IconButton>
-                <RemoveButton size="icon-sm" label={`Ta bort ${supplier.name}`} disabled={busy} onClick={() => void removeSupplier(supplier)} /></> : null}
             </>}
-          </li>)}</ul>
+            </div>
+          </li>)}</ul></div>
         </div>
         {data.imports.length ? <details className="rounded-lg border p-3 text-sm" data-testid="catalogue-imports">
           <summary className="cursor-pointer font-medium">Importer ({data.imports.length}{data.imports.length >= 20 ? ", de senaste" : ""})</summary>
-          <ul className="mt-2 divide-y">{data.imports.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-2 py-2" data-testid="catalogue-import-row">
+          <div className="mt-2">{listMarksHead({ marks: imports.marks, testId: "catalogue-imports", actions: <MarkedButton danger reason={imports.marked.length ? null : markFirst("importer")} busy={waiting} onClick={() => void removeImports()} testId="catalogue-imports-remove-marked">Ta bort</MarkedButton> })}
+          <ul className="divide-y">{data.imports.map((item) => <li key={item.id} className="flex items-center gap-1 py-2" data-marked={imports.marks.selected.includes(item.id) || undefined} data-testid="catalogue-import-row">
+            <MarkBox marks={imports.marks} id={item.id} name={`importen ${item.fileName}`} />
             <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.fileName}</span><span className="block text-xs text-muted-foreground">{item.supplierName} · {item.createdAt.slice(0, 10)}{item.createdBy ? ` · ${item.createdBy}` : ""} · {item.rebate ? `rabattbrev, ${item.rowCount} rader` : `${item.newArticles} nya artiklar, ${item.changedPrices} ändrade priser, ${item.unchangedPrices} bekräftade`}{item.failedRows ? `, ${item.failedRows} rader med fel` : ""}</span></span>
-            {canEdit ? <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`Ta bort importen ${item.fileName}`} onClick={() => void removeImport(item)}><Trash2 />Ta bort</Button> : null}
-          </li>)}</ul>
+          </li>)}</ul></div>
         </details> : null}
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -591,9 +600,9 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
               const hint = article.price ? priceAgeHint(article.price, data.today) : "";
               return <tr key={article.id} className="border-b last:border-b-0 align-top" data-testid="catalogue-article-row">
                 <td className="px-2 py-1.5">{article.name}<span className="block text-xs text-muted-foreground">{[article.supplierArticleNo && `art.nr ${article.supplierArticleNo}`, article.eNumber && `E ${article.eNumber}`, article.unit, article.discountGroup && `rabattgrupp ${article.discountGroup}`, ...offerFacts(article)].filter(Boolean).join(" · ")}</span>
-                  {offerWarning(article) ? <span className={cn("mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[11px]", indicatorBadge("warning"))} data-testid="catalogue-article-warning">{offerWarning(article)}</span> : null}</td>
+                  {offerWarning(article) ? <span className={cn("mt-0.5 inline-flex rounded-full px-2 py-0.5 text-xs", indicatorBadge("warning"))} data-testid="catalogue-article-warning">{offerWarning(article)}</span> : null}</td>
                 <td className="px-2 py-1.5 text-xs">{article.supplierName}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{article.price ? `${formatPrice(article.price.unitPrice)} kr${article.unit ? `/${article.unit}` : ""}` : "–"}{article.price?.priceKind === "BASE" ? <span className="block text-[11px] text-amber-700">grundpris</span> : null}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{article.price ? `${formatPrice(article.price.unitPrice)} kr${article.unit ? `/${article.unit}` : ""}` : "–"}{article.price?.priceKind === "BASE" ? <span className="block text-xs text-amber-700">grundpris</span> : null}</td>
                 <td className="px-2 py-1.5 text-xs">{article.price ? <>{article.price.sourceFileName}, {priceDateText(article.price)}{hint ? <span className={cn("ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5", indicatorBadge("warning"))}><AlertTriangle className="size-3" />{hint}</span> : null}</> : "Inget pris"}</td>
               </tr>;
             })}</tbody>

@@ -7,6 +7,10 @@ import { CalendarClock, Newspaper, Pencil, Pin, PinOff, Plus, Save, Send, Trash2
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
 import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { ListPreviewPane, PreviewText } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
+import { useListSplit } from "@/components/list-split-context";
+import { usePreview } from "@/features/previews/register-previews";
 import { ListEmpty, ListGroup, ListRow, NativeActions, NativeLargeTitle, NativePage, useNativeTopBar } from "@/components/native";
 import { PageBackButton, PageHeader, PageSkeleton, usePageTrail } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
@@ -21,6 +25,9 @@ import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useSearchText } from "@/components/use-search-text";
 import { cn } from "@/lib/utils";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne, MarkRow } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import {
   NEWS_BODY_MAX, NEWS_FILTERS, NEWS_STATUS_LABEL, NEWS_TITLE_MAX, NEWS_VIEW, newsHref, newsPublishProblem, type NewsFilter, type NewsPostView,
 } from "@/lib/news/model";
@@ -29,7 +36,8 @@ import {
  * Nyheter (2026-11-21; Lista-mallen 2026-11-22, the product owner: "sida nyheter skall följa övriga struktur som finns på liknande sidor"):
  * Mer › Nyheter, the company's internal news, built as Tavlor and the other lists (docs/ui-system.md 2, Lista):
  *  - the list: PageHeader with Ny nyhet top right, the shared filter row (Publicerade | Utkast for the admin, the search, Rader | Kort),
- *    rows or cards in the full width, pinned first and newest first, a page at a time with Visa fler, and the shared empty box;
+ *    rows or cards in the full width, pinned first and newest first, a page at a time with Visa fler, and the shared empty box; the
+ *    admin marks one and edits it, or one or several and removes them there (Markera flera, 0.99.27);
  *  - one post opens as its own page (`&post=`), its name as the heading, Tillbaka and – for the admin – Ta bort, Fäst överst and
  *    Redigera top right;
  *  - Ny nyhet (`&new=1`) and Redigera (`&edit=1`) are a form page (FormPage): Avbryt, Spara utkast and Publicera top right, the fields
@@ -40,8 +48,8 @@ import {
 type Listing = { items: NewsPostView[]; next: string | null; drafts: number; canWrite: boolean; moduleOn: boolean };
 
 const DAY = { dateStyle: "medium" } as const;
-/** The table's columns from md (ListTable): Nyhet, Status, Skriven, Öppna. */
-const NEWS_GRID = "md:grid-cols-[minmax(0,1fr)_7rem_17rem_2.5rem]";
+/** The table's columns from 42 rem of the list's own width (ListTable fluid, as Tavlor: the list can have a preview beside it): Nyhet, Status, Skriven, Öppna. */
+const NEWS_GRID = "@2xl:grid-cols-[minmax(0,1fr)_7rem_17rem_2.5rem]";
 const WHEN = { dateStyle: "medium", timeStyle: "short" } as const;
 const NEW_HREF = `${NEWS_VIEW}&new=1`;
 const SORTS = ["updated"] as const;
@@ -66,6 +74,7 @@ function NewsPill({ post }: { post: NewsPostView }) {
 /** The list (Lista): the filter row, then rows or cards, and Visa fler. */
 function NewsList({ personId }: { personId: string }) {
   const native = useNativeMode();
+  const router = useRouter();
   const prefs = useListPrefs("news", personId, { sorts: SORTS });
   const [filter, setFilter] = useEntryState<NewsFilter>("news.filter", "published");
   const [query, setQuery] = useEntryState("news.q", "");
@@ -97,6 +106,17 @@ function NewsList({ personId }: { personId: string }) {
   const filterBar = <ListFilterBar testId="news-filter" label="Sök och filtrera nyheter" chips={chips}
     search={{ label: "Sök nyhet", placeholder: "Sök i rubrik och text", value: query, onChange: setQuery, testId: "news-search" }}
     view={{ value: prefs.view, onChange: prefs.setView }} />;
+  const [confirm, confirmElement] = useConfirm();
+  const list = useListMarks({ items, idOf: (item) => item.id, nameOf: (item) => item.title, can: () => canWrite });
+  const { marked } = list;
+  const removeMarked = () => list.run({ confirm, noun: ["nyhet", "nyheter"], after: load,
+    question: marked.length === 1 ? { title: "Ta bort nyheten?", message: "Nyheten tas bort för alla i företaget. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} nyheter?`, message: "Nyheterna tas bort för alla i företaget. Det går inte att ångra.", list: markedNames(marked.map((item) => item.title)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => api("/api/news", { method: "POST", body: JSON.stringify({ action: "delete", id }) })) });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "news", cards, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en nyhet")} busy={list.busy} onClick={() => router.push(editHref(marked[0]!.id))} testId="news-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={marked.length ? null : markFirst("nyheter")} busy={list.busy} onClick={() => void removeMarked()} testId="news-remove-marked">Ta bort</MarkedButton>
+  </> });
   const emptyText = search ? "Ingen nyhet matchar sökningen" : shown === "draft" ? "Inga utkast" : "Inga nyheter ännu";
 
   if (native) return <NativePage testId="native-news">
@@ -112,7 +132,10 @@ function NewsList({ personId }: { personId: string }) {
   </NativePage>;
 
   const newButton = canWrite ? <Button asChild><Link href={NEW_HREF} data-testid="news-new"><Plus aria-hidden="true" />Ny nyhet</Link></Button> : null;
-  return <div className="space-y-5" data-testid="news-page" data-view={prefs.view}>
+  // Lista med förhandsvisning (2026-12-20, beslut 2026-12-13): a press on a row or a card shows the post beside the list.
+  const pane = (open: ListSplitPane) => <NewsPreview open={open} known={items.find((item) => newsHref(item.id) === open.href) ?? null} />;
+  return <ListSplit list="news" personId={personId} pane={pane}><div className="space-y-5" data-testid="news-page" data-view={prefs.view}>
+    {confirmElement}
     <PageHeader title="Nyheter" description="Det som händer i företaget. En ny nyhet syns också i klockan och på tavlorna." actions={newButton} />
     {error ? <p className="notice text-destructive" role="alert">{error}</p> : null}
     {filterBar}
@@ -123,27 +146,51 @@ function NewsList({ personId }: { personId: string }) {
           description={shown === "draft" ? "Ett utkast sparas när du trycker Spara utkast. Ingen annan ser det förrän det är publicerat." : canWrite ? "En nyhet når alla i företaget, i listan, i klockan och på tavlorna." : "Här visas företagets nyheter när de har publicerats."}>
           {canWrite ? <Button asChild><Link href={NEW_HREF}><Plus aria-hidden="true" />Ny nyhet</Link></Button> : null}
         </Empty></div>)
-      : prefs.view === "cards" ? <ListCardGrid testId="news-cards">{items.map((item) => <ListCard key={item.id} testId={`news-row-${item.id}`} href={newsHref(item.id)}
+      : prefs.view === "cards" ? <ListCardGrid testId="news-cards" marks={marksHead(true)}>{items.map((item) => <ListCard key={item.id} testId={`news-row-${item.id}`} href={newsHref(item.id)} mark={<MarkBox card marks={list.marks} id={item.id} name={item.title} />}
           icon={<AreaIcon area="tools" icon={item.pinned ? Pin : Newspaper} />} title={item.title} subtitle={item.excerpt || undefined}
           badges={<><NewsPill post={item} />{item.pinned ? <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", indicatorBadge("info"))}>Fäst överst</span> : null}</>}
           facts={[{ icon: UserRound, label: "Skriven av", value: item.author }, { icon: CalendarClock, label: item.status === "draft" ? "Ändrad" : "Publicerad", value: formatSwedish(dateOf(item), DAY) }]} />)}</ListCardGrid>
       // The shared table (ärende #51): the heading row in the lists' grey, as Arbetsordrar.
-      : <ListTable label="Nyheter" testId="news-table" grid={NEWS_GRID} columns={[{ label: "Nyhet" }, { label: "Status" }, { label: "Skriven" }, { label: "Öppna", srOnly: true }]}>
-        {items.map((item) => <div key={item.id} role="row" className={cn(LIST_TABLE_ROW, "relative grid-cols-[minmax(0,1fr)_auto]", NEWS_GRID)} data-testid={`news-row-${item.id}`}>
+      : <ListTable fluid label="Nyheter" testId="news-table" grid={NEWS_GRID} columns={[{ label: "Nyhet" }, { label: "Status" }, { label: "Skriven" }, { label: "Öppna", srOnly: true }]} marks={marksHead(false)}>
+        {items.map((item) => <MarkRow key={item.id} marks={list.marks} id={item.id} name={item.title}><NewsRow item={item}>
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="tools" icon={item.pinned ? Pin : Newspaper} />
             <span className="min-w-0"><Link href={newsHref(item.id)} className="stretched-link block truncate font-semibold hover:text-primary">{item.title}</Link>
               <span className="block truncate text-xs text-muted-foreground">{item.excerpt || (item.pinned ? "Fäst överst" : "")}</span>
-              <span className="block truncate text-xs text-muted-foreground md:hidden">{metaLine(item)}</span></span>
+              <span className="block truncate text-xs text-muted-foreground @2xl:hidden">{metaLine(item)}</span></span>
           </span>
-          <span role="cell" className="flex justify-end md:justify-start"><NewsPill post={item} /></span>
-          <span role="cell" className="truncate text-xs text-muted-foreground max-md:hidden">{metaLine(item)}</span>
-          <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-        </div>)}
+          <span role="cell" className="flex justify-end @2xl:justify-start"><NewsPill post={item} /></span>
+          <span role="cell" className="truncate text-xs text-muted-foreground @max-2xl:hidden">{metaLine(item)}</span>
+          <span role="cell" className="hidden justify-end @2xl:flex"><RowChevron /></span>
+        </NewsRow></MarkRow>)}
       </ListTable>}
     {/* The shared footer (ärende #61, 2026-12-09): Visar X under the list, and Visa fler nyheter while the server has more. */}
     {items.length ? <ShowMore always shown={items.length} total={listing?.next ? null : items.length} hasMore={Boolean(listing?.next)} busy={more} onMore={() => void loadMore()} label="Visa fler nyheter" testId="news-more" /> : null}
-  </div>;
+  </div></ListSplit>;
+}
+
+/** A row of Rader: beside the preview the shown post's row is marked and keeps its place (as Tavlor's). */
+function NewsRow({ item, children }: { item: NewsPostView; children: ReactNode }) {
+  const split = useListSplit();
+  const href = newsHref(item.id);
+  return <div role="row" className={cn(LIST_TABLE_ROW, "relative grid-cols-[minmax(0,1fr)_auto]", NEWS_GRID)} data-testid={`news-row-${item.id}`} data-work-key={href} data-open-beside={split.openHref === href || undefined}>{children}</div>;
+}
+
+/**
+ * The pane beside the list: the post itself – who wrote it, when, and its text – read from the same address as its own page, so the
+ * server decides what the person may read (a draft only for the admin). Redigera and Ta bort are in the list's head, all three on the post's page.
+ */
+export function NewsPreview({ open, known }: { open: ListSplitPane; known: NewsPostView | null }) {
+  const id = new URL(open.href, "http://local").searchParams.get("post") ?? "";
+  const { data, error } = usePreview<{ post: NewsPostView; canWrite: boolean }>(`/api/news?id=${encodeURIComponent(id)}`);
+  const post = data?.post ?? null;
+  const shown = post ?? known;
+  return <ListPreviewPane kind="Nyhet" title={shown?.title || "Nyhet"} {...open} error={error} loading={post ? undefined : "Hämtar nyheten…"} testId="news-pane"
+    badges={shown ? <><NewsPill post={shown} />{shown.pinned ? <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", indicatorBadge("info"))}>Fäst överst</span> : null}</> : undefined}
+    facts={post ? [{ label: "Skriven av", value: post.author || "–" },
+      post.status === "published" ? { label: "Publicerad", value: formatSwedish(dateOf(post), WHEN) } : { label: "Utkast, ändrat", value: formatSwedish(post.updatedAt, WHEN) }] : undefined}>
+    {post ? post.body ? <div data-testid="news-pane-body"><PreviewText>{post.body}</PreviewText></div> : <p className="text-sm text-muted-foreground">Nyheten har ingen text.</p> : null}
+  </ListPreviewPane>;
 }
 
 /** Level 1 on a phone: the top bar's title and Mer as the way back. */

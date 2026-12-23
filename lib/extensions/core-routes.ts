@@ -32,6 +32,11 @@ export const coreRoutes = {
   "superadmin/ai-provider": () => import("@/lib/api-handlers/ai-provider-settings"),
   "superadmin/ai-azure": () => import("@/lib/api-handlers/ai-azure-settings"),
   "integration-keys": () => import("@/lib/api-handlers/integration-keys"),
+  // Integrationsmotorn (#77, 2026-12-19): the library of connections (superadmin) and the company's use of them (company admin).
+  connectors: () => import("@/lib/api-handlers/connectors"),
+  "superadmin/connectors": () => import("@/lib/api-handlers/superadmin-connectors"),
+  // Del 2 (2026-12-20): the other system's answer when a company's admin signs in to a connection with OAuth 2.
+  "connectors/oauth/callback": () => import("@/lib/api-handlers/connectors-oauth-callback"),
   "ingest/events": () => import("@/lib/api-handlers/ingest-events"),
   "ingest/raw": () => import("@/lib/api-handlers/ingest-raw"),
   "machine-sources": () => import("@/lib/api-handlers/machine-sources"),

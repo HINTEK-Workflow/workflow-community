@@ -34,7 +34,7 @@ export function ConditionSetting({ document, ownKey, condition, onChange }: { do
         : field?.input === "choice" ? <select aria-label="Värde" className="form-select" value={condition.value} onChange={(event) => onChange({ ...condition, value: event.target.value })}><option value="">Välj</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select>
         : <Input aria-label="Värde" inputMode={numeric ? "decimal" : undefined} value={condition.value} maxLength={200} onChange={(event) => onChange({ ...condition, value: event.target.value })} />}
     </div> : null}
-    <p className="text-[11px] text-muted-foreground">Dolda delar kräver inget, räknas som tomma och skrivs inte ut.</p>
+    <p className="text-xs text-muted-foreground">Dolda delar kräver inget, räknas som tomma och skrivs inte ut.</p>
   </div>;
 }
 
@@ -43,7 +43,7 @@ export function LimitChoice({ document, limitKey, trend, onChange }: { document:
   return <div className="grid gap-2">
     <label className={label}>Bedöm mot gränsvärde<select className="form-select" value={limitKey} onChange={(event) => onChange({ limitKey: event.target.value })}>
       <option value="">Inget</option>{document.limits.map((limit) => <option key={limit.key} value={limit.key}>{limit.label}{limit.unit ? ` (${limit.unit})` : ""}</option>)}</select></label>
-    {!document.limits.length ? <p className="text-[11px] text-muted-foreground">Lägg till gränsvärden under Formulärets inställningar (klicka på arket utanför blocken).</p> : null}
+    {!document.limits.length ? <p className="text-xs text-muted-foreground">Lägg till gränsvärden under Formulärets inställningar (klicka på arket utanför blocken).</p> : null}
     <CheckboxRow checked={trend} onCheckedChange={(value) => onChange({ trend: value === true })} label="Följ som trend över tidigare protokoll" />
   </div>;
 }
@@ -87,7 +87,7 @@ export function LimitsEditor({ document, onChange }: { document: EditorDocument;
   return <div className="grid gap-3" data-testid="limits-editor">
     {/* The button stays at the top, where it was clicked; the new limit appears below it (2026-10-07). */}
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="min-w-0 flex-1 basis-64 text-[11px] leading-4 text-muted-foreground">Ange vad som mäts. Lämna nivåerna tomma: värdet anges under Inställningar → Arbetssätt → Värden och referenser eller i protokollet.</p>
+      <p className="min-w-0 flex-1 basis-64 text-xs leading-4 text-muted-foreground">Ange vad som mäts. Lämna nivåerna tomma: värdet anges under Inställningar → Arbetssätt → Värden och referenser eller i protokollet.</p>
       <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={add} data-testid="limit-add"><Plus />Gränsvärde</Button>
     </div>
     {/* Two columns from 768 px (2026-10-07), so a form with many limits takes half as many rows. */}
@@ -99,7 +99,7 @@ export function LimitsEditor({ document, onChange }: { document: EditorDocument;
       </div>
       <div className="grid grid-cols-4 gap-1.5">
         {([["low", "Larm lägst"], ["warnLow", "Varn. lägst"], ["warnHigh", "Varn. högst"], ["high", "Larm högst"]] as const).map(([field, text]) =>
-          <label key={field} className="grid gap-1 text-[11px] text-muted-foreground">{text}<Input className="h-9 px-2" inputMode="decimal" aria-label={`${text}: ${limit.label}`} value={numberText(limit[field])} onChange={(event) => update(index, { [field]: numberOrNull(event.target.value) })} /></label>)}
+          <label key={field} className="grid gap-1 text-xs text-muted-foreground">{text}<Input className="h-9 px-2" inputMode="decimal" aria-label={`${text}: ${limit.label}`} value={numberText(limit[field])} onChange={(event) => update(index, { [field]: numberOrNull(event.target.value) })} /></label>)}
       </div>
       <Input aria-label="Källa" placeholder="Var värdet hämtas, t.ex. Vattendom, Tillverkarens anvisning" value={limit.source} maxLength={300} onChange={(event) => update(index, { source: event.target.value })} />
       <div className="flex items-center justify-between gap-2"><Input aria-label="Intern kod" className="h-8 font-mono text-xs" value={limit.key} maxLength={40} onChange={(event) => update(index, { key: event.target.value.toLowerCase() })} />

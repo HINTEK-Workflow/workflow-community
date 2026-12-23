@@ -1,19 +1,24 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { AlignLeft, ArrowDown, ArrowUp, Bold, Code2, Heading, ImageIcon, Info, Italic, Link2, List, ListOrdered, Minus, Monitor, MousePointerClick, MoveVertical, Smartphone, Upload } from "lucide-react";
+import { AlignLeft, Bold, Code2, Heading, ImageIcon, Info, Italic, Link2, List, ListOrdered, Minus, Monitor, MousePointerClick, MoveVertical, Smartphone, Trash2, Upload } from "lucide-react";
+import { EditorRibbon, type EditorRibbonTabs } from "@/components/editor-ribbon";
 import type { LucideIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { MAILING_BLOCK_LABELS, newMailingBlock, renderMailing, type MailingBlock, type MailingBlockType, type MailingDocument } from "@/lib/mail/mailing-document";
 import { FileButton } from "@/components/ui/file-button";
-import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { DragHandle, SortableItem, SortableList } from "@/components/sortable-list";
 
 const ICONS: Record<MailingBlockType, LucideIcon> = { heading: Heading, text: AlignLeft, button: MousePointerClick, image: ImageIcon, notice: Info, divider: Minus, spacer: MoveVertical, html: Code2 };
-// The ribbon in a steady grid (2026-10-04: "strukturera upp ikonerna"): text blocks first, then picture and
-// button, then layout – four to a row, two on a phone.
-const RIBBON: MailingBlockType[] = ["heading", "text", "notice", "html", "image", "button", "divider", "spacer"];
+// The blocks in steady groups (2026-10-04: "strukturera upp ikonerna"): text blocks first, then picture and
+// button, then layout.
+const RIBBON: { label: string; types: MailingBlockType[] }[] = [
+  { label: "Text", types: ["heading", "text", "notice", "html"] },
+  { label: "Bild och knapp", types: ["image", "button"] },
+  { label: "Layout", types: ["divider", "spacer"] },
+];
 const field = "grid gap-1.5 text-xs font-medium text-muted-foreground";
 
 const TOOLS = [
@@ -107,12 +112,6 @@ export function MailingEditor({ document, onChange, name, newsletter, notify }: 
   const counter = useRef(0);
   const set = (blocks: MailingBlock[]) => onChange({ ...document, blocks });
   const update = (id: string, patch: Partial<MailingBlock>) => set(document.blocks.map((block) => (block.id === id ? { ...block, ...patch } as MailingBlock : block)));
-  const move = (index: number, step: number) => {
-    const next = [...document.blocks];
-    const [item] = next.splice(index, 1);
-    next.splice(index + step, 0, item);
-    set(next);
-  };
   const add = (type: MailingBlockType) => {
     counter.current += 1;
     const block = newMailingBlock(type, `b${new Date().getTime().toString(36)}${counter.current}`);
@@ -138,28 +137,34 @@ export function MailingEditor({ document, onChange, name, newsletter, notify }: 
     unsubscribe: newsletter ? "#" : null, webVersion: "#",
   }).html, [document, name, newsletter]);
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  // The shared tabbed ribbon (2026-12-19): Infoga holds the blocks, Markerat removes the open block; a block is moved by its grip (2026-12-20).
+  const at = selected ? document.blocks.findIndex((block) => block.id === selected) : -1;
+  const ribbon: EditorRibbonTabs = {
+    insert: RIBBON.map((group) => ({ label: group.label, items: group.types.map((type) => ({ key: type, label: MAILING_BLOCK_LABELS[type], icon: ICONS[type], hint: `Lägg till ${MAILING_BLOCK_LABELS[type]}`, onSelect: () => add(type) })) })),
+    selected: [{ label: "Det markerade", items: [
+      { key: "remove", label: "Ta bort", icon: Trash2, tone: "danger", disabled: at < 0, onSelect: () => { set(document.blocks.filter((block) => block.id !== selected)); setSelected(null); } },
+    ] }],
+  };
 
   // Side by side only where the editor itself has room for the 375 px phone preview beside the blocks (a container query, not the
   // screen: beside both menus at 1440 px the preview column was narrower than a phone, N3 2026-12-16).
   return <div className="@container"><div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-3">
-      <div className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1.5 sm:grid-cols-4" role="toolbar" aria-label="Lägg till block" data-testid="mailing-ribbon">
-        {RIBBON.map((type) => { const Icon = ICONS[type]; return <button key={type} type="button" onClick={() => add(type)}
-          className="flex h-10 min-w-0 items-center gap-2 rounded-lg px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
-          <span className="flex size-7 items-center justify-center rounded-md bg-secondary text-primary"><Icon className="size-4" /></span><span className="truncate">{MAILING_BLOCK_LABELS[type]}</span>
-        </button>; })}
+      <div className="rounded-xl border bg-card px-2 pb-1.5 pt-1">
+        <EditorRibbon label="Redigera utskicket" tabs={ribbon} testId="mailing-ribbon" />
       </div>
       <ol className="space-y-2 rounded-xl border bg-card p-3" data-testid="mailing-blocks" onClick={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
         {document.blocks.length ? null : <li className="p-6 text-center text-sm text-muted-foreground">Lägg till ett block ovanför.</li>}
-        {document.blocks.map((block, index) => { const Icon = ICONS[block.type]; const open = selected === block.id; return <li key={block.id}
-          className={cn("rounded-lg border transition-colors", open ? "border-primary bg-secondary/30" : "hover:border-primary/40")} data-testid="mailing-block">
+        <SortableList id="mailing-blocks" items={document.blocks.map((block) => block.id)} name={(id) => MAILING_BLOCK_LABELS[document.blocks.find((block) => block.id === id)?.type ?? "text"]}
+          onMove={(order) => set(order.map((id) => document.blocks.find((block) => block.id === id)!))}>
+        {document.blocks.map((block) => { const Icon = ICONS[block.type]; const open = selected === block.id; return <SortableItem key={block.id} id={block.id}
+          className={cn("rounded-lg border bg-card transition-colors", open ? "border-primary bg-secondary/30" : "hover:border-primary/40")} testId="mailing-block">{(handle) => <>
           <div className="flex items-center gap-2 p-2">
+            <DragHandle handle={handle} label={`Flytta ${MAILING_BLOCK_LABELS[block.type]}`} testId="mailing-block-drag" />
             <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setSelected(open ? null : block.id)} aria-expanded={open}>
               <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-primary"><Icon className="size-4" /></span>
               <span className="min-w-0"><span className="block text-xs font-medium">{MAILING_BLOCK_LABELS[block.type]}</span><span className="block truncate text-xs text-muted-foreground">{summary(block)}</span></span>
             </button>
-            <IconButton label="Flytta upp" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp /></IconButton>
-            <IconButton label="Flytta ned" disabled={index === document.blocks.length - 1} onClick={() => move(index, 1)}><ArrowDown /></IconButton>
             <RemoveButton label="Ta bort blocket" onClick={() => { set(document.blocks.filter((item) => item.id !== block.id)); setSelected(null); }} />
           </div>
           {open ? <div className="grid gap-3 border-t p-3" data-testid="mailing-block-settings">
@@ -186,7 +191,8 @@ export function MailingEditor({ document, onChange, name, newsletter, notify }: 
             </> : null}
             {block.type === "divider" || block.type === "spacer" ? <p className="text-xs text-muted-foreground">Inga inställningar.</p> : null}
           </div> : null}
-        </li>; })}
+        </>}</SortableItem>; })}
+        </SortableList>
       </ol>
     </div>
     <div className="min-w-0 @4xl:sticky @4xl:top-24">

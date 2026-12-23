@@ -20,6 +20,10 @@ import { ListGroup, ListRow, NativeActions } from "@/components/native/list";
 import { useNativeTopBar } from "@/components/native/top-bar";
 import { Empty, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
+import { withoutRows } from "@/features/kfid/use-workspace-data";
+import { listMarksHead, MarkBox, MarkedButton, markFirst } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { placeParentIds, PlaceTreeView, type PlaceTreeDrag } from "@/features/workflow/place-tree";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
@@ -28,7 +32,8 @@ import { partDepth, quantityText, storeLevelName, storeLocationProblem } from "@
 import { pauseRemovalStep } from "@/lib/maintenance/removal";
 import { maintenancePost, removalOf, type Store, type StoreItemRow, type StoreLocationRow } from "./maintenance-api";
 import { MaintenanceHeader, MaintenanceViewTabs, NEW_BUTTON_WIDTH } from "./maintenance-header";
-import { StoreArticlePane, StorePlacePane, STORE_TAB_ARTICLES, type StoreTab } from "./store-cards";
+import { StoreArticlePane, StoreArticleRow, storeArticleHref, StorePlacePane, STORE_TAB_ARTICLES, type StoreTab } from "./store-cards";
+import { ListPreviewOn } from "@/components/list-preview";
 import { AddItemDialog, LocationDialog } from "./store-dialogs";
 import { refreshMaintenance, storeListAddress, storeReads } from "./maintenance-reads";
 import { HeldSign } from "./held-sign";
@@ -49,7 +54,8 @@ type TreeItem = ReturnType<typeof asTreeItem>;
 const ALL_STORES = asTreeItem({ id: "all", parentId: null, name: "Alla förråd", label: "Alla förråd", kind: "STORE", isActive: true, seriesStart: null, nextNumber: null });
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
-export function StoreView({ leaving }: { /** Anläggning has been chosen and is on its way: nothing is changed here meanwhile. */ leaving: boolean }) {
+export function StoreView({ leaving, personId = "" }: { /** Anläggning has been chosen and is on its way: nothing is changed here meanwhile. */ leaving: boolean;
+  /** Whose choice of Förhandsvisning beside the store's lists this is (PROV, 2026-12-20). */ personId?: string }) {
   const native = useNativeMode();
   const search = useSearchParams();
   const setQuery = useSetQuery();
@@ -103,6 +109,7 @@ export function StoreView({ leaving }: { /** Anläggning has been chosen and is 
   const treeOpen: ReadonlySet<string> = open ?? new Set(parents);
   const toggle = (id: string) => setOpen((current) => { const next = new Set(current ?? parents); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const canEdit = Boolean(store?.canEdit);
+  const marking = useListMarks({ items: list.items ?? [], idOf: (item) => item.id, nameOf: (item) => item.name, can: () => canEdit && !native });
   const noEdit = canEdit ? null : "Du får inte ändra i Underhåll.";
   // A search or a chip is about the articles: the card shows them.
   const toArticles = () => { setTab(STORE_TAB_ARTICLES); if (askedArticle) setQuery({ article: null }); };
@@ -232,23 +239,32 @@ export function StoreView({ leaving }: { /** Anläggning has been chosen and is 
     <PlaceTreeView {...railProps} places={[ALL_STORES]} open={EMPTY_SET} onToggle={() => undefined} label="Alla förråd" testId="store-rail-all" />
     {items.length ? <PlaceTreeView {...railProps} places={items} open={treeOpen} onToggle={toggle} label="Förvaring" testId="store-rail" /> : null}
   </div>;
+  // Markera flera (0.99.27): Ta bort for the marked articles; one with a log is kept and says so, as on its card.
+  const { marked } = marking;
+  const removeMarked = () => marking.run({ confirm, noun: ["artikel", "artiklar"], after: (removed) => { list.mutate(withoutRows(removed)); return reload(); },
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0].name}?`, message: "Artikeln tas bort ur förrådet. Det går inte att ångra.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} artiklar?`, message: "Artiklarna tas bort ur förrådet. Det går inte att ångra. En artikel med uttag eller händelser blir kvar.", list: markedNames(marked.map((item) => item.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => maintenancePost({ action: "delete_store_item", id })) });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: marking.marks, testId: "store", cards, actions: <MarkedButton danger reason={marked.length ? null : markFirst("artiklar")} busy={marking.busy} onClick={() => void removeMarked()} testId="store-remove-marked">Ta bort</MarkedButton> });
   const rows =!listed.items.length ? <p className="text-sm text-muted-foreground">{q || filter !== "all" ? "Inget matchar." : "Inga artiklar här än."}</p>
     : native ? <ListGroup>{listed.items.map((item) => <ListRow key={item.id} title={item.name} subtitle={[item.ownNumber ? `Nr ${item.ownNumber}` : "", `${quantityText(item.total)} ${item.unit}`, item.low ? "Lågt" : ""].filter(Boolean).join(" · ")} onClick={() => openArticle(item.id)} testId="store-item" />)}{list.hasMore ? <ShowMore shown={listed.items.length} total={store.total} hasMore busy={list.moreBusy} onMore={() => void list.more()} native="row" label="Visa fler artiklar" testId="store-items-more" /> : null}</ListGroup>
-    : prefs.view === "cards" ? <ListCardGrid testId="store-cards">{listed.items.map((item) => <ListCard key={item.id} testId="store-item" onOpen={() => openArticle(item.id)}
+    // With Förhandsvisning on (PROV, 2026-12-20) a row or card is a link the list shows beside it (store-cards.tsx); otherwise its card as before.
+    : prefs.view === "cards" ? <ListCardGrid testId="store-cards" marks={marksHead(true)}>{listed.items.map((item) => <ListPreviewOn key={item.id}>{(previewing) => <ListCard testId="store-item"
+      {...previewing ? { href: storeArticleHref(item.id, chosen) } : { onOpen: () => openArticle(item.id) }}
+      mark={<MarkBox card marks={marking.marks} id={item.id} name={item.name} />}
       icon={<AreaIcon area="maintenance" icon={Boxes} />} title={item.name} subtitle={item.ownNumber ? `Nr ${item.ownNumber}` : "Inget eget nummer"}
       badges={<ItemBadges item={item} />}
       facts={[
         item.shelfText ? { icon: Layers, label: "Hylla", value: item.shelfText } : null,
         item.articleNo || item.supplierName ? { icon: Warehouse, label: "Beställs som", value: orderAs(item) } : null,
-      ]} />)}</ListCardGrid>
-    : <ul className="divide-y overflow-hidden rounded-lg border bg-card text-sm" data-testid="store-items" data-list-table="">{listed.items.map((item) => <li key={item.id} data-testid="store-item">
-      <button type="button" className="grid w-full gap-1 px-4 py-2 text-left hover:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" onClick={() => openArticle(item.id)} data-testid="store-item-open">
+      ]} />}</ListPreviewOn>)}</ListCardGrid>
+    : <div className="overflow-hidden rounded-lg border bg-card text-sm" data-list-table="">{marksHead(false)}<ul className="divide-y" data-testid="store-items">{listed.items.map((item) => <StoreArticleRow key={item.id} mark={marking.marks.ids.length ? <MarkBox marks={marking.marks} id={item.id} name={item.name} /> : undefined} testId="store-item" openTestId="store-item-open"
+      href={storeArticleHref(item.id, chosen)} onOpen={() => openArticle(item.id)} className="grid w-full gap-1 px-4 py-2 text-left hover:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <span className="min-w-0"><span className="block truncate font-semibold">{item.name}</span>
           <span className="block truncate text-xs text-muted-foreground">{[item.ownNumber ? `Nr ${item.ownNumber}` : "Inget eget nummer", item.shelfText ? `Hylla ${item.shelfText}` : "", item.fromRegister ? "" : "Egen artikel", item.minQuantity !== null ? `Lägsta ${quantityText(item.minQuantity)}` : "", item.parts ? `${item.parts} ${item.parts === 1 ? "del" : "delar"}` : ""].filter(Boolean).join(" · ")}</span>
           {item.articleNo || item.supplierName ? <span className="block truncate text-xs text-muted-foreground" data-testid="store-item-order-as">Beställs som {orderAs(item)}</span> : null}</span>
         <span className="flex flex-wrap items-center gap-2"><ItemBadges item={item} /></span>
-      </button>
-    </li>)}</ul>;
+    </StoreArticleRow>)}</ul></div>;
   // On a phone Visa fler is the list group's last row; on a larger screen the shared footer under the rows or cards.
   const failed = error ? <p role="alert" className="notice mb-3 text-destructive">{error}</p> : null;
   const articles = native || !listed.items.length ? <>{failed}{rows}</> : <div aria-busy={list.busy}>{failed}{rows}
@@ -256,7 +272,7 @@ export function StoreView({ leaving }: { /** Anläggning has been chosen and is 
   const sign = <HeldSign slow={held.slow} what={askedArticle ? "artikeln" : locations.find((row) => row.id === askedStore)?.label ?? "Alla förråd"} />;
   const pane = articleParam
     ? <StoreArticlePane key={articleParam} id={articleParam} locations={locations} native={native} onBack={() => setQuery({ article: null })} busy={busy} slow={sign} onChanged={load} onGone={() => setQuery({ article: null })} />
-    : <StorePlacePane id={chosen} busy={busy} slow={sign} name={chosenRow?.label ?? "Alla förråd"} row={chosenRow} level={depth} native={native} actions={<><div className="contents" inert={busy}>{bar}</div>{newArticle}</>} tab={tab} onTab={setTab} articles={native ? articles : <><ListFilterBar testId="store" className="mb-4"
+    : <StorePlacePane id={chosen} personId={personId} busy={busy} slow={sign} name={chosenRow?.label ?? "Alla förråd"} row={chosenRow} level={depth} native={native} actions={<><div className="contents" inert={busy}>{bar}</div>{newArticle}</>} tab={tab} onTab={setTab} articles={native ? articles : <><ListFilterBar testId="store" className="mb-4"
       sort={{ value: prefs.sort, options: STORE_SORT_OPTIONS, onChange: prefs.setSort }} view={{ value: prefs.view, onChange: prefs.setView }} />{articles}</>} onOpenArticle={openArticle} />;
   const dialogs = <>
     {location ? <LocationDialog mode={location.mode} row={location.mode === "edit" ? chosenRow : null} parent={location.mode === "child" ? chosenRow : null} locations={locations} onClose={() => setLocation(null)}

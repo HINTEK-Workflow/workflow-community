@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, ListChecks, Pencil, Plus, RotateCcw, Shuffle, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ListChecks, Pencil, Plus, RotateCcw, Shuffle, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
-import { IconButton } from "@/components/ui/icon-button";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { DragHandle, SortableItem, SortableRows } from "@/components/sortable-list";
 import { PageHeader } from "@/components/page-shell";
+import { RowChevron } from "@/components/row-chevron";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { DialogActions, Field, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { cn } from "@/lib/utils";
@@ -65,29 +68,31 @@ export function RiskQuestionsSettings({ embedded = false }: { embedded?: boolean
     {heading}
     {error ? <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
     {!view ? (error ? null : <p className="text-sm text-muted-foreground">Läser…</p>)
-      : family ? <Panel icon={ListChecks} keepOpen title="Uppgiftstypens frågor" description={own ? `${own.questions.length} av högst ${RISK_BANK_MAX} frågor.` : "Uppgiftstypen använder företagets frågor."}>
+      : family ? (() => { const familyPanel = (actions: ReactNode, body: ReactNode) => <Panel icon={ListChecks} keepOpen title="Uppgiftstypens frågor" description={own ? `${own.questions.length} av högst ${RISK_BANK_MAX} frågor.` : "Uppgiftstypen använder företagets frågor."} actions={actions}>
         {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
         <SwitchRow id="risk-step-off" testId="risk-step-off" className="mb-4" title="Ingen riskbedömning för uppgiftstypen" checked={view.off.some((item) => item.family === family)} disabled={busy || !view.canEdit}
           onCheckedChange={(on) => void change({ action: "risk_off", family, off: on }, on ? "Uppgiftstypen har ingen riskbedömning." : "Uppgiftstypen har riskbedömning igen.")} />
-        {own ? <div className="space-y-3">
-          <BankList questions={own.questions} busy={busy} canEdit={view.canEdit} testId="risk-bank-own"
-            onSave={(questions, done) => change({ action: "bank", family, questions }, done)} />
-          {view.canEdit ? <RemoveOwnBank name={familyName} busy={busy} onRemove={() => change({ action: "remove_bank", family }, "Uppgiftstypen använder företagets frågor igen.")} /> : null}
-        </div> : <div className="space-y-3">
+        {body}
+      </Panel>;
+        return own ? <BankList questions={own.questions} busy={busy} canEdit={view.canEdit} testId="risk-bank-own"
+            onSave={(questions, done) => change({ action: "bank", family, questions }, done)}
+            frame={(newButton, list) => familyPanel(newButton, <div className="space-y-3">{list}
+              {view.canEdit ? <RemoveOwnBank name={familyName} busy={busy} onRemove={() => change({ action: "remove_bank", family }, "Uppgiftstypen använder företagets frågor igen.")} /> : null}</div>)} />
+        : familyPanel(undefined, <div className="space-y-3">
           <p className="text-sm text-muted-foreground">Ge uppgiftstypen egna frågor, till exempel för ett arbete med andra risker än vanligt. Ni börjar med en kopia av företagets frågor.</p>
           {view.canEdit ? <Button type="button" disabled={busy} data-testid="risk-bank-create" onClick={() => void change({ action: "bank", family, questions: view.defaultBank ?? DEFAULT_RISK_QUESTIONS }, "Uppgiftstypen har fått egna frågor.")}><Plus />Ge egna frågor</Button> : null}
-        </div>}
-      </Panel>
+        </div>); })()
       : <>
         <DrawSettings view={view} busy={busy} onSave={(draw) => change({ action: "draw", draw }, "Urvalet är sparat.")} />
-        <Panel icon={ShieldAlert} keepOpen title="Företagets frågor" count={(view.defaultBank ?? DEFAULT_RISK_QUESTIONS).length}
-          description={view.defaultBank ? "Används för alla uppgiftstyper som inte har egna frågor." : "Workflows förslag. Ändra, lägg till eller ta bort – då blir frågorna företagets egna."}>
-          <div className="space-y-3">
-            <BankList questions={view.defaultBank ?? [...DEFAULT_RISK_QUESTIONS]} busy={busy} canEdit={view.canEdit} testId="risk-bank-default"
-              onSave={(questions, done) => change({ action: "bank", family: null, questions }, done)} />
-            {view.defaultBank && view.canEdit ? <ResetDefault busy={busy} onReset={() => change({ action: "bank", family: null, questions: [] }, "Företagets frågor är Workflows förslag igen.")} /> : null}
-          </div>
-        </Panel>
+        <BankList questions={view.defaultBank ?? [...DEFAULT_RISK_QUESTIONS]} busy={busy} canEdit={view.canEdit} testId="risk-bank-default"
+          onSave={(questions, done) => change({ action: "bank", family: null, questions }, done)}
+          frame={(newButton, list) => <Panel icon={MessageCircleQuestion} keepOpen title="Företagets frågor" count={(view.defaultBank ?? DEFAULT_RISK_QUESTIONS).length} actions={newButton}
+            description={view.defaultBank ? "Används för alla uppgiftstyper som inte har egna frågor." : "Workflows förslag. Ändra, lägg till eller ta bort – då blir frågorna företagets egna."}>
+            <div className="space-y-3">
+              {list}
+              {view.defaultBank && view.canEdit ? <ResetDefault busy={busy} onReset={() => change({ action: "bank", family: null, questions: [] }, "Företagets frågor är Workflows förslag igen.")} /> : null}
+            </div>
+          </Panel>} />
         <TaskTypeBanks view={view} busy={busy} />
       </>}
   </div>;
@@ -122,17 +127,18 @@ function TaskTypeBanks({ view, busy }: { view: RiskQuestionsView; busy: boolean 
   return <Panel icon={ListChecks} keepOpen title="Uppgiftstyper med egna frågor" count={view.banks.length}
     description="En uppgiftstyp kan ha egna frågor, eller ingen riskbedömning alls. Arbetsordern frågar då uppgiftstypens frågor i stället för företagets.">
     <div className="space-y-4">
-      {view.banks.length ? <ul className="divide-y rounded-lg border text-sm" data-testid="risk-banks">
-        {view.banks.map((bank) => <li key={bank.family} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2" data-testid="risk-bank-row">
-          <span className="min-w-0 flex-1"><span className="font-medium [overflow-wrap:anywhere]">{bank.name}</span> <span className="text-xs text-muted-foreground">{bank.questions.length} frågor</span></span>
-          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(bank.family)} data-testid="risk-bank-open"><Pencil />{view.canEdit ? "Redigera" : "Visa"}</Link></Button>
+      {view.banks.length ? <ul className="divide-y overflow-hidden rounded-lg border text-sm" data-testid="risk-banks">
+        {/* The row opens the task type's questions, as every list's row (2026-12-22: no Redigera or Visa on each row). */}
+        {view.banks.map((bank) => <li key={bank.family} className="tap-card relative flex items-center gap-3 px-3 py-2.5 hover:bg-[var(--surface-hover)]" data-testid="risk-bank-row">
+          <span className="min-w-0 flex-1"><Link href={riskQuestionsHref(bank.family)} className="stretched-link font-medium [overflow-wrap:anywhere] hover:text-primary" data-testid="risk-bank-open">{bank.name}</Link> <span className="text-xs text-muted-foreground">{bank.questions.length} frågor</span></span>
+          <RowChevron />
         </li>)}
       </ul> : <p className="text-sm text-muted-foreground">Ingen uppgiftstyp har egna frågor. Alla använder företagets frågor.</p>}
       {view.off.length ? <div className="space-y-1.5" data-testid="risk-off-list">
         <p className="text-xs font-medium text-muted-foreground">Ingen riskbedömning</p>
-        <ul className="divide-y rounded-lg border text-sm">{view.off.map((item) => <li key={item.family} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
-          <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{item.name}</span>
-          <Button asChild size="sm" variant="outline"><Link href={riskQuestionsHref(item.family)}><Pencil />{view.canEdit ? "Redigera" : "Visa"}</Link></Button>
+        <ul className="divide-y overflow-hidden rounded-lg border text-sm">{view.off.map((item) => <li key={item.family} className="tap-card relative flex items-center gap-3 px-3 py-2.5 hover:bg-[var(--surface-hover)]" data-testid="risk-off-row">
+          <Link href={riskQuestionsHref(item.family)} className="stretched-link min-w-0 flex-1 font-medium [overflow-wrap:anywhere] hover:text-primary">{item.name}</Link>
+          <RowChevron />
         </li>)}</ul>
       </div> : null}
       {view.canEdit && free.length ? <div className="flex flex-wrap items-end gap-2">
@@ -164,48 +170,54 @@ function RemoveOwnBank({ name, busy, onRemove }: { name: string; busy: boolean; 
   </>;
 }
 
-/** One bank: the questions in order with Flytta upp/ned, Ändra and Ta bort, and Ny fråga. Every change saves the whole bank. */
-function BankList({ questions, busy, canEdit, onSave, testId }: { questions: RiskQuestion[]; busy: boolean; canEdit: boolean; testId: string; onSave: (questions: RiskQuestion[], done: string) => Promise<boolean> }) {
+/**
+ * One bank: the questions in order (moved by the grip), Ändra and Ta bort, and Ny fråga. Every change saves the whole bank. `frame` draws
+ * the card round it with Ny fråga in the card's band, as Ny tidstyp (2026-12-22).
+ */
+function BankList({ questions, busy, canEdit, onSave, testId, frame }: { questions: RiskQuestion[]; busy: boolean; canEdit: boolean; testId: string; onSave: (questions: RiskQuestion[], done: string) => Promise<boolean>;
+  frame: (newButton: ReactNode, list: ReactNode) => ReactNode }) {
   const [editing, setEditing] = useState<{ question: RiskQuestion; index: number | null } | null>(null);
   const [confirm, confirmElement] = useConfirm();
-  const move = (index: number, step: -1 | 1) => {
-    const next = [...questions];
-    const [item] = next.splice(index, 1);
-    next.splice(index + step, 0, item!);
-    void onSave(next, "Ordningen är sparad.");
+  // Markera flera (2026-12-21: never a button on each row): Redigera and Ta bort once, in the list's head. The bank is saved as a
+  // whole, so several are removed in one save; at least one question stays.
+  const { marks, marked } = useListMarks({ items: questions, idOf: (question) => question.id, nameOf: riskQuestionLabel, can: () => canEdit });
+  const edit = (question: RiskQuestion) => setEditing({ question, index: questions.findIndex((item) => item.id === question.id) });
+  const removeMarked = async () => {
+    const count = marked.length;
+    if (await confirm(count === 1 ? { title: "Ta bort frågan?", message: `”${riskQuestionLabel(marked[0]!)}” ställs inte längre. Riskbedömningar som redan är gjorda behåller den.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${count} frågor?`, message: "Frågorna ställs inte längre. Riskbedömningar som redan är gjorda behåller dem.", list: markedNames(marked.map(riskQuestionLabel)), confirmLabel: "Ta bort", tone: "danger" }))
+      await onSave(questions.filter((question) => !marks.selected.includes(question.id)), count === 1 ? "Frågan är borttagen." : `${count} frågor är borttagna.`);
   };
-  const remove = async (index: number) => {
-    if (questions.length <= 1) { announce("En bank behöver minst en fråga.", true); return; }
-    if (await confirm({ title: "Ta bort frågan?", message: `”${riskQuestionLabel(questions[index]!)}” ställs inte längre. Riskbedömningar som redan är gjorda behåller den.`, confirmLabel: "Ta bort", tone: "danger" }))
-      await onSave(questions.filter((_, at) => at !== index), "Frågan är borttagen.");
-  };
+  const marksHead = listMarksHead({ marks, testId: "risk-questions", cards: true, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en fråga")} busy={busy} onClick={() => edit(marked[0]!)} testId="risk-questions-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("frågor") : marked.length >= questions.length ? "Minst en fråga måste vara kvar." : null} busy={busy} onClick={() => void removeMarked()} testId="risk-questions-remove-marked">Ta bort</MarkedButton>
+  </> });
   const full = questions.length >= RISK_BANK_MAX;
-  return <div className="space-y-2" data-testid={testId}>
-    <ol className="divide-y rounded-lg border text-sm">
-      {questions.map((question, index) => <li key={question.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2" data-testid="risk-question-row">
-        <span className="grid min-w-0 flex-1 basis-48 gap-0.5">
+  const newButton = canEdit ? <Button type="button" size="sm" variant="outline" disabled={busy || full} disabledReason={full ? `Högst ${RISK_BANK_MAX} frågor.` : undefined} data-testid="risk-question-new"
+    onClick={() => setEditing({ question: newRiskQuestion(makeId), index: null })}><Plus />Ny fråga</Button> : null;
+  return frame(newButton, <div className="space-y-2" data-testid={testId}>
+    <div>{marksHead}<SortableRows as="ol" className="text-sm" id={`${testId}-order`} items={questions.map((question) => question.id)} disabled={!canEdit || busy}
+        name={(id) => riskQuestionLabel(questions.find((question) => question.id === id)!)}
+        onMove={(order) => void onSave(order.map((id) => questions.find((question) => question.id === id)!), "Ordningen är sparad.")}>
+      {questions.map((question) => <SortableItem key={question.id} id={question.id} disabled={!canEdit || busy} className={cn("flex items-center gap-x-1 bg-card px-3", canEdit ? "py-1" : "py-2")} testId="risk-question-row">{(handle) => <>
+        {canEdit ? <DragHandle handle={handle} disabled={busy} label={`Flytta ${riskQuestionLabel(question)}`} className="-ml-1.5" testId="risk-question-drag" /> : null}
+        <MarkBox marks={marks} id={question.id} name={riskQuestionLabel(question)} />
+        <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-medium [overflow-wrap:anywhere]">{question.text}</span>
+            {canEdit ? <button type="button" disabled={busy} className="text-left font-medium [overflow-wrap:anywhere] hover:text-primary touch:min-h-11" onClick={() => edit(question)}>{question.text}</button>
+              : <span className="font-medium [overflow-wrap:anywhere]">{question.text}</span>}
             {question.mandatory ? <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", indicatorBadge("info"))}>Obligatorisk</span> : null}
           </span>
           <span className="text-xs text-muted-foreground">{RISK_QUESTION_TYPE_LABELS[question.type]} · {riskRuleText(question)}</span>
         </span>
-        {canEdit ? <span className="ml-auto flex shrink-0">
-          <IconButton size="icon-sm" label={`Flytta upp ${riskQuestionLabel(question)}`} disabled={busy || index === 0} onClick={() => move(index, -1)}><ArrowUp /></IconButton>
-          <IconButton size="icon-sm" label={`Flytta ned ${riskQuestionLabel(question)}`} disabled={busy || index === questions.length - 1} onClick={() => move(index, 1)}><ArrowDown /></IconButton>
-          <IconButton size="icon-sm" label={`Redigera ${riskQuestionLabel(question)}`} disabled={busy} onClick={() => setEditing({ question, index })}><Pencil /></IconButton>
-          <RemoveButton size="icon-sm" label={`Ta bort ${riskQuestionLabel(question)}`} disabled={busy || questions.length <= 1} disabledReason={questions.length <= 1 ? "Minst en fråga behövs." : undefined} onClick={() => void remove(index)} />
-        </span> : null}
-      </li>)}
-    </ol>
-    {canEdit ? <Button type="button" size="sm" variant="outline" disabled={busy || full} disabledReason={full ? `Högst ${RISK_BANK_MAX} frågor.` : undefined} data-testid="risk-question-new"
-      onClick={() => setEditing({ question: newRiskQuestion(makeId), index: null })}><Plus />Ny fråga</Button> : null}
+      </>}</SortableItem>)}
+    </SortableRows></div>
     {editing ? <QuestionEditor value={editing.question} isNew={editing.index === null} busy={busy} onClose={() => setEditing(null)} onSave={async (question) => {
       const next = editing.index === null ? [...questions, question] : questions.map((item, at) => at === editing.index ? question : item);
       if (await onSave(next, editing.index === null ? "Frågan är tillagd." : "Frågan är sparad.")) setEditing(null);
     }} /> : null}
     {confirmElement}
-  </div>;
+  </div>);
 }
 
 const OUTCOME_OPTIONS = [...RISK_OUTCOMES];

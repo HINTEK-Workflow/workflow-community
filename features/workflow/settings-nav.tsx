@@ -35,6 +35,9 @@ import {
  * The list is the app's sub-menu (components/sub-menu.tsx, the same component as the tree of Underhåll): a column beside the
  * menu from the top bar to the foot of the window, its heading row and search box standing still and the rows under them
  * scrolling with the menu's thin line; folded in sideways it is a rail with one icon per area. Folding never moves the page.
+ *
+ * The pane is marked `data-settings-pane`: a form or a few switches is at most 48 rem wide (app/globals.css; förslag 8,
+ * "Maxbredd, en kolumn", 2026-12-19 and 2026-12-21); a part marked `wide` – a table, a register, a log – takes the whole pane.
  */
 /** Parts with an address of their own: the breadcrumbs of the page already end with their name (lib/workflow/navigation.ts). */
 const OWN_CRUMB: readonly string[] = ["company_values", "risk_questions", "operator_accounts"];
@@ -107,7 +110,7 @@ export function SettingsShell({ view, options, facts, scope, single = true, noti
 
   const taskNow = walk?.task.id ?? null;
   const row = "touch-target flex w-full min-w-0 items-center gap-2 rounded-md px-3 text-left text-sm outline-none transition-colors hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
-  const group = "px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-muted-foreground";
+  const group = "px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted-foreground";
 
   const list = <>
     {query.trim() ? <div className="pt-2" data-testid="settings-hits" role="region" aria-label="Sökträffar" aria-live="polite">
@@ -151,7 +154,7 @@ export function SettingsShell({ view, options, facts, scope, single = true, noti
       current={!taskNow && area.key === place?.area.key} testId="settings-rail-area" itemKey={area.key} />;
   });
 
-  return <SubMenu title="Inställningar" name="listan med inställningar" foldKey="settings.list" chosen={chosen} testId="settings-shell" contentRef={(element) => { pane.current = element; element?.setAttribute("data-page-host", ""); }}
+  return <SubMenu title="Inställningar" name="listan med inställningar" foldKey="settings.list" chosen={chosen} testId="settings-shell" contentRef={(element) => { pane.current = element; element?.setAttribute("data-page-host", ""); element?.setAttribute("data-settings-pane", ""); }}
     tools={tools} list={list} rail={rail} ids={{ nav: "settings-nav", title: "settings-list-title", top: "settings-list-head", fold: "settings-fold", unfold: "settings-unfold", scroll: "settings-list-scroll", rail: "settings-rail" }}>
     {/* The way back to the list where a part is a screen of its own (hidden beside the list on a wide screen).
         An opened person, invitation or account has its own Tillbaka,
@@ -189,7 +192,7 @@ function AreaRows({ area, icon: Icon, open, current, status, partStatus, rowClas
 /** A part's own state on its row (Kopplingar's areas: Påslagen, Av, Behöver åtgärd), the same pill as the lists' status. */
 function PartStatus({ status }: { status: SettingsPartStatus | null }) {
   if (!status) return null;
-  return <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status.tone))} title={status.detail} data-testid="settings-part-status">{status.label}</span>;
+  return <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-xs font-medium", indicatorBadge(status.tone))} title={status.detail} data-testid="settings-part-status">{status.label}</span>;
 }
 
 /**

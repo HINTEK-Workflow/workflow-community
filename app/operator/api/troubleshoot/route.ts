@@ -5,7 +5,7 @@ import { requireOperator } from "@/lib/operator/session";
 import { listOperatorMachines } from "@/lib/operator/reports-server";
 import { maintenancePort } from "@/lib/operator/maintenance-port";
 import { productOperatorSettings } from "@/lib/operator/settings-server";
-import { aiTroubleshootingOn, AI_SUGGESTION_NOTE } from "@/lib/operator/rules";
+import { aiTroubleshootingOn, AI_SUGGESTION_NOTE, operatorPageOff } from "@/lib/operator/rules";
 import { troubleshootSuggestions } from "@/lib/operator/troubleshoot";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,8 @@ export async function POST(request: Request) {
     checkOrigin(request);
     const operator = await requireOperator();
     if (!aiTroubleshootingOn({ product: (await productOperatorSettings()).aiTroubleshooting, company: operator.settings.aiTroubleshooting })) throw new ApiError(404, "Finns inte.");
+    const off = operatorPageOff(operator.organization);
+    if (off) throw new ApiError(409, off);
     const input = z.object({ machineId: z.string().min(1).max(120), cause: z.string().max(60) }).strict().parse(await body(request));
     const machine = (await listOperatorMachines(operator)).find((node) => node.id === input.machineId);
     if (!machine || !machine.reportable) throw new ApiError(404, "Maskinen finns inte bland dina maskiner.");

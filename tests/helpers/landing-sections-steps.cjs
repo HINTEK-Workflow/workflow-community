@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Browser test helper (CommonJS). */
 const assert = require("node:assert/strict");
+const { ribbonButton, ribbonButtonCount, ribbonItem } = require("./editor-ribbon.cjs");
 
 // The landing editor's new parts (owner 2026-11-04): buttons with address and visibility, free sections, order, pictures,
 // the choice between his stored text and a new default. The steps run on an open editor page (the QA session in
@@ -10,8 +11,7 @@ const confirmDialog = (page) => page.locator("[role=alertdialog], [role=dialog]"
 
 /** Shows the start page ("start-page") or one of the pages its parts have moved to ("section-kom-igang" …, 2026-12-13) on the editor's canvas. */
 const showPage = async (page, key) => {
-  const button = page.locator(`[data-testid="landing-ribbon"] [data-ribbon-item="${key}"]`);
-  await button.click();
+  await (await ribbonItem(page.getByTestId("landing-ribbon"), key)).click();
   await page.waitForFunction((item) => document.querySelector(`[data-testid="landing-ribbon"] [data-ribbon-item="${item}"]`)?.getAttribute("aria-pressed") === "true", key);
 };
 
@@ -48,7 +48,7 @@ async function runLandingSections(page, { marker }) {
   await page.waitForFunction(() => document.querySelector('[data-landing-select="link:hero.buttons.1"]')?.getAttribute("data-off") === "true");
 
   // ---- A new button next to it (the ribbon), then removed again.
-  await ribbon.getByRole("button", { name: "Knapp", exact: true }).click();
+  await (await ribbonButton(ribbon, "Knapp")).click();
   await canvas.getByRole("textbox", { name: "Överst – knapp 4", exact: true }).waitFor();
   await settings.getByTestId("landing-link-remove").click();
   assert.equal(await canvas.getByRole("textbox", { name: "Överst – knapp 4", exact: true }).count(), 0);
@@ -92,7 +92,14 @@ async function runLandingSections(page, { marker }) {
   await page.keyboard.press("Enter");
   await canvas.getByRole("textbox", { name: "Steg 1 – rubrik", exact: true }).filter({ hasText: marker }).waitFor();
   const before = await canvas.locator("section[id^='t-']").evaluateAll((nodes) => nodes.map((node) => node.id));
-  await canvas.getByRole("button", { name: /^Flytta Steg 1 nedåt$/ }).click();
+  // Moved one step down by its grip with the keyboard (Mellanslag, pil ned, Mellanslag); no arrows since 2026-12-20.
+  await canvas.getByRole("button", { name: "Dra Steg 1", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(150);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(300);
   const after = await canvas.locator("section[id^='t-']").evaluateAll((nodes) => nodes.map((node) => node.id));
   assert.notDeepEqual(after, before, "a section moves");
   assert.equal(after[before.indexOf("t-start1") + 1], "t-start1", "it moved one step down");
@@ -124,7 +131,7 @@ async function runLandingSections(page, { marker }) {
   await topic.locator("#landing-topic-image-library").selectOption("/landing/ai-simulering.webp");
 
   // ---- A section of his own: added from the ribbon, which shows the start page again; before the closing part, edited, removed.
-  await ribbon.getByRole("button", { name: "Avsnitt", exact: true }).click();
+  await (await ribbonButton(ribbon, "Avsnitt")).click();
   const added = canvas.getByRole("textbox", { name: "Nytt avsnitt – rubrik", exact: true });
   await added.waitFor();
   await added.click();
@@ -134,17 +141,17 @@ async function runLandingSections(page, { marker }) {
   await canvas.getByRole("textbox", { name: "Nytt avsnitt – rubrik", exact: true }).filter({ hasText: "Mitt avsnitt" }).waitFor();
   const ids = await canvas.locator("section[id^='t-']").evaluateAll((nodes) => nodes.map((node) => node.id));
   assert.ok(ids[ids.length - 1].startsWith("t-avsnitt-"), "the new section is last of the free ones, before the closing part");
-  await ribbon.getByRole("button", { name: "Ta bort", exact: true }).click();
+  await (await ribbonButton(ribbon, "Ta bort")).click();
   await confirmDialog(page).getByRole("button", { name: "Ta bort", exact: true }).click();
   await canvas.getByRole("textbox", { name: "Nytt avsnitt – rubrik", exact: true }).waitFor({ state: "detached" });
 
   // ---- Frågor och svar (2026-11-11): a question added from the ribbon, written in place (the panel follows), moved; one removed in the
   // panel. Every question is on the start page since 2026-12-17 (ärende #75); there is no page Vanliga frågor in the ribbon.
-  assert.equal(await ribbon.getByRole("button", { name: "Vanliga frågor", exact: true }).count(), 0);
+  assert.equal(await ribbonButtonCount(ribbon, "Vanliga frågor"), 0);
   const faqItems = canvas.getByTestId("landing-faq-item");
   const faqCount = await faqItems.count();
   assert.ok(faqCount > 6, "every question on the start page");
-  await ribbon.getByRole("button", { name: "Fråga", exact: true }).click();
+  await (await ribbonButton(ribbon, "Fråga")).click();
   const faqPanel = page.getByTestId("landing-faq-settings");
   await faqPanel.waitFor();
   await canvas.getByRole("textbox", { name: `Fråga ${faqCount + 1}`, exact: true }).waitFor();
@@ -154,7 +161,13 @@ async function runLandingSections(page, { marker }) {
   await page.keyboard.type(`Fråga ${marker}?`);
   await page.keyboard.press("Enter");
   await page.waitForFunction((text) => [...document.querySelectorAll("[data-testid=landing-faq-settings] input")].some((input) => input.value === text), `Fråga ${marker}?`);
-  await faqPanel.getByRole("button", { name: `Flytta fråga ${faqCount + 1} upp` }).click();
+  // Moved by its grip with the keyboard (no arrows since 2026-12-20).
+  await faqPanel.getByRole("button", { name: `Flytta fråga ${faqCount + 1}`, exact: true }).focus();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(150);
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Space");
   await canvas.getByRole("textbox", { name: `Fråga ${faqCount}`, exact: true }).filter({ hasText: marker }).waitFor();
   await faqPanel.getByRole("button", { name: `Ta bort fråga ${faqCount + 1}` }).click();
   assert.equal(await faqItems.count(), faqCount, "the last default question is removed, the new one stays");
@@ -212,7 +225,7 @@ async function runLandingSubpages(page, { marker }) {
   await settings.getByTestId("landing-page-visible").click();
   await showPage(page, "section-funktioner");
   await page.waitForFunction(() => document.querySelector('[data-landing-select="card:4"] [data-testid="landing-read-more-card"]')?.getAttribute("data-off") === "true");
-  await ribbon.getByRole("button", { name: "Undersidor", exact: true }).click();
+  await (await ribbonButton(ribbon, "Undersidor")).click();
   const list = page.getByTestId("landing-pages-settings");
   await list.waitFor();
   await list.getByTestId("landing-pages-toggle-planering").click();
@@ -220,7 +233,7 @@ async function runLandingSubpages(page, { marker }) {
   // Opened from the list too.
   await list.getByTestId("landing-pages-open-underhall").click();
   await canvas.getByRole("textbox", { name: "Undersida – rubrik", exact: true }).filter({ hasText: "Maskiner, planer, förråd och kostnader" }).waitFor();
-  await ribbon.getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(ribbon, "Startsidan")).click();
   // The page starts at its top, also when it scrolls in a pane of its own beside the sub-menu (2026-12-14).
   await page.waitForFunction(() => (document.querySelector(".split-panes > .split-pane-content")?.scrollTop ?? 0) === 0 && window.scrollY === 0);
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/administration/pricing") && response.request().method() === "PATCH");
@@ -366,7 +379,7 @@ const fakeMp4 = (fill) => { const bytes = Buffer.alloc(64 * 1024, fill); bytes.s
 async function runLandingPageFilm(page) {
   const canvas = page.getByTestId("landing-canvas");
   const ribbon = page.getByTestId("landing-ribbon");
-  await ribbon.getByRole("button", { name: "Undersidor", exact: true }).click();
+  await (await ribbonButton(ribbon, "Undersidor")).click();
   await page.getByTestId("landing-pages-settings").getByTestId("landing-pages-open-arbetsorder").click();
   const settings = page.getByTestId("landing-page-settings");
   const film = settings.getByTestId("landing-page-film-settings");
@@ -386,7 +399,7 @@ async function runLandingPageFilm(page) {
   assert.equal(await shown.getByTestId("landing-page-film-play").isDisabled(), true, "the film does not play in the editor");
   assert.match(await shown.locator("img").first().getAttribute("src"), /arbetsorder-detalj/, "the page's picture is the poster");
   // The start page's top: the same film chosen from the list, no new upload.
-  await ribbon.getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(ribbon, "Startsidan")).click();
   await canvas.locator('[data-landing-select="hero:main"]').click({ position: { x: 4, y: 4 } });
   const hero = page.getByTestId("landing-hero-settings").getByTestId("landing-hero-film-settings");
   await hero.waitFor();
@@ -473,13 +486,13 @@ async function runPublicPageFilm(publicPage, base, { pageFilm }) {
 async function runLandingPageFilmRemove(page, publicPage, base) {
   const canvas = page.getByTestId("landing-canvas");
   const ribbon = page.getByTestId("landing-ribbon");
-  await ribbon.getByRole("button", { name: "Undersidor", exact: true }).click();
+  await (await ribbonButton(ribbon, "Undersidor")).click();
   await page.getByTestId("landing-pages-settings").getByTestId("landing-pages-open-arbetsorder").click();
   const film = page.getByTestId("landing-page-settings").getByTestId("landing-page-film-settings");
   await film.getByTestId("landing-page-film-remove").click();
   await film.getByTestId("landing-page-film-state").filter({ hasText: /^Ingen film uppladdad\./ }).waitFor();
   await canvas.getByTestId("landing-page-film").waitFor({ state: "detached" });
-  await ribbon.getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(ribbon, "Startsidan")).click();
   await canvas.locator('[data-landing-select="hero:main"]').click({ position: { x: 4, y: 4 } });
   await page.getByTestId("landing-hero-film-remove").click();
   await canvas.getByTestId("landing-hero-film-play").waitFor({ state: "detached" });
@@ -512,7 +525,7 @@ async function visibleWithin(button, frame, message) {
  */
 async function runLandingFilmsPanel(page) {
   const canvas = page.getByTestId("landing-canvas");
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Filmer", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Filmer")).click();
   await canvas.getByTestId("landing-films-page").waitFor();
   // The films are listed under Media (2026-11-21); the film page stays on the canvas.
   await page.getByTestId("landing-films-settings").getByTestId("landing-films-open-media").click();
@@ -530,7 +543,7 @@ async function runLandingFilmsPanel(page) {
   const sent = (await saved).request().postDataJSON().landing;
   assert.equal(sent.pages.items.find((item) => item.slug === "arbetsorder").film.order, 1, "the number is saved on the film");
   assert.equal(sent.hero.film.order, 1, "and on the same film on the start page");
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Startsidan")).click();
 }
 
 /**
@@ -679,7 +692,7 @@ async function runPublicNews(publicPage, base) {
  */
 async function runLandingNewsPanel(page) {
   const canvas = page.getByTestId("landing-canvas");
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Startsidan")).click();
   await canvas.locator('[data-landing-select="news:main"]').click({ position: { x: 4, y: 4 } });
   const settings = page.getByTestId("landing-news-settings");
   await settings.waitFor();
@@ -697,9 +710,9 @@ async function runLandingNewsPanel(page) {
   await page.waitForFunction(() => document.querySelector('[data-testid="landing-news-all"]')?.closest("[data-off]") !== null);
   await settings.getByTestId("landing-news-page-visible").click();
   // The page on the canvas, from the ribbon.
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Nytt", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Nytt")).click();
   await canvas.getByTestId("landing-news-page").waitFor();
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Startsidan")).click();
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/administration/pricing") && response.request().method() === "PATCH");
   await page.getByTestId("landing-save").click();
   const sent = (await saved).request().postDataJSON().landing;
@@ -897,7 +910,7 @@ async function runPublicLightboxPhone(browser, base, { cookies = [], path = "/fu
 /** Reset: the ribbon's Standardtexter brings back every default, also the sections and buttons. */
 async function runLandingReset(page, { marker }) {
   const canvas = page.getByTestId("landing-canvas");
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Standardtexter", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Standardtexter")).click();
   await confirmDialog(page).getByRole("button", { name: "Återställ", exact: true }).click();
   await showPage(page, "start-page");
   await canvas.getByRole("textbox", { name: "Överst – knapp 1", exact: true }).filter({ hasNotText: marker }).waitFor();
@@ -939,7 +952,7 @@ async function runStaleNotice(page, { keepMine }) {
  * one more place without a new upload and hidden there. Everything is saved with the one Spara.
  */
 async function runLandingFilmsOverview(page) {
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Media", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Media")).click();
   const settings = page.getByTestId("landing-media-settings");
   await settings.waitFor();
   await settings.getByTestId("landing-media-tabs").getByRole("radio", { name: "Filmer" }).click();
@@ -981,7 +994,7 @@ async function runLandingFilmsOverview(page) {
   assert.ok(series && series.show === false && series.key === "oversiktsfilm", "the new series film is saved, hidden");
   const uses = JSON.stringify(sent).split(`"src":"${imageSrc}"`).length - 1;
   assert.ok(uses >= placesBefore + 1, `the picture is saved on one more place (${uses})`);
-  await page.getByTestId("landing-ribbon").getByRole("button", { name: "Startsidan", exact: true }).click();
+  await (await ribbonButton(page.getByTestId("landing-ribbon"), "Startsidan")).click();
 }
 
 module.exports = { runLandingFilmsOverview, runLandingMapPanel, runPublicMap, runLandingNewsPanel, runPublicNews, runLandingFilmsPanel, runPublicFilmsPage, runLandingSections, runLandingSubpages, runLandingFilm, runPublicFilm, runPublicSubpage, runPublicLightboxPhone, runLandingReset, runStaleNotice, runLandingPageFilm, runPublicPageFilm, runLandingPageFilmRemove };

@@ -4,7 +4,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as Rea
 import { useDroppable } from "@dnd-kit/core";
 import { rectSortingStrategy, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, ChevronDown, ClipboardList, Copy, GripVertical, ImagePlus, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardList, Copy, GripVertical, ImagePlus, Plus, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { evaluateForm, formBlockCanBeNarrow, formBlockVisible, formBlockWidth, formCompletion, formLeafBlocks, formOptionalSections, formWidthForSpan, FORM_WIDTH_LABEL, FORM_WIDTH_SPAN, type FormEvaluation, type FormIssue, type FormLeafBlock, type FormSection, type FormValues, type FormWidth } from "@/lib/workflow/form-document";
@@ -53,7 +53,7 @@ export function FormCanvas({ document, selectedId, issues, actions }: { document
       <div className="panel-content p-5">{moments}</div>
     </section> : null}
     <SortableContext items={document.blocks.map((section) => section.id)} strategy={verticalListSortingStrategy}>
-      {document.blocks.map((section, index) => <SectionView key={section.id} document={document} section={section} index={index} count={document.blocks.length} selectedId={selectedId}
+      {document.blocks.map((section, index) => <SectionView key={section.id} document={document} section={section} index={index} selectedId={selectedId}
         values={values} evaluation={evaluation} completion={completion} issueCount={issueCount} actions={actions} moments={momentsInside && index === 0 ? moments : null} />)}
     </SortableContext>
   </div>;
@@ -74,8 +74,8 @@ function blockKeys(event: KeyboardEvent, id: string, actions: CanvasActions) {
 
 const tool = "flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 [&_svg]:size-3.5";
 
-/** The floating tools of a block or a section: drag handle, move, duplicate, delete and (on smaller screens) settings. */
-function Tools({ id, name, type, actions, first, last, handle, visible, below = false, section = false }: { id: string; name: string; type: string; actions: CanvasActions; first: boolean; last: boolean; handle: ReactNode; visible: boolean;
+/** The floating tools of a block or a section: drag handle (the only way to move it, 2026-12-20), duplicate, delete and (on smaller screens) settings. */
+function Tools({ id, name, type, actions, handle, visible, below = false, section = false }: { id: string; name: string; type: string; actions: CanvasActions; handle: ReactNode; visible: boolean;
   /** A section's tools follow focus inside the whole section; a block's only focus in the block itself, so a focused field never lights up its neighbours' tools (N3 2026-11-12). */ section?: boolean;
   /** Under the block instead of over it, where the label being edited sits on top (kundresa 2026-11-07, L46: the tools covered the label). */ below?: boolean }) {
   const stop = (run: () => void) => (event: React.MouseEvent) => { event.stopPropagation(); run(); };
@@ -84,9 +84,7 @@ function Tools({ id, name, type, actions, first, last, handle, visible, below = 
     visible ? "opacity-100" : section ? "pointer-events-none opacity-0 group-focus-within/section:pointer-events-auto group-focus-within/section:opacity-100"
       : "pointer-events-none opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100")}>
     {handle}
-    <span className="max-w-32 truncate px-1 text-[11px] font-medium text-muted-foreground">{type}</span>
-    <button type="button" className={tool} aria-label={`Flytta ${name} upp`} disabled={first} onClick={stop(() => actions.move(id, -1))}><ArrowUp /></button>
-    <button type="button" className={tool} aria-label={`Flytta ${name} ned`} disabled={last} onClick={stop(() => actions.move(id, 1))}><ArrowDown /></button>
+    <span className="max-w-32 truncate px-1 text-xs font-medium text-muted-foreground">{type}</span>
     <button type="button" className={tool} aria-label={`Duplicera ${name}`} onClick={stop(() => actions.duplicate(id))}><Copy /></button>
     <button type="button" className={cn(tool, "text-destructive hover:text-destructive")} aria-label={`Ta bort ${name}`} onClick={stop(() => actions.remove(id))}><Trash2 /></button>
     <button type="button" className={cn(tool, "xl:hidden")} aria-label={`Inställningar för ${name}`} onClick={stop(() => actions.openSettings(id))}><Settings2 /></button>
@@ -107,8 +105,8 @@ function InlineText({ value, onChange, label, multiline, className }: { value: s
  * light blue header, the round add and picture buttons for measurement rows, "Lägg till …" for object cards and
  * "Sammanställ resultat" for the summary – all inert – and the blocks in the grid below.
  */
-function SectionView({ document, section, index, count, selectedId, values, evaluation, completion, issueCount, actions, moments }: {
-  document: EditorDocument; section: FormSection; index: number; count: number; selectedId: string | null; values: FormValues; evaluation: FormEvaluation; completion: FormCompletionSummary; issueCount: Map<string, number>; actions: CanvasActions; moments: ReactNode;
+function SectionView({ document, section, index, selectedId, values, evaluation, completion, issueCount, actions, moments }: {
+  document: EditorDocument; section: FormSection; index: number; selectedId: string | null; values: FormValues; evaluation: FormEvaluation; completion: FormCompletionSummary; issueCount: Map<string, number>; actions: CanvasActions; moments: ReactNode;
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: section.id, data: { kind: "section" } });
   const { setNodeRef: setBodyRef, isOver } = useDroppable({ id: `body:${section.id}`, data: { kind: "body", sectionId: section.id } });
@@ -143,19 +141,19 @@ function SectionView({ document, section, index, count, selectedId, values, eval
           {selected ? <InlineText label="Avsnittets rubrik" value={section.title} onChange={(value) => actions.rename(section.id, value)} className="section-title" />
             : <h3 className={cn("section-title", untitled && "font-normal text-muted-foreground")}>{chrome.title === "Avsnitt" && untitled ? "Avsnitt utan rubrik – klicka för att ge det en rubrik" : chrome.title}</h3>}
           {chrome.description ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{chrome.description}</p> : null}
-          {notes.length || issueCount.get(section.id) ? <p className="mt-1 text-[11px] text-muted-foreground">{notes.join(" · ")}{issueCount.get(section.id) ? <span className="text-amber-700">{notes.length ? " · " : ""}{issueCount.get(section.id)} att rätta</span> : null}</p> : null}
+          {notes.length || issueCount.get(section.id) ? <p className="mt-1 text-xs text-muted-foreground">{notes.join(" · ")}{issueCount.get(section.id) ? <span className="text-amber-700">{notes.length ? " · " : ""}{issueCount.get(section.id)} att rätta</span> : null}</p> : null}
         </div>
       </div>
       {panelActions || collapsible ? <Inert className="panel-actions flex shrink-0 flex-wrap items-center gap-2">{panelActions}{collapsible ? <span className={cn("flex size-9 items-center justify-center text-muted-foreground", rowsTable && "measurement-collapse")}><ChevronDown className="size-4" /></span> : null}</Inert> : null}
-      <Tools id={section.id} name={name} type="Avsnitt" actions={actions} first={index === 0} last={index === count - 1} handle={handle} visible={selected} section />
+      <Tools id={section.id} name={name} type="Avsnitt" actions={actions} handle={handle} visible={selected} section />
     </div>
     <div ref={setBodyRef} className={cn("panel-content rounded-b-xl p-5", isOver && "bg-secondary/50 outline-2 outline-dashed outline-primary/40")}>
       {first && document.task.layout === "inline" ? <p className="mb-4 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground" data-testid="canvas-inline-note">Projekt, kund och plats visas här i uppgiften.</p> : null}
       <SortableContext items={section.blocks.map((block) => block.id)} strategy={rectSortingStrategy}>
         <div className={FORM_GRID} data-form-grid>
-          {section.blocks.map((block, blockIndex) => <BlockView key={block.id} document={document} block={block} sectionId={section.id} sectionTitle={section.title} selected={selectedId === block.id} values={values} evaluation={evaluation} completion={completion}
+          {section.blocks.map((block) => <BlockView key={block.id} document={document} block={block} sectionId={section.id} sectionTitle={section.title} selected={selectedId === block.id} values={values} evaluation={evaluation} completion={completion}
             quiet={main?.id === block.id} chrome={chromed?.id === block.id ? "panel" : undefined} headerImage={Boolean(sectionImages && rowsTable && sectionImages.id === block.id)}
-            issues={issueCount.get(block.id) ?? 0} actions={actions} first={index === 0 && blockIndex === 0} last={index === count - 1 && blockIndex === section.blocks.length - 1} />)}
+            issues={issueCount.get(block.id) ?? 0} actions={actions} />)}
         </div>
       </SortableContext>
       {!section.blocks.length ? <div className={cn("flex min-h-24 items-center justify-center rounded-lg border-2 border-dashed p-4 text-center text-sm text-muted-foreground", isOver && "border-primary text-primary")} data-testid="canvas-empty">
@@ -166,8 +164,8 @@ function SectionView({ document, section, index, count, selectedId, values, eval
   </section>;
 }
 
-function BlockView({ document, block, sectionId, sectionTitle, selected, values, evaluation, completion, quiet, chrome, headerImage, issues, actions, first, last }: {
-  document: EditorDocument; block: FormLeafBlock; sectionId: string; sectionTitle: string; selected: boolean; values: FormValues; evaluation: FormEvaluation; completion: FormCompletionSummary; quiet: boolean; chrome?: "panel"; headerImage: boolean; issues: number; actions: CanvasActions; first: boolean; last: boolean;
+function BlockView({ document, block, sectionId, sectionTitle, selected, values, evaluation, completion, quiet, chrome, headerImage, issues, actions }: {
+  document: EditorDocument; block: FormLeafBlock; sectionId: string; sectionTitle: string; selected: boolean; values: FormValues; evaluation: FormEvaluation; completion: FormCompletionSummary; quiet: boolean; chrome?: "panel"; headerImage: boolean; issues: number; actions: CanvasActions;
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: block.id, data: { kind: "block", sectionId } });
   const wrapper = useRef<HTMLDivElement | null>(null);
@@ -216,18 +214,18 @@ function BlockView({ document, block, sectionId, sectionTitle, selected, values,
     className={cn("group/item relative min-w-0 cursor-pointer rounded-md p-1.5 outline-1 outline-transparent transition-[outline-color] hover:outline-border focus-visible:outline-2 focus-visible:outline-ring", FORM_SPAN_CLASS[width],
       isDragging && "z-30 bg-card opacity-70 shadow-lg", selected && "bg-secondary/30 outline-2 outline-primary hover:outline-primary", issues && !selected && "outline-amber-400")}
     data-testid="form-block" data-block-id={block.id}>
-    <Tools id={block.id} name={name} type={`${blockTypeLabel(block)}${"key" in block ? ` · ${block.key}` : ""}`} actions={actions} first={first} last={last} handle={handle} visible={selected} below={Boolean(labelHidden && inline) || FORM_WIDTH_SPAN[width] < 6} />
+    <Tools id={block.id} name={name} type={`${blockTypeLabel(block)}${"key" in block ? ` · ${block.key}` : ""}`} actions={actions} handle={handle} visible={selected} below={Boolean(labelHidden && inline) || FORM_WIDTH_SPAN[width] < 6} />
     {labelHidden && inline ? <div className="absolute -top-3.5 left-1 z-20 w-[min(20rem,55%)] rounded bg-card text-xs font-medium shadow-sm">{inline}</div> : null}
     {/* The real block, read-only, with the chrome the task gives it: it looks like the finished form. Only the label being edited takes input. */}
     <div className="pointer-events-none select-none [&_:disabled]:cursor-default [&_:disabled]:bg-card [&_:disabled]:opacity-100">
       {/* The block looks the same selected or not: only its label turns into a field, in the same place. */}
       <FormLeaf block={block} document={document} values={values} evaluation={evaluation} completion={completion} onChange={noop} readOnly labelOverride={label} sectionTitle={sectionTitle} quiet={quiet} chrome={chrome} marks={document.task.requiredMarks} rowOptions={{ showExamples: true }} />
     </div>
-    {hidden.length || issues || moment || conditional || headerImage ? <p className="mt-1 text-[11px] text-muted-foreground">{moment ? "Visas som växel bland momenten. " : ""}{headerImage ? "Ritas som den runda bildknappen i panelens rubrik. " : ""}{conditional ? `Visas bara på villkor (fältet ${conditional}). ` : ""}{hidden.length ? `Döljs i ${hidden.join(" och ")}. ` : ""}{issues ? <span className="text-amber-700">{issues} att rätta.</span> : null}</p> : null}
+    {hidden.length || issues || moment || conditional || headerImage ? <p className="mt-1 text-xs text-muted-foreground">{moment ? "Visas som växel bland momenten. " : ""}{headerImage ? "Ritas som den runda bildknappen i panelens rubrik. " : ""}{conditional ? `Visas bara på villkor (fältet ${conditional}). ` : ""}{hidden.length ? `Döljs i ${hidden.join(" och ")}. ` : ""}{issues ? <span className="text-amber-700">{issues} att rätta.</span> : null}</p> : null}
     {selected && formBlockCanBeNarrow(block) ? <span aria-hidden="true" title="Dra för att ändra bredd" onPointerDown={startResize} onClick={(event) => event.stopPropagation()}
       className="absolute -right-2 top-1/2 z-20 flex h-10 w-3 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center rounded-full border bg-card shadow-sm hover:border-primary" data-testid="resize-handle">
       <span className="h-5 w-0.5 rounded bg-primary" />
     </span> : null}
-    {resizing ? <span className="absolute -bottom-3 right-2 z-20 rounded bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-primary-foreground">{FORM_WIDTH_LABEL[resizing]} ({FORM_WIDTH_SPAN[resizing]}/12)</span> : null}
+    {resizing ? <span className="absolute -bottom-3 right-2 z-20 rounded bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">{FORM_WIDTH_LABEL[resizing]} ({FORM_WIDTH_SPAN[resizing]}/12)</span> : null}
   </div>;
 }

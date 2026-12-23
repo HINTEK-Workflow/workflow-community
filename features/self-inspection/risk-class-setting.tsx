@@ -33,7 +33,7 @@ export function RiskClassSetting({ formId, category }: { formId: string | null; 
       <option value="">{OPTION_PROPOSAL(proposal)}</option>
       {RISK_CLASSES.map((item) => <option key={item} value={item}>{RISK_CLASS_TEXTS[item]}</option>)}
     </select>
-    <span className="text-[11px] font-normal">Gäller direkt. Bara den vars nivå når upp till den får arbeta i protokollet; med Ingen nivå får alla det.</span>
+    <span className="text-xs font-normal">Gäller direkt. Bara den vars nivå når upp till den får arbeta i protokollet; med Ingen nivå får alla det.</span>
   </label>;
 }
 

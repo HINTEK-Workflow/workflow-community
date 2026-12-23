@@ -67,6 +67,8 @@ export const exportTemplateSchema = z.object({
   if (value.format === "paxml" && (value.kind !== "worked_time" || value.rowsPer !== "dayType")) issues.addIssue({ code: "custom", path: ["format"], message: "PAXml skrivs som tid per person, dag och tidstyp." });
 });
 export type ExportTemplate = z.infer<typeof exportTemplateSchema>;
+/** What one row of the file stands for ("En rad per"), in the template's editor and beside the list. */
+export const ROWS_PER_LABELS: Record<ExportTemplate["rowsPer"], string> = { period: "Frånvaro", day: "Person och dag", entry: "Tidpost", dayType: "Person, dag och tidstyp" };
 
 const col = (field: ExportField, header?: string) => ({ field, header: header ?? (ABSENCE_EXPORT_FIELDS as Record<string, string>)[field] ?? (WORKED_EXPORT_FIELDS as Record<string, string>)[field], value: "" });
 /** Workflow's own starting templates: general, to be adapted to the receiver's import template (not any vendor's format). */

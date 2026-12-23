@@ -24,6 +24,13 @@ export const formatOrgNumber = (digits: string) => `${digits.slice(0, 6)}-${digi
 // there (the month of a personal number is 01-12), so a personal number is never taken for an organisation number or the
 // other way round. Both are stored in the same field, in the same form, so uniqueness and lookups work as before.
 
+/**
+ * The example companies' number in the demo and the examples (2026-11-18: kept). Its check digit is deliberately wrong, so it
+ * can never be a real company's; the form does not call it wrong where it stands (2026-12-22).
+ */
+export const EXAMPLE_ORGANIZATION_NUMBER = "556000-0000";
+export const isExampleOrganizationNumber = (value: string) => value.replace(/\D/g, "") === EXAMPLE_ORGANIZATION_NUMBER.replace(/\D/g, "");
+
 export type CompanyType = "company" | "soleTrader";
 export const COMPANY_TYPES: readonly CompanyType[] = ["company", "soleTrader"];
 

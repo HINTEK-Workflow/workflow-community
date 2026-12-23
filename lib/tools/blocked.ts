@@ -45,6 +45,8 @@ export const BLOCKED_ROUTES: readonly Rule[] = [
   { path: "/api/ai/company-key", area: "keys" },
   { path: "/api/oauth", area: "keys" },
   { path: "/api/machine-sources", area: "keys" },
+  // Integrationsmotorn (#77, 2026-12-19): a company's connections from the library and their keys.
+  { path: "/api/connectors", area: "keys" },
   { path: "/api/calendar-link", area: "keys" },
   { path: "/api/passkeys", area: "keys" },
   { path: "/api/local-workspace-bindings", area: "keys" },

@@ -10,7 +10,8 @@ import { ACTIVE_STATUSES, channelText, type ScheduledView } from "./labels";
  */
 
 /** Said with the top line: an update of Workflow never changes what was approved (lib/schedule/model.ts, postContentHash). */
-export const UPDATE_SAFE_TEXT = "Schemalagda inlägg publiceras som de godkändes, även om Workflow uppdateras.";
+// One sentence for Inlägg and Filmer alike (2026-12-20).
+export const UPDATE_SAFE_TEXT = "Det schemalagda publiceras som det godkändes, även om Workflow uppdateras.";
 /** A check older than this is late (the job runs every five minutes). */
 export const CHECK_LATE_MS = 20 * 60_000;
 
@@ -118,10 +119,13 @@ export function checkText(check: ScheduleCheck | null | undefined, now = new Dat
 /** What a group (a queue) has in the schedule: its next approved publication, how many are planned and how many wait for approval. */
 export type GroupSchedule = { next: ScheduledView | null; planned: number; waiting: number };
 
-/** The group's own items in the list: a post of the group (by its group, or among its posts) that is planned, waiting or running. */
-export function groupSchedule(group: { id: string; postIds: readonly string[] }, items: readonly ScheduledView[]): GroupSchedule {
+/**
+ * The group's own items in the list: a post of the group (by its group, or among its posts) that is planned, waiting or running.
+ * `kind` video (Grupper av filmer, 2026-12-20): a film group's films, whose ids stand in `postIds`.
+ */
+export function groupSchedule(group: { id: string; postIds: readonly string[] }, items: readonly ScheduledView[], kind: "post" | "video" = "post"): GroupSchedule {
   const posts = new Set(group.postIds);
-  const mine = items.filter((item) => item.kind === "post" && (item.groupId === group.id || posts.has(item.targetId)) && isActive(item)).sort(byDue);
+  const mine = items.filter((item) => item.kind === kind && ((kind === "post" && item.groupId === group.id) || posts.has(item.targetId)) && isActive(item)).sort(byDue);
   return { next: mine.find((item) => item.status === "scheduled") ?? null, planned: mine.length, waiting: mine.filter((item) => item.status === "needs_approval").length };
 }
 
@@ -163,8 +167,8 @@ const latest = (left: ScheduledView, right: ScheduledView) => right.scheduledAt.
  * The post's publication that matters: its active one (planned, waiting for approval or running), else its latest one when that
  * failed (Försök igen). A cancelled, replaced or published publication is not one to act on.
  */
-export function postItem(postId: string, items: readonly ScheduledView[]): ScheduledView | null {
-  const own = items.filter((item) => item.kind === "post" && item.targetId === postId);
+export function postItem(postId: string, items: readonly ScheduledView[], kind: "post" | "video" = "post"): ScheduledView | null {
+  const own = items.filter((item) => item.kind === kind && item.targetId === postId);
   const active = own.filter(isActive).sort(byDue)[0];
   if (active) return active;
   // Only when the failure is the latest word: a newer plan that was cancelled, or a publication that went out, makes it old news.
@@ -187,6 +191,34 @@ export function postState(post: PostLike, items: readonly ScheduledView[]): { st
   if (item?.status === "failed") return { state: "failed", at: item.runAt, channels: item.channels, item };
   if (post.status === "failed") return { state: "failed", at: null, channels: postChannels(post), item: null };
   return { state: "draft", at: null, channels: postChannels(post), item: null };
+}
+
+/** The same states in a film's words ("en film": Schemalagd, Publicerad), on Filmer. */
+export const VIDEO_STATE_LABEL: Record<PostState, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
+  ...POST_STATE_LABEL,
+  scheduled: { label: "Schemalagd", tone: "info" },
+  running: { label: "Laddas upp", tone: "info" },
+  published: { label: "Publicerad ✓", tone: "success" },
+  partial: { label: "Delvis publicerad", tone: "warning" },
+};
+
+/** What the film list needs of a film (Filmer som Inlägg, 2026-12-20). */
+export type VideoLike = { id: string; status: string; publishedAt: string | null };
+
+/**
+ * A film's row on Filmer, in the same words as a post's (2026-12-20: "schemaläggningen skall fungera som för inlägg sidan"):
+ * its active publication first, then the film's own state – being uploaded, published (with its time), failed (the failed
+ * publication's time, or the upload's failure), else a draft. The channel is always YouTube.
+ */
+export function videoState(video: VideoLike, items: readonly ScheduledView[]): { state: PostState; at: string | null; channels: string[]; item: ScheduledView | null } {
+  const item = postItem(video.id, items, "video");
+  const channels = ["youtube"];
+  if (item && isActive(item)) return { state: item.status as PostState, at: dueAt(item).toISOString(), channels, item };
+  if (video.status === "uploading") return { state: "running", at: null, channels, item };
+  if (video.status === "published") return { state: "published", at: video.publishedAt, channels, item };
+  if (item?.status === "failed") return { state: "failed", at: item.runAt, channels, item };
+  if (video.status === "failed") return { state: "failed", at: null, channels, item: null };
+  return { state: "draft", at: null, channels, item: null };
 }
 
 /** One publication on its day in the calendar: a post (by its state) or a page or a film (by its publication). */
@@ -215,6 +247,16 @@ export function calendarEntries(posts: readonly (PostLike & { heading: string })
       state: itemState(item), channels: item.channels, itemId: item.id, movable: item.status === "scheduled" || item.status === "needs_approval" });
   }
   return entries.sort((left, right) => left.at.localeCompare(right.at));
+}
+
+/** Filmer's calendar (2026-12-20): every film with a time, by its state – as the posts in `calendarEntries`. */
+export function videoCalendarEntries(videos: readonly (VideoLike & { title: string })[], items: readonly ScheduledView[]): CalendarEntry[] {
+  return videos.flatMap((video): CalendarEntry[] => {
+    const row = videoState(video, items);
+    if (!row.at) return [];
+    return [{ key: `video:${video.id}`, kind: "video", targetId: video.id, title: video.title.trim() || "Utan titel", at: row.at, state: row.state, channels: row.channels,
+      itemId: row.item?.id ?? null, movable: Boolean(row.item) && (row.state === "scheduled" || row.state === "needs_approval") }];
+  }).sort((left, right) => left.at.localeCompare(right.at));
 }
 
 /** A page's or a film's publication as a row of the tree (cancelled ones are not shown). */

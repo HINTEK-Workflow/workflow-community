@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, FileCheck2, FileDown, FileText, House, Send, Sigma } from "lucide-react";
+import { Eye, FileCheck2, FileDown, FileText, House, Send, Sigma, NotebookText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
@@ -149,7 +149,7 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
       {sellerMissing || buyerMissing ? <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{sellerMissing ? <Link href="/?view=company" className={fixLink} data-testid="invoice-issue-company">Öppna företagsuppgifterna</Link> : null}{settingsMissing ? <Link href="/?view=company_features#settings-invoicing" className={fixLink} data-testid="invoice-issue-settings">Öppna Arbetssätt → Fakturering</Link> : null}{buyerMissing ? <Link href={`/?view=customers&customerId=${encodeURIComponent(prepared.customerId!)}`} className={fixLink} data-testid="invoice-issue-customer">Öppna kunden</Link> : null}</p> : null}</div> : null}
     {warnings.length ? <div className="notice text-sm" data-testid="invoice-issue-warnings"><ul className="list-disc space-y-0.5 pl-5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    <Panel icon={FileText} title="Uppgifter" description="Köpare, datum och villkor som står på fakturan.">
+    <Panel icon={NotebookText} title="Uppgifter" description="Köpare, datum och villkor som står på fakturan.">
       <div className="space-y-4">
         <dl className="grid gap-x-5 gap-y-1 text-sm sm:grid-cols-2">
           <div className="flex min-w-0 gap-1.5"><dt className="text-muted-foreground">Köpare:</dt><dd className="min-w-0 font-medium">{content.buyer.name || "Saknas"}</dd></div>

@@ -2,7 +2,7 @@
 
 import { plural } from "@/lib/plural";
 import { Fragment, useMemo, useRef, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, ClipboardCheck, ClipboardList, ImagePlus, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { AlertTriangle, ChevronDown, ClipboardList, ImagePlus, Plus, RefreshCw, TriangleAlert, Stamp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Panel } from "@/features/kfid/ui";
 import { NativeActions } from "@/components/native";
 import { useNativeMode } from "./use-detail-level";
 import { cn } from "@/lib/utils";
-import { FINAL_VERDICT_LABELS, decimalText, formWithoutStaleVerdict, balancedFormWidths, evaluateForm, formApprovalResult, formBand, formBlockVisible, formBlockWidth, formConditionMet, formLeafBlocks, formFieldLacksLimit, formLimitFor, formLimitLevel, formNotApprovedText, formRuleSummary, formSummaryMaterial, formSectionShown, type FormBlock, type FormDocument, type FormEvaluation, type FormLeafBlock, type FormSection, type FormValues, type FormWidth } from "@/lib/workflow/form-document";
+import { FINAL_VERDICT_LABELS, decimalText, formWithoutStaleWords, balancedFormWidths, evaluateForm, formApprovalResult, formBand, formBlockVisible, formBlockWidth, formConditionMet, formLeafBlocks, formFieldLacksLimit, formLimitFor, formLimitLevel, formNotApprovedText, formRuleSummary, formSummaryMaterial, formSectionShown, type FormBlock, type FormDocument, type FormEvaluation, type FormLeafBlock, type FormSection, type FormValues, type FormWidth } from "@/lib/workflow/form-document";
 import { formCompletionShown } from "@/lib/workflow/task-model";
 import { formatResultValue } from "@/lib/workflow/form-formula";
 import type { FormPrefill } from "@/lib/workflow/form-prefill";
@@ -171,8 +171,9 @@ export function FormRenderer({ document, values, onChange: changeValues, readOnl
 }) {
   const evaluation = useMemo(() => evaluateForm(document, values), [document, values]);
   const completion = useMemo(() => panels ? formCompletionShown(document, values) : undefined, [panels, document, values]);
-  // The final verdict is given on what the protocol says: a changed value takes it away, here and on the server (beslut 6).
-  const onChange = (next: FormValues) => changeValues(formWithoutStaleVerdict(values, next));
+  // The final verdict and the signatures are given on what the protocol says: a changed value takes them away, here and on the
+  // server (beslut 6, #83 B2).
+  const onChange = (next: FormValues) => changeValues(formWithoutStaleWords(values, next));
   const marks = document.task.requiredMarks;
   const leafProps: LeafProps = { values, evaluation, onChange, readOnly, attachments, media, document, rowOptions, completion, marks, actions };
   const leaf = (block: FormLeafBlock, sectionTitle?: string, quiet = false, chrome?: "panel") => <FormLeaf block={block} {...leafProps} sectionTitle={sectionTitle} quiet={quiet} chrome={chrome} />;
@@ -250,7 +251,7 @@ export function FormRenderer({ document, values, onChange: changeValues, readOnl
     {deviations && (!part || part.last) ? (panels ? <Panel icon={AlertTriangle} title="Avvikelser">{deviations}</Panel> : deviations) : null}
     {alertsOnly && (!part || part.last) ? (panels ? <Panel icon={TriangleAlert} title="Varningar">{alertsOnly}</Panel> : alertsOnly) : null}
     {evaluation.warnings.length && (!part || part.last) ? <p className="text-xs text-muted-foreground">{evaluation.warnings.join(" ")}</p> : null}
-    {panels && (!part || part.last) ? <Panel icon={ClipboardCheck} title="Slutomdöme" description="Ditt samlade omdöme, som står i protokollet. Ändras ett värde behöver du ange omdömet igen.">
+    {panels && (!part || part.last) ? <Panel icon={Stamp} title="Slutomdöme" description="Ditt samlade omdöme, som står i protokollet. Ändras ett värde behöver du ange omdömet igen.">
       <label className="block max-w-sm space-y-1.5 text-xs font-medium text-muted-foreground">Slutomdöme
         <select className="form-select" value={values.finalVerdict?.choice ?? ""} disabled={readOnly} data-testid="form-final-verdict" onChange={(event) => {
           const { finalVerdict: _earlier, ...rest } = values;

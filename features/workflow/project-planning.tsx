@@ -113,7 +113,7 @@ function ProjectFacts({ row }: { row: PortfolioRow }) {
   return <Panel icon={FolderKanban} title="Projektet" description="Uppskattat är den tid jobben beräknas ta, Bokat är personalens bokningar och Rapporterat är den tid som faktiskt har rapporterats.">
     <div className="space-y-3" data-testid="planning-project">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", indicatorBadge(statusTone(row)))} data-testid="planning-status">{row.overdue ? "Förfallet" : row.statusLabel}</span>
+        <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", indicatorBadge(statusTone(row)))} data-testid="planning-status">{row.overdue ? "Förfallet" : row.statusLabel}</span>
         <span className={cn("text-xs font-medium", indicatorText(frameTone(row)))}>{row.frame.label}</span>
         <span className="text-xs text-muted-foreground">{row.completion} % klart · {row.jobsDone} av {row.jobsTotal} jobb</span>
         <span className="text-xs text-muted-foreground">{dates}</span>

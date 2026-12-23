@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { sqlColumn, sqlIdentifier } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { remove } from "@/lib/kfid/storage";
 import { emptyCounts, purgeDetail, type HistoryCategory, type HistoryCounts } from "@/lib/workflow/history-retention";
@@ -9,17 +10,17 @@ type Statement = { count: Prisma.Sql; remove: Prisma.Sql };
 
 // A table whose rows carry the company directly.
 const direct = (table: string, org: string, before: Date): Statement => ({
-  count: Prisma.sql`SELECT count(*)::int AS n FROM ${Prisma.raw(`"${table}"`)} WHERE "organizationId" = ${org} AND "createdAt" < ${before}`,
-  remove: Prisma.sql`DELETE FROM ${Prisma.raw(`"${table}"`)} WHERE "organizationId" = ${org} AND "createdAt" < ${before}`,
+  count: Prisma.sql`SELECT count(*)::int AS n FROM ${sqlIdentifier(table)} WHERE "organizationId" = ${org} AND "createdAt" < ${before}`,
+  remove: Prisma.sql`DELETE FROM ${sqlIdentifier(table)} WHERE "organizationId" = ${org} AND "createdAt" < ${before}`,
 });
 // Older versions of a task: the latest version of each object is always kept.
 const versions = (table: string, owner: string, key: string, org: string, before: Date): Statement => {
-  const where = Prisma.sql`r.${Prisma.raw(`"${key}"`)} IN (SELECT o.id FROM ${Prisma.raw(`"${owner}"`)} o WHERE o."organizationId" = ${org})
+  const where = Prisma.sql`${sqlColumn("r", key)} IN (SELECT o.id FROM ${sqlIdentifier(owner)} o WHERE o."organizationId" = ${org})
     AND r."createdAt" < ${before}
-    AND r.version < (SELECT max(x.version) FROM ${Prisma.raw(`"${table}"`)} x WHERE x.${Prisma.raw(`"${key}"`)} = r.${Prisma.raw(`"${key}"`)})`;
+    AND r.version < (SELECT max(x.version) FROM ${sqlIdentifier(table)} x WHERE ${sqlColumn("x", key)} = ${sqlColumn("r", key)})`;
   return {
-    count: Prisma.sql`SELECT count(*)::int AS n FROM ${Prisma.raw(`"${table}"`)} r WHERE ${where}`,
-    remove: Prisma.sql`DELETE FROM ${Prisma.raw(`"${table}"`)} r WHERE ${where}`,
+    count: Prisma.sql`SELECT count(*)::int AS n FROM ${sqlIdentifier(table)} r WHERE ${where}`,
+    remove: Prisma.sql`DELETE FROM ${sqlIdentifier(table)} r WHERE ${where}`,
   };
 };
 

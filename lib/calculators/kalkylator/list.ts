@@ -21,8 +21,8 @@ export type CalcEntry = { id: string; name: string; summary: string; type: TypeK
 
 export const CALC_ENTRIES: readonly CalcEntry[] = [
   {
-    id: "power", name: "Effekt och ström", summary: "Trefaseffekt, P, S, Q, cos φ och kompensering.", type: "tools",
-    parts: [{ id: "quick", label: "Trefaseffekt" }, { id: "power", label: "P, S, Q", module: powerModule }, { id: "compensation", label: "Kompensering", module: compensationModule }],
+    id: "power", name: "Effekt och ström", summary: "Effekt eller ström för 3-fas och 1-fas, P, S, Q och kompensering.", type: "tools",
+    parts: [{ id: "quick", label: "Effekt och ström" }, { id: "power", label: "P, S, Q", module: powerModule }, { id: "compensation", label: "Kompensering", module: compensationModule }],
   },
   { id: "transformer", name: "Transformator", summary: "Märkströmmar, Zk och Ik3 på LSP.", type: "tools", parts: [{ id: "transformer", label: "Transformator", module: transformerModule }] },
   { id: "short-circuit", name: "Kortslutning", summary: "Ik3, Ik2 och Ik1 vid ledningens slut.", type: "tools", parts: [{ id: "short-circuit", label: "Kortslutning", module: shortCircuitToolModule }] },
@@ -32,7 +32,24 @@ export const CALC_ENTRIES: readonly CalcEntry[] = [
   { id: "cable-sizing", name: "Kabeldimensionering", summary: "Area för ström, spänningsfall och kortslutning.", type: "tools", parts: [{ id: "cable-sizing", label: "Kabeldimensionering", module: cableSizingModule }] },
 ];
 export const DEFAULT_ENTRY = CALC_ENTRIES[0]!.id;
-export const entryById = (id: string | null | undefined) => CALC_ENTRIES.find((entry) => entry.id === id);
+export const entryById = (id: string | null | undefined, entries: readonly CalcEntry[] = CALC_ENTRIES) => entries.find((entry) => entry.id === id);
+
+/**
+ * Verifierade kalkylatorer (2026-12-18): "Dölj alla andra kalkylatorer till dessa verkligen är verifierade, lägg en visning
+ * av på under superadmin". Only the parts named here are shown until the product owner turns on Visa alla kalkylatorer
+ * (Installation → Drift och säkerhet → Kalkylatorer, lib/calculators/visibility-server.ts). A calculator is added here
+ * once it is verified.
+ */
+export type CalculatorVisibility = { all: boolean };
+const VERIFIED: Readonly<Record<string, { parts: readonly string[]; summary: string }>> = {
+  power: { parts: ["quick"], summary: "Aktiv effekt eller ström för 3-fas och 1-fas." },
+};
+const VERIFIED_ENTRIES: readonly CalcEntry[] = CALC_ENTRIES.flatMap((entry) => {
+  const verified = VERIFIED[entry.id];
+  return verified ? [{ ...entry, summary: verified.summary, parts: entry.parts.filter((part) => verified.parts.includes(part.id)) }] : [];
+});
+/** The calculators the Kalkylator shows: all of them when the product owner has turned them on, otherwise only the verified ones. */
+export const shownEntries = (visibility: CalculatorVisibility): readonly CalcEntry[] => (visibility.all ? CALC_ENTRIES : VERIFIED_ENTRIES);
 export const partOf = (entry: CalcEntry, id: string | null | undefined) => entry.parts.find((part) => part.id === id) ?? entry.parts[0]!;
 /** Every module the list holds, for the tests. */
 export const CALC_MODULES: readonly CalcModule[] = CALC_ENTRIES.flatMap((entry) => entry.parts.flatMap((part) => (part.module ? [part.module] : [])));

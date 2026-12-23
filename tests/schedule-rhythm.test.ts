@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  confirmQueue, dayHeading, DEFAULT_RHYTHM, groupByDay, isTaken, moveInOrder, nextFreeSlot, normalizeRhythm, QUEUE_MAX, quickDays, rhythmProblem, rhythmSlots,
+  confirmQueue, dayHeading, daysBetween, DEFAULT_RHYTHM, everyDaysText, groupByDay, isDayKey, isTaken, moveInOrder, nextFreeSlot, nextRhythmDay, normalizeRhythm, QUEUE_MAX, quickDays,
+  rhythmColumns, rhythmProblem, rhythmSlots, sameRhythm, withStartDay,
   rhythmText, scheduleSentence, scheduleTimeProblem, spreadQueue,
 } from "../lib/schedule/rhythm";
 
@@ -117,4 +118,84 @@ test("the list is grouped by Swedish day, in order", () => {
   const items = [{ at: "2026-11-18T07:00:00Z" }, { at: "2026-11-18T16:00:00Z" }, { at: "2026-11-18T23:30:00Z" }, { at: "2026-11-20T07:00:00Z" }];
   const groups = groupByDay(items, (item) => item.at);
   assert.deepEqual(groups.map((group) => [group.day, group.items.length]), [["2026-11-18", 2], ["2026-11-19", 1], ["2026-11-20", 1]]);
+});
+
+// Varannan dag (2026-12-20): every N:th day from a start day, counted in Swedish calendar days. 2026-12-20 is a Sunday;
+// in December Swedish time is UTC+1, so 21:00 is 20:00Z.
+const everyOther = { weekdays: [0, 1, 2, 3, 4, 5, 6], time: "21:00", everyDays: 2, startDay: "2026-12-24" };
+
+test("every other day from a start day: the start, then every second day at the rhythm's time", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  assert.deepEqual(iso(rhythmSlots(everyOther, { count: 3, now })), ["2026-12-24T20:00:00.000Z", "2026-12-26T20:00:00.000Z", "2026-12-28T20:00:00.000Z"]);
+  // A start that has passed keeps its step: 24 Dec + 2n, the first from today on.
+  assert.deepEqual(iso(rhythmSlots(everyOther, { count: 2, now: new Date("2026-12-29T12:00:00Z") })), ["2026-12-30T20:00:00.000Z", "2027-01-01T20:00:00.000Z"]);
+  // A later first day keeps the step too.
+  assert.deepEqual(iso(rhythmSlots(everyOther, { count: 1, now, fromDay: "2026-12-27" })), ["2026-12-28T20:00:00.000Z"]);
+  // The weekdays are not used: an empty list is fine.
+  assert.deepEqual(iso(rhythmSlots({ ...everyOther, weekdays: [] }, { count: 1, now })), ["2026-12-24T20:00:00.000Z"]);
+  // Without a start the days are counted from the first day of the spread.
+  assert.deepEqual(iso(rhythmSlots({ ...everyOther, startDay: null }, { count: 2, now, fromDay: "2026-12-21" })), ["2026-12-21T20:00:00.000Z", "2026-12-23T20:00:00.000Z"]);
+  // Var tredje dag and a taken slot: the next rhythm day, never the next calendar day.
+  const third = { ...everyOther, everyDays: 3 };
+  assert.deepEqual(iso(rhythmSlots(third, { count: 2, now, taken: [new Date("2026-12-24T20:30:00Z")] })), ["2026-12-27T20:00:00.000Z", "2026-12-30T20:00:00.000Z"]);
+});
+
+test("every N:th day is counted in calendar days: summer time neither moves the clock nor a day", () => {
+  const spring = { weekdays: [], time: "08:00", everyDays: 2, startDay: "2027-03-26" };
+  assert.deepEqual(iso(rhythmSlots(spring, { count: 3, now: new Date("2027-03-20T12:00:00Z") })), ["2027-03-26T07:00:00.000Z", "2027-03-28T06:00:00.000Z", "2027-03-30T06:00:00.000Z"]);
+  const autumn = { weekdays: [], time: "08:00", everyDays: 7, startDay: "2026-10-18" };
+  assert.deepEqual(iso(rhythmSlots(autumn, { count: 2, now: new Date("2026-10-10T12:00:00Z") })), ["2026-10-18T06:00:00.000Z", "2026-10-25T07:00:00.000Z"]);
+  // 02:30 does not exist the night summer time starts: that day is left out, the step stays.
+  const night = { weekdays: [], time: "02:30", everyDays: 2, startDay: "2027-03-26" };
+  assert.deepEqual(rhythmSlots(night, { count: 2, now: new Date("2027-03-20T12:00:00Z") }).map((slot) => slot.toISOString().slice(0, 10)), ["2027-03-26", "2027-03-30"]);
+  assert.equal(daysBetween("2027-03-27", "2027-03-29"), 2);
+  assert.equal(daysBetween("2026-10-24", "2026-10-26"), 2);
+});
+
+test("an every-N:th-day rhythm needs a whole step of 2 to 14, a clock time and a real start day", () => {
+  assert.equal(rhythmProblem(everyOther), null);
+  assert.equal(rhythmProblem({ ...everyOther, weekdays: [] }), null, "the weekdays are not used");
+  assert.equal(rhythmProblem({ ...everyOther, startDay: null }), null);
+  for (const everyDays of [1, 15, 2.5, 0, -2]) assert.equal(rhythmProblem({ ...everyOther, everyDays }), "Välj ett antal dagar mellan 2 och 14.", String(everyDays));
+  assert.equal(rhythmProblem({ ...everyOther, time: "25:00" }), "Välj ett klockslag.");
+  for (const startDay of ["2026-02-30", "24/12", "2026-13-01"]) assert.equal(rhythmProblem({ ...everyOther, startDay }), "Välj en dag att börja.", startDay);
+  assert.ok(isDayKey("2028-02-29") && !isDayKey("2027-02-29"));
+  // Stored with all seven weekdays, so an older reader still finds a rhythm; a weekday rhythm is as before.
+  assert.deepEqual(normalizeRhythm({ weekdays: [2], time: "21:00", everyDays: 2, startDay: "2026-12-24" }), everyOther);
+  assert.deepEqual(rhythmColumns({ weekdays: [4, 0], time: "12:00", everyDays: null, startDay: "2026-12-24" }), { weekdays: [0, 4], time: "12:00", everyDays: null, startDay: null });
+});
+
+test("every N:th day in words, with the start while it is ahead", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  assert.equal(rhythmText(everyOther, now), "varannan dag från 24 dec kl. 21:00");
+  assert.equal(rhythmText(everyOther, new Date("2026-12-24T12:00:00Z")), "varannan dag kl. 21:00");
+  assert.equal(rhythmText({ ...everyOther, startDay: "2027-01-03" }, now), "varannan dag från 3 jan 2027 kl. 21:00");
+  assert.deepEqual([3, 4, 5, 6, 7, 10, 14].map(everyDaysText), ["var tredje dag", "var fjärde dag", "var femte dag", "var sjätte dag", "var sjunde dag", "var 10:e dag", "var 14:e dag"]);
+  assert.equal(rhythmText(DEFAULT_RHYTHM, now), "mån, ons och fre kl. 08:00", "a weekday rhythm is as before");
+});
+
+test("too few times within a year asks for a shorter step, not for more weekdays", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  const ids = Array.from({ length: QUEUE_MAX }, (_, index) => `p${index}`);
+  assert.deepEqual(spreadQueue(ids, { ...everyOther, everyDays: 14 }, { now }), { error: "Det finns inte tillräckligt många tider inom ett år. Välj färre dagar mellan publiceringarna." });
+  assert.ok(!("error" in spreadQueue(ids, { ...everyOther, everyDays: 12 }, { now })));
+});
+
+test("the start of an every-N:th-day rhythm: given, kept, the first day, the first planned day ahead, else today", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  const fresh = { ...everyOther, startDay: null };
+  assert.equal(withStartDay(everyOther, { previous: { ...everyOther, startDay: "2026-12-01" }, now }).startDay, "2026-12-24", "a given start wins");
+  assert.equal(withStartDay(fresh, { previous: { ...everyOther, everyDays: 3, startDay: "2026-12-01" }, fromDay: "2026-12-22", now }).startDay, "2026-12-01", "kept from before");
+  assert.equal(withStartDay(fresh, { previous: DEFAULT_RHYTHM, fromDay: "2026-12-22", now }).startDay, "2026-12-22", "the chosen first day");
+  assert.equal(withStartDay(fresh, { firstPlanned: new Date("2026-12-24T20:00:00Z"), now }).startDay, "2026-12-24", "the first planned day ahead");
+  assert.equal(withStartDay(fresh, { firstPlanned: new Date("2026-12-10T20:00:00Z"), now }).startDay, "2026-12-20", "a planned day that has passed: today");
+  assert.deepEqual(withStartDay(DEFAULT_RHYTHM, { fromDay: "2026-12-22", now }), DEFAULT_RHYTHM, "a weekday rhythm has no start");
+  // The next rhythm day keeps the step: the group's own days stay its days.
+  assert.equal(nextRhythmDay(everyOther, "2026-12-20"), "2026-12-24");
+  assert.equal(nextRhythmDay(everyOther, "2026-12-25"), "2026-12-26");
+  assert.equal(nextRhythmDay(everyOther, "2026-12-26"), "2026-12-26");
+  assert.equal(nextRhythmDay(DEFAULT_RHYTHM, "2026-12-25"), "2026-12-25");
+  assert.ok(sameRhythm(everyOther, { ...everyOther, weekdays: [3] }), "the weekdays do not count for every N:th day");
+  assert.ok(!sameRhythm(everyOther, { ...everyOther, startDay: "2026-12-26" }));
+  assert.ok(sameRhythm(DEFAULT_RHYTHM, { weekdays: [4, 2, 0], time: "08:00", everyDays: null, startDay: null }));
 });

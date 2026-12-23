@@ -18,7 +18,7 @@ export function ChoiceCard({ name, value, checked, onChange, title, description,
   )} data-checked={checked || undefined}>
     <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={() => onChange(value)} className="sr-only" />
     <span className="min-w-0 flex-1">
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold leading-5 text-foreground">{title}{badge ? <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium leading-4",
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold leading-5 text-foreground">{title}{badge ? <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium leading-4",
         checked ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{badge}</span> : null}</span>
       {description ? <span className="mt-1 block text-xs leading-5 text-muted-foreground">{description}</span> : null}
     </span>

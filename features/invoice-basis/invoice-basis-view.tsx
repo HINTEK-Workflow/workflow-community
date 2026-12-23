@@ -476,7 +476,7 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
   const basics = editable ? <SharedBasicsPanel description="Kund och plats står på fakturan. Anteckningen är bara för er." testId="invoice-basis-basics-panel">
     <DealBasicsFields idPrefix="invoice-basis"
       title={{ value: draft.title, testId: "invoice-basis-title", onChange: (value) => change({ title: value }) }}
-      project={basis.projectLocked || proposal ? { value: draft.projectId, options: [], onChange: () => undefined, locked: { name: basis.project?.name ?? "Inget projekt", note: basis.task ? "Följer arbetsordern." : basis.project ? "Följer arbetet i underlaget." : undefined } }
+      project={basis.projectLocked || proposal ? { value: draft.projectId, options: [], onChange: () => undefined, current: basis.project, locked: { name: basis.project?.name ?? "Inget projekt", note: basis.task ? "Följer arbetsordern." : basis.project ? "Följer arbetet i underlaget." : undefined } }
         : { value: draft.projectId, options: projects, current: basis.project, testId: "invoice-basis-project",
           // A chosen project fills an empty customer and place (the chain, Lika är rätt).
           onChange: (id, project) => change({ projectId: id, ...customerFromProject({ customerId: draft.customerId, facilityId: draft.facilityId }, project) }) }}
@@ -583,7 +583,7 @@ function BasisFields({ draft, vatBad, onChange, customerType }: { draft: Draft; 
 /** "3 h 4 min" under an Arbete line's hours: the job reports minutes, the line counts decimal hours (QA 2026-10-10). */
 function HoursHint({ line, className }: { line: InvoiceBasisLine; className?: string }) {
   const text = invoiceLineHoursText(line);
-  return text ? <span className={cn("block text-[0.6875rem] font-normal leading-4 text-muted-foreground", className)} data-testid="invoice-line-hours">{text}</span> : null;
+  return text ? <span className={cn("block text-xs font-normal leading-4 text-muted-foreground", className)} data-testid="invoice-line-hours">{text}</span> : null;
 }
 
 /**

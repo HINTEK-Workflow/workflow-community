@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CalendarDays, Clock3, NotebookPen, Tag, User } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, Clock, NotebookPen, Tag, User } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { LIST_ACTIONS_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListTable, Segmented, type ListChip } from "@/components/list-filter-bar";
+import { MarkBox, MarkRow, type ListMarks } from "@/components/list-marks";
+import { LIST_TABLE_ROW, ListCard, ListCardGrid, ListTable, Segmented, type ListChip } from "@/components/list-filter-bar";
 import { PeriodStepper } from "@/components/ui/period-stepper";
 import { StatusPill } from "@/features/integrations/status-pill";
+import { useListPreviewOn } from "@/components/list-preview";
+import { useListSplit } from "@/components/list-split-context";
 import { cn } from "@/lib/utils";
 import { glueDashes } from "@/lib/workflow/glue-dashes";
 import { deviceClass } from "@/lib/workflow/detail-level";
@@ -73,26 +77,43 @@ export function sortTimeRows<R extends TimeRow>(rows: readonly R[], sort: TimeSo
   return sorted.sort(newest);
 }
 
-/** What a list draws beside each entry: the person (Teamet), a mark, why it is locked and the row's buttons. */
+/** What a list draws beside each entry: the person (Teamet), a mark and why it is locked. */
 export type TimeRowParts<R extends TimeRow> = {
   person?: (row: R) => string; lead?: (row: R) => ReactNode;
-  badge: (row: R) => string | null; reason: (row: R) => ReactNode; actions: (row: R) => ReactNode;
+  badge: (row: R) => string | null; reason: (row: R) => ReactNode;
+  /** Markera flera (2026-12-21: never a button on each row): the boxes, the head with Redigera and Ta bort, and the entry's name in them. */
+  marks: ListMarks; head: (cards: boolean) => ReactNode; name: (row: R) => string;
+  /** The job's name opens Redigera where the entry is not shown beside the list; undefined: it cannot be changed. */
+  onOpen: (row: R) => (() => void) | undefined;
+  /**
+   * The entry beside the list (Teamet, PROV 2026-12-20; components/list-split.tsx): with Förhandsvisning on, the job's name in a row,
+   * the card and the calendar's entry are this link, and the shown entry is marked. Without it nothing changes.
+   */
+  href?: (row: R) => string;
 };
 
 /**
  * Rader: the lists' shared table (ListTable, Arbetsordrar the model) – the job with its project, (Teamet) the person, the date, the
- * length and the buttons in columns that follow the card's own width; narrower, the job and the length on a line and the buttons under.
+ * length in columns that follow the card's own width; narrower, the job and the length on a line and the date under.
  */
 export function TimeEntryRows<R extends TimeRow>({ rows, label, testId, parts }: { rows: readonly R[]; label: string; testId: string; parts: TimeRowParts<R> }) {
-  const grid = parts.person ? "@2xl:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_8.5rem_6rem_4.5rem]" : "@2xl:grid-cols-[minmax(0,1fr)_8.5rem_6rem_4.5rem]";
-  return <ListTable fluid label={label} grid={grid} columns={[{ label: "Arbetsorder eller projekt" }, ...(parts.person ? [{ label: "Medarbetare" }] : []), { label: "Datum" }, { label: "Tid", className: "text-right" }, LIST_ACTIONS_COLUMN]}>
+  const previewing = useListPreviewOn() && Boolean(parts.href);
+  const split = useListSplit();
+  const grid = parts.person ? "@2xl:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_8.5rem_6rem]" : "@2xl:grid-cols-[minmax(0,1fr)_8.5rem_6rem]";
+  return <ListTable fluid label={label} grid={grid} columns={[{ label: "Arbetsorder eller projekt" }, ...(parts.person ? [{ label: "Medarbetare" }] : []), { label: "Datum" }, { label: "Tid", className: "text-right" }]} marks={parts.head(false)}>
     {rows.map((row) => {
       const badge = parts.badge(row);
-      return <div key={row.id} role="row" data-testid={testId} className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", grid)}>
+      const href = previewing ? parts.href!(row) : undefined;
+      const open = href ? undefined : parts.onOpen(row);
+      const title = glueDashes(row.taskTitle);
+      return <MarkRow key={row.id} marks={parts.marks} id={row.id} name={parts.name(row)}><div role="row" data-testid={testId} data-work-key={href} data-open-beside={(href && split.openHref === href) || undefined} className={cn(LIST_TABLE_ROW, "grid-cols-[minmax(0,1fr)_auto]", grid, href && "tap-card has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-ring")}>
         <span role="cell" className="flex min-w-0 items-start gap-3 @2xl:items-center">
           {parts.lead?.(row)}
           <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 block font-semibold [overflow-wrap:anywhere] @2xl:line-clamp-1">{glueDashes(row.taskTitle)}{badge ? <span className="ml-2 inline-block align-middle"><StatusPill tone="warning">{badge}</StatusPill></span> : null}</span>
+            {open ? <span className="flex flex-wrap items-center gap-x-2 font-semibold [overflow-wrap:anywhere]">
+              <button type="button" onClick={open} className="max-w-full text-left hover:text-primary touch:min-h-11" data-testid={`${testId}-edit`}><span className="line-clamp-2 @2xl:line-clamp-1">{title}</span></button>
+              {badge ? <StatusPill tone="warning">{badge}</StatusPill> : null}
+            </span> : <span className="line-clamp-2 block font-semibold [overflow-wrap:anywhere] @2xl:line-clamp-1">{href ? <Link href={href} className="stretched-link outline-none hover:text-primary" data-testid={`${testId}-open`}>{title}</Link> : title}{badge ? <span className="ml-2 inline-block align-middle"><StatusPill tone="warning">{badge}</StatusPill></span> : null}</span>}
             <span className="block truncate text-xs text-muted-foreground">{[parts.person ? <span key="p" className="font-medium text-foreground @2xl:hidden">{parts.person(row)} · </span> : null, row.projectName, row.typeName ? ` · ${row.typeName}` : "", row.note ? ` · ${row.note}` : ""]}</span>
             {parts.reason(row)}
           </span>
@@ -101,26 +122,27 @@ export function TimeEntryRows<R extends TimeRow>({ rows, label, testId, parts }:
         {/* The date once (a second, narrow-only copy made a test find it twice): under the job on a narrow card, its own column from @2xl. */}
         <span role="cell" className="col-start-1 whitespace-nowrap text-xs text-muted-foreground @2xl:col-start-auto">{dateTime(row.startedAt)}</span>
         <span role="cell" className="col-start-2 row-start-1 self-start whitespace-nowrap text-right font-semibold tabular-nums @2xl:col-start-auto @2xl:row-start-auto @2xl:self-center">{timeMinutes(row.durationSec)}</span>
-        <span role="cell" className="col-span-2 flex justify-end @2xl:col-span-1">{parts.actions(row)}</span>
-      </div>;
+      </div></MarkRow>;
     })}
   </ListTable>;
 }
 
-/** Kort: one card per entry (ListCard) – the job, the project, the date, the length, the type and the note; the buttons at its foot. */
+/** Kort: one card per entry (ListCard) – the job, the project, the date, the length, the type and the note; why it is locked at its foot. */
 export function TimeEntryCards<R extends TimeRow>({ rows, testId, parts }: { rows: readonly R[]; testId: string; parts: TimeRowParts<R> }) {
-  return <ListCardGrid>{rows.map((row) => {
+  const previewing = useListPreviewOn() && Boolean(parts.href);
+  return <ListCardGrid marks={parts.head(true)}>{rows.map((row) => {
     const badge = parts.badge(row);
-    return <ListCard key={row.id} testId={testId} icon={<AreaIcon area="time" icon={Clock3} />} title={row.taskTitle} subtitle={row.projectName}
+    return <ListCard key={row.id} testId={testId} href={previewing ? parts.href!(row) : undefined} onOpen={previewing ? undefined : parts.onOpen(row)} action={previewing ? "Visa" : "Redigera"}
+      mark={<MarkBox card marks={parts.marks} id={row.id} name={parts.name(row)} />} icon={<AreaIcon area="time" icon={Clock} />} title={row.taskTitle} subtitle={row.projectName}
       badges={badge ? <StatusPill tone="warning">{badge}</StatusPill> : undefined}
       facts={[
         parts.person ? { icon: User, label: "Medarbetare", value: parts.person(row) } : null,
         { icon: CalendarDays, label: "Datum", value: dateTime(row.startedAt) },
-        { icon: Clock3, label: "Tid", value: <span className="font-semibold text-foreground tabular-nums">{timeMinutes(row.durationSec)}</span> },
+        { icon: Clock, label: "Tid", value: <span className="font-semibold text-foreground tabular-nums">{timeMinutes(row.durationSec)}</span> },
         row.typeName ? { icon: Tag, label: "Tidstyp", value: row.typeName } : null,
         row.note ? { icon: NotebookPen, label: "Anteckning", value: row.note } : null,
       ]}
-      footer={<div className="space-y-1">{parts.reason(row)}<div className="flex justify-end">{parts.actions(row)}</div></div>} />;
+      footer={parts.reason(row)} />;
   })}</ListCardGrid>;
 }
 
@@ -144,11 +166,13 @@ export function moveCalendar(anchor: Date, mode: CalendarMode, amount: number) {
  * Kalender: the list's entries on days (the calendar that was Kalenderöversikt's card, now a view of the list) – Dag, Vecka or Månad,
  * the period's total, and an entry pressed opens it as its row's Redigera does. `person`: Teamet's initials on each entry.
  */
-export function TimeCalendar<R extends TimeRow>({ rows, mode, onMode, anchor, onAnchor, onOpen, locked, person, testId }: {
+export function TimeCalendar<R extends TimeRow>({ rows, mode, onMode, anchor, onAnchor, onOpen, locked, person, href, testId }: {
   rows: readonly R[]; mode: CalendarMode; onMode: (mode: CalendarMode) => void; anchor: Date; onAnchor: (anchor: Date) => void;
   /** Null: the entries are shown, not opened (Teamet without the right to correct). */ onOpen: ((row: R) => void) | null; locked: (row: R) => string;
-  person?: (row: R) => string; testId: string;
+  person?: (row: R) => string; /** As TimeRowParts.href: the entry beside the list while Förhandsvisning is on. */ href?: (row: R) => string; testId: string;
 }) {
+  const previewing = useListPreviewOn() && Boolean(href);
+  const split = useListSplit();
   const days = calendarDays(anchor, mode);
   const keys = new Set(days.map((day) => swedishDayKey(day)));
   const shown = rows.filter((row) => keys.has(swedishDayKey(row.startedAt)));
@@ -172,7 +196,8 @@ export function TimeCalendar<R extends TimeRow>({ rows, mode, onMode, anchor, on
           <div className="space-y-1.5">{entries.map((row) => {
             const reason = locked(row);
             const text = <><span className="block truncate font-semibold">{person ? `${person(row)} · ` : ""}{row.taskTitle}</span><span>{hoursOf(row.durationSec)}</span></>;
-            const look = "block w-full rounded-md border border-primary/15 bg-secondary px-2 py-1.5 text-left text-[11px] leading-4 text-secondary-foreground";
+            const look = "block w-full rounded-md border border-primary/15 bg-secondary px-2 py-1.5 text-left text-xs leading-4 text-secondary-foreground";
+            if (previewing) { const to = href!(row); return <Link key={row.id} href={to} data-work-key={to} data-open-beside={split.openHref === to || undefined} className={cn(look, "hover:border-primary/40")}>{text}</Link>; }
             return onOpen ? <button key={row.id} type="button" disabled={Boolean(reason)} title={reason || undefined} onClick={() => onOpen(row)} className={cn(look, "hover:border-primary/40 disabled:cursor-default disabled:hover:border-primary/15")}>{text}</button>
               : <span key={row.id} className={look}>{text}</span>;
           })}</div>

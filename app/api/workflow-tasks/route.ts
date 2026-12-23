@@ -25,7 +25,7 @@ import { followWorkOrder, loadTimeOwner, requireFollowingLevels } from "@/lib/kf
 import { assertRoundHolder, roundProtocolWorkOrder } from "@/lib/kfid/round-work-orders-server";
 import { roundEndOnSave, roundRunningRefusal, stopRound } from "@/lib/kfid/rounds-server";
 import { roundOfProtocolValues, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
-import { sharedBasicsChanged, taskIsSigned, WORK_ORDER_REQUIRED, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError } from "@/lib/workflow/work-order-link";
+import { sharedBasicsChanged, taskIsSigned, taskRemovalRefusal, WORK_ORDER_REQUIRED, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError } from "@/lib/workflow/work-order-link";
 import { applyRoundSafetyOnSave, requireOrderRoundSafety, requireRoundSafety, roundSafetyOnSave } from "@/lib/workflow/round-safety-server";
 import { FORM_HISTORY_LIMIT, formHistoryItem } from "@/lib/workflow/form-history";
 import { publishTaskChange } from "@/lib/workflow/live-bus";
@@ -63,6 +63,8 @@ import { recordChange } from "@/lib/traceability/record-changes-server";
 import { resolveJobAssignment, workGroupMemberIds } from "@/lib/workflow/work-groups-server";
 import { takeGroupJob } from "@/lib/workflow/group-jobs-server";
 import { requireArticlesAnswered } from "@/lib/maintenance/plan-articles-server";
+import { serverFormLimits } from "@/lib/workflow/form-limits-server";
+import { freezeAfterCompletion } from "@/lib/workflow/frozen-report-server";
 
 /** Återkommande underhåll (2026-10-30): after a plan's work order changed, its plan fills again; never fails the request. */
 const refillPlan = async (organization: { id: string; disabledModules?: readonly string[] | null }, task: { id: string; maintenancePlanId?: string | null; roundScheduleId?: string | null; roundOccurrence?: string | null } | null | undefined) => {
@@ -648,20 +650,26 @@ export async function POST(request: Request) {
       if (task.projectId && task.projectId !== current?.projectId) requireModule(ctx, "projects");
       if (task.customerId && task.customerId !== current?.customerId) await requireCustomersOrOwn(ctx, task.customerId);
     }
-    // Before the completion check: a judgement or verdict that no longer holds must not count (beslut 6 and 7).
+    // #83 B5 (2026-12-19): a protocol being completed keeps the limits the server reads, never the ones the browser sent.
+    if (task.status === "COMPLETED" && current?.status !== "COMPLETED" && task.data.kind === "FORM")
+      task.data = { ...task.data, details: { ...task.data.details, values: await serverFormLimits(ctx.organizationId, { templateId: task.data.details.templateId, facilityId: task.facilityId ?? null, document: task.data.details.document, values: task.data.details.values }) } };
+    // Before the completion check: a judgement, verdict or signature that no longer holds must not count (beslut 6 and 7, #83 B2).
     task.data = stampCustomerAndJudgements(task.data, current?.data, ctx.user.name || ctx.user.email || "", now.toISOString());
     if (task.status === "COMPLETED") {
       requireWorkflowPermission(ctx, subject, "complete");
       const completion = workflowTaskCompletion(task);
       if (!completion.ready) throw new ApiError(422, completion.issues.map((issue) => issue.message).join(" "));
       // Förrådsartiklar (ärende #25): the plan's suggested articles are answered (how many were used, 0 too) before Färdigställ.
-      if (task.id && current?.status !== "COMPLETED") await requireArticlesAnswered(ctx.organizationId, task.id);
+      // With Underhåll off nothing can be drawn from the store and the question is not shown, so it holds no completion back; the
+      // suggestions stay unanswered on the work order.
+      if (task.id && current?.status !== "COMPLETED" && organizationModuleOn(ctx.organization, "upkeep")) await requireArticlesAnswered(ctx.organizationId, task.id);
     }
     // Riskbedömning som steg (2026-10-08): stamps the step and refuses completion until it is done.
     await applyRiskStepOnSave(ctx.organizationId, ctx.user, task, form);
     // Säkerhetsavstämning (2026-10-27, punkt 4): stamps the occurrence's check and refuses completion until it is done.
     await applyRoundSafetyOnSave(ctx.organizationId, ctx.user, task);
-    task.data = stampWorkflowTaskApproval(task.data, now.toISOString());
+    // #83 B1/B2: a signature keeps its first time while it holds, and a new one gets the account that saved it.
+    task.data = stampWorkflowTaskApproval(task.data, now.toISOString(), current?.data ?? null, { id: ctx.user.id, name: ctx.user.name || ctx.user.email || "" });
     if (task.status === "COMPLETED" && current?.status !== "COMPLETED") await requireRoundSafety(ctx.organizationId, { ...task, status: current?.status ?? "PLANNED" }, "complete");
     // Ronden är arbetsordern (2026-12-01, issue #12): a round's work order is not signed or färdigställd while the round's
     // protocol in it is going ("Ronden pågår").
@@ -782,6 +790,9 @@ export async function POST(request: Request) {
       publishTaskChange(task.id, { version: nextVersion, byUserId: ctx.user.id, byName: ctx.user.name || ctx.user.email, status, reason: "save" });
       // An open task page of the order shows the shared fields at once.
       for (const item of followed) publishTaskChange(item.id, { version: item.version, byUserId: ctx.user.id, byName: ctx.user.name || ctx.user.email, reason: "save" });
+      // Fryst protokoll (#83 B6, 2026-12-19): the completed protocol's PDF as it is now, with its SHA-256; never fails the save.
+      if (status === "COMPLETED" && current.status !== "COMPLETED" && task.kind === "FORM")
+        await freezeAfterCompletion({ organizationId: ctx.organizationId, taskId: task.id, userId: ctx.user.id, fallbackName: ctx.organization.name });
       // Den utökade riskbedömningen färdigställd (2026-12-02): a round's work order remembers the grund it was made for.
       if (status === "COMPLETED" && current.status !== "COMPLETED" && isRiskAssessmentTask({ kind: task.kind, formArea: form.formArea, data: task.data }))
         await stampExtendedRiskBasis(ctx.organizationId, { id: task.id, workOrderId: task.workOrderId ?? current.workOrderId });
@@ -825,6 +836,8 @@ export async function POST(request: Request) {
     if (!created) return answerAfterTaken(idempotency!);
     // The brist's photos follow into the work order (Från ronden, 2026-11-27); a photo that cannot be copied stays in the protocol.
     if (followUp?.images.length) await copyFollowUpImages(ctx.organizationId, created.id, followUp.images);
+    // Fryst protokoll (#83 B6): a protocol saved completed at once (API, MCP) is frozen too.
+    if (status === "COMPLETED" && task.kind === "FORM") await freezeAfterCompletion({ organizationId: ctx.organizationId, taskId: created.id, userId: ctx.user.id, fallbackName: ctx.organization.name });
     // A new work order for a round (2026-11-27): a plan done in the round that waited for one gets its item now.
     if (task.kind === "WORK_ORDER" && roundScheduleId) await refillPlan(ctx.organization, { id: created.id, roundScheduleId });
     recordFeature(`task_created_${task.kind}`, ctx.analytics);
@@ -845,9 +858,12 @@ export async function DELETE(request: Request) {
     await requireCloudWriteAccess(ctx);
     requireControlDelete(ctx);
     const id = identifier.parse(new URL(request.url).searchParams.get("id"));
-    const task = await prisma.workflowTask.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true, kind: true, formArea: true, status: true, maintenancePlanId: true, attachments: { select: { storagePath: true } } } });
+    const task = await prisma.workflowTask.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true, kind: true, formArea: true, status: true, data: true, maintenancePlanId: true, attachments: { select: { storagePath: true } } } });
     if (!task) throw new ApiError(404, "Uppgiften hittades inte.");
     requireWorkflowPermission(ctx, workflowSubjectForTask(task.kind, task.formArea), "edit");
+    // #83 B3 (2026-12-19): a completed or signed protocol is kept – Utgår instead, as for a work order with one in it.
+    const kept = taskRemovalRefusal({ kind: task.kind, status: task.status, signed: taskIsSigned(task.data) });
+    if (kept) throw new ApiError(409, kept);
     // Återkommande underhåll (2026-10-30): an open occurrence of a plan is skipped with Utgår (the plan would make it again).
     if (task.maintenancePlanId && !(CLOSED_TASK_STATUSES as readonly string[]).includes(task.status)) throw new ApiError(409, "Arbetsordern hör till en underhållsplan. Sätt den till Utgår för att hoppa över tillfället, eller ändra planen under Underhåll.");
     // Ta bort arbetsorder (2026-10-26, svar 2b): its tasks go with it after the confirmation listed them; a completed

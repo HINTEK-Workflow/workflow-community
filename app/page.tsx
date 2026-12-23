@@ -205,7 +205,11 @@ export default async function HomePage({
   const activeMembership = user?.organizationMemberships.find(
     (member) => member.organization.id === user.activeOrganizationId,
   );
-  const activeMemberRole = activeMembership?.role ?? null;
+  // Support som administratör (2026-12-19): a superadmin standing in a company that asked for support has its admin's
+  // pages; the server decides the same in context() (lib/kfid/server.ts).
+  const supportAdmin = !activeMembership && user?.role === "SUPERADMIN" && user.activeOrganizationId
+    ? Boolean(await (await import("@/lib/security/support-access")).activeAdminSupportGrant(user.activeOrganizationId)) : false;
+  const activeMemberRole = activeMembership?.role ?? (supportAdmin ? "ADMIN" as const : null);
   // Signed-out visitors never see the app shell with locked menu buttons; they meet the login (2026-09-30).
   if (!user) redirect(`/login?returnTo=${encodeURIComponent(appReturnAddress(view, params as Record<string, string | string[] | undefined>))}`);
   // "Visa som" (2026-10-03): the superadmin previews a customer's menus and pages; display only.

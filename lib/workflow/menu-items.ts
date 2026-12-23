@@ -1,6 +1,7 @@
 import { canReadRounds, hasWorkflowPermission, type WorkflowPermissionProfile, type WorkflowPermissionSubject } from "./permissions";
 import { SUPPORT_VIEWS, type SupportView } from "./navigation";
 import { MODULE_OF_MENU_ITEM, moduleInList, sharedModuleOff } from "./modules";
+import { intervalTabHref } from "./interval-tabs";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
 /**
@@ -55,7 +56,9 @@ export const MENU_ITEM_GROUPS = [
   { title: "Uppföljning", items: [
     { key: "boards", label: "Tavlor", detail: "Med Tabeller och Skärmar" },
   ] },
-  { title: "Verktyg", items: [
+  // Mer (2026-12-21: the same name everywhere; "Verktyg" in Anpassa menyn and the phone's Mer before): its pages under the
+  // headings Register, Verktyg and Kommunikation (SUPPORT_GROUPS in lib/workflow/navigation.ts).
+  { title: "Mer", items: [
     { key: "report_archive", label: "Rapportarkiv" },
     // Egenkontroll (2026-10-06) and Instrument (2026-10-07): read by every active member.
     { key: "self_inspection", label: "Egenkontroll" },
@@ -97,9 +100,7 @@ export const MENU_LABEL = Object.fromEntries(MENU_ITEMS.map((item) => [item.key,
  * ("Teamets vecka"); it is a view of Planering since 2026-10-30, so none is left – the map stays for the next one.
  */
 export const MENU_SUBTITLE: Partial<Record<MenuHideable, string>> = {};
-/** The menu's name for the group of supporting pages (Verktyg; Register och verktyg before 2026-10-21, Register in point 5 until the review). */
-/** The phone Mer sheet's and Anpassa menyn's section of the supporting pages keeps the word Verktyg (a "Mer" inside Mer would read oddly). */
-export const TOOLS_GROUP_TITLE = "Verktyg";
+/** The name of the group of supporting pages: the button, its page, the breadcrumbs, Sök and Anpassa menyn (2026-12-21). */
 export const TOOLS_LABEL = "Mer";
 
 /**
@@ -153,6 +154,8 @@ export type MenuRights = Partial<Record<MenuHideable | "tasks", boolean>>;
 export function menuButtonHref(key: MenuHideable, read: MenuRights = {}, create: MenuRights = {}, modules?: readonly string[] | null): string {
   // Företagets moduler (0.39.0): the button of Offerter leads to Fakturaunderlag when only that is on.
   if (key === "quotes" && !moduleInList(modules, "quotes")) return "/?view=invoice_bases";
+  // Intervall holds Underhållsplaner too (Underhåll): with Driftronder off the button leads straight to them.
+  if (key === "rounds" && !moduleInList(modules, "rounds")) return intervalTabHref("plans");
   if (key === "work_orders" && read.work_orders === false) {
     if (read.tasks !== false) return "/?view=tasks";
     if (create.work_orders === false) return "/?view=new_task";
@@ -236,6 +239,12 @@ export type MenuAccess = {
 /** The name of a button for the company: Offerter's button is Fakturaunderlag when only that is on. */
 export const menuItemLabel = (key: MenuHideable, modules?: readonly string[] | null) => key === "quotes" && !moduleInList(modules, "quotes") ? "Fakturaunderlag" : MENU_LABEL[key];
 
+/** Intervall › Underhållsplaner by Underhåll's own rule: not in a company that keeps its data in its own file, the module on, the right to read it. */
+export const maintenancePlansAllowed = (access: MenuAccess | null | undefined): boolean => Boolean(access) && !access!.localStorageMode && moduleInList(access!.modules, "upkeep")
+  && (access!.memberRole === "OWNER" || access!.memberRole === "ADMIN" || hasWorkflowPermission(access!.workflowPermissions, "maintenance", "read"));
+/** Driftronder themselves (Hem's tile, the phone's tab, a first step): the button Intervall may stand for Underhållsplaner alone. */
+export const roundsAllowed = (access: MenuAccess | null | undefined): boolean => moduleInList(access?.modules, "rounds") && menuItemAllowed("rounds", access);
+
 /**
  * The menu shows only what the person may do (proposal 2026-10-08, step 4), and Anpassa menyn lists only those
  * buttons. Presentation only: the server checks every call against the same rights regardless of the menu.
@@ -245,6 +254,8 @@ export const menuItemLabel = (key: MenuHideable, modules?: readonly string[] | n
 export function menuItemAllowed(key: MenuHideable, access: MenuAccess | null | undefined): boolean {
   if (!access) return false;
   const itemModule = MODULE_OF_MENU_ITEM[key];
+  // Intervall holds two modules' pages: with Driftronder off it stays for whoever reads Underhållsplaner.
+  if (key === "rounds" && !moduleInList(access.modules, "rounds")) return maintenancePlansAllowed(access);
   if (itemModule && !moduleInList(access.modules, itemModule)) return false;
   // A button shared by two modules (Dokument: Kunder and Underhåll, 0.98.0) stays while either is on.
   if (sharedModuleOff(key, access.modules)) return false;

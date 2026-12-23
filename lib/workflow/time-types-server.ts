@@ -76,7 +76,7 @@ export async function saveTimeType(ctx: Context, raw: unknown) {
   await log(ctx, `Tidstyp ${input.id ? "ändrad" : "ny"}: ${input.name}${input.payrollCode ? ` (kod ${input.payrollCode})` : ""}${input.active ? "" : ", avstängd"}.${input.policy ? ` Fakturering: ${TIME_TYPE_BILLING_LABELS[input.policy.billing]}. Arbetstid: ${input.policy.workingTime ? "ja" : "nej"}.` : ""}`);
 }
 
-export async function moveTimeType(ctx: Context, id: string, step: -1 | 1) {
+export async function moveTimeType(ctx: Context, id: string, step: number) {
   await adminWrite(ctx);
   const types = await loadTimeTypes(ctx.organizationId);
   if (!types.some((type) => type.id === id)) throw new ApiError(404, "Tidstypen finns inte.");

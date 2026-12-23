@@ -46,7 +46,7 @@ export function demoTimeTypeAction(db: DemoDatabase, admin: boolean, input: { ac
     else db.timeTypes.push({ id: `demo-time-type-new-${++sequence}`, name: value.name, payrollCode: value.payrollCode, active: value.active, isDefault: false, sortOrder: Math.max(-1, ...types.map((type) => type.sortOrder)) + 1 });
   } else if (input.action === "time_type_move") {
     if (!types.some((type) => type.id === input.id)) throw new DemoTimeTypeError(404, "Tidstypen finns inte.");
-    for (const item of movedTimeTypeOrder(types, String(input.id), input.step === -1 ? -1 : 1)) { const type = db.timeTypes.find((entry) => entry.id === item.id); if (type) type.sortOrder = item.sortOrder; }
+    for (const item of movedTimeTypeOrder(types, String(input.id), Math.trunc(Number(input.step) || 0))) { const type = db.timeTypes.find((entry) => entry.id === item.id); if (type) type.sortOrder = item.sortOrder; }
   } else {
     const type = types.find((item) => item.id === input.id);
     const problem = timeTypeRemoveProblem(type, db.timeEntries.filter((entry) => entry.timeTypeId === input.id).length);

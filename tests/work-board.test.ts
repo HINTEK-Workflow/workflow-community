@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { boardColumnOf, boardMove, boardMoveChoices, shownBoardColumns, WORK_BOARD_COLUMNS } from "../lib/workflow/work-board";
 import { isOverviewView, parseWorkListPrefs, WORK_LIST_PAGE_SIZE, WORK_LIST_VIEWS, WORK_ORDER_VIEWS, WORK_OVERVIEW_PAGE_SIZE, WORK_PHONE_VIEW_LABEL, WORK_PHONE_VIEWS, workListPageSize, workListViews } from "../lib/workflow/work-list";
-import { rowClasses, splitRowsFor, WORK_SPLIT_MIN_WIDTH, workOrderIdOf, workSplitPaneWidth } from "../lib/workflow/work-split";
+import { listRowsFor, rowClasses, splitRowsFor, WORK_SPLIT_GAP, WORK_SPLIT_LIST_MIN, WORK_SPLIT_MIN_WIDTH, WORK_SPLIT_PANE_MIN, workOrderIdOf, workSplitLayout, workSplitMenuSlack, workSplitPaneWidth } from "../lib/workflow/work-split";
 import { taskListItem } from "../features/workflow/work-list-items";
 import { timelinePeriod } from "../features/workflow/work-timeline";
 
@@ -92,13 +92,36 @@ test("the order beside the list: which addresses open in the pane, the pane's wi
   assert.equal(workOrderIdOf("/?view=projects&projectId=p1"), null);
   assert.equal(workOrderIdOf("https://example.com/?view=workflow_task&taskId=a1&taskType=WORK_ORDER"), null);
   assert.equal(workOrderIdOf(null), null);
-  // The pane takes 36 % of the room, never under 24 rem or over 36 rem; the list keeps the rest.
-  assert.equal(workSplitPaneWidth(WORK_SPLIT_MIN_WIDTH), 384);
+  // The pane takes 36 % of the room between 24 and 36 rem; where that leaves the list less than its least, the pane narrows to 20 rem.
   assert.equal(workSplitPaneWidth(1200), 432);
   assert.equal(workSplitPaneWidth(2400), 576);
-  assert.equal(WORK_SPLIT_MIN_WIDTH - workSplitPaneWidth(WORK_SPLIT_MIN_WIDTH) >= 480, true);
+  assert.equal(workSplitPaneWidth(900), 384);
+  assert.equal(workSplitPaneWidth(WORK_SPLIT_MIN_WIDTH), WORK_SPLIT_PANE_MIN);
+  assert.equal(WORK_SPLIT_MIN_WIDTH - workSplitPaneWidth(WORK_SPLIT_MIN_WIDTH) - WORK_SPLIT_GAP, WORK_SPLIT_LIST_MIN);
+  // 2026-12-18: the menus make room first, then the pane narrows; the list never goes under its least.
+  // Arbetsordrar at 1440 px (menu 256): room enough, nothing narrows.
+  assert.deepEqual(workSplitLayout(1120, workSplitMenuSlack(256, 0)), { fits: true, squeeze: false, pane: 403, list: 669 });
+  // Installation at 1440 px (menu 256, sub-menu 320): the menus narrow, the pane keeps its standard width.
+  assert.deepEqual(workSplitLayout(800, workSplitMenuSlack(256, 320)), { fits: true, squeeze: true, pane: 384, list: 544 });
+  // The reported screen (about 1400 px, a wide menu of 420 and the sub-menu): the list had a few letters; now 514 px.
+  assert.equal(workSplitLayout(606, workSplitMenuSlack(420, 320)).list >= WORK_SPLIT_LIST_MIN, true);
+  // At 1280 px with both menus: narrowed menus and a narrower pane.
+  const at1280 = workSplitLayout(640, workSplitMenuSlack(256, 320));
+  assert.equal(at1280.fits && at1280.squeeze && at1280.pane < 384 && at1280.list >= WORK_SPLIT_LIST_MIN, true);
+  // No room even then: no pane, the thing opens its page as on a narrow screen, and the menus stay as they are.
+  assert.deepEqual(workSplitLayout(500, workSplitMenuSlack(256, 320)), { fits: false, squeeze: false, pane: WORK_SPLIT_PANE_MIN, list: 676 - WORK_SPLIT_PANE_MIN - WORK_SPLIT_GAP });
+  // A folded menu or a drawer gives nothing.
+  assert.equal(workSplitMenuSlack(0, 0), 0);
+  assert.equal(workSplitMenuSlack(200, 48), 0);
+  // Without the pane the rows follow the window unless a wide menu leaves the list less than that layout needs (2026-12-18).
+  assert.equal(listRowsFor(960, 1280), "wide");
+  assert.equal(listRowsFor(796, 1280), "medium");
+  assert.equal(listRowsFor(689, 1024), "wide");
+  assert.equal(listRowsFor(525, 1024), "narrow");
+  assert.equal(listRowsFor(0, 1440), "wide");
   // The rows follow the list column's width, not the window's.
   assert.equal(splitRowsFor(1200), "wide");
+  assert.equal(splitRowsFor(1067), "medium", "a 1920 px window with the pane open: the name keeps its room");
   assert.equal(splitRowsFor(800), "medium");
   assert.equal(splitRowsFor(500), "narrow");
   const classes = "grid gap-2 md:grid-cols-[1fr_8rem] xl:grid-cols-[1fr_8rem_8rem] hidden xl:block md:hidden";

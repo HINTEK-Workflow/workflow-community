@@ -3,12 +3,11 @@
 import { useState } from "react";
 import { Blocks, SlidersHorizontal } from "lucide-react";
 import { DialogActions, Modal, Panel, SwitchRow } from "@/features/kfid/ui";
-import { api } from "@/features/kfid/api";
 import { FEATURE_DEFINITIONS, type FeatureKey, type FeatureSettings as FeatureValues } from "@/lib/workflow/feature-settings";
 import { ALWAYS_ON_PARTS, applyModuleChanges, MODULE_DEFINITIONS, MODULE_EFFECTS, moduleOn, moduleTitle, type ModuleChanges, type ModuleKey } from "@/lib/workflow/modules";
-import type { ModuleImpactRow } from "@/lib/workflow/modules-server";
+import { ModulePresets, readModuleImpact, type ModuleImpact } from "@/features/workflow/module-presets";
 import { PageHeader } from "@/components/page-shell";
-import { SettingsPart } from "@/features/workflow/section-tabs";
+import { SettingsPart, useSettingsOpenPart } from "@/features/workflow/section-tabs";
 
 type ChangeFeature = (action: string, on: boolean, message: string) => void;
 
@@ -30,7 +29,7 @@ export function FeatureSwitches({ keys, values, busy, local, onChange }: {
   </div>;
 }
 
-type ModuleQuestion = { key: ModuleKey; on: boolean; turnedOff: ModuleKey[]; turnedOn: ModuleKey[]; impact: { key: ModuleKey; rows: ModuleImpactRow[] }[] };
+type ModuleQuestion = { key: ModuleKey; on: boolean; turnedOff: ModuleKey[]; turnedOn: ModuleKey[]; impact: ModuleImpact[] };
 
 /**
  * Företagets moduler (0.39.0): a section on Arbetssätt, with the shared switches. Before a module goes off the admin sees what is
@@ -49,12 +48,11 @@ export function ModuleSettings({ disabled, busy, local, notify, onChange }: {
   const choose = async (key: ModuleKey, on: boolean) => {
     const change = applyModuleChanges(disabled, { [key]: on });
     if (on && change.turnedOn.length <= 1) { await onChange({ [key]: true }, message(key, true)); return; }
-    let impact: ModuleQuestion["impact"] = [];
+    let impact: ModuleImpact[] = [];
     if (!on && !local) {
       setAsking(true);
       try {
-        const query = change.turnedOff.map((item) => `module=${encodeURIComponent(item)}`).join("&");
-        impact = (await api<{ impact: ModuleQuestion["impact"] }>(`/api/workspace?action=module_impact&${query}`)).impact;
+        impact = await readModuleImpact(change.turnedOff);
       } catch (cause) {
         notify((cause as Error).message, true);
         return;
@@ -67,6 +65,7 @@ export function ModuleSettings({ disabled, busy, local, notify, onChange }: {
   const others = question ? (question.on ? question.turnedOn : question.turnedOff).filter((item) => item !== question.key) : [];
   const counted = question ? question.impact.flatMap((part) => part.rows.filter((row) => row.count > 0).map((row) => ({ ...row, module: part.key }))) : [];
   return <Panel title="Moduler" description={`Välj vad företaget använder. Valet gäller alla i företaget. Alltid på: ${ALWAYS_ON_PARTS.join(", ")}.`} icon={Blocks}>
+    <div className="mb-4 border-b pb-4"><ModulePresets disabled={disabled} busy={busy || asking} local={local} notify={notify} onChange={onChange} /></div>
     <div className="divide-y" data-testid="module-settings">
       {MODULE_DEFINITIONS.map((item) => {
         const on = moduleOn(disabled, item.key);
@@ -93,8 +92,11 @@ export function ModuleSettings({ disabled, busy, local, notify, onChange }: {
 
 /** Inställningar → Arbetssätt (2026-10-07; switches since C4): the page heading and the company's functions. */
 export function FeatureSettings({ values, busy, local, onChange }: { values: FeatureValues; busy: boolean; local: boolean; onChange: ChangeFeature }) {
+  // Riskfrågor alone beside the settings list is named as in the address bar's trail (2026-12-22: the heading said Arbetssätt).
+  const risk = useSettingsOpenPart() === "risk";
   return <div className="space-y-6" data-testid="feature-settings">
-    <PageHeader title="Arbetssätt" description="Slå på det som företaget använder. Det du stänger av döljs, men allt som redan är skrivet finns kvar." />
+    {risk ? <PageHeader title="Riskfrågor" description="Frågorna i den korta riskbedömningen före arbetet. Varje gång väljs några av dem, och svaren sparas med frågorna som ställdes." />
+      : <PageHeader title="Arbetssätt" description="Slå på det som företaget använder. Det du stänger av döljs, men allt som redan är skrivet finns kvar." />}
     <SettingsPart id="functions"><Panel title="Valfria funktioner" description="Valet gäller hela företaget." icon={SlidersHorizontal}>
       <FeatureSwitches keys={["maintenance", "riskException"]} values={values} busy={busy} local={local} onChange={onChange} />
     </Panel></SettingsPart>

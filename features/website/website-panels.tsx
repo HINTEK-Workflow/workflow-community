@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, CornerLeftUp, ExternalLink, Globe, ImagePlus, Maximize2, Plus, RotateCcw, Trash2, Unplug } from "lucide-react";
+import { Check, CornerLeftUp, ExternalLink, Globe, ImagePlus, Maximize2, Plus, RotateCcw, Trash2, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
@@ -23,8 +23,7 @@ const fieldLabel = "text-xs font-medium";
 
 /** What the selected block's panel can do; the editor makes each change one step in the undo history. */
 export type BlockPanelApi = {
-  canMoveUp: boolean; canMoveDown: boolean; hasParent: boolean; inAuto: boolean;
-  move: (delta: -1 | 1) => void;
+  hasParent: boolean; inAuto: boolean;
   remove: () => void;
   selectParent: () => void;
   change: (next: (block: BlockNode) => BlockNode) => void;
@@ -146,8 +145,6 @@ export function BlockPanel({ block, panel }: { block: BlockNode; panel: BlockPan
   const inside: Partial<Record<string, string>> = { list: "Ny punkt", buttons: "Ny knapp", columns: "Ny kolumn" };
   return <div className="space-y-4 text-sm" data-testid="site-block-settings" data-site-panel={type}>
     <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={!panel.canMoveUp || panel.inAuto} onClick={() => panel.move(-1)}><ArrowUp />Flytta upp</Button>
-      <Button type="button" variant="outline" size="sm" disabled={!panel.canMoveDown || panel.inAuto} onClick={() => panel.move(1)}><ArrowDown />Flytta ned</Button>
       {panel.hasParent ? <Button type="button" variant="ghost" size="sm" onClick={panel.selectParent}><CornerLeftUp />Markera yttre block</Button> : null}
       {!panel.inAuto ? <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={panel.remove}><Trash2 />Ta bort</Button> : null}
     </div>

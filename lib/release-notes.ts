@@ -27,6 +27,81 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.28",
+    date: "2026-12-23",
+    summary: "Listornas filter fälls ut som menyer, och Notiser fungerar som en inkorg i e-posten.",
+    items: [
+      "Filtren och sorteringen ovanför listorna är knappar som fälls ut som menyer. När det är trångt samlas alla filter under Mer, och Rader och Kort visas som ikoner.",
+      "I Notiser visar Oläst bara olästa notiser. En notis du öppnar blir läst, och du kan markera flera och välja Markera som läst, Markera som oläst eller Ta bort.",
+      "Raden som visas bredvid listan är markerad på samma sätt i alla listor. Kompetenskort och Användare har kryssrutor, och under Tavlor har Skärmar fått sökning, Rader och Kort och Förhandsvisning.",
+      "På sidan Mallar kan du trycka Förhandsgranska när du har ändrat en mall. Då ser du hur den fylls i, med exempeldata om du vill.",
+    ],
+  },
+  {
+    version: "0.99.27",
+    date: "2026-12-22",
+    summary: "Notiser är en inkorg, kunden har egna undersidor och i listorna markerar du flera på en gång.",
+    items: [
+      "I listorna finns en kryssruta på varje rad. Markera en eller flera, så gör knapparna överst i listan samma sak med alla, till exempel Kopiera eller Ta bort. Statusknappar som inte får plats ligger under Mer.",
+      "Notiser visar olästa och lästa i samma lista, med sökning och Förhandsvisning. Under Till mig ser du dina egna och under Teamet det som väntar på teamet. Påminn om 7 dagar lägger undan en notis så länge.",
+      "En kund har flikarna Översikt, Uppgifter, Projekt, Offerter, Dokument och Anläggningar. Tryck på en rad, så visas innehållet bredvid listan.",
+      "Under Inställningar › Företag står alla företagsuppgifter i ett enda kort. I Ställ in Workflow finns snabbval för vad ni ska använda Workflow till, och Tillbaka, Fortsätt och Hoppa över står på samma plats i alla steg.",
+    ],
+  },
+  {
+    version: "0.99.26",
+    date: "2026-12-21",
+    summary: "Påbörjat arbete går att avsluta även när en modul är avstängd, och Förråd och Tid visar innehållet bredvid listan.",
+    items: [
+      "När ni stänger av en modul kan ni ändå göra klart det som är påbörjat. Du kan till exempel avsluta en rond, ta emot ett inköp eller markera ett underlag som fakturerat. Inget nytt kan startas i en modul som är av.",
+      "Under Förråd har Artiklar och Saldo per plats Förhandsvisning, och det har också Tid › Teamet. Tryck på en rad, så visas innehållet bredvid listan.",
+      "På en liggande surfplatta använder operatörssidan hela skärmen. Jour, Mina felanmälningar och Mina maskiner står direkt under maskinträdet.",
+      "När HINTEGO föreslår en planering ser du under Inte med i förslaget vilka uppgifter som inte kom med, och varför. Ett färdigt formulärförslag finns kvar även om resten av svaret bryts.",
+    ],
+  },
+  {
+    version: "0.99.25",
+    date: "2026-12-21",
+    summary: "Filmer schemaläggs som inlägg, en grupp kan publicera varannan dag, och fler listor visar innehållet bredvid.",
+    items: [
+      "Under Webb och inlägg › Filmer schemalägger du filmer på samma sätt som inlägg: i grupper med egen rytm, och du drar en film för att ändra ordningen. Rutan Innehåller AI-genererat ljud eller bild märker filmen som AI-genererad på YouTube.",
+      "I en grupps rytm kan du under Hur ofta välja Var N:e dag i stället för veckodagar, till exempel varannan dag från ett visst datum. Det gäller både inlägg och filmer.",
+      "Nyheter, Rapportarkiv, Driftronder, Underhållsplaner, Kompetenskort, Rollbeskrivningar och Inhyrd personal har Förhandsvisning: tryck på en rad, så visas innehållet bredvid listan. Ordningen i en lista ändrar du genom att dra i handtaget i stället för med pilar.",
+      "Under Inställningar › Kopplingar › Fler kopplingar kan en koppling anslutas med en inloggning hos det andra systemet, och Visa senaste anrop visar vad kopplingen har gjort. Ett nytt val avgör om företagets egna AI-appar får använda kopplingen.",
+    ],
+  },
+  {
+    version: "0.99.24",
+    date: "2026-12-20",
+    summary: "Administratören bestämmer om HINTEGO får använda företagets kopplingar till andra system.",
+    items: [
+      "Under Inställningar › Kopplingar › Fler kopplingar har varje påslagen koppling två nya val. Det första låter HINTEGO hämta uppgifter genom kopplingen och visa dem för den som frågar. Det andra avgör om uppgifterna också får skickas till AI-leverantören. Båda är avstängda från början.",
+      "HINTEGO ändrar aldrig något i ett annat system på egen hand. Du får ett förslag, och inget händer förrän du trycker Godkänn.",
+    ],
+  },
+  {
+    version: "0.99.23",
+    date: "2026-12-19",
+    summary: "Du kan begära support direkt i Workflow, elinstallatören får ansvaret för egenkontrollprogrammet, och ett slutfört protokoll ligger fast.",
+    items: [
+      "Under Användare › Säkerhet trycker administratören Begär support. Då kan supporten hjälpa er som administratör i 24 timmar. Allt supporten öppnar och ändrar visas där, och du kan återkalla åtkomsten när som helst.",
+      "Den som är elinstallatör för regelefterlevnad i egenkontrollprogrammet kan ändra programmet, nivåerna och formulären för kontroll före idrifttagning. Bara elinstallatören och administratören kan markera en avvikelse i elinstallationen som klar.",
+      "Ett slutfört protokoll sparas som en låst PDF och kan inte tas bort. Ändras värdena efter signeringen tas signaturen bort, och gränsvärdena hämtas från företagets gränsprofil.",
+      "Redigerarnas verktygsfält har flikar, och blocken kan dras direkt i förhandsvisningen. Inställningssidorna har en lagom bredd på datorn.",
+    ],
+  },
+  {
+    version: "0.99.22",
+    date: "2026-12-18",
+    summary: "Du kan byta företag i profilmenyn och sortera listor genom att dra raderna, och listorna får alltid plats när Förhandsvisning är öppen.",
+    items: [
+      "Är du med i flera företag väljer du Byt företag i profilmenyn. Det fungerar för alla som är med i företagen, inte bara för administratörer. Den nya yrkesprofilen Elinstallatör visar Egenkontroll, jobb och avvikelser först.",
+      "Listor med Flytta upp och Flytta ned kan du också sortera genom att dra i greppet framför raden, till exempel i Utskick, riskfrågorna, artikellistorna, tidstyperna och landningssidans redigerare.",
+      "När Förhandsvisning är öppen och platsen inte räcker smalnar menyerna och förhandsvisningen, så att listan alltid får plats. Flikarna Arbetsordrar och Uppgifter står still när du byter mellan dem.",
+      "Varje funktion har en egen färg och symbol som är samma överallt. I kalkylatorn Effekt och ström väljer du 3-fas 400 V eller 1-fas 230 V, och HINTEGO:s svar står i en rundad ram.",
+    ],
+  },
+  {
     version: "0.99.21",
     date: "2026-12-17",
     summary: "Kontakta oss på startsidan har fått ett nytt utseende, och flikarna i Översikt står still när sidan laddas.",

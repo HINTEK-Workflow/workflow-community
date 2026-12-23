@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { BookMarked, CheckCircle2, GraduationCap, Layers, ListChecks, Plus, SlidersHorizontal, Tags, UserPlus } from "lucide-react";
+import { BookMarked, CheckCircle2, GraduationCap, Layers, ListChecks, Pencil, Plus, SlidersHorizontal, Tags, UserPlus } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { ListEmpty, ListGroup, ListRow } from "@/components/native";
 import { ListCard, ListCardGrid, ListFilterBar, RegisterRow, RegisterRows, useListPrefs } from "@/components/list-filter-bar";
+import { ListPreviewOn } from "@/components/list-preview";
+import { ListPreviewPane, PreviewRows } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
 import { PageHeader } from "@/components/page-shell";
 import { listSortOptions } from "@/lib/list-filter";
 import { selfInspectionHref } from "@/lib/self-inspection/tabs";
@@ -14,7 +17,9 @@ import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { DialogPage } from "@/features/kfid/dialog-page";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton, type ListMarks } from "@/components/list-marks";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
 import { CheckField, DialogActions, Empty, Field, Modal, Panel, ShowMore } from "@/features/kfid/ui";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { NativeActions, useNativeTopBar } from "@/components/native";
@@ -22,8 +27,8 @@ import { swedishDayKey } from "@/lib/swedish-time";
 import { cn } from "@/lib/utils";
 import { LANGUAGE_LEVELS, LICENCE_CLASSES, peopleOverview, programContent, type CardVersion, type CompetenceCardView, type LanguageLevel, type LicenceClass, type SelfInspectionView } from "@/lib/self-inspection/model";
 import { LEVELS, toLevel } from "@/lib/self-inspection/levels";
-import { EMPLOYMENT_FORMS, levelRuleText, personLevel, personLevelText, yearsText } from "@/lib/self-inspection/structure";
-import { CompetenceTab, GroupsModal } from "./registers";
+import { CREDENTIAL_KINDS, EMPLOYMENT_FORMS, credentialKind, levelRuleText, personLevel, personLevelText, yearsText } from "@/lib/self-inspection/structure";
+import { CompetenceTab, DUE_PILL, GroupsModal, ONE_IN_A_FILE, removeWith } from "./registers";
 import { CompetenceExport } from "./competence-export-menu";
 import { AddNamedPerson, ProgramAssessment } from "./organisation";
 import { siDate, Tag, type CredentialFilesApi, type Run } from "./shared";
@@ -42,8 +47,9 @@ type Filter = "all" | "attention" | "level1" | "level2" | "level3";
 const CARD_SORTS = ["title", "updated"] as const;
 const CARD_SORT_OPTIONS = listSortOptions(CARD_SORTS);
 
-export function CardsPart({ view, busy, run, files, history, reload, namedPeople = false }: Props & {
-  /** Local: the people are named in the file, so Lägg till person adds one by name (2026-11-25: moved here from the programme's text). */ namedPeople?: boolean }) {
+export function CardsPart({ view, busy, run, files, history, reload, namedPeople = false, preview = false }: Props & {
+  /** Local: the people are named in the file, so Lägg till person adds one by name (2026-11-25: moved here from the programme's text). */ namedPeople?: boolean;
+  /** Förhandsvisning beside the list (Cloud and the demo on a computer; 2026-12-20). */ preview?: boolean }) {
   // Everyone in the programme (a role or an assessment), also before the person has a card: the assessment is kept here.
   const programPeople = useMemo(() => view.program ? peopleOverview(programContent(view.program, undefined, view.program.extras)) : [], [view.program]);
   const native = useNativeMode();
@@ -91,8 +97,8 @@ export function CardsPart({ view, busy, run, files, history, reload, namedPeople
   const description = view.canEdit ? "En sida per person med anställning, erfarenhet, nivå, roller, utbildningar och intyg. Klockan påminner 30 dagar innan något går ut." : "Ditt kompetenskort. Administratören håller kortet aktuellt – föreslå en ändring om något saknas.";
   const dialogs = <>
     {open && <PersonPage key={open.personId} view={view} busy={busy} run={run} files={files} history={history} reload={reload} person={open} onClose={closeOpen} />}
-    {groupsOpen && <GroupsModal view={view} busy={busy} run={run} onClose={() => setGroupsOpen(false)} />}
-    {areasOpen && <AreasPage view={view} busy={busy} run={run} onClose={() => setAreasOpen(false)} />}
+    {groupsOpen && <GroupsModal view={view} busy={busy} run={run} oneAtATime={!files} onClose={() => setGroupsOpen(false)} />}
+    {areasOpen && <AreasPage view={view} busy={busy} run={run} oneAtATime={!files} onClose={() => setAreasOpen(false)} />}
     {addingNamed && <AddNamedPerson view={view} busy={busy} run={run} onClose={() => setAddingNamed(false)} />}
     {choosing && <Modal open onOpenChange={(next) => { if (!next) setChoosing(false); }} title="Nytt kompetenskort" size="compact">
       <ChoosePerson people={withoutCard} onCancel={() => setChoosing(false)} onChoose={(person) => { setChoosing(false); setOpen(person); }} />
@@ -102,6 +108,27 @@ export function CardsPart({ view, busy, run, files, history, reload, namedPeople
     search={{ label: "Sök person", placeholder: "Sök på namn, benämning eller roll", value: query, onChange: setQuery, testId: "cards-search" }}
     sort={{ value: prefs.sort, options: CARD_SORT_OPTIONS, onChange: prefs.setSort }} view={{ value: prefs.view, onChange: prefs.setView }} />;
   const openRow = (item: Row) => setOpen({ personId: item.personId, name: item.name });
+  const previewHref = (item: Pick<Row, "personId">) => selfInspectionHref("cards", { person: item.personId });
+  // Markera flera (2026-12-22, "Det raden redan kan"): a person's page has Ta bort kortet (CompetenceTab), so the list's head has
+  // it too. Every person has a box (2026-12-23: the open row had none), also one with nothing on the card yet; the removal takes
+  // only those with something to remove, one at a time through the same action, and the server checks every one.
+  const [confirm, confirmElement] = useConfirm();
+  const list = useListMarks({ items: shown, idOf: (item) => item.personId, nameOf: (item) => item.name, can: () => view.canEdit });
+  const { marked } = list;
+  const filled = marked.filter((item) => item.card || item.trainings);
+  const removeMarked = async () => {
+    if (filled.length === 1) {
+      const item = filled[0]!;
+      if (!await confirm({ title: "Ta bort kompetenskortet?", message: `Hela kortet för ${item.name} tas bort${item.left ? " innan de tre månaderna har gått" : ""}. Det går inte att ångra.`, confirmLabel: "Ta bort kortet", tone: "danger" })) return;
+      if (await run({ action: "remove_credential_card", personId: item.personId }, "Kompetenskortet är borttaget.")) list.marks.onChange([]);
+      return;
+    }
+    await list.run({ confirm, noun: ["kompetenskort", "kompetenskort"], gender: "ett",
+      question: { title: `Ta bort ${filled.length} kompetenskort?`, message: "Hela korten tas bort, med utbildningar, intyg och filer. Det går inte att ångra.", list: markedNames(filled.map((item) => item.name)), confirmLabel: "Ta bort korten", tone: "danger" },
+      work: (ids) => removeWith(run, (personId) => ({ action: "remove_credential_card", personId }))(ids.filter((id) => filled.some((item) => item.personId === id))) });
+  };
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "cards", cards, actions:
+    <MarkedButton danger reason={!marked.length ? markFirst("kompetenskort") : !filled.length ? "Det finns inget ifyllt på kortet att ta bort." : !files && filled.length > 1 ? ONE_IN_A_FILE : null} busy={busy || list.busy} onClick={() => void removeMarked()} testId="cards-remove-marked">Ta bort kortet</MarkedButton> });
   // The phone's app view (as Kunder): the list's own rows, Ny in the top bar, the lists' own pages under the list.
   if (native) return <section className="space-y-3" data-testid="self-inspection-cards">
     {dialogs}
@@ -117,18 +144,75 @@ export function CardsPart({ view, busy, run, files, history, reload, namedPeople
     </NativeActions> : null}
   </section>;
   const cards = prefs.view === "cards" && shown.length > 0;
-  return <section data-testid="self-inspection-cards" data-view={prefs.view}>
+  // Lista med förhandsvisning (2026-12-20, beslut 2026-12-13): a press on a person shows the card beside the list, read from the
+  // same view as the list and the card's page (the server decides who sees which card); Öppna opens the card's page. Without the
+  // preview a press opens the page as before.
+  const pane = (open: ListSplitPane) => <CompetencePreview open={open} view={view} row={rows.find((item) => previewHref(item) === open.href) ?? null} levelText={levelText} pill={pill} />;
+  return <ListSplit list="competence_cards" enabled={preview} personId={view.me.id} pane={pane}><section data-testid="self-inspection-cards" data-view={prefs.view}>
     <PageHeader title="Kompetenskort" description={description} actions={actions} />
     {filterBar}
     {!shown.length ? <div className="mt-4 rounded-xl border bg-card p-4"><Empty title={needle || filter !== "all" ? "Inga kompetenskort hittades" : "Inga kompetenskort ännu"} description={view.canEdit ? "Lägg till ett kort med Nytt kompetenskort." : "Inget är registrerat för dig ännu."} /></div>
-      : cards ? <div className="mt-4"><ListCardGrid testId="self-inspection-card-cards">{shown.map((item) => { const tag = pill(item); return <ListCard key={item.personId} testId="card-row" onOpen={() => openRow(item)}
+      : cards ? <div className="mt-4"><ListCardGrid testId="self-inspection-card-cards" marks={marksHead(true)}>{shown.map((item) => { const tag = pill(item); return <ListPreviewOn key={item.personId}>{(previewing) => <ListCard testId="card-row" {...previewing ? { href: previewHref(item) } : { onOpen: () => openRow(item) }}
+        mark={<MarkBox card marks={list.marks} id={item.personId} name={item.name} />}
         icon={<AreaIcon area="customer" icon={GraduationCap} />} title={item.name} subtitle={subtitle(item)} badges={tag ? <Tag tone="warning">{tag.label}</Tag> : undefined}
-        facts={[{ icon: Layers, label: "Nivå", value: levelText(item) }, { icon: BookMarked, label: "Utbildningar", value: `${item.trainings} ${item.trainings === 1 ? "utbildning" : "utbildningar"}` }]} />; })}</ListCardGrid></div>
-      : <RegisterRows label={`Kompetenskort, ${shown.length}`} testId="self-inspection-card-rows">{shown.map((item) => { const tag = pill(item); return <RegisterRow key={item.personId} onOpen={() => openRow(item)} label={`Kompetenskortet för ${item.name}`} testId="card-row"
-        icon={<AreaIcon area="customer" icon={GraduationCap} />} title={item.name} subtitle={subtitle(item)} aside={levelText(item)} badge={tag ? <Tag tone="warning">{tag.label}</Tag> : undefined} />; })}</RegisterRows>}
+        facts={[{ icon: Layers, label: "Nivå", value: levelText(item) }, { icon: BookMarked, label: "Utbildningar", value: `${item.trainings} ${item.trainings === 1 ? "utbildning" : "utbildningar"}` }]} />}</ListPreviewOn>; })}</ListCardGrid></div>
+      : <MarkedRegisterRows label={`Kompetenskort, ${shown.length}`} testId="self-inspection-card-rows" marks={list.marks} head={marksHead(false)}>{shown.map((item) => { const tag = pill(item); return <MarkedRegisterRow key={item.personId} marks={list.marks} id={item.personId} name={item.name}><ListPreviewOn>{(previewing) => <RegisterRow {...previewing ? { href: previewHref(item) } : { onOpen: () => openRow(item) }} label={`Kompetenskortet för ${item.name}`} testId="card-row"
+        icon={<AreaIcon area="customer" icon={GraduationCap} />} title={item.name} subtitle={subtitle(item)} aside={levelText(item)} badge={tag ? <Tag tone="warning">{tag.label}</Tag> : undefined} />}</ListPreviewOn></MarkedRegisterRow>; })}</MarkedRegisterRows>}
     {shown.length ? <ShowMore always shown={shown.length} total={rows.length} hasMore={false} noun="personer" testId="cards-more" /> : null}
-    {dialogs}
-  </section>;
+    {dialogs}{confirmElement}
+  </section></ListSplit>;
+}
+
+/**
+ * Rader with boxes (Markera flera): RegisterRows' frame with the head inside it, and RegisterRow's own row after its box. Without anything
+ * to mark it is RegisterRows as before. RegisterRow draws its own list item, so beside a box it stands in a list of its own that is no
+ * list to a screen reader (role="none"). Belongs in RegisterRows and RegisterRow (components/list-filter-bar.tsx) as `marks` and `mark`.
+ */
+function MarkedRegisterRows({ label, testId, marks, head, children }: { label: string; testId: string; marks: ListMarks; head: ReactNode; children: ReactNode }) {
+  if (!marks.ids.length) return <RegisterRows label={label} testId={testId}>{children}</RegisterRows>;
+  return <section aria-label={label} className="mt-4 overflow-hidden rounded-xl border bg-card shadow-xs" data-testid={testId} data-list-table="">{head}<ul className="divide-y">{children}</ul></section>;
+}
+function MarkedRegisterRow({ marks, id, name, children }: { marks: ListMarks; id: string; name: string; children: ReactNode }) {
+  if (!marks.ids.length) return <>{children}</>;
+  return <li className="flex items-center [&>ul>li>*]:pl-1" data-mark-row="" data-marked={marks.selected.includes(id) || undefined}>
+    <MarkBox marks={marks} id={id} name={name} />
+    <ul role="none" className="min-w-0 flex-1">{children}</ul>
+  </li>;
+}
+
+/**
+ * The pane beside Kompetenskort: what the card says that the list does not – the employment, the experience and the level, the roles,
+ * the trainings and certificates with their dates, schools, driving licence and languages. Everything is the view the list already has,
+ * so the person sees exactly what the card's page shows them; changes are made on the page (Öppna).
+ */
+function CompetencePreview({ open, view, row, levelText, pill }: { open: ListSplitPane; view: SelfInspectionView; row: Row | null; levelText: (item: Row) => string;
+  pill: (item: Row) => { label: string; tone: "warning" } | null }) {
+  if (!row) return <ListPreviewPane kind="Kompetenskort" title="Kompetenskort" {...open} error="Personen finns inte i listan." testId="competence-pane" />;
+  const card = row.card;
+  const tag = pill(row);
+  const credentials = view.credentials.filter((item) => item.personId === row.personId);
+  const roles = [...(view.program?.roles ?? [])].sort((a, b) => a.sortOrder - b.sortOrder).filter((role) => role.members.some((member) => member.personId === row.personId));
+  const licence = card?.licenceClasses.length ? [card.licenceClasses.join(", "), card.licenceValidUntil ? `giltigt till ${siDate(card.licenceValidUntil)}` : ""].filter(Boolean).join(", ") : "";
+  return <ListPreviewPane kind="Kompetenskort" title={row.name} {...open} testId="competence-pane"
+    badges={tag || row.left ? <>{tag ? <Tag tone="warning">{tag.label}</Tag> : null}{row.left ? <Tag>Har lämnat företaget</Tag> : null}</> : undefined}
+    facts={[
+      { label: "Benämning", value: card?.ownTitle || "–" },
+      { label: "Nivå", value: levelText(row) },
+      card?.levelInfo?.years !== null && card?.levelInfo?.years !== undefined ? { label: "Erfarenhet", value: yearsText(card.levelInfo.years) } : null,
+      card?.employeeNumber ? { label: "Anställningsnummer", value: card.employeeNumber } : null,
+      { label: "Anställd", value: card?.employedAt ? siDate(card.employedAt) : "–" },
+      card?.employmentForm ? { label: "Anställningsform", value: card.employmentForm } : null,
+      licence ? { label: "Körkort", value: licence } : null,
+      card?.languages.length ? { label: "Språk", value: card.languages.map((item) => `${item.language} (${LANGUAGE_LEVELS[item.level].toLocaleLowerCase("sv")})`).join(", ") } : null,
+      card?.groupNames.length ? { label: "Kompetensgrupper", value: card.groupNames.join(", ") } : null,
+      card?.areaNames?.length ? { label: "Erfarenhetsområden", value: card.areaNames.join(", ") } : null,
+    ]}>
+    {!card && !credentials.length ? <p className="text-sm text-muted-foreground" data-testid="competence-pane-empty">Inget är ifyllt på kortet ännu.</p> : null}
+    <PreviewRows title="Roller" testId="competence-pane-roles" rows={roles.map((role) => ({ id: role.id, name: role.name, value: `Nivåkrav ${role.level}`, href: selfInspectionHref("roles", { role: role.id }) }))} />
+    <PreviewRows title="Utbildningar, behörigheter och intyg" testId="competence-pane-credentials" rows={credentials.map((item) => ({ id: item.id, name: item.title,
+      note: [CREDENTIAL_KINDS[credentialKind(item.kind)], item.provider, item.validUntil ? `giltig till ${siDate(item.validUntil)}` : ""].filter(Boolean).join(" · "), value: DUE_PILL[item.state]?.label }))} />
+    <PreviewRows title="Skolutbildningar" rows={(card?.educations ?? []).map((item, index) => ({ id: String(index), name: item.title, note: [item.school, [item.from, item.to].filter(Boolean).map((value) => siDate(value)).join(" – ")].filter(Boolean).join(" · ") }))} />
+  </ListPreviewPane>;
 }
 
 function ChoosePerson({ people, onChoose, onCancel }: { people: { id: string; name: string }[]; onChoose: (person: { personId: string; name: string }) => void; onCancel: () => void }) {
@@ -327,12 +411,26 @@ function AdjustLevel({ busy, counted, current, onCancel, onSave }: { busy: boole
 }
 
 /** The company's own experience areas: add, rename and remove (the cards that ticked a removed one lose it). */
-function AreasPage({ view, busy, run, onClose }: { view: SelfInspectionView; busy: boolean; run: Run; onClose: () => void }) {
+function AreasPage({ view, busy, run, oneAtATime, onClose }: { view: SelfInspectionView; busy: boolean; run: Run; /** Local (ONE_IN_A_FILE). */ oneAtATime: boolean; onClose: () => void }) {
   const [confirm, confirmElement] = useConfirm();
   const [fresh, setFresh] = useState("");
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const areas = view.experienceAreas ?? [];
   const used = (areaId: string) => (view.competenceCards ?? []).filter((card) => card.areaIds?.includes(areaId)).length;
+  const list = useListMarks({ items: areas, idOf: (area) => area.id, nameOf: (area) => area.name });
+  const { marked } = list;
+  const waits = busy || list.busy;
+  const remove = async (area: (typeof areas)[number]) => {
+    if (!await confirm({ title: "Ta bort området?", message: `${area.name} tas bort ur listan och från korten där det är ikryssat.`, confirmLabel: "Ta bort", tone: "danger" })) return;
+    await run({ action: "remove_experience_area", id: area.id }, "Området är borttaget.");
+  };
+  const removeMarked = () => marked.length === 1 ? remove(marked[0]!) : list.run({ confirm, noun: ["område", "områden"], gender: "ett",
+    question: { title: `Ta bort ${marked.length} områden?`, message: "Områdena tas bort ur listan och från korten där de är ikryssade.", list: markedNames(marked.map((area) => area.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: removeWith(run, (id) => ({ action: "remove_experience_area", id })) });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "experience-areas", actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "ett område")} busy={waits} onClick={() => setEditing({ id: marked[0]!.id, name: marked[0]!.name })} testId="experience-areas-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("områden") : oneAtATime && marked.length > 1 ? ONE_IN_A_FILE : null} busy={waits} onClick={() => void removeMarked()} testId="experience-areas-remove-marked">Ta bort</MarkedButton>
+  </> });
   return <DialogPage pageKey="omraden" size="page" open onOpenChange={(next) => { if (!next) onClose(); }} title="Erfarenhetsområden" panelTitle="Företagets lista">
     {confirmElement}
     <div className="space-y-4" data-testid="experience-areas">
@@ -342,19 +440,16 @@ function AreasPage({ view, busy, run, onClose }: { view: SelfInspectionView; bus
         <Button disabled={busy || !fresh.trim()} onClick={async () => { if (await run({ action: "save_experience_area", area: { name: fresh } }, "Området är tillagt.")) setFresh(""); }} data-testid="experience-area-add"><Plus />Lägg till</Button>
         {!areas.length ? <Button variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["areas"] }, "Startlistan är tillagd.")}><ListChecks />Lägg till startlistan</Button> : null}
       </div>
-      {areas.length ? <ul className="divide-y rounded-lg border">{areas.map((area) => <li key={area.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-        {editing?.id === area.id ? <div className="flex flex-1 flex-wrap items-end gap-2">
+      {areas.length ? <div className="rounded-lg border">{marksHead}<ul className="divide-y">{areas.map((area) => <li key={area.id} className="flex items-center" data-marked={list.marks.selected.includes(area.id) || undefined} data-testid="experience-area">
+        {editing?.id === area.id ? <div className="flex flex-1 flex-wrap items-end gap-2 p-3">
           <Field id={`si-area-${area.id}`} label="Namn" value={editing.name} onChange={(name) => setEditing({ ...editing, name })} className="min-w-48 flex-1" />
           <Button variant="outline" onClick={() => setEditing(null)}>Avbryt</Button>
           <Button disabled={busy || !editing.name.trim()} onClick={async () => { if (await run({ action: "save_experience_area", area: editing }, "Området är ändrat.")) setEditing(null); }}>Spara</Button>
         </div> : <>
-          <button type="button" className="min-w-0 text-left text-sm font-medium hover:text-primary" onClick={() => setEditing({ id: area.id, name: area.name })}>{area.name}<span className="ml-2 text-xs font-normal text-muted-foreground">{used(area.id)} {used(area.id) === 1 ? "person" : "personer"}</span></button>
-          <RemoveButton size="icon-sm" label={`Ta bort ${area.name}`} disabled={busy} onClick={async () => {
-            if (!await confirm({ title: "Ta bort området?", message: `${area.name} tas bort ur listan och från korten där det är ikryssat.`, confirmLabel: "Ta bort", tone: "danger" })) return;
-            await run({ action: "remove_experience_area", id: area.id }, "Området är borttaget.");
-          }} />
+          <MarkBox marks={list.marks} id={area.id} name={area.name} />
+          <button type="button" className="min-h-11 min-w-0 py-2 pl-1 pr-3 text-left text-sm font-medium hover:text-primary" onClick={() => setEditing({ id: area.id, name: area.name })}>{area.name}<span className="ml-2 text-xs font-normal text-muted-foreground">{used(area.id)} {used(area.id) === 1 ? "person" : "personer"}</span></button>
         </>}
-      </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga områden ännu.</p>}
+      </li>)}</ul></div> : <p className="text-sm text-muted-foreground">Inga områden ännu.</p>}
       <DialogActions cancel={{ label: "Stäng", onClick: onClose }} />
     </div>
   </DialogPage>;

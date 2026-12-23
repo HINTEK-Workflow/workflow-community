@@ -112,7 +112,7 @@ function PostRow({ item }: { item: PlanItem }) {
 type PlanAnswer = OverviewAnswer<{ plan: MeTabData["plan"] }>;
 
 /** Min plan. `plan` is the month read with the tab; stepping to another month reads only that month's plan. */
-export function PlanCalendar({ plan, today, level, className, onDay, dayList = true, narrow = false, legendApart = false }: {
+export function PlanCalendar({ plan, today, level, className, onDay, dayList = true, narrow = false }: {
   plan: MeTabData["plan"]; today: string; level: 2 | 3; className?: string;
   /** The chosen day and its posts (null while another month is read), for Dagens tidslinje beside the map (2026-10-29). */
   onDay?: (day: string, items: PlanItem[] | null) => void;
@@ -120,8 +120,6 @@ export function PlanCalendar({ plan, today, level, className, onDay, dayList = t
   dayList?: boolean;
   /** The map in a narrow column: the small cells. */
   narrow?: boolean;
-  /** The types (the legend and filter, with the month's counts) in a card of their own under the map (2026-10-29). */
-  legendApart?: boolean;
 }) {
   const [month, setMonth] = useState(plan.month);
   const [selected, setSelected] = useState(today.startsWith(plan.month) ? today : plan.from);
@@ -147,7 +145,7 @@ export function PlanCalendar({ plan, today, level, className, onDay, dayList = t
   useEffect(() => { report.current = onDay; });
   useEffect(() => { report.current?.(selected, shown ? chosen : null); }, [chosenKey]); // eslint-disable-line react-hooks/exhaustive-deps -- the key holds the day and its posts
   // The legend is the filter: each type can be hidden and shown; the count is for the month in view.
-  const legend = <div role="group" aria-label="Visa typer" className={cn("flex flex-wrap items-center gap-1.5", !legendApart && "mt-3")} data-testid="plan-legend">
+  const legend = <div role="group" aria-label="Visa typer" className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="plan-legend">
     {PLAN_KINDS.map((kind) => {
       const on = !hidden.has(kind);
       const count = (shown?.items ?? []).filter((item) => item.kind === kind).length;
@@ -159,14 +157,15 @@ export function PlanCalendar({ plan, today, level, className, onDay, dayList = t
       </button>;
     })}
   </div>;
-  // With the types apart, the calendar's icon stands on their card and the map has none (2026-10-29).
-  const map = <Box className={legendApart ? undefined : className} title="Min plan" anchor="min-plan" area="calendar" icon={legendApart ? null : undefined}>
+  // The types (the legend and filter) stand in the calendar's own card, under the month (2026-12-20: "Visa kalendern skall
+  // ingå i kalender och inte visa ett eget kort"; their own card above it since 2026-10-29 is gone).
+  return <Box className={className} title="Min plan" anchor="min-plan" area="calendar">
     <div className="flex flex-wrap items-center gap-2">
       <PeriodStepper previousLabel="Föregående månad" nextLabel="Nästa månad" onPrevious={() => go(shiftMonth(month, -1))} onNext={() => go(shiftMonth(month, 1))}
         today={{ label: "I dag", onClick: () => go(today.slice(0, 7)), disabled: month === today.slice(0, 7) && selected === today }} />
       <p className="min-w-0 flex-1 truncate text-base font-semibold" aria-live="polite" aria-busy={read.fetching || undefined}>{monthLabel(month)}</p>
     </div>
-    {legendApart ? null : legend}
+    {legend}
     <div className="mt-4 space-y-5">
       <div className={cn("min-w-0", narrow ? "" : compact ? "max-w-xl" : "max-w-3xl")}>
         {shown ? <MonthMap days={days} today={today} selected={selected} onSelect={setSelected} itemsOn={itemsOn} compact={compact} />
@@ -184,10 +183,4 @@ export function PlanCalendar({ plan, today, level, className, onDay, dayList = t
       </section> : null}
     </div>
   </Box>;
-  if (!legendApart) return map;
-  // The types in their own card above the map (2026-10-29: "ett eget kort som tillhör kalendern … ovanför").
-  return <div className={cn("grid content-start gap-5 [html[data-detail='2']_&]:gap-3", className)}>
-    <Box title="Visa i kalendern" area="calendar">{legend}</Box>
-    {map}
-  </div>;
 }

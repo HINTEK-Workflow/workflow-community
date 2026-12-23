@@ -1,3 +1,4 @@
+import { withElectrician } from "@/lib/self-inspection/electrician";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -34,7 +35,7 @@ async function requireReadable(ctx: Awaited<ReturnType<typeof context>>, type: C
   }
   if (type === "DEVIATION") {
     const entry = await prisma.selfInspectionDeviation.findFirst({ where: { id, organizationId }, select: { type: true, reportedById: true, responsibleUserId: true } });
-    if (!entry || !mayReadDeviation(deviationViewerOf(ctx), { type: entry.type, reportedById: entry.reportedById, responsibleId: entry.responsibleUserId })) throw new ApiError(404, NOT_FOUND);
+    if (!entry || !mayReadDeviation((await withElectrician(deviationViewerOf(ctx), ctx.organizationId)), { type: entry.type, reportedById: entry.reportedById, responsibleId: entry.responsibleUserId })) throw new ApiError(404, NOT_FOUND);
     return;
   }
   requireMaintenance(callerOf(ctx), "read");

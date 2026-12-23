@@ -85,7 +85,7 @@ test("Sök: every list's search text begins with Sök and has no three dots", ()
     "features/boards/boards-page.tsx", "features/kfid/administration-users.tsx", "features/kfid/customer-companies.tsx", "features/operator/operator-accounts-admin.tsx",
     "features/self-inspection/cards-page.tsx", "features/self-inspection/external-page.tsx", "features/self-inspection/roles-page.tsx", "features/agents/agents-page.tsx",
     "features/news/news-page.tsx", "features/youtube/videos-page.tsx", "features/maintenance/maintenance-page.tsx", "features/maintenance/maintenance-store.tsx",
-    "features/workflow/report-archive.tsx", "features/workflow/place-register.tsx"]);
+    "features/workflow/report-archive.tsx", "features/workflow/place-register.tsx", "features/workflow/task-notifications.tsx"]);
   let seen = 0;
   for (const file of files) for (const text of placeholders(read(file))) { seen += 1; assert.equal(searchPlaceholderProblem(text), "", `${file}: ${text}`); }
   assert.ok(seen >= 20, `the search texts were found (${seen})`);
@@ -105,16 +105,18 @@ test("The same parts: the shared filter bar, Rader in the shared table with colu
     // "Visar X av Y" stands on the computer also when everything is shown, as the phone's Offerter and Inköp say it (2026-12-08).
     if (list.name !== "Kunder") assert.match(source, /<ShowMore always\b/, `${list.name}: Visa fler with Visar X av Y always`);
     assert.doesNotMatch(source, /Visar \{/, `${list.name}: "Visar X av Y" only from ShowMore`);
-    // The last column's one name (2026-12-08): the shared Öppna or Åtgärder, never a name of the list's own.
+    // The last column's one name (2026-12-08): the shared Öppna or Åtgärder, never a name of the list's own. A plan's row has neither
+    // since 2026-12-21: Redigera and Ta bort stand in the list's head, and the last column is Status.
     if (list.table !== false) {
-      assert.match(source, /LIST_(OPEN|ACTIONS)_COLUMN/, `${list.name}: the shared last column`);
+      if (list.name === "Underhållsplaner") assert.doesNotMatch(source, /LIST_(OPEN|ACTIONS)_COLUMN/);
+      else assert.match(source, /LIST_(OPEN|ACTIONS)_COLUMN/, `${list.name}: the shared last column`);
       assert.doesNotMatch(source, /label: "(Öppna|Åtgärd|Åtgärder)"/, `${list.name}: no last column of its own`);
     }
   }
   assert.match(read("features/kfid/record-archive.tsx"), /<ShowMore always shown=\{data\.items\.length\} total=\{data\.total\}/, "Kunder: Visa fler on the computer");
   // Tavlor: the shared table too, the menu Åtgärder and the arrow Öppna.
   const boards = read("features/boards/boards-page.tsx");
-  assert.match(boards, /<ListTable label="Tavlor"[^>]*LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN\]/);
+  assert.match(boards, /<ListTable fluid label="Tavlor"[^>]*LIST_OPEN_COLUMN\]/);
   assert.doesNotMatch(boards, /role="columnheader"/);
   // Rader | Kort where a list has cards; the work list is the model.
   for (const list of LISTS) assert.match(read(list.file), /view=\{/, `${list.name}: Rader | Kort`);
@@ -197,7 +199,7 @@ test("ListTable's columns and the priority mark have one source", () => {
 test("the lists in cards can be folded, each with its own remembered key", () => {
   const cards: Array<[string, string]> = [
     ["features/workflow/mailings.tsx", "mailings-history"], ["features/workflow/place-page.tsx", "place-history"], ["features/workflow/place-page.tsx", "place-projects"],
-    ["features/documents/documents-panel.tsx", "documents"], ["features/operator/operator-accounts-admin.tsx", "operator-accounts"], ["features/kfid/work-groups-panel.tsx", "work-groups"],
+    ["features/operator/operator-accounts-admin.tsx", "operator-accounts"], ["features/kfid/work-groups-panel.tsx", "work-groups"],
     ["features/boards/screens-page.tsx", "board-playlists"], ["features/import/import-page.tsx", "import-saved-files"], ["features/workflow/server-jobs.tsx", "server-jobs"],
   ];
   for (const [path, key] of cards) {

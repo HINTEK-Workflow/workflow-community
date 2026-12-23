@@ -6,6 +6,9 @@ import { BadgeCheck, Layers, Plus, Settings2, Trash2, UserRound } from "lucide-r
 import { AreaIcon } from "@/components/area-icon";
 import { ListEmpty, ListGroup, ListRow } from "@/components/native";
 import { ListCard, ListCardGrid, ListFilterBar, RegisterRow, RegisterRows, useListPrefs } from "@/components/list-filter-bar";
+import { ListPreviewOn } from "@/components/list-preview";
+import { ListPreviewPane, PreviewRows, PreviewText } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
 import { PageHeader } from "@/components/page-shell";
 import { LIST_SORT_LABEL } from "@/lib/list-filter";
 import { selfInspectionHref } from "@/lib/self-inspection/tabs";
@@ -30,6 +33,8 @@ import { ProgramText, Tag, type Run } from "./shared";
  * level limits are one form beside the list. Drawing only; every change is checked again by the backend.
  */
 export type PartProps = { view: SelfInspectionView; busy: boolean; run: Run };
+/** A list part with Förhandsvisning beside it (Cloud and the demo on a computer; 2026-12-20). */
+export type ListPartProps = PartProps & { preview?: boolean };
 
 export const LEVEL_REQUIREMENT_TEXTS: Record<Level, string> = {
   1: "Nivå 1 – enklare uppgifter och arbete under handledning",
@@ -60,7 +65,7 @@ type RoleFilter = "all" | "with" | "without";
 const ROLE_SORTS = ["number", "title"] as const;
 const ROLE_SORT_OPTIONS = ROLE_SORTS.map((value) => ({ value, label: value === "number" ? "Programmets ordning" : LIST_SORT_LABEL.title }));
 
-export function RolesPart({ view, busy, run }: PartProps) {
+export function RolesPart({ view, busy, run, preview = false }: ListPartProps) {
   const program = view.program;
   const native = useNativeMode();
   const [query, setQuery] = useState("");
@@ -106,18 +111,50 @@ export function RolesPart({ view, busy, run }: PartProps) {
     <NativeActions><Button type="button" variant="ghost" onClick={() => setSettings(true)} data-testid="roles-settings-open"><Settings2 />Gemensamt för alla roller</Button></NativeActions>
   </section>;
   const cards = prefs.view === "cards" && shown.length > 0;
-  return <section data-testid="self-inspection-roles" data-view={prefs.view}>
+  const previewHref = (role: ProgramRole) => selfInspectionHref("roles", { role: role.id });
+  // Lista med förhandsvisning (2026-12-20, beslut 2026-12-13): a press on a role shows it beside the list – its duties and who has
+  // it – from the same view as the list; Öppna opens the role's page. Without the preview a press opens the page as before.
+  const pane = (open: ListSplitPane) => <RolePreview open={open} view={view} role={roles.find((role) => previewHref(role) === open.href) ?? null} />;
+  return <ListSplit list="roles" enabled={preview} personId={view.me.id} pane={pane}><section data-testid="self-inspection-roles" data-view={prefs.view}>
     <PageHeader title="Rollbeskrivningar" description={description} actions={actions} />
     {filterBar}
     {!shown.length ? <div className="mt-4 rounded-xl border bg-card p-4"><Empty title={needle || filter !== "all" ? "Inga roller hittades" : "Inga roller ännu"} description={needle || filter !== "all" ? "Prova ett annat sökord eller filter." : "Lägg till företagets roller med Ny roll."} /></div>
-      : cards ? <div className="mt-4"><ListCardGrid testId="self-inspection-role-cards">{shown.map((role) => <ListCard key={role.id} testId="role-row" onOpen={() => setOpen(draftOf(role))} icon={<AreaIcon area="customer" icon={BadgeCheck} />}
+      : cards ? <div className="mt-4"><ListCardGrid testId="self-inspection-role-cards">{shown.map((role) => <ListPreviewOn key={role.id}>{(previewing) => <ListCard testId="role-row" {...previewing ? { href: previewHref(role) } : { onOpen: () => setOpen(draftOf(role)) }} icon={<AreaIcon area="customer" icon={BadgeCheck} />}
         title={role.name} subtitle={role.description || undefined} badges={below(role) ? <Tag tone="warning">Under nivåkravet</Tag> : undefined}
-        facts={[{ icon: Layers, label: "Nivåkrav", value: `Nivåkrav ${role.level}` }, { icon: UserRound, label: "Personer", value: people(role) }]} />)}</ListCardGrid></div>
-      : <RegisterRows label={`Roller, ${shown.length}`} testId="self-inspection-role-rows">{shown.map((role) => <RegisterRow key={role.id} onOpen={() => setOpen(draftOf(role))} label={`Öppna rollen ${role.name}`} testId="role-row"
-        icon={<AreaIcon area="customer" icon={BadgeCheck} />} title={role.name} subtitle={subtitle(role)} aside={people(role)} badge={below(role) ? <Tag tone="warning">Under nivåkravet</Tag> : undefined} />)}</RegisterRows>}
+        facts={[{ icon: Layers, label: "Nivåkrav", value: `Nivåkrav ${role.level}` }, { icon: UserRound, label: "Personer", value: people(role) }]} />}</ListPreviewOn>)}</ListCardGrid></div>
+      : <RegisterRows label={`Roller, ${shown.length}`} testId="self-inspection-role-rows">{shown.map((role) => <ListPreviewOn key={role.id}>{(previewing) => <RegisterRow {...previewing ? { href: previewHref(role) } : { onOpen: () => setOpen(draftOf(role)) }} label={`Öppna rollen ${role.name}`} testId="role-row"
+        icon={<AreaIcon area="customer" icon={BadgeCheck} />} title={role.name} subtitle={subtitle(role)} aside={people(role)} badge={below(role) ? <Tag tone="warning">Under nivåkravet</Tag> : undefined} />}</ListPreviewOn>)}</RegisterRows>}
     {shown.length ? <ShowMore always shown={shown.length} total={roles.length} hasMore={false} noun="roller" testId="roles-more" /> : null}
     {dialogs}
-  </section>;
+  </section></ListSplit>;
+}
+
+/**
+ * The pane beside Rollbeskrivningar: the role's level requirement, what it does in the programme, its duties under their headings and
+ * the people who have it (each to their competence card), from the view the list already has. Changes are made on the role's page.
+ */
+function RolePreview({ open, view, role }: { open: ListSplitPane; view: SelfInspectionView; role: ProgramRole | null }) {
+  if (!role) return <ListPreviewPane kind="Roll" title="Roll" {...open} error="Rollen finns inte i listan." testId="role-pane" />;
+  const people = rolePeople(view, role);
+  const groups = role.dutyGroups?.length ? role.dutyGroups : role.duties.trim() ? [{ title: "Uppgifter", text: role.duties }] : [];
+  const capabilities = ROLE_CAPABILITIES.filter((item) => role.capabilities.includes(item.key)).map((item) => item.label);
+  const low = people.filter((person) => person.level !== null && person.level < role.level).length;
+  return <ListPreviewPane kind="Roll" title={role.name} {...open} testId="role-pane"
+    badges={low || role.isEre ? <>{role.isEre ? <Tag tone="primary">ERE</Tag> : null}{low ? <Tag tone="warning">Under nivåkravet</Tag> : null}</> : undefined}
+    facts={[
+      { label: "Nivåkrav", value: LEVEL_REQUIREMENT_TEXTS[toLevel(role.level)] },
+      { label: "Personer", value: `${people.length} ${people.length === 1 ? "person" : "personer"}` },
+      role.isEre ? { label: "Elinstallatör för regelefterlevnad", value: "Ja" } : null,
+      capabilities.length ? { label: "Funktioner i programmet", value: capabilities.join(", ") } : null,
+    ]}>
+    <PreviewText>{role.description}</PreviewText>
+    {/* The duties as the role's page and the programme show them (their own headings and lists), under the group's heading. */}
+    {groups.map((group, index) => group.text.trim() ? <section key={index} data-testid="role-pane-duties"><p className="text-xs font-medium text-muted-foreground">{group.title.trim() || "Uppgifter"}</p>
+      <ProgramText text={group.text} className="mt-1 text-sm" /></section> : null)}
+    <PreviewRows title="Personer med rollen" testId="role-pane-people" rows={people.map((person) => ({ id: person.personId, name: person.name, href: selfInspectionHref("cards", { person: person.personId }),
+      note: person.level !== null && person.level < role.level ? `Under nivåkravet ${role.level}` : person.card?.ownTitle || undefined,
+      value: person.card?.levelInfo ? personLevelText(person.card.levelInfo) : person.level ? `Nivå ${person.level}` : "Ingen nivå" }))} />
+  </ListPreviewPane>;
 }
 
 /** One role on a page of its own: Avbryt and Spara top right, Ta bort beside them. */

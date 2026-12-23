@@ -543,6 +543,25 @@ export function formWithoutStaleVerdict(before: FormValues, next: FormValues): F
   return rest;
 }
 
+/**
+ * What a signature was given on (#83 B2, 2026-12-19): what the final verdict was given on, and the verdict itself. Other
+ * signatures and pictures are no part of it, so a second person signing or a picture added does not take a signature away.
+ */
+export function formSignatureBasis(values: Pick<FormValues, "fields" | "tables" | "checklists" | "deviationComment" | "sections" | "remarks" | "limits" | "finalVerdict">) {
+  return JSON.stringify([formVerdictBasis(values), values.finalVerdict?.choice ?? null]);
+}
+
+/** The next values with every signature unticked when what it was given on has changed (the server decides the same way). */
+function withoutStaleSignatures(before: FormValues, next: FormValues): FormValues {
+  if (formSignatureBasis(before) === formSignatureBasis(next) || !Object.values(next.signatures).some((item) => item.confirmed)) return next;
+  return { ...next, signatures: Object.fromEntries(Object.entries(next.signatures).map(([key, item]) => [key, item.confirmed ? { name: item.name, confirmed: false, signedAt: null } : item])) };
+}
+
+/** The next values in the editor: a verdict and signatures that no longer hold are taken away (beslut 6, #83 B2). */
+export function formWithoutStaleWords(before: FormValues, next: FormValues): FormValues {
+  return withoutStaleSignatures(before, formWithoutStaleVerdict(before, next));
+}
+
 /** A row counts once something beyond the columns' default values has been entered (an added, untouched row does not). */
 /** A field that holds what the person filled in: not its default, what the task fills in, the protocol's name or the moments. */
 export function formFieldFilledIn(document: Pick<FormDocument, "task">, block: FormFieldBlock, value: unknown) {
@@ -690,7 +709,10 @@ export const formValuesSchema = z.object({
     // order show in the machine's Historik. Only an id; the server reads the part within the company.
     partId: z.string().min(1).max(100).optional() })).max(FORM_LIMITS.rows)).default({}),
   images: z.record(z.string(), z.array(z.string().min(1).max(100)).max(50)).default({}),
-  signatures: z.record(z.string(), z.object({ name: optionalText(160), confirmed: z.boolean().default(false), signedAt: z.iso.datetime().nullable().default(null) })).default({}),
+  // `signedBy` (#83 B2, 2026-12-19): the account that saved the signature, set by the server with `signedAt`, never by a client.
+  // The name above is what the signer typed (it may be someone else's, for instance the customer's).
+  signatures: z.record(z.string(), z.object({ name: optionalText(160), confirmed: z.boolean().default(false), signedAt: z.iso.datetime().nullable().default(null),
+    signedBy: z.object({ userId: z.string().max(100).nullable().default(null), name: optionalText(160) }).optional() })).default({}),
   /**
    * Slutomdöme (2026-11-01, beslut 6): the technician's own word on the whole protocol, printed by the protocol
    * template. Never computed: a judgement on an installation is a person's. Name and time are set by the server.
@@ -1628,7 +1650,7 @@ export function copyFormValues(values: FormValues): FormValues {
   // Like a row's workOrderId: the copy's deviations are its own.
   delete copy.workOrders;
   copy.checklists = Object.fromEntries(Object.entries(copy.checklists).map(([key, items]) => [key, Object.fromEntries(Object.entries(items).map(([itemId, item]) => [itemId, withoutKey(item, "images")]))]));
-  copy.signatures = Object.fromEntries(Object.entries(copy.signatures).map(([key, signature]) => [key, { ...signature, confirmed: false, signedAt: null }]));
+  copy.signatures = Object.fromEntries(Object.entries(copy.signatures).map(([key, signature]) => [key, { ...withoutKey(signature, "signedBy"), confirmed: false, signedAt: null }]));
   copy.tables = Object.fromEntries(Object.entries(copy.tables).map(([key, rows]) => [key, rows.filter((row) => !row.example).map((row) => ({
     ...withoutKey(row, "workOrderId"), cells: Object.fromEntries(Object.entries(row.cells).filter(([, cell]) => !Array.isArray(cell))),
   }))]));

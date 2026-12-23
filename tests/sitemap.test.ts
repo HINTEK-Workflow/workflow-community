@@ -268,7 +268,7 @@ test("every parameter breadcrumbTrail names a page by has a box of its own on th
   const source = read("lib/workflow/navigation.ts");
   const body = source.slice(source.indexOf("export function breadcrumbTrail"), source.indexOf("export function parentCrumb"));
   // Parameters that only say whose page it is or which parents the trail shows, never another page.
-  const sameBox: Record<string, string[]> = { project: ["projectId"], place: ["customerId", "placeId"], workflow_task: ["projectId", "workOrderId", "taskType"], invoice_bases: ["invoices"] };
+  const sameBox: Record<string, string[]> = { project: ["projectId", "fromCustomer"], place: ["customerId", "placeId"], workflow_task: ["projectId", "workOrderId", "taskType"], invoice_bases: ["invoices"] };
   // A parameter that opens the same box as another (Redigera planering is the form of Ny planering).
   const alias: Record<string, string> = { "planning.edit": "v:planning#ny", "place.edit": "v:place#ny", "project.activityId": "v:project#planering" };
   const pairs: string[] = [];

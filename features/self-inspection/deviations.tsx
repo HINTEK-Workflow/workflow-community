@@ -65,7 +65,7 @@ const orderTone = (status: string) => status === "COMPLETED" ? "success" as cons
 const date = siDate;
 const DEVIATION_SORT_OPTIONS = listSortOptions(DEVIATION_SORTS);
 /** Rader's columns from md: Avvikelse, Allvarlighetsgrad, Status, Öppna. */
-const DEVIATION_GRID = "md:grid-cols-[minmax(0,1fr)_8rem_8rem_2.5rem]";
+const DEVIATION_GRID = "@2xl:grid-cols-[minmax(0,1fr)_8rem_8rem_2.5rem]";
 const typeOf = (item: { type?: string | null }): StoredDeviationType => storedDeviationType(item.type);
 /** "Tillbud 4", "Avvikelse 2" (an Elinstallation entry keeps its kind's name), "Förbättring 3" – the export's own label (lib/self-inspection/deviation-export.ts). */
 export const entryLabel = (item: Pick<DeviationView, "kind" | "number"> & { type?: string | null }) => deviationEntryLabel(item);
@@ -408,7 +408,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
         badges={<>
           {severity ? <PriorityBadge priority={severity} testId="deviation-severity" /> : null}
           <span className={cn("rounded-full border px-2.5 py-0.5 text-xs", indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span>
-          {awaitsAuthorityReport(item) ? <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
+          {awaitsAuthorityReport(item) ? <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
         </>}
         facts={[
           item.responsibleName ? { icon: UserRound, label: "Ansvarig", value: item.responsibleName } : null,
@@ -417,7 +417,7 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
     })}</ListCardGrid>
     // Rader (släpp C, 2026-12-07; Arbetsordrar is the model): the shared table with column headings, Allvarlighetsgrad as the
     // priority mark in its own column instead of the row's tint, and a late or reportable entry marked as an urgent work order is.
-    : items.length ? <ListTable label="Avvikelser" busy={remote.busy} testId="self-inspection-deviations" grid={DEVIATION_GRID}
+    : items.length ? <ListTable fluid label="Avvikelser" busy={remote.busy} testId="self-inspection-deviations" grid={DEVIATION_GRID}
       columns={[{ label: "Avvikelse" }, { label: "Allvarlighetsgrad" }, { label: "Status" }, LIST_OPEN_COLUMN]}>{items.map((item) => {
       const severity = severityOf(item);
       const late = isLate(item);
@@ -425,14 +425,14 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
       const line = [item.responsibleName && `Ansvarig ${item.responsibleName}`, item.dueDate && `klart senast ${date(item.dueDate)}`].filter(Boolean).join(" · ");
       return <DeviationRowLink key={item.id} role="row" id={`deviation-${item.id}`} href={deviationHref(item.id)} data-testid="deviation-card" data-severity={item.kind === "IMPROVEMENT" ? undefined : deviationSeverity(item.severity)} data-severity-step={severity?.step} data-urgent={urgent || undefined}
         className={cn(LIST_TABLE_ROW, "tap-card grid-cols-[minmax(0,1fr)_auto] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", DEVIATION_GRID, urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
-        <span role="cell" className="flex min-w-0 items-center gap-3 max-md:col-span-2">
+        <span role="cell" className="flex min-w-0 items-center gap-3 @max-2xl:col-span-2">
           <DeviationTypeIcon item={item} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
               <span className="shrink-0 text-xs text-muted-foreground">{entryLabel(item)}</span>
               <span className="truncate font-semibold" title={item.title}>{item.title}</span>
               {/* Anmälningspliktig and not marked reported (användartest 2026-10-31, fel 3): seen in the list, not only inside. */}
-              {awaitsAuthorityReport(item) ? <span className={cn("shrink-0 self-center rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
+              {awaitsAuthorityReport(item) ? <span className={cn("shrink-0 self-center rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge("danger"))} data-testid="deviation-reportable">{REPORTABLE_LABEL}</span> : null}
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted-foreground">{whenText(item.occurredAt ?? item.createdAt)}{line ? ` · ${line}` : ""}
               {late ? <span className="font-medium text-danger"> · Förfallen</span> : null}</span>
@@ -440,8 +440,8 @@ export function DeviationsTab({ view, busy, run, reload, photos, comments = fals
         </span>
         {/* Two fixed columns (2026-10-30: the pills line up from row to row); a Förbättring has a dash. */}
         <span role="cell" className="min-w-0"><PriorityBadge priority={severityPriority(item)} testId="deviation-severity" className={PILL_FIXED_WIDTH_MD} /></span>
-        <span role="cell" className="min-w-0 max-md:justify-self-end"><span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs", PILL_FIXED_WIDTH_MD, indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span></span>
-        <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
+        <span role="cell" className="min-w-0 @max-2xl:justify-self-end"><span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs", PILL_FIXED_WIDTH_MD, indicatorBadge(statusTone(item.status)))} data-testid="deviation-status">{DEVIATION_STATUSES[item.status]}</span></span>
+        <span role="cell" className="hidden justify-end @2xl:flex"><RowChevron /></span>
       </DeviationRowLink>;
     })}</ListTable> : <Empty title={emptyText} description={`Rapporterade avvikelser, tillbud och olycksfall visas här. ${DEVIATION_SOURCES_SENTENCE}`} />}
     {remote.error && pages ? <p role="alert" className="notice text-destructive">{remote.error}</p> : null}

@@ -36,7 +36,7 @@ export function ProgramText({ text, className }: { text: string; className?: str
 
 /** A small label in the document (ERE, "Under handledning", "Saknas"). */
 export function Tag({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "warning" | "primary" }) {
-  return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium",
+  return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium",
     tone === "warning" ? indicatorBadge("warning")
       : tone === "primary" ? "border-primary/30 bg-secondary text-secondary-foreground" : "border-border bg-muted text-muted-foreground")}>{children}</span>;
 }

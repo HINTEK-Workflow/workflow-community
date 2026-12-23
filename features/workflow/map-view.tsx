@@ -18,7 +18,9 @@ export function useMapStatus() {
   useEffect(() => {
     const demo = (window as typeof window & { __workflowDemo?: boolean }).__workflowDemo;
     if (demo) return;
-    statusRequest ??= fetch("/api/map/status").then((response) => response.ok ? response.json() as Promise<MapStatus> : null).catch(() => null);
+    // A failed check (a lost connection under load) is not kept: the next place form asks again instead of having no map until a reload.
+    statusRequest ??= fetch("/api/map/status").then((response) => response.ok ? response.json() as Promise<MapStatus> : null).catch(() => null)
+      .then((value) => { if (!value) statusRequest = null; return value; });
     let active = true;
     void statusRequest.then((value) => { if (active) setStatus(value); });
     return () => { active = false; };
@@ -44,7 +46,7 @@ const PIN_EDGE = HINTEK_COLORS.navy;
 const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36" aria-hidden="true"><path d="M14 35C14 35 2 21.5 2 13a12 12 0 0 1 24 0c0 8.5-12 22-12 22Z" fill="${PIN_FILL}" stroke="${PIN_EDGE}" stroke-width="2"/><circle cx="14" cy="13" r="4.5" fill="#fff"/></svg>`;
 
 export function MapAttribution() {
-  return <p className="text-[11px] leading-4 text-muted-foreground" data-testid="map-attribution">
+  return <p className="text-xs leading-4 text-muted-foreground" data-testid="map-attribution">
     Kartdata: {MAP_SOURCE_NAME} ©Lantmäteriet, <a className="underline" href={MAP_LICENSE_URL} target="_blank" rel="noopener noreferrer">{MAP_LICENSE}</a>. Kartbilderna visas oförändrade; kartnålarna är tillagda i Workflow.
   </p>;
 }

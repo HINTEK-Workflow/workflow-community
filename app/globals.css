@@ -560,6 +560,10 @@ html:not([data-theme="dark"]) :is(.workspace-sidebar, .workspace-header, .worksp
 @media (min-width: 640px) { .landing-card-row { grid-auto-columns: calc((100% - 1rem) / 2); } }
 @media (min-width: 1024px) { .landing-card-row { grid-auto-columns: calc((100% - 3rem) / 4); } }
 .landing-slide-arrow[aria-disabled="true"] { opacity: .4; cursor: default; background: var(--card); color: var(--primary); box-shadow: none; }
+/* Kundföretag (ärende #86, ee/landing/ui/customer-carousel.tsx): a company that comes into view fades in where it stands; the cells keep their height. */
+.landing-customer { animation: landing-customer-in 450ms ease-out; }
+@keyframes landing-customer-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .landing-customer { animation: none; } }
 /* Back and on: words with the same small, light blue round arrow (2026-12-13). */
 .landing-back { display: inline-flex; min-height: 2.75rem; align-items: center; gap: .625rem; font-size: .9375rem; font-weight: 600; color: var(--primary); }
 .landing-back > svg, .landing-more-arrow { box-sizing: border-box; flex: none; width: 1.75rem; height: 1.75rem; padding: .3125rem; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); transition: background-color 150ms ease, color 150ms ease; }
@@ -704,6 +708,11 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-scroll-bar[data-shown] { opacity: 1; transform: none; pointer-events: auto; }
 /* On a page the row leads to (2026-12-13) it is part of the top and takes its own room. */
 .landing-scroll-bar-fixed { position: static; box-shadow: none; transition: none; }
+/* Where the top of the public page ends (2026-12-22: the template editor's bar stood 52 px below the blue bar on /mallar, where the
+   row is never shown, and the form showed through the gap): the blue bar alone, or with the white row while it is shown. The editor's
+   bar and its settings panel stick right under it (ee/landing/ui/template-editor.tsx). */
+html:has(.landing-header) { --landing-top: 4.5rem; }
+html:has(.landing-scroll-bar[data-shown]) { --landing-top: 7.75rem; }
 /* On a narrow screen the links slide sideways under the fixed Prova demon: only sideways, snapping to each link, and the page itself
    does not move along (2026-11-17: "floaty, inte fast höger–vänster"). A soft edge shows that more links follow. */
 .landing-scroll-bar nav { scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; touch-action: pan-x; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent); }
@@ -922,6 +931,20 @@ input[data-slot="input"]:focus-visible { border-color: var(--primary); }
 :root { --section-gap: 1.5rem; }
 html:not([data-native]) .workspace-main [class*="space-y-"]:has(> :is(.page-header, .editor-header)):not(:has(> .editor-bar, > * > .editor-bar)) > :not(:last-child, .page-header, .editor-header, [class*="mb-"]) { margin-block-end: var(--section-gap); }
 .editor-aside-layout > * + * { margin-top: var(--aside-step, var(--section-gap)); }
+/* The sentence right after a heading (components/page-shell.tsx, 2026-12-19): it stands where it stood inside the heading –
+   the heading keeps only the air of mt-1 under it – and scrolls away with the page where the heading stays. Outside the layers, so
+   it is stronger than the heading's own mb-5. Only where the sentence is shown: in display 1 and 2 and on a phone it is hidden
+   (Visningsnivå, below), and the heading keeps its own air to the list (the toolbar stood 4 px under the heading on a tablet). */
+.page-header:has(+ .page-lead:not([data-tab-sentence])):not(:is(html[data-detail="1"], html[data-detail="2"], html[data-device="phone"]) *), .page-header[data-tabs-row]:has(+ .page-lead):not(:is(html[data-detail="1"], html[data-detail="2"], html[data-device="phone"]) *) { margin-bottom: .25rem; }
+/* A page with tabs has the sentence in two places: with the tabs on the title's row (data-tabs-row, from 1024 px) the one after
+   the heading shows and scrolls away; with the tabs on a line of their own it stays between the title and the tabs (2026-11-19). */
+.page-header[data-tabs-row] .page-description[data-tab-sentence], .page-header:not([data-tabs-row]) + .page-lead[data-tab-sentence] { display: none; }
+/* #82 Kortens höjd i fasta steg (components/module-height.tsx) (2026-12-20): a card beside another column is 1, 1.5, 2 …
+   modules high; the script sets --module-row on a card that is lower than its step. */
+[data-module-grid] [data-module-span] { min-height: var(--module-row); }
+/* A wrapper around a card hands the room on to its last card, so the air is at the bottom of a card. */
+[data-module-grid] [data-module-span]:not(.app-panel) { display: flex; flex-direction: column; }
+[data-module-grid] [data-module-span]:not(.app-panel) > :last-child { flex-grow: 1; }
 .editor-aside { display: grid; gap: .75rem; min-width: 0; align-content: start; }
 /* An editor with a line table beside the column (quote, purchase) waits until the table keeps its table form (72 rem). */
 @container (min-width: 68.5rem) {
@@ -1082,6 +1105,16 @@ html:not([data-native]) .app-panel > .panel-header.card-head { min-height: 4.062
   .form-rows .rcd-top, .form-rows .rcd-bottom { grid-template-columns: var(--line-columns); }
 }
 
+/*
+ * Rows to drag in one frame (components/sortable-list.tsx, SortableRows; 2026-12-21: "suddiga linjer"). Every row has a line
+ * over and under itself, one pixel over its neighbour's and over the frame's own, so there is exactly one line everywhere – also
+ * while a row is dragged and the others make room. The frame cuts the rows' corners; the dragged row is not see-through.
+ */
+.sortable-rows { overflow: clip; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--card); }
+.sortable-rows > li { margin-block-start: -1px; border-block: 1px solid var(--border); }
+.sortable-rows > li:last-child { margin-block-end: -1px; }
+.sortable-rows > li[data-dragging] { opacity: 1; box-shadow: 0 2px 10px rgb(15 23 42 / .16); }
+
 /* App navigation and touch layout. All surfaces follow the selected theme. */
 .workspace-menu-overlay { background: color-mix(in srgb, var(--foreground) 32%, transparent); }
 .workspace-drawer { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
@@ -1097,9 +1130,11 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer) { --menu-
 html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { --menu-scroll: rgb(255 255 255 / .38); }
 /* Menyn infälld i sidled (beslut 2026-12-11, components/menu-fold.tsx): on a computer the menu folds to a rail of 3.5 rem with
    the rows' icons – the same rows and groups in the same order, their rhythm unchanged (the rows keep their height and the
-   groups their room) – and the page gets the width. The fold button stands in the menu's top row; the drawer on a phone or a
+   groups their room) – and the page gets the width. The fold button stands on the menu's Arbetsyta row, level with the sub-menu's; the drawer on a phone or a
    tablet has no fold. --menu-w is what everything that stands against the menu follows. */
 .workspace-menu-fold-slot { display: none; }
+/* The Arbetsyta row: 1.75 rem (the fold button), its middle 2 rem under the top bar, as the sub-menu's top row (2026-12-18). */
+.workspace-menu-top { height: 1.75rem; margin: .125rem 0 .25rem; }
 .workspace-menu-width { display: none; }
 @media (min-width: 1024px) {
   .workspace-aside .workspace-menu-fold-slot { display: block; }
@@ -1107,20 +1142,24 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   /* The menu's own width (components/menu-fold.tsx, 2026-12-15): its edge can be dragged; --menu-w is the width. */
   html:not([data-menu="rail"]) .workspace-aside { width: var(--menu-w, 16rem); }
   html:not([data-menu="rail"]) .workspace-shell-pad { padding-left: var(--menu-w, 16rem); }
+  /* The pane beside a list needs the room (components/list-split.tsx, 2026-12-18): both menus at their narrowest while it is
+     open; the widths the person chose stay theirs and come back when it closes. */
+  html[data-split-squeeze]:not([data-menu="rail"]) { --menu-w: 12.5rem !important; }
+  html[data-split-squeeze] .split-panes { --list-w: 12.5rem !important; }
   .workspace-aside .workspace-menu-width { position: fixed; z-index: 31; top: 0; bottom: 0; left: calc(var(--menu-w, 16rem) - 4px); display: block; width: 8px; cursor: col-resize; touch-action: none; outline: none; }
   .workspace-aside .workspace-menu-width::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color 120ms ease; }
   .workspace-aside .workspace-menu-width:is(:hover, :active, :focus-visible)::after { background: var(--primary); }
   html[data-menu="rail"] .workspace-aside { width: 3.5rem; }
   html[data-menu="rail"] .workspace-shell-pad { padding-left: 3.5rem; }
-  html[data-menu="rail"] .workspace-aside .workspace-sidebar-brand { justify-content: center; padding: 0; }
-  html[data-menu="rail"] .workspace-aside .workspace-sidebar-brand > :not(.workspace-menu-fold-slot) { display: none; }
-  html[data-menu="rail"] .workspace-aside .workspace-menu-fold-slot { margin: 0; }
+  html[data-menu="rail"] .workspace-aside .workspace-sidebar-brand > * { display: none; }
+  html[data-menu="rail"] .workspace-aside .workspace-menu-top { justify-content: center; padding: 0; }
+  html[data-menu="rail"] .workspace-aside .workspace-menu-top > p { display: none; }
   html[data-menu="rail"] .workspace-aside nav { padding-inline: .5rem; }
   html[data-menu="rail"] .workspace-aside .workspace-sidebar-foot { margin-inline: -.5rem; padding-inline: .5rem; }
   html[data-menu="rail"] .workspace-aside .workspace-menu-item { justify-content: center; gap: 0; padding-inline: 0; }
   html[data-menu="rail"] .workspace-aside .workspace-menu-item > :not(:first-child) { display: none; }
   /* The words of the menu are not drawn (each row's name is its title); the groups keep their room, so the rows stand where they stood. */
-  html[data-menu="rail"] .workspace-aside :is(nav > p:first-child, .workspace-menu-label) { visibility: hidden; overflow: hidden; white-space: nowrap; }
+  html[data-menu="rail"] .workspace-aside .workspace-menu-label { visibility: hidden; overflow: hidden; white-space: nowrap; }
   html[data-menu="rail"] .workspace-aside :is(.workspace-sidebar-note, .workspace-sidebar-version-row) { display: none; }
   html[data-menu="rail"] .workspace-aside [data-testid="menu-more"] > div { margin-left: 0; border-left: 0; padding-left: 0; }
 }
@@ -1141,16 +1180,32 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
    its 44 px. Lower than that, or with Verktyg folded out, the menu scrolls under its foot (.workspace-sidebar-foot, always in sight). */
 @media (min-width: 1024px) and (max-height: 1080px) and (pointer: fine) {
   .workspace-aside nav { padding-top: .75rem; }
-  .workspace-aside nav > p:first-child { margin-bottom: .375rem; }
+  .workspace-aside .workspace-menu-top { margin: .375rem 0 .125rem; }
   .workspace-aside .workspace-menu-item { height: 2.125rem; min-height: 2.125rem; }
   .workspace-aside .workspace-menu-group { margin-top: .25rem; padding-top: .25rem; }
   .workspace-aside .space-y-1 > :not(:last-child) { margin-block-end: 1px; }
   .workspace-aside .workspace-sidebar-foot { padding-top: .25rem; padding-bottom: .25rem; }
   .workspace-aside [data-testid="product-menu"] { margin-top: .25rem; padding-top: .25rem; }
 }
+/* Notiser as an inbox (2026-12-21): a notice that has just been read lights up and fades to its toned-down look, and its
+   envelope opens. Colour and size of the icon only: the row never changes height or place. */
+@keyframes notice-just-read { from { background-color: color-mix(in srgb, var(--primary) 26%, transparent); } }
+@keyframes notice-opened { from { color: var(--primary); transform: scale(.6); } 50% { color: var(--primary); transform: scale(1.25); } }
+.notice-just-read { animation: notice-just-read 1.1s ease-out; }
+.notice-opened { animation: notice-opened .45s ease-out; }
+@media (prefers-reduced-motion: reduce) { .notice-just-read, .notice-opened { animation: none; } }
 /* The menu groups' labels (2026-11-13): small capitals in the menu's muted text colour, instead of a divider. */
-.workspace-menu-label { margin: 0 0 .25rem; padding: 0 .75rem; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
+.workspace-menu-label { margin: 0 0 .25rem; padding: 0 .75rem; font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
 @media (min-width: 1024px) and (max-height: 1080px) and (pointer: fine) { .workspace-aside .workspace-menu-label { margin-bottom: .125rem; } .workspace-aside .workspace-menu-group, .workspace-aside [data-testid="product-menu"] { margin-top: .5rem; } }
+/* A screen 900 px high (2026-12-21): the rows 32 px – never lower – and less air between the groups, so the whole menu stands
+   without scrolling, also for the superadmin with Admin in it. The order, the names and the labels are the same; a higher window is as before. */
+@media (min-width: 1024px) and (max-height: 900px) and (pointer: fine) {
+  .workspace-aside nav { padding-top: .5rem; }
+  .workspace-aside .workspace-menu-top { margin-top: .25rem; }
+  .workspace-aside .workspace-menu-item { height: 2rem; min-height: 2rem; }
+  .workspace-aside .workspace-menu-group, .workspace-aside [data-testid="product-menu"] { margin-top: .25rem; }
+  .workspace-aside .workspace-menu-label { margin-bottom: 0; line-height: 1rem; }
+}
 /* The demo's own button under Verktyg, a little larger than the other buttons (2026-11-05). After the low-window rule above, which it overrides. */
 .workspace-menu-item.workspace-menu-item-large { height: 2.75rem; min-height: 2.75rem; font-size: 1rem; font-weight: 600; }
 .workspace-drawer .workspace-sidebar-brand { padding-right: 4rem; }
@@ -1512,9 +1567,9 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
  * heading's description – drawn by PageHeader as its description, over the tab row (2026-11-19: title, description,
  * tabs; components/page-shell.tsx), so it follows the description's rules below.
  */
-html:is([data-detail="1"], [data-detail="2"]) :is(.workspace-main h1.page-title + .page-description, .workspace-main .panel-heading h2 + p, .form-page-description, [data-detail-min="3"]),
-/* An information box right under a page's heading explains the page (Tidrapport's "Tid registreras på en uppgift …",
-   2026-10-10): hidden with the other explaining texts. Alerts and status boxes (role) and notices elsewhere stay. */
+html:is([data-detail="1"], [data-detail="2"]) :is(.workspace-main h1.page-title + .page-description, .workspace-main .page-header + .page-lead, .workspace-main .panel-heading h2 + p, .form-page-description, [data-detail-min="3"]),
+/* An information box right under a page's heading explains the page (Tidrapport had one until 2026-12-21,
+   rule 2026-10-10): hidden with the other explaining texts. Alerts and status boxes (role) and notices elsewhere stay. */
 html:is([data-detail="1"], [data-detail="2"]) .workspace-main :is(.page-header, :has(> h1.page-title), :has(> div > h1.page-title)) + .notice:not([role]),
 /* …also with the tab row between them (it stands under the heading since 2026-10-30). */
 html:is([data-detail="1"], [data-detail="2"]) .workspace-main .page-header + [data-section-tabs-slot] + .notice:not([role]),
@@ -1524,7 +1579,7 @@ html[data-detail="1"] :is([data-detail-min="2"], .workspace-main .editor-facts >
  * deviceClass) no explaining sentence under the heading, at every level and also after "Visa mer"; a computer and a
  * tablet show it in display 3. (No page has an eyebrow over the heading since 2026-10-30, Fasta platser.)
  */
-html[data-device="phone"] :is(.workspace-main h1.page-title + .page-description, .form-page-description) { display: none !important; }
+html[data-device="phone"] :is(.workspace-main h1.page-title + .page-description, .workspace-main .page-header + .page-lead, .form-page-description) { display: none !important; }
 /*
  * Fasta platser (2026-10-30): a page header's title column is at least as high as a button, so a page without buttons
  * (Artiklar, Fakturaunderlag) starts its toolbar and list where the pages with buttons do (they were 5–15 px higher).
@@ -1772,7 +1827,7 @@ html[data-theme="dark"] .area-icon[data-tone="soft"] { color: color-mix(in srgb,
    back under it (pointer events, components/native/home-edit.tsx). */
 .native-movable { touch-action: none; -webkit-touch-callout: none; }
 /* A tile Hem shows only sometimes says when; dashed while Hem has it away right now. */
-.native-tile-when { display: block; margin-top: .125rem; font-size: .6875rem; line-height: .875rem; font-weight: 500; color: var(--primary); }
+.native-tile-when { display: block; margin-top: .125rem; font-size: .75rem; line-height: .875rem; font-weight: 500; color: var(--primary); }
 .native-tile[data-conditional="away"] { border-style: dashed; background: transparent; }
 /* "Kan läggas till" apart from what is shown: a quieter, dashed group of its own. */
 .native-home-pool .native-group { border-style: dashed; background: color-mix(in srgb, var(--secondary) 45%, var(--background)); }
@@ -1837,7 +1892,7 @@ html[data-theme="dark"] .area-icon[data-tone="soft"] { color: color-mix(in srgb,
    line under the title, inside the bar's own 44 px – the bar, the page and the buttons never move when it changes. */
 .native-top-bar-heading { display: flex; min-width: 0; max-width: min(62vw, calc(100vw - 12.5rem)); flex-direction: column; align-items: center; }
 .native-top-bar-heading > .native-top-bar-title { max-width: 100%; line-height: 1.25rem; }
-.native-top-bar-status { display: flex; height: .875rem; max-width: 100%; min-width: 0; align-items: center; justify-content: center; overflow: hidden; color: var(--muted-foreground); font-size: .6875rem; font-weight: 500; line-height: .875rem; white-space: nowrap; }
+.native-top-bar-status { display: flex; height: .875rem; max-width: 100%; min-width: 0; align-items: center; justify-content: center; overflow: hidden; color: var(--muted-foreground); font-size: .75rem; font-weight: 500; line-height: .875rem; white-space: nowrap; }
 .native-top-bar-status-save { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .native-top-bar-status-save[data-error] { color: var(--destructive); text-decoration: underline dotted; text-underline-offset: 2px; }
 .native-top-bar-status-presence { display: inline-flex; min-width: 0; align-items: center; gap: .25rem; color: var(--foreground); }
@@ -1864,6 +1919,33 @@ html[data-theme="dark"] .area-icon[data-tone="soft"] { color: color-mix(in srgb,
 .workspace-shell[data-keyboard-open] .native-flow { bottom: 0; }
 /* The row is out of the page's flow (fixed), wherever its wrapper sits; the content gets room under it so the last field is never hidden. */
 html[data-native] .workspace-main:has(.native-flow) { padding-bottom: 8.5rem; }
+/* Ställ in Workflow's buttons (features/kfid/setup-guide.tsx, 2026-12-21: "knapparna får inte hoppa upp och ner mellan stegen"):
+   one row at the window's foot, at the same place in every step. A computer: a card in the guide's width (--setup-width, measured),
+   from the guide's own left edge (no `left`: a fixed box keeps the place it has in the page sideways). Under 1024 px: as wide as
+   the window, its own ground reaching down behind the bottom bar, so the row stands still also while the bar slides away. */
+.setup-actions { position: fixed; bottom: 1rem; z-index: 25; display: flex; align-items: center; gap: .5rem; width: var(--setup-width, auto); margin: 0; padding: .625rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); box-shadow: 0 6px 18px rgb(11 40 80 / .12), 0 1px 3px rgb(11 40 80 / .1); }
+.setup-guide .setup-actions .setup-actions-main { min-width: 12.5rem; }
+/* A field reached with the keyboard stops above the row, never behind it. */
+.setup-guide :is(a, button, input, select, textarea) { scroll-margin-bottom: 6rem; }
+.setup-guide .setup-actions button { scroll-margin: 0; }
+@media (max-width: 1023px) {
+  .setup-actions { left: 0; right: 0; bottom: 0; width: auto; padding: .5rem var(--gutter-r, 1rem) calc(5.125rem + env(safe-area-inset-bottom)) var(--gutter-l, 1rem); border-width: 1px 0 0; border-radius: 0; background: var(--background); box-shadow: none; }
+  .workspace-shell[data-keyboard-open] .setup-actions { padding-bottom: .5rem; }
+  .setup-guide :is(a, button, input, select, textarea) { scroll-margin-bottom: 11rem; }
+  /* What floats at the foot stands above the row. */
+  body:has(.setup-actions) .floating-nav[data-placement="bar"] { bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+  body:has(.setup-actions) .workspace-toast { bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+  html[data-native] .workspace-main:has(.setup-actions) { padding-bottom: 6rem; }
+}
+@media (max-width: 639px) {
+  .setup-guide .setup-actions .setup-actions-main { min-width: 0; flex: 1 1 0; padding-inline: .5rem; }
+}
+/* The narrowest phones: the words need the icons' room. */
+@media (max-width: 379px) {
+  .setup-actions { padding-inline: .5rem; }
+  .setup-actions button:not([data-testid="setup-back"]) { padding-inline: .5rem; }
+  .setup-actions button:not([data-testid="setup-back"]) > svg { display: none; }
+}
 /* A row scrolled into view (a new measurement row, 2026-10-12) stops clear of the fixed flow row and the top bar. */
 html[data-native] .workspace-main:has(.native-flow) [data-deviation-target] { scroll-margin-top: 4rem; scroll-margin-bottom: 10rem; }
 /* The result bar of a calculator at level 1 (Kalkylator, 2026-10-12): the main figures stay in sight under the fields, above the tab bar, like the flow row. */
@@ -2221,6 +2303,7 @@ html[data-native="1"][data-form="tablet"] {
   & .native-assistant { top: 0 !important; right: 0; left: auto; width: min(26rem, calc(100vw - var(--rail-w))); height: 100dvh !important; border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgb(0 0 0 / .14); }
   /* Rows fixed to the window end at the window's foot, beside the rail. */
   & :is(.native-flow, .native-calc-dock) { left: calc(var(--rail-w) + env(safe-area-inset-left)); bottom: 0; }
+  @media (max-width: 1023px) { & .setup-actions { left: calc(var(--rail-w) + env(safe-area-inset-left)); padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); } }
   & .workspace-toast { bottom: 1.5rem; }
   /* The floating button of Material stands at the window's foot too. */
   &[data-platform="android"] .workspace-main > .native-top-bar .native-top-bar-button[data-kind="save"][data-icon] { right: 1.5rem; bottom: 1.5rem; }
@@ -2268,8 +2351,10 @@ html[data-native="1"] .overview-tabs > [role="tab"][aria-selected="true"] { back
 html[data-native="1"] .overview-tabs > [role="tab"] svg { display: none; }
 /* The tab's count ("3 att fakturera") does not fit a quarter of a phone (2026-11-18: it lay over the next tab): a small
    dot in the segment instead; the words stay for the screen reader and stand in the tab's own card below. */
-html[data-native="1"] .overview-tabs > [role="tab"] { overflow: hidden; gap: .25rem; }
-html[data-native="1"] .overview-tabs > [role="tab"] > [data-testid^="overview-chip-"] { flex: none; width: .375rem; height: .375rem; padding: 0; overflow: hidden; font-size: 0; background: var(--primary); }
+/* Five segments since Statistik became a tab (N3 2026-12-21: "Ekonomi" and its dot did not fit a fifth of 390 px): the dot sits in
+   the segment's corner, outside the word's room, and the word is a little smaller. */
+html[data-native="1"] .overview-tabs > [role="tab"] { position: relative; overflow: hidden; gap: .25rem; font-size: .8125rem; }
+html[data-native="1"] .overview-tabs > [role="tab"] > [data-testid^="overview-chip-"] { position: absolute; top: .375rem; right: .375rem; flex: none; width: .375rem; height: .375rem; padding: 0; overflow: hidden; font-size: 0; background: var(--primary); }
 /* Sök och filter of a page drawn in the app (ListFilterBar: Fakturor, Fakturaunderlag …): the app's search field first, Mina | Alla
    as the segmented control under it, the drop-downs two to a row – instead of the computer's toolbar. Every control stays. */
 /* Sökraden i kortets topp (2026-12-15: "På alla sidor integrera sökfunktionen i kortets topp"): on a computer a list's search
@@ -2316,7 +2401,7 @@ html[data-native="1"] .workspace-main .list-toolbar [role="radiogroup"] > [role=
 html[data-native="1"] .card-open-hint { display: none; }
 /* A page's heading in the app: less room above and below, the description one size smaller. */
 html[data-native="1"] .workspace-main .page-header[data-standard-header] { margin-bottom: 1rem; padding-top: .25rem; }
-html[data-native="1"] .workspace-main .page-header .page-description { font-size: .875rem; }
+html[data-native="1"] .workspace-main :is(.page-header .page-description, .page-lead) { font-size: .875rem; }
 
 /* Logga in på telefon: no card on the page – the page is the card, starting from the top as an app's own sign-in. */
 @media (max-width: 639px) {
@@ -2501,10 +2586,12 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
 
 /* A larger form opened as a page of its own (features/kfid/dialog-page.tsx, plan 1O): it takes the place of the page it was
    opened from inside the content area; the page's own content stays mounted underneath, hidden, so nothing typed is lost. */
-.workspace-main[data-page-takeover] > :not([data-page-takeover-root], .workspace-breadcrumbs, .workspace-toast) { display: none; }
+/* !important: hidden is hidden, whatever the part's own layout says. A list with its preview open beside a sub-menu (display: block,
+   components/list-split.css, as strong as this rule and later in the page) stayed on the screen with the form under it (Bjud in, 2026-12-19). */
+.workspace-main[data-page-takeover] > :not([data-page-takeover-root], .workspace-breadcrumbs, .workspace-toast) { display: none !important; }
 .workspace-main [data-page-takeover-root][data-page-covered] { display: none; }
 /* Beside a sub-menu that stays (Inställningar, Produktadministration) only the page pane is taken over. */
-.split-pane-content[data-page-takeover] > :not([data-page-takeover-root]) { display: none; }
+.split-pane-content[data-page-takeover] > :not([data-page-takeover-root]) { display: none !important; }
 
 /*
  * Anläggningar as two panels (2026-10-15 night, features/workflow/place-tree.tsx and place-browser.tsx): the tree in
@@ -2549,6 +2636,13 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
 .split-panes-wrap { container-type: inline-size; }
 /* Mina inställningar stands in two columns on the long page; beside the list one part is shown, in one column. */
 .split-panes .settings-columns { display: block; }
+/* Inställningssidorna på 1440 (UX-utredningen 2026-12-19 förslag 8, "Maxbredd, en kolumn", 2026-12-19): while the open
+   part is a form or a few switches it is at most 48 rem wide, so its labels and its switches stay together on every screen, also
+   with the list folded in and on a wide window (2026-12-21; before, only under 52 rem of room). The page's heading row
+   always reaches the pane's edge. A part with a table, a register, a log or cards two in breadth (`wide` on SettingsPart and
+   SettingsGroup) takes the whole pane. Under 52 rem of room (1440 px with the list open) the part fills the pane, so its edge
+   meets the heading's buttons instead of ending a few pixels short: there (52 rem – 100 %) × 10 000 is larger than the room. */
+.split-pane-content[data-settings-pane] [data-settings-part]:not([data-settings-wide]) { max-width: max(48rem, (52rem - 100%) * 10000); }
 .split-panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 /* The list's own box: a card where the list is a screen of its own, the column's surface beside the content. */
 .split-panes-nav { border: 1px solid var(--border); border-radius: .5rem; background: var(--card); }
@@ -2584,9 +2678,10 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
     /* The content has the page's own padding back (above and to the right, where the window's scrollbar stood), and the page's
        gutter towards the list. It reaches the window's right edge, so its thin line stands where a scrollbar is expected. */
     .split-panes { margin-right: calc(-1 * var(--split-right, 0px)); }
-    .split-panes > .split-pane-content { --pane-pad-r: max(.5rem, calc(var(--split-right, 0px) + var(--page-scrollbar-w, 0px) - 7px)); padding: 0 var(--pane-pad-r) 2rem 2rem;
-      /* For what stands still inside the pane: where its free part starts (under the heading row), and what the top bar and the band of
-         the floating buttons take of the window's height. */
+    .split-panes > .split-pane-content { --pane-pad-r: max(.5rem, calc(var(--split-right, 0px) + var(--page-scrollbar-w, 0px) - 7px)); --pane-pad-b: 11rem; padding: 0 var(--pane-pad-r) var(--pane-pad-b) 2rem;
+      /* For what stands still inside the pane: where its free part starts (under the heading row), and what the top bar and the room of
+         the floating buttons take of the window's height. The pane reaches the window's foot; its room below (11 rem, as on the other pages) lets
+         the last row be scrolled well clear of the floating buttons (2026-12-19, ärende #85 and "mer luft i botten"). */
       --pane-top: var(--workspace-header-h); --pane-cut: calc(var(--workspace-header-h) + 5.25rem); }
     /* Linjerar (beslut 2026-12-11: "måste linjera"): the page's top row – its heading and its buttons – stands still at the top
        of the pane, as high as the sub-menu's top row beside it, and the two lines meet. The heading is 18 px, never larger than
@@ -2594,7 +2689,10 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
     .split-panes > .split-pane-content .page-header { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: minmax(min(12rem, 50%, var(--page-title-w, 12rem)), 1fr) auto; align-items: start; column-gap: 1rem; row-gap: 0;
       margin: 0 calc(-1 * var(--pane-pad-r)) 1.25rem -2rem; padding: 0 var(--pane-pad-r) .75rem 2rem;
       background: linear-gradient(var(--border), var(--border)) 0 calc(var(--workspace-header-h) - 1px) / 100% 1px no-repeat,
-        var(--row-face, linear-gradient(var(--card), var(--card))) 0 0 / 100% var(--workspace-header-h) no-repeat, var(--background); }
+        var(--row-face, linear-gradient(var(--card), var(--card))) 0 0 / 100% var(--workspace-header-h) no-repeat,
+        /* The air under the row is see-through (2026-12-19: "grå strimma ligger kvar"): the page passes right up to the row's line.
+           What else the heading has under the row (buttons on a second line, the tabs) keeps the page's grey behind it. */
+        linear-gradient(var(--background), var(--background)) 0 0 / 100% calc(100% - .75rem) no-repeat; }
     .split-panes > .split-pane-content .page-header-title { display: contents; }
     .split-panes > .split-pane-content .page-header .page-title { grid-column: 1; grid-row: 1; height: var(--workspace-header-h); flex-wrap: nowrap; overflow: hidden; white-space: nowrap; font-size: 1.125rem; line-height: 1.5rem; }
     /* Buttons that do not fit stand in a line of their own under the row, never across its line (as in "Sidans topprad"). */
@@ -2603,6 +2701,8 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
     .split-panes > .split-pane-content .page-header .page-actions::before { content: ""; width: 0; height: var(--control-h); margin-right: -.5rem; }
     .split-panes > .split-pane-content .page-header-title > :not(.page-title) { grid-column: 1 / -1; }
     .split-panes > .split-pane-content .page-header .page-description { margin-top: .75rem; }
+    /* Beside a sub-menu the heading row keeps its air under it; the sentence follows it at the same place as before. */
+    .split-panes > .split-pane-content .page-header:has(+ .page-lead):not(:is(html[data-detail="1"], html[data-detail="2"], html[data-device="phone"]) *) { margin-bottom: 0; }
     /* A page in the pane that has no heading row of its own keeps the page's room above. */
     .split-panes > .split-pane-content:not(:has(.page-header)) { padding-top: max(2px, var(--split-up, 0px)); }
     /* Undermenyns bredd (2026-12-14): the edge can be dragged; a name is one line that ends in …, never two lines. */
@@ -2628,14 +2728,12 @@ html[data-column] :is([data-testid="cookie-notice"], .cookie-corner) { display: 
   .split-panes:not([data-chosen]) > .split-pane-content { display: none; }
 }
 /* Ingen dubbel rullning (beslut 2026-12-11): while the two panes stand beside each other (data-panes, set by the component) the
-   window has nothing to scroll and no scrollbar; the top bar keeps its buttons where they stand on every other page. The band of
-   the floating buttons starts where the list column ends and the content ends above it, so the column reaches the window's foot
-   and nothing lies across under it. */
+   window has nothing to scroll and no scrollbar; the top bar keeps its buttons where they stand on every other page. Both columns
+   reach the window's foot; the floating buttons float over the content's foot (2026-12-19, ärende #85), which keeps room
+   of its own below them. */
 html[data-panes] { overflow: hidden; scrollbar-gutter: auto; }
 @media (min-width: 1024px) {
   html[data-panes] .workspace-header { padding-right: calc(2rem + var(--page-scrollbar-w, 0px)); }
-  html[data-panes] .floating-nav[data-placement="right"]:has(button)::before { left: var(--panes-list-right, var(--menu-w, 16rem)); }
-  html[data-panes]:has(.floating-nav[data-placement="right"] button) .split-panes > .split-pane-content { margin-bottom: 5.25rem; }
   html[data-panes] .floating-nav[data-placement="right"] { right: calc(1.5rem + var(--page-scrollbar-w, 0px)); }
 }
 /* The setting a search hit or a guided task names (features/workflow/settings-nav.tsx): a ring that says "here" and then fades, no
@@ -2671,6 +2769,10 @@ html[data-panes] { overflow: hidden; scrollbar-gutter: auto; }
 [data-key-card-grid] > li, [data-key-card-grid] > li div:has(.key-card) { display: flex; flex-direction: column; }
 [data-key-card-grid] > li > :has(.key-card), [data-key-card-grid] > li div:has(.key-card) > :has(.key-card) { flex: 1 1 auto; }
 [data-key-card-grid] .key-card { flex: 1 1 auto; height: auto; }
+/* Lön och frånvaro (2026-12-22): the payroll system's key cell draws no card when no old key is saved – then it gives up its
+   place and Tidstyper stands beside the card; with the key card there, Tidstyper takes the whole width under them. */
+[data-key-card-grid] > li[data-payroll-key]:not(:has(.key-card)) { display: none; }
+[data-key-card-grid] > li[data-payroll-key]:has(.key-card) + li { grid-column: 1 / -1; }
 .key-card { display: flex; flex-direction: column; }
 .key-card > .panel-content { display: flex; flex: 1 1 auto; flex-direction: column; }
 .place-tree-panel > .panel-header > .panel-heading { flex-basis: auto; }
@@ -2688,32 +2790,6 @@ html[data-panes] { overflow: hidden; scrollbar-gutter: auto; }
 .place-pane-empty .place-icon svg { width: 1.25rem; height: 1.25rem; }
 .place-pane .place-pane-panel > .panel-content { display: flex; flex: 1 1 auto; flex-direction: column; }
 .customer-facilities { padding-bottom: 2.5rem; }
-/*
- * Kundsidans rutnät (2026-10-24, after his prototype; replaces the two stacks of 2026-10-23): Kontaktuppgifter wide on
- * the left, Projekt and Offerter as two cards side by side on the right with Uppgifter under them – no lone half cards and
- * no holes: cards beside each other share their row's height (a card's own content decides the row), Kontaktuppgifter
- * spans both rows. Measured on the sections' own width (a container), so the menu beside them does not matter. Narrower:
- * Kontaktuppgifter across, Projekt | Offerter, Uppgifter across; narrowest one column in reading order (Kontaktuppgifter,
- * Projekt, Offerter, Uppgifter). Without Offerter (Local, or no right to quotes) Projekt takes both places.
- */
-.customer-sections-wrap { container-type: inline-size; }
-.customer-sections { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); grid-template-areas: "contact" "projects" "quotes" "tasks"; }
-.customer-sections > [data-section] { display: flex; min-width: 0; flex-direction: column; }
-.customer-sections > [data-section] > .app-panel { flex: 1 1 auto; }
-.customer-sections > [data-section="contact"] { grid-area: contact; }
-.customer-sections > [data-section="projects"] { grid-area: projects; }
-.customer-sections > [data-section="quotes"] { grid-area: quotes; }
-.customer-sections > [data-section="tasks"] { grid-area: tasks; }
-/* Eget företag (2026-10-24): the company's own places have only Uppgifter above the places, across the page. */
-.customer-sections[data-own="1"] { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "tasks" !important; }
-@container (min-width: 40rem) {
-  .customer-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "contact contact" "projects quotes" "tasks tasks"; }
-  .customer-sections[data-quotes="0"] { grid-template-areas: "contact contact" "projects projects" "tasks tasks"; }
-}
-@container (min-width: 60rem) {
-  .customer-sections { grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; grid-template-areas: "contact projects quotes" "contact tasks tasks"; }
-  .customer-sections[data-quotes="0"] { grid-template-areas: "contact projects projects" "contact tasks tasks"; }
-}
 /* Anläggningar's heading across the page with one line of explanation (the prototype), above the action card. */
 .customer-facilities-head { margin-bottom: 1rem; }
 
@@ -2814,8 +2890,12 @@ html[data-panes] { overflow: hidden; scrollbar-gutter: auto; }
     /* Sidornas flikar i det vita bandet (2026-12-15: "flytta upp sidornas länkar till den vita banner" … "gör inte det vita
        bandet högre, skall vara i samma höjd som innan i linje med sidans rubriktext"): the tab row stands in the band's one row,
        right after the title, its blue line on the band's own line; the buttons keep the right end. */
-    &.page-header:not([data-tabs-below]):has(> [data-section-tabs-slot] > *) { grid-template-columns: auto minmax(0, 1fr) auto;
+    /* Sister pages named as their tabs (Arbetsordrar, Uppgifter) keep the widest name's width, so the tabs never move sideways (#80). */
+    /* The tabs in the band add no line under the heading, so the list starts where every list does (#80: 4 px lower than Kunder). */
+    &.page-header:not([data-tabs-below]):has(> [data-section-tabs-slot] > *) { margin-bottom: 1.25rem; grid-template-columns: minmax(var(--page-title-span, 0px), auto) minmax(0, 1fr) auto;
       & > .page-actions { grid-column: 3; } }
+    /* The sentence after the heading takes the place of the list's air under the band (Meningen rullar med sidan, above). */
+    &.page-header[data-tabs-row]:has(+ .page-lead):not(:is(html[data-detail="1"], html[data-detail="2"], html[data-device="phone"]) *) { margin-bottom: .25rem; }
     &:not([data-tabs-below]) > [data-section-tabs-slot] > * { grid-column: 2; grid-row: 1; display: flex; align-items: flex-end; min-width: 0; height: var(--workspace-header-h); margin: 0 0 0 1.5rem; overflow: hidden; box-shadow: none; }
     /* Each tab is as high as the row, so its word stands on the title's line and its blue line on the band's. */
     &:not([data-tabs-below]) > [data-section-tabs-slot] > * :is([role="tablist"], nav, [role="tablist"] + *) > :is(a, button) { height: var(--workspace-header-h); }
@@ -2955,8 +3035,12 @@ input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"
   [data-slot="button"], [role="tab"], .native-sheet-close { min-height: 2.75rem; min-width: 2.75rem; }
   button:is(.h-6, .h-7, .h-8, .h-9, .h-10):not([data-slot="checkbox"], [role="checkbox"], [role="switch"]) { min-height: 2.75rem; }
   button:is(.size-6, .size-7, .size-8, .size-9, .size-10):not([data-slot="checkbox"], [role="checkbox"], [role="switch"]) { min-height: 2.75rem; min-width: 2.75rem; }
-  .touch-segments { height: auto !important; }
   .touch-segments > *, [role="radiogroup"] > [role="radio"] { min-height: 2.75rem; min-width: 2.75rem; }
+  /* A segment (Mina | Alla, Rader | Kort) is as high as the search field and the buttons beside it, 44 px (2026-12-22: at
+     900 px it stood 50 px, its frame and air over 44 px buttons). The frame is an outline inside the edge and the air a clear border
+     of each choice, so each choice is still a whole 44 px to press while the drawn choice keeps its 2 px of air. */
+  .touch-segments { height: var(--control-h) !important; padding: 0; border-width: 0; outline: 1px solid var(--border); outline-offset: -1px; }
+  .touch-segments > [role="radio"] { height: 100%; border: 3px solid transparent; background-clip: padding-box; border-radius: calc(var(--radius-control) + 2px); }
   [data-testid="answer-buttons"] > button { min-height: 2.75rem; min-width: 2.75rem; }
   [data-testid="cookie-notice"] button { min-height: 2.75rem; }
   nav[aria-label="Juridiska dokument"] a { display: inline-flex; min-height: 2.75rem; min-width: 2.75rem; align-items: center; justify-content: center; }
@@ -2978,14 +3062,11 @@ input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"
 .floating-nav { position: fixed; z-index: 30; display: flex; align-items: center; gap: .5rem; pointer-events: none; }
 .floating-nav[data-placement="right"] { right: 1.5rem; bottom: 1.5rem; }
 /*
- * Nedre utrymme (kundresa 2026-11-07, M1: the buttons lay over links, cards and calendar cells at 1440 px): on a computer the group
- * stands in a band of its own along the bottom of the page column, in the page's colour with a hairline, so the page goes under
- * the band and never under the buttons. The band takes the clicks there; the page's own room below (8.5 rem) still lets every
- * last row be scrolled clear of it.
+ * Nedre utrymme: the group floats over the page without a band of its own (2026-12-19, ärende #85: the white band along the
+ * foot took room for nothing; from 2026-11-07 the group stood in such a band). The page and every pane that scrolls inside itself
+ * keep room of their own below (8.5 rem on the page, 5.5 rem in a pane), so the last row can always be scrolled clear of the
+ * buttons; only the buttons themselves take the clicks.
  */
-@media (min-width: 1024px) {
-  .floating-nav[data-placement="right"]:has(button)::before { content: ""; position: fixed; z-index: -1; left: var(--menu-w, 16rem); right: 0; bottom: 0; height: 5.25rem; border-top: 1px solid var(--border); background: var(--background); pointer-events: auto; }
-}
 /* A tablet: above the bottom bar, at the right like on a computer (2026-11-17). */
 .floating-nav[data-placement="bar"] { right: .75rem; bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 .floating-nav-button { pointer-events: auto; display: inline-flex; height: 2.75rem; min-width: 2.75rem; align-items: center; justify-content: center; gap: .5rem; border-radius: 9999px; padding: 0 1.125rem 0 1rem; background: var(--floating-nav-bg); color: var(--floating-nav-fg); box-shadow: var(--floating-nav-shadow); font-size: .875rem; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color 150ms ease; }
@@ -3042,13 +3123,14 @@ input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"
  * Luft längst ned (2026-11-02): the group never covers the last row of a page (Tid's Månadens tid, Skicka in). In the shell, for
  * every page outside the app look, and always the same: the group comes and goes (keyboard, menu, no button) and the page must not move then.
  * A computer: the group's top is 4.25 rem up. Narrower: it stands higher, but .workspace-shell also keeps the bottom bar's room.
+ * 2026-12-19 ("mer luft i botten så man kan scrolla förbi lite längre på alla sidor"): 2.5 rem more than before everywhere.
  */
 @media screen {
-  html:not([data-native]) .workspace-main { padding-bottom: 8.5rem; }
+  html:not([data-native]) .workspace-main { padding-bottom: 11rem; }
 }
 body:has(.floating-nav[data-placement="right"] button) .workspace-toast { bottom: 5.25rem; }
 @media screen and (max-width: 1023px) {
-  html:not([data-native]) .workspace-main { padding-bottom: 7.5rem; }
+  html:not([data-native]) .workspace-main { padding-bottom: 10rem; }
 }
 @media print { .floating-nav { display: none; } }
 /*

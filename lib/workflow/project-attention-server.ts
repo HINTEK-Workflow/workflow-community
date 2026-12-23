@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { summarizeProjectStatus } from "./project-status";
+import { planningThatHolds, summarizeProjectStatus } from "./project-status";
 import { projectAttention, type ProjectAttention } from "./project-filters";
 
 /**
@@ -28,7 +28,8 @@ export async function projectReportedMinutes(organizationId: string, projectIds?
  * The ids of the ongoing projects (within `where`) that need the given attention (dashboard etapp 3, 2026-10-28), by
  * the key figure's rule: status from summarizeProjectStatus over every job and all planning, budget against reported time.
  */
-export async function projectIdsNeedingAttention(organizationId: string, where: Prisma.ProjectWhereInput, attention: ProjectAttention) {
+export async function projectIdsNeedingAttention(organization: { id: string; disabledModules?: readonly string[] | null }, where: Prisma.ProjectWhereInput, attention: ProjectAttention) {
+  const organizationId = organization.id;
   const projects = await prisma.project.findMany({
     where: { AND: [{ organizationId, archivedAt: null, closedAt: null }, where] },
     select: {
@@ -39,7 +40,7 @@ export async function projectIdsNeedingAttention(organizationId: string, where: 
   });
   const reported = attention === "overBudget" ? await projectReportedMinutes(organizationId, projects.map((project) => project.id)) : new Map<string, number>();
   return projects.filter((project) => projectAttention({
-    status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: project.plannedActivities }),
+    status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, organization) }),
     timeBudgetMinutes: project.timeBudgetMinutes, reportedMinutes: reported.get(project.id) ?? 0,
   }, attention)).map((project) => project.id);
 }

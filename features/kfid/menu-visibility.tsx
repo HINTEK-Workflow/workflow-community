@@ -3,12 +3,13 @@
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Segmented } from "@/features/workflow/work-list";
 import type { MenuDevice, MenuDeviceChoices } from "@/lib/kfid/preferences";
-import { isShortcuttable, MENU_ITEM_GROUPS, menuChoiceOffered, type MenuAccess } from "@/lib/workflow/menu-items";
+import { isShortcuttable, MENU_ITEM_GROUPS, menuChoiceOffered, TOOLS_LABEL, type MenuAccess } from "@/lib/workflow/menu-items";
+import { groupSupportViews } from "@/lib/workflow/navigation";
 
 /**
  * Which menu buttons are shown (2026-09-30): each person chooses; display only, never access. Since 2026-10-21
  * (UX-granskningen C1) chosen in the menu itself – Anpassa menyn at its foot – instead of under Mina inställningar.
- * A page under Verktyg can also be a shortcut directly in the menu. Only the buttons the person may use are offered.
+ * A page under Mer can also be a shortcut directly in the menu. Only the buttons the person may use are offered.
  * Per device since 2026-10-24: one choice for Mer on the phone, one for the computer's and the tablet's menu. Since 2026-11-02
  * that menu has no Användare or Operatörskonton, and its choice Workflow AI decides the floating icon; Mer's rows are as before.
  */
@@ -20,7 +21,10 @@ export function MenuVisibilityChoices({ access, device, onDevice, hiddenMenuItem
   menuShortcuts: readonly string[];
   onChange: (choices: MenuDeviceChoices) => void;
 }) {
-  const groups = MENU_ITEM_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => menuChoiceOffered(item.key, device, access)) })).filter((group) => group.items.length);
+  const groups = MENU_ITEM_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => menuChoiceOffered(item.key, device, access)) })).filter((group) => group.items.length)
+    // Mer's pages under the same headings as in the menu itself (2026-12-21).
+    .flatMap((group) => group.title !== TOOLS_LABEL ? [group] : groupSupportViews(group.items.map((item) => item.key))
+      .map((part) => ({ title: `${TOOLS_LABEL} › ${part.title}`, items: group.items.filter((item) => (part.views as readonly string[]).includes(item.key)) })));
   // No frame or heading of its own (2026-10-22): the popup's title Anpassa menyn says it.
   return <div className="space-y-3" data-testid="menu-visibility">
     <Segmented label="Enhet" value={device} onChange={onDevice} testId="menu-visibility-device"

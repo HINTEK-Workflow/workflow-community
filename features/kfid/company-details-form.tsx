@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AddressSearchField, useAddressLookupStatus } from "@/features/workflow/address-search-field";
-import { isMaskedNumber, looksLikePersonalNumber, normalizePartyNumber, partyNumberLabel, type CompanyType } from "@/lib/kfid/org-number";
+import { isExampleOrganizationNumber, isMaskedNumber, looksLikePersonalNumber, normalizePartyNumber, partyNumberLabel, type CompanyType } from "@/lib/kfid/org-number";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { vatNumberHint, companyProfileSchema } from "@/lib/kfid/company";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,12 @@ export function companyDetailsOf(name: string, profile: unknown): CompanyDetails
   };
 }
 
+/**
+ * A field that is short by nature is as wide as what is written in it, not as its column (2026-12-21: "Stora fält det skall det
+ * inte vara"); on a phone it fills the row like the others. Only the field itself: the help under it keeps the column's width.
+ */
+const SHORT_FIELD = "sm:[&_input]:max-w-[13rem]";
+
 export type CompanyDetailsGroup = "company" | "address" | "contact" | "documents";
 
 /** The street with Lantmäteriet's search where the installation offers it; a plain field otherwise (one hook, only where it is asked). */
@@ -47,7 +53,7 @@ function StreetField({ id, value, onChange, onPick, label }: { id: string; value
   return <AddressSearchField id={id} label={label} value={value} onChange={onChange} onPick={onPick} available={available} testId="company-address-search" />;
 }
 
-export function CompanyDetailsFields({ value, onChange, idPrefix = "company", groups = ["company", "address", "contact", "documents"], lookupEndpoint, autoLookup = false, typeChoice = true, addressSearch = true, billingEmail = true, nameRequired = true, nameLabel = "Företagets namn", disabled = false, className }: {
+export function CompanyDetailsFields({ value, onChange, idPrefix = "company", groups = ["company", "address", "contact", "documents"], lookupEndpoint, autoLookup = false, typeChoice = true, typeAsField = false, addressSearch = true, billingEmail = true, nameRequired = true, nameLabel = "Företagets namn", disabled = false, className, testId, children }: {
   value: CompanyDetailsValue;
   onChange: (value: CompanyDetailsValue) => void;
   /** The fields' ids are `${idPrefix}-organizationNumber`, `${idPrefix}-name`, … */
@@ -59,6 +65,8 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
   autoLookup?: boolean;
   /** The short choice between "Aktiebolag eller annat företag" and "Enskild firma". False where the kind is fixed (the product administration). */
   typeChoice?: boolean;
+  /** The choice as an ordinary field among the others (Företagsuppgifter, 2026-12-21: "Fälten överdrivet stora"); the large choices are for whoever starts. */
+  typeAsField?: boolean;
   /** False where nobody is signed in (Skapa konto): the street is a plain field, no question goes to Lantmäteriet. */
   addressSearch?: boolean;
   /** Faktura-e-post is asked only where Workflow sends invoices. */
@@ -67,6 +75,10 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
   nameLabel?: string;
   disabled?: boolean;
   className?: string;
+  /** More fields of the page's own, last in the same grid. */
+  children?: ReactNode;
+  /** `${idPrefix}-details` by default; its own where the groups stand in several cards (Företagsuppgifter). */
+  testId?: string;
 }) {
   const set = <K extends keyof CompanyDetailsValue>(key: K, next: CompanyDetailsValue[K]) => onChange({ ...value, [key]: next });
   const soleTrader = value.companyType === "soleTrader";
@@ -76,20 +88,22 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
   const typed = value.organizationNumber.replace(/\D/g, "").length;
   const numberHelp = masked ? "Visas maskerat. Företaget ändrar det själv."
     : !soleTrader && looksLikePersonalNumber(value.organizationNumber) ? <span className="text-destructive">Det här är ett personnummer. Välj Enskild firma.</span>
-    : typed >= 10 && !digits ? <span className="text-destructive">Numret stämmer inte. Kontrollera siffrorna.</span>
+    : typed >= 10 && !digits && !isExampleOrganizationNumber(value.organizationNumber) ? <span className="text-destructive">Numret stämmer inte. Kontrollera siffrorna.</span>
     : undefined;
   const [vatShown, setVatShown] = useState(false);
   const id = (key: string) => `${idPrefix}-${key}`;
   const has = (group: CompanyDetailsGroup) => groups.includes(group);
   const hint = digits ? vatNumberHint(digits) : "";
-  return <div className={cn("grid gap-4 sm:grid-cols-2", className)} data-testid={`${idPrefix}-details`}>
+  return <div className={cn("grid gap-4 sm:grid-cols-2", className)} data-testid={testId ?? `${idPrefix}-details`}>
     {has("company") ? <>
-      {typeChoice ? <div className="col-span-full grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Typ av företag" data-testid={`${idPrefix}-type`}>
+      {typeChoice && typeAsField ? <div className="min-w-0" data-testid={`${idPrefix}-type`}><Field id={id("type")} label="Företagsform" options={["company", "soleTrader"]} optionLabels={{ company: "Aktiebolag eller annat företag", soleTrader: "Enskild firma" }}
+        value={value.companyType} onChange={(next) => set("companyType", next === "soleTrader" ? "soleTrader" : "company")} disabled={disabled} /></div>
+      : typeChoice ? <div className="col-span-full grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Typ av företag" data-testid={`${idPrefix}-type`}>
         <ChoiceCard name={id("type")} value="company" checked={!soleTrader} onChange={() => set("companyType", "company")} title="Aktiebolag eller annat företag" disabled={disabled} />
         <ChoiceCard name={id("type")} value="soleTrader" checked={soleTrader} onChange={() => set("companyType", "soleTrader")} title="Enskild firma" disabled={disabled} />
       </div> : null}
       <div className="grid min-w-0 content-start gap-1.5">
-        <Field id={id("organizationNumber")} label={partyNumberLabel(value.companyType)} value={value.organizationNumber} onChange={(next) => set("organizationNumber", next)} placeholder={soleTrader ? "ÅÅMMDD-NNNN" : "NNNNNN-NNNN"} autoComplete="off" disabled={disabled || masked}
+        <Field className={SHORT_FIELD} id={id("organizationNumber")} label={partyNumberLabel(value.companyType)} value={value.organizationNumber} onChange={(next) => set("organizationNumber", next)} placeholder={soleTrader ? "ÅÅMMDD-NNNN" : "NNNNNN-NNNN"} autoComplete="off" disabled={disabled || masked}
           help={numberHelp} />
         {soleTrader
           ? masked ? null : <p className="text-xs text-muted-foreground" data-testid={`${idPrefix}-scb-sole`}>Personnumret slås inte upp. Skriv namn och adress själv.</p>
@@ -110,19 +124,20 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
     {has("contact") ? <>
       <Field id={id("contactName")} label="Kontaktperson" value={value.contactName} onChange={(next) => set("contactName", next)} autoComplete="name" disabled={disabled} />
       <Field id={id("email")} label="E-post" type="email" value={value.email} onChange={(next) => set("email", next)} autoComplete="email" disabled={disabled} />
-      <Field id={id("phone")} label="Telefon" type="tel" value={value.phone} onChange={(next) => set("phone", next)} autoComplete="tel" disabled={disabled} />
+      <Field className={SHORT_FIELD} id={id("phone")} label="Telefon" type="tel" value={value.phone} onChange={(next) => set("phone", next)} autoComplete="tel" disabled={disabled} />
       {billingEmail ? <Field id={id("billingEmail")} label="Faktura-e-post" type="email" value={value.billingEmail} onChange={(next) => set("billingEmail", next)} disabled={disabled} /> : null}
     </> : null}
     {has("documents") ? <>
       <Field id={id("registeredOffice")} label="Säte" value={value.registeredOffice} onChange={(next) => set("registeredOffice", next)} disabled={disabled} help="Kommunen där företaget har sitt säte. Står på offerter och fakturor." />
       <div className="grid min-w-0 content-start gap-1.5">
-        <Field id={id("vatNumber")} label="Momsregistreringsnummer" value={value.vatNumber} onChange={(next) => set("vatNumber", next)} disabled={disabled} />
+        <Field className={SHORT_FIELD} id={id("vatNumber")} label="Momsregistreringsnummer" value={value.vatNumber} onChange={(next) => set("vatNumber", next)} disabled={disabled} />
         {hint && !value.vatNumber && !vatShown ? <button type="button" className="w-fit text-xs font-medium text-primary underline underline-offset-4" onClick={() => { set("vatNumber", hint); setVatShown(true); }} data-testid={`${idPrefix}-vat-hint`}>Använd {hint}</button> : null}
       </div>
-      <Field id={id("bankgiro")} label="Bankgiro" value={value.bankgiro} onChange={(next) => set("bankgiro", next)} placeholder="Till exempel 123-4567" disabled={disabled} />
-      <Field id={id("plusgiro")} label="Plusgiro" value={value.plusgiro} onChange={(next) => set("plusgiro", next)} placeholder="Till exempel 12 34 56-7" disabled={disabled} />
-      <CheckField className="sm:col-span-2" id={id("fSkatt")} label="Godkänd för F-skatt" description="Står i avsändarrutan på offerter, protokoll och andra kunddokument." checked={value.fSkatt} onChange={(next) => set("fSkatt", next)} disabled={disabled} testId={`${idPrefix}-fskatt`} />
+      <Field className={SHORT_FIELD} id={id("bankgiro")} label="Bankgiro" value={value.bankgiro} onChange={(next) => set("bankgiro", next)} placeholder="Till exempel 123-4567" disabled={disabled} />
+      <Field className={SHORT_FIELD} id={id("plusgiro")} label="Plusgiro" value={value.plusgiro} onChange={(next) => set("plusgiro", next)} placeholder="Till exempel 12 34 56-7" disabled={disabled} />
+      <CheckField className="col-span-full" id={id("fSkatt")} label="Godkänd för F-skatt" description="Står i avsändarrutan på offerter, protokoll och andra kunddokument." checked={value.fSkatt} onChange={(next) => set("fSkatt", next)} disabled={disabled} testId={`${idPrefix}-fskatt`} />
     </> : null}
+    {children}
   </div>;
 }
 

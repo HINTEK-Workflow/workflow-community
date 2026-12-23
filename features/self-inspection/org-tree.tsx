@@ -125,7 +125,7 @@ function CardFacts({ data }: { data: CardData }) {
   return <>
     <span className={cn("mt-0.5 block text-xs hyphens-manual [overflow-wrap:normal]", data.people.length ? "text-muted-foreground" : "text-amber-800 dark:text-amber-200")} data-testid="org-card-people">
       {data.people.length ? data.people.map((person) => `${person.name}${person.hired ? " (inhyrd)" : ""}${person.level ? ` · nivå ${person.level}` : ""}`).join(", ") : "Ingen utsedd"}</span>
-    {data.level ? <span className="mt-0.5 block text-[0.6875rem] text-muted-foreground" data-testid="self-inspection-role-level">Nivåkrav {data.level}</span> : null}
+    {data.level ? <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="self-inspection-role-level">Nivåkrav {data.level}</span> : null}
   </>;
 }
 
@@ -547,7 +547,7 @@ function CardEditor({ id, roles, nameOf, text, data, takenNames, onRole, onText,
     {data ? <>
       <span className={cn("block text-xs hyphens-manual [overflow-wrap:normal]", data.people.length ? "text-muted-foreground" : "text-amber-800 dark:text-amber-200")} data-testid="org-card-people">
         {data.people.length ? data.people.map((person) => `${person.name}${person.hired ? " (inhyrd)" : ""}${person.level ? ` · nivå ${person.level}` : ""}`).join(", ") : "Ingen utsedd"}</span>
-      {data.level ? <span className="block text-[0.6875rem] text-muted-foreground">Nivåkrav {data.level} (Rollbeskrivningar)</span> : null}
+      {data.level ? <span className="block text-xs text-muted-foreground">Nivåkrav {data.level} (Rollbeskrivningar)</span> : null}
       <textarea className="form-textarea min-h-16 w-full text-xs" aria-label={`Ansvar för ${nameOf(id)}`} placeholder="Ansvar på den här platsen" value={value}
         onChange={(event) => setValue(event.target.value)} onBlur={() => { if (value !== text) onText(value); }} data-testid="org-card-responsibility" />
       {id.startsWith("new:") ? null : <span className="flex flex-wrap gap-x-3 text-xs">

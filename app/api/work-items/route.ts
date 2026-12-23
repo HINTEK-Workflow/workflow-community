@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { likeContains, sqlIdentifier } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { context, failure, requireCloudStorage, requireWorkflowPermission } from "@/lib/kfid/server";
 import { loadPlaceSummaries } from "@/lib/kfid/facility-server";
@@ -39,6 +40,9 @@ const querySchema = z.object({
   // Maskinens arbetsordrar (beslut 2026-12-11, Underhåll › the machine's tab Arbetsordrar): only the work orders on this machine or
   // a part under it, or holding a maintenance item on one – the rule of the machine's history (lib/maintenance/follow-up-server.ts).
   machine: z.string().min(1).max(100).optional(),
+  // Kundens uppgifter (2026-12-21, the customer page's Uppgifter): only the jobs at this customer. It only narrows the list:
+  // the company and the read permissions below are the same as without it.
+  customerId: z.string().min(1).max(100).optional(),
   // Dashboard etapp 3 (2026-10-28): completed jobs only from this Swedish day ("Klara, 30 dagar"; completedFrom).
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
 });
@@ -95,7 +99,8 @@ export async function GET(request: Request) {
         left join "WorkflowTask" wo on wo.id = t."workOrderId" and wo."organizationId" = t."organizationId"
       where t."organizationId" = ${ctx.organizationId} and ${readableTaskSql(can)}
         and ${notDormantSql("t", dormantDay(ctx.organization, swedishDayKey(new Date())))}
-        ${input.kind === "WORK_ORDER" ? Prisma.sql`and t.kind = 'WORK_ORDER'` : input.kind === "TASK" ? Prisma.sql`and t.kind <> 'WORK_ORDER'` : Prisma.empty}
+        ${input.kind === "WORK_ORDER" ? Prisma.sql`and t.kind = 'WORK_ORDER'` : input.kind === "TASK" ? Prisma.sql`and t.kind <> 'WORK_ORDER'` : input.kind ? Prisma.sql`and t.kind = ${input.kind}` : Prisma.empty}
+        ${input.customerId ? Prisma.sql`and t."customerId" = ${input.customerId}` : Prisma.empty}
         ${input.kind === "WORK_ORDER" ? workOrderItemFilterSql(input) : Prisma.empty}
         ${input.round ? Prisma.sql`and t."roundScheduleId" = ${input.round}` : input.origin === "rounds" ? Prisma.sql`and t."roundScheduleId" is not null` : input.origin === "other" ? Prisma.sql`and t."roundScheduleId" is null` : Prisma.empty}
         ${machineSql}
@@ -106,7 +111,7 @@ export async function GET(request: Request) {
     if (!parts.length) return NextResponse.json(empty);
 
     const union = Prisma.join(parts, " union all ");
-    const pattern = `%${input.q.replace(/[\\%_]/g, "\\$&")}%`;
+    const pattern = likeContains(input.q);
     const searchedKinds = workItemKindsForQuery(input.q);
     const search = input.q
       ? Prisma.sql`(x.title ilike ${pattern} or coalesce(x."projectName", '') ilike ${pattern} or coalesce(x."customerName", '') ilike ${pattern} or coalesce(x."responsibleName", '') ilike ${pattern} or coalesce(x."workOrderTitle", '') ilike ${pattern}${searchedKinds.length ? Prisma.sql` or x.kind in (${Prisma.join(searchedKinds)})` : Prisma.empty})`
@@ -136,7 +141,7 @@ export async function GET(request: Request) {
     } satisfies Record<(typeof WORK_LIST_SORTS)[number], Prisma.Sql>;
     const countFilters = withCounts ? WORK_ITEM_FILTERS : [input.filter];
     const [countRows, rows] = await Promise.all([
-      prisma.$queryRaw<Record<string, number>[]>`select ${Prisma.join(countFilters.map((filter) => Prisma.sql`count(*) filter (where ${predicates[filter]})::int as ${Prisma.raw(`"${filter}"`)}`))} from (${union}) x where ${search}`,
+      prisma.$queryRaw<Record<string, number>[]>`select ${Prisma.join(countFilters.map((filter) => Prisma.sql`count(*) filter (where ${predicates[filter]})::int as ${sqlIdentifier(filter)}`))} from (${union}) x where ${search}`,
       prisma.$queryRaw<Row[]>`
         select x.id, x.kind, x.title, x.status, x."updatedAt", x."projectId", x."projectName", x.progress,
           x."customerName", x."facilityId", x."responsibleName", x."dueDate", x."isMine", x.priority, x."waitingOn", x."tempPlace", x."workOrderId", x."workOrderTitle", x."roundScheduleId", x."machinePartId", x."plannedStartDate"

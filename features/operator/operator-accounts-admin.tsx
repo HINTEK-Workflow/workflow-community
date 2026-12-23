@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Cog, ExternalLink, HardHat, Hourglass, KeyRound, Link2, LogIn, Pencil, PlayCircle, Plus, Printer, QrCode, RefreshCw, ShieldBan, Trash2, UserRound, Users, Wrench } from "lucide-react";
+import { Check, Cog, ExternalLink, HardHat, Hourglass, KeyRound, Link2, LogIn, Pencil, PlayCircle, Plus, Printer, QrCode, RefreshCw, ShieldBan, Trash2, UserRound, Users, Wrench, X } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
 import { RowChevron } from "@/components/row-chevron";
@@ -10,6 +10,7 @@ import { CardColumns, FullWidthCard } from "@/components/card-columns";
 import { ListPreviewPane, PreviewRows } from "@/components/list-preview-pane";
 import { ListSplit, type ListSplitPane } from "@/components/list-split";
 import { LIST_OPEN_COLUMN, ListCard, ListCardGrid, ListFilterBar, ListTable, ListTableLink, useListPrefs } from "@/components/list-filter-bar";
+import { listMarksHead, MarkBox, MarkedButton, markFirst } from "@/components/list-marks";
 import { PageBackButton, PageHeader, usePageTrail } from "@/components/page-shell";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +23,9 @@ import type { LabelItem } from "@/lib/labels/layout";
 import { CheckField, DangerZone, DialogActions, Empty, Field, Modal, Panel, SwitchRow, ShowMore } from "@/features/kfid/ui";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
-import { useConfirm } from "@/features/kfid/confirm";
+import { useConfirm, type ConfirmOptions } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { api } from "@/features/kfid/api";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -196,15 +199,7 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
         <FullWidthCard><AccountsCard accounts={data.accounts} personId={personId} /></FullWidthCard>
 
         {data.pending.length ? <FullWidthCard><Panel className="min-w-0" icon={Hourglass} title="Väntar på godkännande" collapsible foldKey="operator-pending" description={`${data.pending.length} ${data.pending.length === 1 ? "felanmälan" : "felanmälningar"}`}>
-          <ul className="divide-y rounded-lg border text-sm" data-testid="operator-pending">{data.pending.map((report) => <li key={report.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-            <span className="min-w-0"><span className="block font-medium">{report.cause} · {report.machine}</span>
-              <span className="block text-xs text-muted-foreground">{[report.severity, report.by, formatSwedish(report.at), report.photos ? `${report.photos} bilder` : ""].filter(Boolean).join(" · ")}</span>
-              {report.text ? <span className="block text-xs">{report.text}</span> : null}</span>
-            <span className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" disabled={busy} onClick={() => void post({ action: "approve", reportId: report.id }, "Felanmälan är godkänd.")}>Godkänn</Button>
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void post({ action: "reject", reportId: report.id }, "Felanmälan är avvisad.")}>Avvisa</Button>
-            </span>
-          </li>)}</ul>
+          <PendingReports reports={data.pending} busy={busy} confirm={confirm} post={post} reload={load} />
         </Panel></FullWidthCard> : null}
 
         <Reports data={data} busy={busy} post={post} />
@@ -218,6 +213,32 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
         </div>
       </CardColumns></div>}
   </div></ListSplit>;
+}
+
+/** Väntar på godkännande: a box on each report and Godkänn and Avvisa once, over the list (2026-12-21). One goes as before, with the work order's number in the answer; several one at a time through the same call. */
+function PendingReports({ reports, busy, confirm, post, reload }: { reports: View["pending"]; busy: boolean; confirm: (next: ConfirmOptions) => Promise<boolean>; post: (input: Record<string, unknown>, done: string) => Promise<boolean>; reload: () => Promise<void> }) {
+  const nameOf = (report: View["pending"][number]) => `${report.cause} · ${report.machine}`;
+  const list = useListMarks({ items: reports, idOf: (report) => report.id, nameOf });
+  const { marks, marked } = list;
+  const waiting = busy || list.busy;
+  const nothing = marked.length ? null : markFirst("felanmälningar");
+  const decide = (action: "approve" | "reject") => marked.length === 1
+    ? post({ action, reportId: marked[0]!.id }, action === "approve" ? "Felanmälan är godkänd." : "Felanmälan är avvisad.")
+    : list.run({ confirm, noun: ["felanmälan", "felanmälningar"], done: action === "approve" ? ["godkänd", "godkända"] : ["avvisad", "avvisade"], after: reload,
+      question: { title: `${action === "approve" ? "Godkänn" : "Avvisa"} ${marked.length} felanmälningar?`, message: action === "approve" ? "Varje felanmälan blir en egen arbetsorder." : "Det blir inga arbetsordrar av dem. Det går inte att ångra.", list: markedNames(marked.map(nameOf)), confirmLabel: action === "approve" ? "Godkänn" : "Avvisa", tone: action === "approve" ? "default" : "danger" },
+      work: (ids) => removeEach(ids, (reportId) => api(URL_PATH, { method: "POST", body: JSON.stringify({ action, reportId }) })) });
+  return <div className="overflow-hidden rounded-lg border text-sm">
+    {listMarksHead({ marks, testId: "operator-pending", actions: <>
+      <MarkedButton icon={Check} reason={nothing} busy={waiting} onClick={() => void decide("approve")} testId="operator-pending-approve-marked">Godkänn</MarkedButton>
+      <MarkedButton icon={X} reason={nothing} busy={waiting} onClick={() => void decide("reject")} testId="operator-pending-reject-marked">Avvisa</MarkedButton>
+    </> })}
+    <ul className="divide-y" data-testid="operator-pending">{reports.map((report) => <li key={report.id} className="flex items-start gap-1 py-1 pr-3" data-marked={marks.selected.includes(report.id) || undefined}>
+      <MarkBox marks={marks} id={report.id} name={nameOf(report)} />
+      <span className="min-w-0 py-1.5"><span className="block font-medium">{nameOf(report)}</span>
+        <span className="block text-xs text-muted-foreground">{[report.severity, report.by, formatSwedish(report.at), report.photos ? `${report.photos} bilder` : ""].filter(Boolean).join(" · ")}</span>
+        {report.text ? <span className="block text-xs">{report.text}</span> : null}</span>
+    </li>)}</ul>
+  </div>;
 }
 
 /**

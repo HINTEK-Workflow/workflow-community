@@ -113,7 +113,7 @@ export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKe
       </div> : null}
     </div> : <>
       <textarea id={id} spellCheck={false} className="form-textarea min-h-16 font-mono text-xs" value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={message ? true : undefined} aria-describedby={`${id}-status`} />
-      <span className="text-[11px] text-muted-foreground">Funktioner: SUMMA, MEDEL, MIN, MAX, ANTAL, OM, AVRUNDA, ABS. Fält: {[...names.refs, ...names.columns].map((item) => item.name).join(", ") || "inga ännu"}.{names.cells.length ? ` Kolumner i raden: ${names.cells.map((cell) => `[${cell.name}]`).join(" ")}.` : ""}</span>
+      <span className="text-xs text-muted-foreground">Funktioner: SUMMA, MEDEL, MIN, MAX, ANTAL, OM, AVRUNDA, ABS. Fält: {[...names.refs, ...names.columns].map((item) => item.name).join(", ") || "inga ännu"}.{names.cells.length ? ` Kolumner i raden: ${names.cells.map((cell) => `[${cell.name}]`).join(" ")}.` : ""}</span>
     </>}
     {value.trim() ? <p className="rounded-md bg-card px-2 py-1.5 text-xs" data-testid="formula-text">= {describeFormula(value, labelOf)}</p> : null}
     <span id={`${id}-status`} role="status" className={cn("text-xs", message ? "text-destructive" : "text-emerald-700 dark:text-emerald-300")}>{message || "Formeln är giltig."}</span>

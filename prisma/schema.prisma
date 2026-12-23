@@ -461,6 +461,8 @@ model Organization {
   localWorkspaceBindings         LocalWorkspaceBinding[]
   formTemplates                  FormTemplate[]
   formLimitProfiles              FormLimitProfile[]
+  formLimitProfileRevisions      FormLimitProfileRevision[]
+  frozenProtocolReports          FrozenProtocolReport[]
   companyValues                  CompanyReferenceValue[]
   taskRiskClasses                TaskRiskClass[]
   formSchedules                  FormSchedule[]
@@ -545,6 +547,7 @@ model Organization {
   linkedInConnection             LinkedInConnection?
   youTubeConnection              YouTubeConnection?
   youTubeVideos                  YouTubeVideo[]
+  youTubeVideoGroups             YouTubeVideoGroup[]
   websiteFonts                   WebsiteFont[]
   socialPosts                    SocialPost[]
   scheduledPublishes             ScheduledPublish[]
@@ -567,6 +570,8 @@ model Organization {
   memberPhones                   MemberPhone[]
   noticeSettings                 OrganizationNoticeSettings?
   workGroups                     WorkGroup[]
+  connectorActivations           ConnectorActivation[]
+  connectorRuns                  ConnectorRun[]
 }
 
 /// Grupper (2026-12-04, lib/workflow/work-groups.ts): the company's groups of people, e.g. Snickare or Elektriker, made only
@@ -1204,6 +1209,10 @@ model WorkflowTask {
   cancelledBy               String?
   cancelReason              String                     @default("")
   cancelledFromStatus       String?
+  /// Inläst från fil (#83 B4, 2026-12-19): set by the reimport of a .hwf file when the task came in completed or signed – its
+  /// signatures and times are the file's, not stamped by this server. Who imported it is importedFromFileBy.
+  importedFromFileAt        DateTime?
+  importedFromFileBy        String?
   createdBy                 String
   updatedBy                 String
   createdAt                 DateTime                   @default(now())
@@ -2490,6 +2499,8 @@ model SupportAccessGrant {
   organizationId String
   grantedById    String
   hours          Int
+  /// READ = the read-only grant (K2.3); ADMIN = Begär support, support opens the company as its admin (2026-12-19).
+  scope          String              @default("READ")
   createdAt      DateTime            @default(now())
   expiresAt      DateTime
   revokedAt      DateTime?
@@ -2889,6 +2900,8 @@ model YouTubeVideo {
   privacy            String       @default("private")
   /// YouTube requires the answer before a film is published; null until it is given.
   madeForKids        Boolean?
+  /// The film contains AI-made sound or picture (2026-12-20); goes to YouTube as status.containsSyntheticMedia.
+  aiGenerated        Boolean      @default(false)
   playlistId         String?
   playlistName       String?
   /// The stored film: its random name in storage, the name it had, its type, its size and how much of it has arrived.
@@ -2923,10 +2936,38 @@ model YouTubeVideo {
   updatedById        String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @default(now()) @updatedAt
+  /// Grupper av filmer (2026-12-20, as the posts' groups): the film's group and its place there; null and 0 for a loose film.
+  groupId            String?
+  groupPosition      Int          @default(0)
+  /// Same company by the database itself.
+  group              YouTubeVideoGroup? @relation(fields: [groupId, organizationId], references: [id, organizationId], onDelete: NoAction)
 
   @@unique([id, organizationId])
   @@index([organizationId, createdAt])
   @@index([status, uploadNextAt])
+  @@index([organizationId, groupId, groupPosition])
+}
+
+/// Grupper av filmer (2026-12-20): films scheduled together by the group's rhythm, put in order by dragging; the rules are
+/// the posts' groups' (lib/schedule/groups.ts), without the posts' sending settings.
+model YouTubeVideoGroup {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// The rhythm: 0 = Monday … 6 = Sunday, and HH:MM in Swedish time.
+  weekdays       Int[]
+  time           String
+  /// Var N:e dag (2026-12-20): every N:th day (2–14) instead of the weekdays, counted from startDay (YYYY-MM-DD, Swedish).
+  everyDays      Int?
+  startDay       String?
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+  videos         YouTubeVideo[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, createdAt])
 }
 
 /// Inlägg (2026-11-10): a post for the company's Facebook page and Instagram account – always a draft until an admin presses
@@ -3039,6 +3080,9 @@ model PostGroup {
   /// The rhythm: 0 = Monday … 6 = Sunday, and HH:MM in Swedish time.
   weekdays       Int[]
   time           String
+  /// Var N:e dag (2026-12-20): every N:th day (2–14) instead of the weekdays, counted from startDay (YYYY-MM-DD, Swedish).
+  everyDays      Int?
+  startDay       String?
   toFacebook     Boolean      @default(true)
   toInstagram    Boolean      @default(true)
   toLinkedIn     Boolean      @default(false)
@@ -3352,6 +3396,9 @@ model PostingRhythm {
   weekdays       Int[]
   /// HH:MM in Swedish time.
   time           String
+  /// Var N:e dag (2026-12-20): every N:th day (2–14) instead of the weekdays, counted from startDay (YYYY-MM-DD, Swedish).
+  everyDays      Int?
+  startDay       String?
   updatedById    String?
   updatedAt      DateTime     @default(now()) @updatedAt
 }
@@ -3407,6 +3454,9 @@ model SystemSettings {
   /// Kontakter (2026-12-14, Cloud, ee/contacts/settings.ts): { entries, perVisitor, perDay, retentionMonths, keywords } – where
   /// visitors may ask the assistant, how many questions a day, how long contacts are kept and the keyword list; empty = the defaults.
   siteContacts               Json    @default("{}")
+  /// Kalkylatorer (2026-12-18, lib/calculators/visibility-server.ts): { all } – whether the calculators that are not yet
+  /// verified are shown; empty = only the verified ones (Effekt och ström).
+  calculators                Json    @default("{}")
 }
 
 /// Beteendeanalys (2026-10-07): anonymous daily counters, never tied to a person, a company, an address or a
@@ -3539,6 +3589,26 @@ model FormLimitProfile {
 
   @@unique([organizationId, templateId, facilityId, objectName])
   @@index([organizationId, facilityId])
+}
+
+/// Gränsprofilens ändringshistorik (#83 B5, 2026-12-19): every version of a limit profile, written by a database trigger on
+/// each insert and update of FormLimitProfile (the route, the reimport and anything else), so the values a protocol was judged
+/// by can always be traced. No foreign key to the profile: the history outlives a removed place or profile.
+model FormLimitProfileRevision {
+  id             String       @id @default(cuid())
+  organizationId String
+  profileId      String
+  templateId     String
+  facilityId     String
+  objectName     String       @default("")
+  version        Int
+  values         Json
+  changedBy      String
+  changedByName  String       @default("")
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, profileId, createdAt])
 }
 
 /// Värden och referenser (2026-10-06): the company's own values for the limits its forms declare (the same shape
@@ -3817,6 +3887,51 @@ model PersonalFilmLink {
   @@index([createdAt])
 }
 
+/// Kundföretag på startsidan (2026-12-19, ärende #86, ee/landing/customers.ts): a company that uses Workflow, shown in the
+/// carousel between Kontakta oss and the footer with its logo and a line under it. HINTEK's own (the product owner's), no tenant: the
+/// name, logo and line are what the company has agreed to show, never its work. Shown only while `shown` and a consent is in force.
+model LandingCustomer {
+  id        String                   @id @default(cuid())
+  name      String
+  /// The line under the logo; empty = none.
+  line      String                   @default("")
+  /// /landing-images/<uuid>.(webp|png|jpg), uploaded in the landing editor and served by the installation itself; empty = the name only.
+  logoSrc   String                   @default("")
+  logoAlt   String                   @default("")
+  shown     Boolean                  @default(true)
+  position  Int                      @default(0)
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  consents  LandingCustomerConsent[]
+
+  @@index([position])
+}
+
+/// The company's consent to be shown (ärende #86): explicit, documented (who at the company gave it and when, how, where it is kept,
+/// the statement it covered, who at HINTEK recorded it) and revocable (when, by whom). Never changed afterwards except for the
+/// revocation; a new consent after a revocation is a new row, so the history stays. At most one row in force per company.
+model LandingCustomerConsent {
+  id           String          @id @default(cuid())
+  customerId   String
+  customer     LandingCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// The person at the company who gave the consent, with their role ("Anna Andersson, vd").
+  givenBy      String
+  givenOn      DateTime        @db.Date
+  /// email, agreement, form, oral (recorded by HINTEK on the company's behalf, 2026-12-22) or other.
+  how          String
+  /// Where the consent is kept (an e-mail's subject and date, the agreement's name); empty = not given.
+  reference    String          @default("")
+  /// The words the company agreed to, as they read when the consent was recorded.
+  statement    String
+  recordedById String
+  recordedAt   DateTime        @default(now())
+  revokedAt    DateTime?
+  revokedById  String?
+  revokedNote  String          @default("")
+
+  @@index([customerId, recordedAt])
+}
+
 /// Notiser per e-post och webbpush (2026-10-07): the person's own choice, never prefilled; the bell is always on.
 /// No foreign key to the person (like UserPreferences); erasing the person removes the row (lib/auth/erasure.ts).
 model NoticePreference {
@@ -3990,6 +4105,30 @@ model ReportArchiveEntry {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, createdById, createdAt])
+  @@index([organizationId, taskId])
+}
+
+/// Fryst protokoll (#83 B6, 2026-12-19): the PDF of a protocol as it was when it was completed, with its SHA-256, so the
+/// document can be shown unchanged later whatever happens to the form, the PDF templates or the company's settings. Written by
+/// the server after the completing save (lib/workflow/frozen-report-server.ts); one per completed version. A database trigger
+/// refuses to change the file or hash and to remove the row before `keepUntil` (completion + 10 years), except when the whole
+/// company is removed. No foreign key to the task: the document outlives it.
+model FrozenProtocolReport {
+  id             String       @id @default(cuid())
+  organizationId String
+  taskId         String
+  taskVersion    Int
+  title          String
+  storagePath    String       @unique
+  sha256         String
+  size           Int
+  completedAt    DateTime
+  keepUntil      DateTime
+  createdBy      String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, taskId, taskVersion])
   @@index([organizationId, taskId])
 }
 
@@ -7034,4 +7173,115 @@ model IssueReportComment {
 
   @@unique([reportId, githubId])
   @@index([reportId, postedAt])
+}
+
+/// Integrationsmotorn (#77, 2026-12-19): a connection to another system as a template – the address, how it signs in, the
+/// fields a company fills in and the calls it may make – built and published only by the installation's superadmin. Global: the
+/// definition holds no secret and no company data. status: draft (never published), published, retired (no new activations).
+model ConnectorTemplate {
+  id               String                     @id @default(cuid())
+  /// Short stable name, a-z, 0-9 and dashes.
+  key              String                     @unique
+  name             String
+  category         String                     @default("other")
+  description      String                     @default("")
+  status           String                     @default("draft")
+  /// The version a company gets when it switches the connection on; null until the first publication.
+  publishedVersion Int?
+  createdById      String
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  versions         ConnectorTemplateVersion[]
+  activations      ConnectorActivation[]
+  runs             ConnectorRun[]
+}
+
+/// A version of a connection's definition (lib/integrations/engine/definition.ts, validated before it is stored). At most one draft
+/// per template; a published version is never changed (a trigger refuses it), so a company always runs what was approved.
+model ConnectorTemplateVersion {
+  id            String                @id @default(cuid())
+  templateId    String
+  template      ConnectorTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade, map: "ConnectorTemplateVersion_template_fkey")
+  version       Int
+  /// draft or published.
+  status        String                @default("draft")
+  definition    Json
+  /// Who made the draft: person; later also ai or mcp, which may only make drafts.
+  createdVia    String                @default("person")
+  createdById   String
+  publishedById String?
+  publishedAt   DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  activations   ConnectorActivation[]
+
+  @@unique([templateId, version])
+}
+
+/// A company's use of a published connection: switched on by the company's admin, with the company's own values. The secrets are
+/// { field: { cipher, hint, updatedAt } }, each sealed with the company's data key (lib/integrations/company-keys.ts) and bound to
+/// the company, the activation and the field; they are never returned, logged or exported.
+model ConnectorActivation {
+  id              String                   @id @default(cuid())
+  organizationId  String
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  templateId      String
+  template        ConnectorTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  /// The template version the company runs; moved forward only by the company's admin.
+  version         Int
+  templateVersion ConnectorTemplateVersion @relation(fields: [templateId, version], references: [templateId, version], onDelete: Restrict)
+  enabled         Boolean                  @default(false)
+  /// HINTEGO ai may use the connection inside Workflow (2026-12-19). Off from the start, also when the connection is on.
+  aiUse           Boolean                  @default(false)
+  /// Information from the connection may be sent to the AI provider. Needs aiUse (a CHECK in the database holds it).
+  aiShare         Boolean                  @default(false)
+  /// The company's own AI apps (MCP) may use the connection (Del 2). Off from the start and independent of the two above: the answer
+  /// then leaves Workflow for the app the person has connected.
+  mcpUse          Boolean                  @default(false)
+  /// OAuth 2 (Del 2): the tokens of a connection that signs in with OAuth 2, each sealed with the company's data key like the
+  /// secrets ({ access, refresh, expiresAt, scope, obtainedAt }), and a sign-in in progress ({ pending }). Never returned or exported.
+  oauth           Json?
+  /// The company's plain values for the definition's text fields.
+  settings        Json                     @default("{}")
+  secrets         Json                     @default("{}")
+  lastTestAt      DateTime?
+  lastTestOk      Boolean?
+  lastTestMessage String?
+  createdById     String
+  updatedById     String?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@unique([organizationId, templateId])
+  @@unique([id, organizationId])
+  @@index([templateId, version])
+}
+
+/// Körloggen (Del 2): one row per call a company's connection made – when, which connection and call, through what, the status and
+/// the time it took. Never the content of a request or an answer, never an input value and never a key. Kept for a limited time and
+/// a limited number of rows per company (lib/integrations/engine/run-log.ts), removed with the company.
+model ConnectorRun {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  templateId     String
+  template       ConnectorTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  /// The call's id in the definition, or `oauth` for a token request.
+  operationId    String
+  /// call (a call of the connection), test (Kontrollera) or token (the OAuth 2 sign-in).
+  kind           String            @default("call")
+  /// Who asked: person, ai (HINTEGO ai), mcp (the person's own AI app) or system (Workflow's own code).
+  via            String            @default("person")
+  ok             Boolean
+  /// The other system's HTTP status; null when there was no answer.
+  status         Int?
+  /// ok, http (an answer that was not the expected one), or why there was no answer: blocked, dns, timeout, too-large, network, request.
+  outcome        String            @default("ok")
+  durationMs     Int
+  /// The person the call was made for; null for Workflow's own code.
+  actorId        String?
+  createdAt      DateTime          @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, templateId, createdAt])
 }

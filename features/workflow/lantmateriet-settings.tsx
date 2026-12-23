@@ -130,7 +130,7 @@ export function LantmaterietSettings({ notify }: { notify: (text: string, error?
       {lastCheck("map-last-check", "Karta", map.lastCheck)}
       {lastCheck("address-last-check", "Adresser", address.lastCheck)}
       <p data-testid="map-cache">Bara rutor som någon tittat på sparas. Nu: {map.cache.tiles.toLocaleString("sv-SE")} kartrutor, {megabytes(map.cache.bytes)} av {map.capMb.toLocaleString("sv-SE")} MB.</p>
-      <p className="text-[11px] leading-4">{ADDRESS_ATTRIBUTION_TEXT}</p>
+      <p className="text-xs leading-4">{ADDRESS_ATTRIBUTION_TEXT}</p>
       {!open ? null : map.configured && map.lastCheck?.ok && map.zoom ? <div className="space-y-2" data-testid="map-preview">
         <p className="font-medium">Provkarta – dra och zooma.</p>
         <PlaceMap key={map.lastCheck.at} status={{ enabled: true, layer: map.layer, minZoom: map.zoom.min, maxZoom: map.zoom.max }} points={[]} label="Provkarta" />

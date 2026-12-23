@@ -387,10 +387,12 @@ test("native mode: Mer and Sök leave the hidden pages out, and Mer has Kalkylat
   assert.deepEqual([...NATIVE_TIME_HIDDEN], ["team", "schedule"]);
   assert.deepEqual([...NATIVE_SETTINGS_HIDDEN].sort(), ["advisor", "ai", "apps", "erase", "install", "sidemenu", "start", "theme"]);
   for (const key of ["profile", "security", "display", "home", "notices"] as const) assert.ok(!NATIVE_SETTINGS_HIDDEN.includes(key), key);
-  const tools = shown.find((section) => section.title === "Verktyg");
-  // Agenter and Nyheter (2026-11-21) come after Kalkylator in Verktyg, then Dokument (0.87.0) last.
-  assert.deepEqual(tools?.rows.slice(-4).map((item) => item.key), ["calculator", "agents", "news", "documents"]);
-  assert.equal(tools?.rows.at(-4)?.action, "calculator");
+  // Mer's pages under three headings (2026-12-21).
+  const rowsUnder = (title: string) => shown.find((section) => section.title === title)?.rows ?? [];
+  assert.deepEqual(rowsUnder("Register").map((item) => item.key), ["report_archive", "instruments", "documents"]);
+  assert.deepEqual(rowsUnder("Verktyg").map((item) => item.key), ["self_inspection", "calculator", "agents"]);
+  assert.deepEqual(rowsUnder("Kommunikation").map((item) => item.key), ["news"]);
+  assert.equal(rowsUnder("Verktyg")[1]?.action, "calculator");
   assert.ok(shown.every((section) => section.rows.length), "no empty group");
   // Kalkylator is a page of Verktyg (N19, 2026-11-01): a person who hides it does not get it back in Mer.
   const noCalculator = nativeMoreTools(nativeMoreSections(resolveMenu(admin, { hidden: ["calculators"], shortcuts: [] })));
@@ -481,7 +483,9 @@ test("native mode: Mer has the menu's nouns, Planering among them, Skapa formul�
   assert.equal(jobRows.find((item) => item.key === "projects"), undefined);
   assert.equal(jobRows.find((item) => item.key === "planning")?.href, "/?view=planning");
   assert.equal(jobRows.find((item) => item.key === "work_orders")?.href, "/?view=tasks");
-  const tools = nativeMoreSections(resolveMenu(admin, { hidden: [], shortcuts: [] })).find((section) => section.title === "Verktyg");
-  // Webb och inlägg (2026-11-20): the company's admin, under Verktyg; Agenter and Nyheter (2026-11-21), Dokument (0.87.0) last.
-  assert.deepEqual(tools?.rows.map((item) => item.key), ["report_archive", "self_inspection", "instruments", "calculator", "forms", "import", "web_posts", "agents", "news", "documents"]);
+  // Three headings (2026-12-21); a page shown as a shortcut keeps its heading.
+  for (const shortcuts of [[], ["instruments"]]) {
+    const mer = nativeMoreSections(resolveMenu(admin, { hidden: [], shortcuts })).filter((section) => ["Register", "Verktyg", "Kommunikation"].includes(section.title ?? ""));
+    assert.deepEqual(mer.map((section) => section.rows.map((item) => item.key)), [["report_archive", "instruments", "documents"], ["self_inspection", "calculator", "forms", "import", "agents"], ["web_posts", "news"]]);
+  }
 });

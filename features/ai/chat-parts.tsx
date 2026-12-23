@@ -8,13 +8,17 @@ import { cn } from "@/lib/utils";
 
 /**
  * Chattens delar (2026-11-23): the parts of Workflow AI's window (features/ai/assistant-panel.tsx) that another page may speak with
- * too – the person's bubble and the answer's plain text, the answer's formatting, the thinking lines, the field with the round send
+ * too – the person's bubble and the answer's frame, the answer's formatting, the thinking lines, the field with the round send
  * button in its corner, and the chips for a ready question or a choice. Agenter's mission page is a conversation built from the same
  * parts (features/agents/agents-page.tsx), so the two look and behave alike. A new need is added here, never copied.
  */
-/** The person's own message: a bubble to the right. Workflow AI's and Workflow's answers are plain text on the window, the full width. */
+/**
+ * The person's own message: a blue bubble to the right. HINTEGO's answer (2026-12-18, "svarstexten är i en rundad ram"; replaces the
+ * plain text of 2026-11-22): the full width in a rounded frame with a light fill, its corner to the left as the question's is to the right,
+ * the same in the visitors' chat on example.com, in the app's HINTEGO window and on Agenter.
+ */
 export const CHAT_USER_BUBBLE = "max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm leading-6 text-primary-foreground";
-export const CHAT_ANSWER = "w-full min-w-0 text-sm leading-6 text-foreground";
+export const CHAT_ANSWER = "w-full min-w-0 rounded-2xl rounded-bl-sm border bg-secondary/40 px-4 py-3 text-sm leading-6 text-foreground";
 /** The message field: three lines, growing with the text, the send button's place in its right corner. */
 export const CHAT_FIELD = "block max-h-32 min-h-[calc(3lh+1.375rem)] w-full resize-none rounded-[1.375rem] border bg-card py-2.5 pl-4 pr-14 text-base outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15 disabled:opacity-60 sm:text-sm";
 

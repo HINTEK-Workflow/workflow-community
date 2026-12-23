@@ -111,7 +111,7 @@ export function ListRow({ title, subtitle, subtitleTone, type, icon, iconClassNa
       {/* A line cut short keeps its whole text as the title (text in cards, 2026-10-14). */}
       {subtitle ? <span title={typeof subtitle === "string" ? subtitle : undefined} className={cn("block text-[0.8125rem] leading-[1.125rem]", subtitleTwoLines ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate", subtitleTone === "primary" ? "font-medium text-primary" : subtitleTone === "danger" ? "font-medium text-destructive" : "text-muted-foreground")}>{subtitle}</span> : null}
     </span>
-    {pill ? <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold", alignPills && PILL_FIXED_WIDTH_SM, pill.className ?? indicatorBadge(pill.tone))}>{pill.label}</span> : null}
+    {pill ? <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold", alignPills && PILL_FIXED_WIDTH_SM, pill.className ?? indicatorBadge(pill.tone))}>{pill.label}</span> : null}
     {value !== undefined && value !== null && value !== "" ? <span className="max-w-[40%] shrink-0 truncate text-[0.9375rem] text-muted-foreground">{value}</span> : null}
   </>;
   const tail = showChevron ? <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/60" /> : null;

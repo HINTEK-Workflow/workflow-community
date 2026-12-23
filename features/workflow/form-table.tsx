@@ -222,7 +222,7 @@ function Pending({ context, row, pending, part = "all" }: { context: CellContext
       if (field instanceof HTMLElement) { field.scrollIntoView({ block: "center", behavior: "smooth" }); field.focus({ preventScroll: true }); }
       else focusTarget(formRowElementId(context.block.id, row.id));
     }}>{pending.text}</button>;
-  const choice = needsLimit ? <><span className="text-[0.6875rem] text-muted-foreground">eller bedöm själv:</span><span className="flex flex-wrap gap-1">{judgeButton(true, "Godkänd")}{judgeButton(false, "Ej godkänd")}</span></> : null;
+  const choice = needsLimit ? <><span className="text-xs text-muted-foreground">eller bedöm själv:</span><span className="flex flex-wrap gap-1">{judgeButton(true, "Godkänd")}{judgeButton(false, "Ej godkänd")}</span></> : null;
   if (part === "choice") return <>{waiting}{choice}</>;
   if (!choice || part === "status") return waiting;
   return <span className="inline-flex flex-col items-start gap-1">{waiting}{choice}</span>;
@@ -234,9 +234,9 @@ function RowResult({ context, row }: { context: CellContext; row: TableRow }) {
   if (column) {
     const { approved, pending, failed } = assessmentState(context, row, column);
     if (pending) return <Pending context={context} row={row} pending={pending} />;
-    return <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge(approved ? "success" : failed ? "danger" : "neutral"))} data-testid={failed ? "form-row-failed" : undefined}>{approved ? "Godkänd" : "Ej godkänd"}</span>;
+    return <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge(approved ? "success" : failed ? "danger" : "neutral"))} data-testid={failed ? "form-row-failed" : undefined}>{approved ? "Godkänd" : "Ej godkänd"}</span>;
   }
-  return context.deviationKeys.has(`${context.block.key}:${row.id}`) ? <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge("danger"))}>Avvikelse</span> : null;
+  return context.deviationKeys.has(`${context.block.key}:${row.id}`) ? <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge("danger"))}>Avvikelse</span> : null;
 }
 
 /** A formula column's result with its level as text and colour ("15 · Hög"). */
@@ -333,7 +333,7 @@ function ObjectCard({ context, row, index, canAdd, onCopy }: { context: CellCont
           </span>;
         })}
         <RowResult context={context} row={row} />
-        {row.source ? <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground" title="Registrerad från en kontrollpunkt">Från kontrollpunkt</span> : null}
+        {row.source ? <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground" title="Registrerad från en kontrollpunkt">Från kontrollpunkt</span> : null}
         {canAdd && block.copyRows ? <Button type="button" size="sm" variant="ghost" onClick={() => onCopy(row)} aria-label={`Kopiera ${name}`}><Copy />Kopiera</Button> : null}
         {canAdd ? <RemoveButton label={`Ta bort ${name}`} onClick={() => setRows(rows.filter((item) => item.id !== row.id))} /> : null}
       </div>
@@ -352,7 +352,7 @@ function ObjectCard({ context, row, index, canAdd, onCopy }: { context: CellCont
           {/* A check box carries its own label beside it; the empty line keeps it level with the inputs (2026-09-29). */}
           {item.column.input === "check" ? <span aria-hidden="true">&nbsp;</span> : <span>{label(item.column)}</span>}
           {item.column.input === "formula" ? <div className="flex min-h-[var(--control-h)] items-center rounded-md border bg-muted/30 px-2.5 py-1 text-sm">{cellControl(context, row, index, item.column, false)}</div> : cellControl(context, row, index, item.column, false)}
-          {item.column.help && !readOnly ? <span className="text-[11px] font-normal text-muted-foreground">{item.column.help}</span> : null}
+          {item.column.help && !readOnly ? <span className="text-xs font-normal text-muted-foreground">{item.column.help}</span> : null}
           {(() => { const judged = cellLimit(context, row, item.column); return judged?.limit ? <LimitHint limit={judged.limit} level={judged.level} /> : null; })()}
         </div>)}
     </div></div>

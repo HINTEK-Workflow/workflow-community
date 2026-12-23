@@ -32,7 +32,7 @@ const TASK_INSTRUCTIONS: Record<ProposalKind, string> = {
   WORK_ORDER: "Uppgift: föreslå en arbetsorder som åtgärdar avvikelserna i underlaget. title: vad som ska göras, högst 80 tecken, utan ordet Åtgärd först. description: vad som ska åtgärdas som korta punkter (en rad per åtgärd, börja varje rad med •), i den ordning arbetet bör göras; ta bara med det underlaget visar. dueInDays: null om underlaget inte säger när, annars antal dagar från idag.",
   RISK_MEASURES: "Uppgift: föreslå en skyddsåtgärd för varje risk i risks. measure: en konkret åtgärd som minskar just den risken, högst två meningar. Ange inte sannolikhet eller konsekvens och bedöm inte kvarvarande risk – det gör personen som godkänner riskbedömningen. Använd riskens key oförändrad.",
   MAP_SYMBOL: SYMBOL_AI_TASK,
-  PROJECT_PLANNING: "Uppgift: föreslå när projektets oplanerade uppgifter i tasks ska göras. En rad per uppgift, med uppgiftens key oförändrad. day: en vardag från firstDay till och med lastDay, i den ordning arbetet rimligen görs (förberedande arbete först, mätning och kontroll sist). startHour: 7–15. hours: 1–8, din bästa uppskattning av arbetstiden. Lägg inte två uppgifter på samma tid samma dag. note: en mening om hur du har tänkt, eller tom.",
+  PROJECT_PLANNING: "Uppgift: föreslå när projektets oplanerade uppgifter i tasks ska göras. En rad per uppgift, med uppgiftens key oförändrad. day: en vardag från firstDay till och med lastDay, i den ordning arbetet rimligen görs (förberedande arbete först, mätning och kontroll sist). startHour: 7–15. hours: 1–8, din bästa uppskattning av arbetstiden; startHour + hours får vara högst 17 (arbetsdagen är 07–17). Lägg inte två uppgifter på samma tid samma dag. note: en mening om hur du har tänkt, eller tom.",
 };
 
 export function writerInstructions(kind: ProposalKind) {
@@ -146,26 +146,32 @@ function stockholmOffsetHours(dayText: string) {
 }
 
 /**
- * The writer's plan as inputs of `create_planned_activity`, one per task. Rows the rules do not accept are dropped,
+ * The writer's plan as inputs of `create_planned_activity`, one per task. Rows the rules do not accept are left out,
  * not repaired: an unknown or repeated task, a day outside tomorrow…lastDay or on a weekend, hours outside the working
- * day (07–17).
+ * day (07–17). A task that got no accepted row is named in `leftOut` with the reason, so that nothing disappears in silence.
  */
-export function planningPayload(projectId: string, tasks: PlanTask[], output: z.infer<typeof planningOutputSchema>, lastDay: string, today = new Date()) {
+export function planningProposal(projectId: string, tasks: PlanTask[], output: z.infer<typeof planningOutputSchema>, lastDay: string, today = new Date()) {
   const seen = new Set<string>();
+  const refused = new Map<string, string>();
   const first = day(addDays(today, 1));
-  return output.activities.flatMap((item) => {
+  const activities = output.activities.flatMap((item) => {
     const index = /^t(\d+)$/.exec(item.key) ? Number(item.key.slice(1)) - 1 : -1;
     const task = tasks[index];
-    if (!task || seen.has(task.id) || !/^\d{4}-\d{2}-\d{2}$/.test(item.day) || item.day < first || item.day > lastDay) return [];
-    const weekday = new Date(`${item.day}T12:00:00Z`).getUTCDay();
-    if (Number.isNaN(weekday) || weekday === 0 || weekday === 6 || item.startHour < 7 || item.startHour + item.hours > 17) return [];
+    if (!task || seen.has(task.id)) return [];
+    const refuse = (reason: string) => { if (!refused.has(task.id)) refused.set(task.id, `${task.title.slice(0, 200)}: ${reason}`); return []; };
+    const weekday = /^\d{4}-\d{2}-\d{2}$/.test(item.day) ? new Date(`${item.day}T12:00:00Z`).getUTCDay() : NaN;
+    if (Number.isNaN(weekday)) return refuse("dagen gick inte att läsa");
+    if (item.day < first || item.day > lastDay) return refuse(`${item.day} ligger utanför ${first} till ${lastDay}`);
+    if (weekday === 0 || weekday === 6) return refuse(`${item.day} är en lördag eller söndag`);
+    if (item.startHour < 7 || item.startHour + item.hours > 17) return refuse(`kl. ${item.startHour}–${item.startHour + item.hours} ryms inte i arbetsdagen (kl. 07–17)`);
     seen.add(task.id);
     const offset = stockholmOffsetHours(item.day);
     const at = (hour: number) => new Date(Date.parse(`${item.day}T00:00:00Z`) + (hour - offset) * 3_600_000).toISOString();
     return [TOOL_CATALOG.create_planned_activity.input.parse({ title: task.title.slice(0, 200), startsAt: at(item.startHour), endsAt: at(item.startHour + item.hours), kind: "TASK", projectId, taskId: task.id })];
   });
+  return { activities, leftOut: [...refused].flatMap(([taskId, text]) => seen.has(taskId) ? [] : [text]) };
 }
-export type PlanningPayload = ReturnType<typeof planningPayload>;
+export type PlanningPayload = ReturnType<typeof planningProposal>["activities"];
 
 // ---------- What the proposals API accepts ----------
 const id = z.string().min(1).max(100);

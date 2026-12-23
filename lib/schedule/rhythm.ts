@@ -9,8 +9,17 @@ import { addSwedishDays, formatSwedish, fromSwedishDateTimeInput, NONEXISTENT_TI
  * - A time is taken when another post is planned less than an hour from it, so two posts never share a slot.
  * - A time must be at least five minutes ahead (the job runs every five minutes); a time that does not exist the night summer
  *   time starts is left out.
+ * - Varannan dag (2026-12-20): instead of weekdays a rhythm may be every N:th day (`everyDays`, 2–14), counted in Swedish
+ *   calendar days from `startDay` (YYYY-MM-DD): a day is a rhythm day when it is on or after `startDay` and the number of days
+ *   since is divisible by N. The weekdays are then not used (stored as all seven, so an older reader still finds a rhythm).
  */
-export type Rhythm = { weekdays: number[]; time: string };
+export type Rhythm = {
+  weekdays: number[]; time: string;
+  /** Every N:th day (2–14); null or missing: the weekdays (2026-12-20). */
+  everyDays?: number | null;
+  /** The Swedish day (YYYY-MM-DD) the N days are counted from; null: the first day of the spread. */
+  startDay?: string | null;
+};
 export const DEFAULT_RHYTHM: Rhythm = { weekdays: [0, 2, 4], time: "08:00" };
 /** The weekdays' short names, 0 = Monday (the rhythm's day buttons). */
 export const WEEKDAY_SHORT = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"] as const;
@@ -22,27 +31,110 @@ export const SLOT_GAP_MS = 60 * 60_000;
 export const SLOT_MIN_AHEAD_MS = 5 * 60_000;
 /** How many drafts one press may queue. */
 export const QUEUE_MAX = 30;
+/** Var N:e dag: the shortest and the longest step (2026-12-20). */
+export const EVERY_DAYS_MIN = 2;
+export const EVERY_DAYS_MAX = 14;
+const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 const HORIZON_DAYS = 380;
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Whether the rhythm is every N:th day rather than weekdays. */
+export const isEveryDays = (rhythm: Pick<Rhythm, "everyDays">) => rhythm.everyDays !== null && rhythm.everyDays !== undefined;
+
+const utcOf = (day: string) => { const [year, month, date] = day.split("-").map(Number); return Date.UTC(year, month - 1, date); };
+/** Whether `day` is a real calendar day written YYYY-MM-DD. */
+export function isDayKey(day: unknown): day is string {
+  if (typeof day !== "string" || !DAY.test(day)) return false;
+  const parsed = new Date(utcOf(day));
+  return parsed.toISOString().slice(0, 10) === day;
+}
+/** Calendar days from one day key to another – no clock, so summer time never counts. */
+export const daysBetween = (from: string, to: string) => Math.round((utcOf(to) - utcOf(from)) / 86_400_000);
+/** The day key `days` calendar days after `day`. */
+export const dayPlus = (day: string, days: number) => new Date(utcOf(day) + days * 86_400_000).toISOString().slice(0, 10);
+
 /** Why the rhythm cannot be used, or null. */
 export function rhythmProblem(rhythm: Rhythm): string | null {
+  if (isEveryDays(rhythm)) {
+    const every = rhythm.everyDays;
+    if (typeof every !== "number" || !Number.isInteger(every) || every < EVERY_DAYS_MIN || every > EVERY_DAYS_MAX) return `Välj ett antal dagar mellan ${EVERY_DAYS_MIN} och ${EVERY_DAYS_MAX}.`;
+    if (!TIME.test(rhythm.time)) return "Välj ett klockslag.";
+    if (rhythm.startDay !== null && rhythm.startDay !== undefined && !isDayKey(rhythm.startDay)) return "Välj en dag att börja.";
+    return null;
+  }
   if (!Array.isArray(rhythm.weekdays) || !rhythm.weekdays.length || rhythm.weekdays.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return "Välj minst en veckodag.";
   if (!TIME.test(rhythm.time)) return "Välj ett klockslag.";
   return null;
 }
 
-/** The rhythm with each weekday once, in order. */
-export const normalizeRhythm = (rhythm: Rhythm): Rhythm => ({ weekdays: [...new Set(rhythm.weekdays)].sort((left, right) => left - right), time: rhythm.time });
+/** The rhythm with each weekday once, in order; every N:th day keeps its step and start (and all seven weekdays). */
+export const normalizeRhythm = (rhythm: Rhythm): Rhythm => (isEveryDays(rhythm)
+  ? { weekdays: [...ALL_WEEKDAYS], time: rhythm.time, everyDays: rhythm.everyDays, startDay: rhythm.startDay ?? null }
+  : { weekdays: [...new Set(rhythm.weekdays)].sort((left, right) => left - right), time: rhythm.time });
+
+/** The rhythm of a row (a group, the company's rhythm, a view). */
+export const rhythmFrom = (row: { weekdays: number[]; time: string; everyDays?: number | null; startDay?: string | null }): Rhythm =>
+  normalizeRhythm({ weekdays: row.weekdays, time: row.time, everyDays: row.everyDays ?? null, startDay: row.startDay ?? null });
+
+/** The rhythm's columns as they are stored: the step and the start always written (null for weekdays). */
+export function rhythmColumns(rhythm: Rhythm) {
+  const normalized = normalizeRhythm(rhythm);
+  return { weekdays: normalized.weekdays, time: normalized.time, everyDays: normalized.everyDays ?? null, startDay: normalized.everyDays ? normalized.startDay ?? null : null };
+}
+
+/** Whether two rhythms are the same (the step and the start count only for every N:th day). */
+export function sameRhythm(left: Rhythm, right: Rhythm): boolean {
+  const one = rhythmColumns(left);
+  const other = rhythmColumns(right);
+  return one.time === other.time && one.everyDays === other.everyDays && one.startDay === other.startDay && one.weekdays.join() === other.weekdays.join();
+}
 
 const WEEKDAY_TEXT = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"] as const;
-/** "mån, ons och fre kl. 08:00". */
-export function rhythmText(rhythm: Rhythm): string {
+const EVERY_TEXT: Record<number, string> = { 2: "varannan dag", 3: "var tredje dag", 4: "var fjärde dag", 5: "var femte dag", 6: "var sjätte dag", 7: "var sjunde dag" };
+const MONTH_SHORT = ["jan", "feb", "mars", "apr", "maj", "juni", "juli", "aug", "sep", "okt", "nov", "dec"] as const;
+/** "varannan dag", "var tredje dag" … "var 10:e dag". */
+export const everyDaysText = (every: number) => EVERY_TEXT[every] ?? `var ${every}:e dag`;
+/** "24 dec" (with the year when it is not this year's). */
+export function shortDayText(day: string, now = new Date()) {
+  const [year, month, date] = day.split("-").map(Number);
+  return `${date} ${MONTH_SHORT[month - 1]}${String(year) === swedishDayKey(now).slice(0, 4) ? "" : ` ${year}`}`;
+}
+
+/** "mån, ons och fre kl. 08:00"; "varannan dag kl. 21:00", or "varannan dag från 24 dec kl. 21:00" while the start is ahead. */
+export function rhythmText(rhythm: Rhythm, now = new Date()): string {
+  if (isEveryDays(rhythm) && typeof rhythm.everyDays === "number") {
+    const ahead = isDayKey(rhythm.startDay) && rhythm.startDay > swedishDayKey(now) ? ` från ${shortDayText(rhythm.startDay, now)}` : "";
+    return `${everyDaysText(rhythm.everyDays)}${ahead} kl. ${rhythm.time}`;
+  }
   const days = normalizeRhythm(rhythm).weekdays.map((day) => WEEKDAY_TEXT[day]);
   const list = days.length > 1 ? `${days.slice(0, -1).join(", ")} och ${days[days.length - 1]}` : days[0] ?? "";
   return `${list} kl. ${rhythm.time}`;
 }
+
+/**
+ * The start of an every-N:th-day rhythm that has none (2026-12-20): a group's earlier start when it already was every N:th
+ * day, else the chosen first day, else the group's first planned day when it is ahead, else today. A weekday rhythm has no start.
+ */
+export function withStartDay(rhythm: Rhythm, options: { previous?: Rhythm | null; fromDay?: string | null; firstPlanned?: Date | null; now?: Date } = {}): Rhythm {
+  if (!isEveryDays(rhythm) || rhythm.startDay) return normalizeRhythm(rhythm);
+  const today = swedishDayKey(options.now ?? new Date());
+  const kept = options.previous && isEveryDays(options.previous) && isDayKey(options.previous.startDay) ? options.previous.startDay : null;
+  const fromDay = isDayKey(options.fromDay) ? options.fromDay : null;
+  const planned = options.firstPlanned ? swedishDayKey(options.firstPlanned) : null;
+  return normalizeRhythm({ ...rhythm, startDay: kept ?? fromDay ?? (planned && planned >= today ? planned : null) ?? today });
+}
+
+/** The first day on or after `day` that an every-N:th-day rhythm publishes (its start when that is later); `day` for weekdays. */
+export function nextRhythmDay(rhythm: Rhythm, day: string): string {
+  if (!isEveryDays(rhythm) || typeof rhythm.everyDays !== "number" || !isDayKey(rhythm.startDay)) return day;
+  if (day <= rhythm.startDay) return rhythm.startDay;
+  const behind = daysBetween(rhythm.startDay, day) % rhythm.everyDays;
+  return behind ? dayPlus(day, rhythm.everyDays - behind) : day;
+}
+
+/** Why a spread falls short: not enough times within a year. */
+export const tooFewTimes = (rhythm: Rhythm) => `Det finns inte tillräckligt många tider inom ett år. ${isEveryDays(rhythm) ? "Välj färre dagar mellan publiceringarna." : "Välj fler veckodagar."}`;
 
 /** Whether another planned post is less than an hour from `at`. */
 export const isTaken = (at: Date, taken: readonly Date[]) => taken.some((other) => Math.abs(other.getTime() - at.getTime()) < SLOT_GAP_MS);
@@ -52,7 +144,7 @@ const dayAfter = (now: Date, days: number) => swedishDayKey(addSwedishDays(start
 const weekdayOf = (day: string) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
 
 /**
- * The rhythm's next free times, in order: from `fromDay` (or today), on the rhythm's weekdays at its time, at least five minutes
+ * The rhythm's next free times, in order: from `fromDay` (or today), on the rhythm's days at its time, at least five minutes
  * ahead, never within an hour of a taken time, and never two in the same slot.
  */
 export function rhythmSlots(rhythm: Rhythm, options: { count: number; taken?: readonly Date[]; now?: Date; fromDay?: string | null }): Date[] {
@@ -62,10 +154,14 @@ export function rhythmSlots(rhythm: Rhythm, options: { count: number; taken?: re
   const taken = [...(options.taken ?? [])];
   const today = swedishDayKey(now);
   const start = options.fromDay && DAY.test(options.fromDay) && options.fromDay > today ? options.fromDay : today;
+  // Var N:e dag (2026-12-20): counted in calendar days from the rhythm's start (the first day of the spread when it has none).
+  const every = isEveryDays(rhythm) ? rhythm.everyDays as number : null;
+  const anchor = isDayKey(rhythm.startDay) ? rhythm.startDay : start;
+  const isRhythmDay = (day: string) => (every ? day >= anchor && daysBetween(anchor, day) % every === 0 : days.has(weekdayOf(day)));
   const slots: Date[] = [];
   for (let offset = 0; offset <= HORIZON_DAYS && slots.length < options.count; offset += 1) {
     const day = dayAfter(now, offset);
-    if (day < start || !days.has(weekdayOf(day))) continue;
+    if (day < start || !isRhythmDay(day)) continue;
     const at = fromSwedishDateTimeInput(`${day}T${rhythm.time}`);
     if (!at || at.getTime() < now.getTime() + SLOT_MIN_AHEAD_MS || isTaken(at, taken)) continue;
     slots.push(at);
@@ -85,7 +181,7 @@ export function spreadQueue(postIds: readonly string[], rhythm: Rhythm, options:
   const problem = rhythmProblem(rhythm);
   if (problem) return { error: problem };
   const slots = rhythmSlots(rhythm, { count: postIds.length, ...options });
-  if (slots.length < postIds.length) return { error: "Det finns inte tillräckligt många tider inom ett år. Välj fler veckodagar." };
+  if (slots.length < postIds.length) return { error: tooFewTimes(rhythm) };
   return postIds.map((postId, index) => ({ postId, at: slots[index] }));
 }
 

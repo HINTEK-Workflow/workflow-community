@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  ARCHIVE_MAX_BYTES, ARCHIVE_MAX_PAGE, ARCHIVE_PAGE, archiveDetail, archiveFilename, archiveKindLabel, archiveProblem, archiveQuery, archiveReadableSubjects, archiveRetentionText, archiveSubjectFor,
+  ARCHIVE_MAX_BYTES, ARCHIVE_MAX_PAGE, ARCHIVE_PAGE, archiveDetail, archiveFilename, archiveKindLabel, archiveMarkedReasons, archiveProblem, archiveQuery, archiveReadableSubjects, archiveRetentionText, archiveSubjectFor,
 } from "../lib/workflow/report-archive";
 import { normalizeWorkflowPermissionProfile, hasWorkflowPermission, type WorkflowPermissionSubject } from "../lib/workflow/permissions";
 
@@ -76,6 +76,16 @@ test("the reports are kept as long as the company's history, and the page says s
   assert.match(archiveRetentionText(6), /i 6 månader,/);
   assert.match(archiveRetentionText(60), /i 5 år,/);
   assert.match(archiveRetentionText(null), /tills du tar bort dem för hand/);
+});
+
+test("Visa, Hämta and Ta bort over the list (0.99.27): each says why it waits", () => {
+  const mine = { format: "PDF" as const, canDelete: true }, excel = { format: "XLSX" as const, canDelete: true }, other = { format: "PDF" as const, canDelete: false };
+  assert.deepEqual(archiveMarkedReasons([]), { show: "Markera en PDF först.", download: "Markera en eller flera rapporter först.", remove: "Markera en eller flera rapporter först." });
+  assert.deepEqual(archiveMarkedReasons([mine]), { show: null, download: null, remove: null });
+  assert.match(archiveMarkedReasons([excel]).show ?? "", /Excel-fil/);
+  assert.match(archiveMarkedReasons([mine, excel]).show ?? "", /en rapport i taget/);
+  assert.equal(archiveMarkedReasons([mine, excel]).download, null, "several can be fetched");
+  assert.match(archiveMarkedReasons([mine, other]).remove ?? "", /själv har sparat/);
 });
 
 test("a copy is kept only when asked for, never for a preview, and never changes the report", () => {

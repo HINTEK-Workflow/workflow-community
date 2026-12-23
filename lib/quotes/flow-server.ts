@@ -11,6 +11,7 @@ import { applyArticle, todayInSweden } from "@/lib/catalogue/snapshot";
 import { applyRiskStepOnSave } from "@/lib/workflow/risk-step-server";
 import { workflowTaskDataSchema, workflowTaskInputSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { startForNewJob } from "@/lib/workflow/job-planning";
+import { moduleOn } from "@/lib/workflow/modules";
 import { agreedQuoteVersions, compareQuotedUsed, quoteLinesFromMaterials, workOrderPlanFromQuote, type QuoteComparison } from "./conversion";
 import { listedQuoteStatus, quoteLabel, QUOTE_VAT_PERCENT, quoteTotals, type QuoteLineView, type QuoteStatus } from "./model";
 import { getQuote, lineView, quoteAccess, readPriceSettings, requireQuotes, workOrderAccess, type QuoteCaller } from "./server";
@@ -64,7 +65,8 @@ export async function quoteMaterialSource(caller: QuoteCaller, source: { project
     if (priced.unit.toLocaleLowerCase("sv-SE") !== line.unit.toLocaleLowerCase("sv-SE")) return line;
     return { ...line, unitPrice: priced.unitPrice ?? "", ...(priced.catalogue ? { catalogue: priced.catalogue } : {}) };
   }));
-  return { name, projectId, customerId, facilityId, lines, rows: result.rows, mixedPrices: result.mixedPrices };
+  // With Projekt off the new quote is not tied to the project; the lines, the customer and the place are the same.
+  return { name, projectId: moduleOn(caller.disabledModules, "projects") ? projectId : null, customerId, facilityId, lines, rows: result.rows, mixedPrices: result.mixedPrices };
 }
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -76,12 +78,14 @@ export async function createWorkOrderFromQuote(caller: QuoteCaller, actor: { id:
   if (quote.storedStatus !== "ACCEPTED") throw new ApiError(409, "Bara en accepterad offert kan bli en arbetsorder.");
   const plan = workOrderPlanFromQuote(quote, quote.lines, randomUUID);
   if (plan.rows.length > 200) throw new ApiError(422, "En arbetsorder har högst 200 rader för material och utgifter. Dela upp offerten.");
-  const project = quote.project ? await prisma.project.findFirst({ where: { id: quote.project.id, organizationId: caller.organizationId }, select: { customerId: true, startDate: true, dueDate: true } }) : null;
+  // With Projekt off the new job is not put in the quote's project; the quote keeps its own.
+  const quoteProject = moduleOn(caller.disabledModules, "projects") ? quote.project : null;
+  const project = quoteProject ? await prisma.project.findFirst({ where: { id: quoteProject.id, organizationId: caller.organizationId }, select: { customerId: true, startDate: true, dueDate: true } }) : null;
   // Plan 1K (2026-10-11): the order names the quote it follows, so its guided flow asks for Ansvarig and Klart senast
   // first (lib/workflow/task-flow.ts); the quote's Giltig till never becomes a date on the job (no dueDate here).
   const task = workflowTaskInputSchema.parse({
     kind: "WORK_ORDER", title: quote.title.slice(0, 200), description: plan.description,
-    status: "PLANNED", projectId: quote.project?.id ?? null, customerId: project?.customerId ?? (quote.customer?.id || null), facilityId: quote.facility?.id ?? null,
+    status: "PLANNED", projectId: quoteProject?.id ?? null, customerId: project?.customerId ?? (quote.customer?.id || null), facilityId: quote.facility?.id ?? null,
     estimatedMinutes: plan.estimatedMinutes, data: { kind: "WORK_ORDER", details: { materials: plan.rows, quote: { quoteId: quote.id, label: quote.label, version: quote.version } } },
   });
   // The same checks as a new work order saved from its page (app/api/workflow-tasks).

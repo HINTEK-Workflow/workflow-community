@@ -13,6 +13,7 @@ import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { announce } from "@/lib/workflow/toast";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { cn } from "@/lib/utils";
+import type { BulkOutcome } from "@/lib/kfid/bulk-selection";
 import { ANCHORS, REVIEW_OUTCOMES, type CardVersion, type SelfInspectionAction, type SelfInspectionView, type VersionView } from "@/lib/self-inspection/model";
 import { NativeProgram, ProgramDocument, ProgramTab } from "./document-view";
 import { goTo, siDate, type CredentialFilesApi, type Run } from "./shared";
@@ -46,6 +47,8 @@ import { DownloadButton } from "@/components/ui/download-button";
 export type SelfInspectionBackend = {
   load: () => Promise<SelfInspectionView>;
   act: (input: SelfInspectionAction) => Promise<SelfInspectionView>;
+  /** Ta bort markerade in Local (0.99.27): the instruments leave the document one after the other, and the file is saved once. */
+  removeInstruments?: (ids: string[]) => Promise<BulkOutcome>;
   pdf: (version: VersionView, company: string) => Promise<void>;
   /** Local: a person is named in the file instead of chosen among the company's members. */
   namedPeople?: boolean;
@@ -249,14 +252,17 @@ export function SelfInspectionPage({ backend, revision, mode = "programme" }: { 
   }
 
   // Ny struktur (2026-11-24): Rollbeskrivningar, Kompetenskort, Organisation och ansvar and Inhyrd personal draw their own top.
+  // Förhandsvisning beside their lists (2026-12-20): Cloud and the demo – not Local (its people are named in the file); the app view
+  // draws its own rows before the list frame.
+  const preview = !backend.namedPeople;
   if (part) return <section className={native ? "pt-2" : undefined} data-testid={`self-inspection-part-${part}`}>
     {confirmElement}
     {error ? <><PageHeader title={selfInspectionTabLabel(part)} /><p role="alert" className="notice text-destructive">{error}</p></>
       : !view ? <>{native ? null : <PageHeader title={selfInspectionTabLabel(part)} />}<p role="status">Hämtar…</p></>
-      : part === "roles" ? <RolesPart view={view} busy={busy} run={run} />
-        : part === "cards" ? <CardsPart view={view} busy={busy} run={run} files={backend.files} history={backend.history} reload={reload} namedPeople={Boolean(backend.namedPeople)} />
+      : part === "roles" ? <RolesPart view={view} busy={busy} run={run} preview={preview} />
+        : part === "cards" ? <CardsPart view={view} busy={busy} run={run} files={backend.files} history={backend.history} reload={reload} namedPeople={Boolean(backend.namedPeople)} preview={preview} />
           : part === "organisation" ? <OrgTreePart view={view} busy={busy} run={run} />
-            : <ExternalPart view={view} busy={busy} run={run} />}
+            : <ExternalPart view={view} busy={busy} run={run} preview={preview} />}
   </section>;
 
   if (native) return <section data-testid="self-inspection">
@@ -359,7 +365,7 @@ function VersionsTab({ view, busy, pdf }: { view: SelfInspectionView; busy: bool
         <div className="min-w-0">
           <p className="text-sm font-semibold">Version {version.number}{version.number === view.current?.number ? " · gällande" : ""}</p>
           <p className="mt-1 text-xs text-muted-foreground">Fastställd {date(version.approvedAt)}{version.approvedByName ? ` av ${version.approvedByName}` : ""} · {version.changeReason}</p>
-          <p className="mt-0.5 font-mono text-[0.6875rem] text-muted-foreground" title="Kontrollsumma (SHA-256) för versionens innehåll">{version.hash.slice(0, 16)}</p>
+          <p className="mt-0.5 font-mono text-xs text-muted-foreground" title="Kontrollsumma (SHA-256) för versionens innehåll">{version.hash.slice(0, 16)}</p>
           {version.content.redactions?.length ? <p className="mt-0.5 text-xs text-muted-foreground" data-testid="self-inspection-version-redacted">Uppgifter om {version.content.redactions.length === 1 ? "en raderad person" : `${version.content.redactions.length} raderade personer`} togs bort {version.content.redactions[version.content.redactions.length - 1]!.at}. Namn och roll står kvar; kontrollsumman gäller versionen som den fastställdes.</p> : null}
         </div>
         <div className="flex gap-2">

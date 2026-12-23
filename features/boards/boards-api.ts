@@ -52,6 +52,8 @@ export type ScreenItem = {
   target: { boardId: string | null; playlistId: string | null }; settings: ScreenSettingsValue; size: string | null; client: string | null; version: string | null;
 };
 export type ScreenList = { items: ScreenItem[]; canManage: boolean };
+/** A fixed screen has no page of its own: the tab's own address with the screen is what the preview beside the list shows (2026-12-22). */
+export const screenHref = (id: string) => `/?view=boards&tab=screens&screen=${encodeURIComponent(id)}`;
 export type PairingInfo = { code: string; askedAt: string; expiresAt: string; client: string; size: string | null; sameNetwork: boolean };
 export type LinkItem = { id: string; name: string; state: "active" | "expired" | "revoked" | "locked"; code: boolean; names: boolean; expiresAt: string | null; lastUsedAt: string | null; createdAt: string; shows: string };
 export type LinkList = { items: LinkItem[]; defaultUntil: string };

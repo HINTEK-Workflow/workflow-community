@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { likeContains, sqlColumn } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/server";
 import { swedishDayKey } from "@/lib/swedish-time";
@@ -38,8 +39,8 @@ const STALE = "Planen har ändrats av någon annan. Läs in den igen.";
 
 /** SQL: the work order `alias` is not vilande today (the lists Arbetsordrar, Mina uppgifter and Min dag leave vilande ones out). */
 export const notDormantSql = (alias: string, today: string) => {
-  const column = (name: string) => Prisma.raw(`${alias}."${name}"`);
-  return Prisma.sql`not (${column("maintenancePlanId")} is not null and ${column("maintenanceActivatedAt")} is null and ${Prisma.raw(`${alias}.status`)} = 'PLANNED' and ${column("maintenanceDue")} > ${today})`;
+  const column = (name: string) => sqlColumn(alias, name);
+  return Prisma.sql`not (${column("maintenancePlanId")} is not null and ${column("maintenanceActivatedAt")} is null and ${column("status")} = 'PLANNED' and ${column("maintenanceDue")} > ${today})`;
 };
 
 /**
@@ -477,9 +478,6 @@ export async function listPlans(caller: MaintenanceCaller, partId: string) {
   };
 }
 
-/** A text searched with ILIKE: its own % and _ are letters, not patterns. */
-const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
-
 /** The machines' whole way from the top (their own name last), read upwards from the given parts only – never the whole tree. */
 export async function partPaths(organizationId: string, partIds: readonly string[]): Promise<Map<string, string[]>> {
   const paths = new Map<string, string[]>();
@@ -514,7 +512,7 @@ export async function listAllPlans(caller: MaintenanceCaller, options: { q?: str
     LEFT JOIN "MachinePart" mp ON mp.id = m."parentId" AND mp."organizationId" = p."organizationId"
     LEFT JOIN "FormSchedule" r ON r.id = p."roundScheduleId" AND r."organizationId" = p."organizationId" AND r."deletedAt" IS NULL
     WHERE p."organizationId" = ${organizationId}`;
-  const pattern = likePattern(q);
+  const pattern = likeContains(q);
   // Mina (as Driftronder, isMyPlan): the plans I am Ansvarig for, and my groups' where no person is named. The chips count the same.
   const groupIds = planListScope(options.scope) === "mine" ? await myWorkGroupIds(organizationId, caller.userId) : null;
   const mine = groupIds ? Prisma.sql`AND (p."assignedToUserId" = ${caller.userId}${groupIds.length ? Prisma.sql` OR (p."assignedToUserId" IS NULL AND p."assignedGroupId" IN (${Prisma.join(groupIds)}))` : Prisma.empty})` : Prisma.empty;

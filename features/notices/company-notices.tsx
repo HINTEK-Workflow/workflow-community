@@ -15,7 +15,7 @@ import { Panel, RowsSkeleton, SwitchRow } from "@/features/kfid/ui";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { SecretField } from "@/features/kfid/secret-field";
-import { KEY_STATUS, KeyCard, KeyFields, KeySection, KeyTextField, type KeyCardStatus } from "@/features/integrations/key-card";
+import { KEY_STATUS, KeyCard, KeyFields, KeySaveField, KeySection, KeyTextField, type KeyCardStatus } from "@/features/integrations/key-card";
 import { MachineAlarmSection } from "@/features/integrations/machine-alarm-responsibility";
 import { SettingsGroup } from "@/features/workflow/section-tabs";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -61,17 +61,17 @@ export function CompanyNotices({ notify, personId }: { notify: (text: string, er
     <SettingsGroup id="sms" title="Leverantör och nyckel" description="SMS går via företagets eget konto hos en SMS-leverantör. SMS ingår inte i abonnemanget, leverantören fakturerar er direkt.">
       <SmsKeyCard sms={view.sms} post={post} notify={notify} />
     </SettingsGroup>
-    <SettingsGroup id="events" title="Vilka händelser" description="Vad företaget tillåter per kanal. Var och en väljer sedan själv inom det under Mina inställningar → Notiser.">
+    <SettingsGroup id="events" wide title="Vilka händelser" description="Vad företaget tillåter per kanal. Var och en väljer sedan själv inom det under Mina inställningar → Notiser.">
       <EventRules personId={personId} allowed={view.allowed} post={post} notify={notify} />
     </SettingsGroup>
-    <SettingsGroup id="recipients" title="Mottagare" description="Vem som har ett verifierat mobilnummer, och vem som får maskinlarmen först.">
+    <SettingsGroup id="recipients" wide title="Mottagare" description="Vem som har ett verifierat mobilnummer, och vem som får maskinlarmen först.">
       <Recipients members={view.members} />
       <MachineAlarmSection notify={notify} part="contacts" />
     </SettingsGroup>
     <SettingsGroup id="quiet" title="Tysta tider" description="När maskinlarm får gå ut. Övriga notiser skickas dagtid.">
       <MachineAlarmSection notify={notify} part="hours" />
     </SettingsGroup>
-    <SettingsGroup id="log" title="Logg och kostnad" description="SMS de senaste 30 dagarna och månadens tak.">
+    <SettingsGroup id="log" wide title="Logg och kostnad" description="SMS de senaste 30 dagarna och månadens tak.">
       <UsageAndLog view={view} post={post} notify={notify} />
     </SettingsGroup>
   </div>;
@@ -234,12 +234,12 @@ function UsageAndLog({ view, post, notify }: { view: CompanyNoticeView; post: Po
       <div className="space-y-3">
         <p className="text-2xl font-semibold tabular-nums" data-testid="sms-usage">{usage.used} <span className="text-sm font-normal text-muted-foreground">av {usage.cap} SMS-delar</span></p>
         {usage.level ? <p role="status" className={`text-sm ${tone}`} data-testid="sms-usage-warning">{usage.level === 100 ? "Taket är nått. Inga fler SMS går ut den här månaden." : "Över 80 % av taket är använt."}</p> : null}
-        <form className="grid gap-3 sm:grid-cols-[10rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); if (valid) void saveCap(); }}>
-          <div className="grid gap-1.5"><label htmlFor="sms-cap" className="field-label text-xs font-medium">Tak per månad (SMS-delar)</label>
-            <Input id="sms-cap" inputMode="numeric" value={cap} onChange={(event) => setCap(event.target.value)} data-testid="sms-cap" /></div>
-          <Button type="submit" size="sm" className="justify-self-start" disabled={busy || !valid || parsed === view.sms.cap} data-testid="sms-cap-save">Spara</Button>
-        </form>
         <p className="text-xs text-muted-foreground">Ett långt SMS räknas som flera delar. Varning i administrationshistoriken vid 80 % och 100 %. 0 stoppar alla SMS.</p>
+        <form onSubmit={(event) => { event.preventDefault(); if (valid) void saveCap(); }}>
+          <KeySaveField id="sms-cap" label="Tak per månad (SMS-delar)" actions={<Button type="submit" variant="outline" disabled={busy || !valid || parsed === view.sms.cap} data-testid="sms-cap-save">Spara</Button>}>
+            <Input id="sms-cap" inputMode="numeric" value={cap} onChange={(event) => setCap(event.target.value)} data-testid="sms-cap" />
+          </KeySaveField>
+        </form>
       </div>
     </Panel>
     <Panel icon={History} title="SMS-logg" description="De senaste 30 dagarna. Ingen text och inga nummer sparas." collapsible defaultCollapsed foldKey="sms-log" count={view.log.length}>

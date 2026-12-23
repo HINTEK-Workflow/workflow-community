@@ -68,7 +68,8 @@ export function AgentRunTail({ run, busy, problem, onStop, onContinue, onEnd, on
   const controls = runControls(run);
   const phase = runPhase(run.status);
   const mark = runStatusMark(run);
-  const latest = runToolRows(run.events).at(-1)?.text;
+  // What runs right now before what was done last: a slow tool is seen while it works, not only when it is over.
+  const latest = run.doing ?? runToolRows(run.events).at(-1)?.text;
   const waits = run.waitingFor?.kind;
   return <div className="space-y-2" data-testid="agent-run-tail" data-phase={phase}>
     {phase === "working" ? (run.draftText

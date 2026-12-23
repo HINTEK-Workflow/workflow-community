@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { platformOf, proposedHomeOrder, splitAddress, splitOpenFromAddress, pullDistance, pullRefreshes, PULL_REFRESH, sameOrder, splitDetailHref, splitListView, splitOpenHref, SPLIT_OPEN_MESSAGE, isSplitFrame, SPLIT_FRAME } from "../lib/workflow/app-feel";
+import { platformOf, proposedHomeOrder, splitAddress, splitOpenFromAddress, pullDistance, pullRefreshes, PULL_REFRESH, sameOrder, splitDetailHref, splitListView, splitOpenHref, splitOpensOneOf, SPLIT_OPEN_MESSAGE, isSplitFrame, SPLIT_FRAME } from "../lib/workflow/app-feel";
 import { appColumnFor, nativeModeFor } from "../lib/workflow/native-mode";
 import { firstFrameFor } from "../lib/workflow/first-frame";
 
@@ -52,10 +52,57 @@ test("list and what is opened beside it: which pages are lists, and which links 
   assert.equal(splitDetailHref("tasks", "https://example.com/?view=workflow_task&taskId=t1"), null, "only addresses inside Workflow");
   assert.equal(splitDetailHref("time", "/?view=workflow_task&taskId=t1"), null);
   assert.equal(splitDetailHref("tasks", null), null);
+  // Dokument (2026-12-19, punkt 3): the list's own address with the document is the pane's; the list itself is not.
+  assert.equal(splitDetailHref("documents", "/?view=documents&document=d1"), "/?view=documents&document=d1");
+  assert.equal(splitDetailHref("documents", "/?view=documents"), null);
+  assert.equal(splitDetailHref("documents", "/?view=customers&customerId=c1"), null, "the customer's page is followed as usual");
+  // The customer's Översikt (2026-12-21): a job, a project and a quote all open beside it; its other links are followed.
+  for (const href of ["/?view=workflow_task&taskId=t1&taskType=FORM&fromCustomer=c1", "/?view=project&projectId=p1&fromCustomer=c1", "/?view=quote&quoteId=q1&fromCustomer=c1"]) assert.equal(splitDetailHref("customer_latest", href), href);
+  for (const href of ["/?view=customers&customerId=c1&tab=projekt", "/?view=new_project&customerId=c1", "mailto:a@example.com"]) assert.equal(splitDetailHref("customer_latest", href), null, href);
   // The computer's preview beside more lists (2026-12-15); the tablet's app view keeps its own lists.
   assert.equal(splitDetailHref("deviations", "/?view=deviations&deviation=d1"), "/?view=deviations&deviation=d1");
   assert.equal(splitDetailHref("deviations", "/?view=deviations&new=1"), null);
   assert.equal(list("view=deviations"), null, "not one of the tablet's split lists");
+  // Övriga listsidor (2026-12-20): Nyheter, Rapportarkiv, Underhållsplaner and Egenkontrollens three lists; forms are followed as usual.
+  assert.equal(splitDetailHref("news", "/?view=news&post=n1"), "/?view=news&post=n1");
+  assert.equal(splitDetailHref("news", "/?view=news&post=n1&edit=1"), null, "Redigera is a page of its own");
+  assert.equal(splitDetailHref("news", "/?view=news&new=1"), null);
+  assert.equal(splitDetailHref("report_archive", "/?view=report_archive&report=r1"), "/?view=report_archive&report=r1");
+  assert.equal(splitDetailHref("report_archive", "/?view=report_archive"), null);
+  assert.equal(splitDetailHref("maintenance_plans", "/?view=rounds&tab=plans&planId=p1"), "/?view=rounds&tab=plans&planId=p1");
+  assert.equal(splitDetailHref("maintenance_plans", "/?view=rounds&tab=plans&planId=p1&edit=1"), null, "Redigera underhållsplan is a page");
+  assert.equal(splitDetailHref("maintenance_plans", "/?view=rounds&tab=plans&new=1"), null);
+  assert.equal(splitDetailHref("maintenance_plans", "/?view=rounds&round=r1"), null, "a round is Driftronder's");
+  assert.equal(splitDetailHref("rounds", "/?view=rounds&round=r1"), "/?view=rounds&round=r1");
+  assert.equal(splitDetailHref("competence_cards", "/?view=self_inspection&part=cards&person=u1"), "/?view=self_inspection&part=cards&person=u1");
+  assert.equal(splitDetailHref("competence_cards", "/?view=self_inspection&part=roles&role=r1"), null, "a role is Rollbeskrivningar's");
+  assert.equal(splitDetailHref("roles", "/?view=self_inspection&part=roles&role=r1"), "/?view=self_inspection&part=roles&role=r1");
+  assert.equal(splitDetailHref("roles", "/?view=self_inspection&part=cards&person=u1"), null, "a role's person leads to their card");
+  assert.equal(splitDetailHref("external_people", "/?view=self_inspection&part=external&hired=h1"), "/?view=self_inspection&part=external&hired=h1");
+  assert.equal(splitDetailHref("external_people", "/?view=self_inspection&part=external"), null);
+  for (const view of ["news", "report_archive", "self_inspection"]) assert.equal(list(`view=${view}`), null, "not one of the tablet's split lists");
+  // PROV (2026-12-20): Förrådets artiklar and Teamets tid; Min tid, the native entry screen and the store's other addresses are followed as usual.
+  assert.equal(splitDetailHref("store_articles", "/?view=maintenance&tab=store&store=s1&article=a1"), "/?view=maintenance&tab=store&store=s1&article=a1");
+  assert.equal(splitDetailHref("store_articles", "/?view=maintenance&tab=store&store=s1"), null, "a place is the tree's");
+  assert.equal(splitDetailHref("store_articles", "/?view=maintenance&part=p1"), null, "a spare part leads to Anläggning");
+  assert.equal(splitDetailHref("team_time", "/?view=time&tab=team&entry=e1"), "/?view=time&tab=team&entry=e1");
+  assert.equal(splitDetailHref("team_time", "/?view=time&entry=e1"), null, "Min tid has no preview");
+  assert.equal(splitDetailHref("team_time", "/?view=time&tab=team&step=entry&entry=e1"), null, "the phone's entry screen");
+  // Lön och export and Notiser (2026-12-21): only the row's own address; the tab, the task and the tablet's list are untouched.
+  for (const row of ["person=u1", "template=t1", "run=r1"]) assert.equal(splitDetailHref("payroll", `/?view=time&tab=payroll&part=mallar&${row}`), `/?view=time&tab=payroll&part=mallar&${row}`);
+  assert.equal(splitDetailHref("payroll", "/?view=time&tab=payroll&part=mallar"), null, "a part of Lön is not a row");
+  assert.equal(splitDetailHref("payroll", "/?view=time&tab=team&person=u1"), null, "Teamet is another list");
+  assert.equal(splitDetailHref("notices", "/?view=notifications&notice=ASSIGNED%3At1"), "/?view=notifications&notice=ASSIGNED%3At1");
+  assert.equal(splitDetailHref("notices", "/?view=notifications"), null);
+  assert.equal(splitDetailHref("notices", "/?view=workflow_task&taskId=t1&taskType=WORK_ORDER"), null, "Öppna and Tilldela are followed");
+  for (const view of ["maintenance", "time"]) assert.equal(list(`view=${view}`), null, "not one of the tablet's split lists");
+  // Tavlor › Fasta skärmar (2026-12-22): the tab's own address with the screen; a board and the tab itself are not a screen.
+  assert.equal(splitDetailHref("screens", "/?view=boards&tab=screens&screen=s1"), "/?view=boards&tab=screens&screen=s1");
+  assert.equal(splitDetailHref("screens", "/?view=boards&tab=screens"), null);
+  assert.equal(splitDetailHref("screens", "/?view=boards&tab=links&screen=s1"), null, "Delade länkar is another tab");
+  assert.equal(splitDetailHref("screens", "/?view=boards&board=b1"), null, "a board opens as Tavlor's");
+  assert.equal(splitDetailHref("boards", "/?view=boards&tab=screens&screen=s1"), null, "a screen is not one of Tavlor's boards");
+  assert.equal(list("view=boards"), null, "not one of the tablet's split lists");
   assert.equal(isSplitFrame(SPLIT_FRAME), true);
   assert.equal(isSplitFrame("hintek-app-column-tablet"), false);
   assert.equal(splitOpenHref({ type: SPLIT_OPEN_MESSAGE, href: "/?view=project&projectId=p1" }), "/?view=project&projectId=p1");
@@ -92,3 +139,10 @@ test("the pull that fetches: resistance, a ceiling, and a threshold", () => {
   assert.equal(pullRefreshes(PULL_REFRESH.threshold * 2), true);
 });
 
+
+test("the pane closes when what it shows was removed from the list (0.99.27), and only then", () => {
+  assert.equal(splitOpensOneOf("/?view=workflow_task&taskId=t1&taskType=WORK_ORDER", ["t9", "t1"]), true);
+  assert.equal(splitOpensOneOf("/?view=news&post=n1", ["n2"]), false);
+  assert.equal(splitOpensOneOf("/?view=news", []), false);
+  assert.equal(splitOpensOneOf(null, ["n1"]), false);
+});

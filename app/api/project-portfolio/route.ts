@@ -6,7 +6,7 @@ import { quotedMinutesByProject } from "@/lib/quotes/portfolio-server";
 import { hasWorkflowPermission, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { canReadPlannedActivity } from "@/lib/workflow/planned-activity-access";
 import { jobObstacle, OBSTACLE_TASK_SELECT } from "@/lib/workflow/planning-adapters";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { summarizePortfolio, type PortfolioBooking, type PortfolioJob } from "@/lib/workflow/project-portfolio";
 import { customerDisplayName } from "@/lib/workflow/project-customer";
 
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
         return {
           id: project.id, name: project.name, customerName: customerDisplayName(project.customer), responsibleName: project.responsibleName,
           startDate: project.startDate ?? "", dueDate: project.dueDate ?? "", timeBudgetMinutes: project.timeBudgetMinutes, quotedMinutes: quoted.get(project.id) ?? null,
-          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: project.plannedActivities, now }),
+          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, ctx.organization), now }),
           jobs, bookings: own, projectTimeSec: projectSeconds.get(project.id) ?? 0,
         };
       }),

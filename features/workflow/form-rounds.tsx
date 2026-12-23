@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Ban, Bell, CalendarClock, FileText, CheckCircle2, CircleDashed, CircleAlert, CircleSlash, ClipboardList, Pencil, Play, Printer, QrCode, Trash2, MapPin, Plus } from "lucide-react";
+import { Ban, Bell, CalendarClock, FileText, CheckCircle2, CircleDashed, CircleAlert, CircleSlash, ClipboardList, Clock, Pencil, Play, Printer, QrCode, Repeat, Trash2, MapPin, Plus, UserRound } from "lucide-react";
 import { notDoneLine } from "@/lib/workflow/round-outcome";
 import { RoundNotDoneDialog } from "./round-not-done-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +29,12 @@ import { RoundRuleFields } from "./round-rule-fields";
 import { RowChevron } from "@/components/row-chevron";
 import { AreaIcon } from "@/components/area-icon";
 import { PageHeader } from "@/components/page-shell";
-import { LIST_ACTIONS_COLUMN, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_ACTIONS_COLUMN, ListCardFacts, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { useListPreviewOn } from "@/components/list-preview";
+import { ListPreviewPane, PreviewRows } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
+import { useListSplit } from "@/components/list-split-context";
+import { usePreview } from "@/features/previews/register-previews";
 import { useEntryState } from "@/components/history-nav";
 import { listSortOptions } from "@/lib/list-filter";
 import { ROUND_FILTER_LABEL, ROUND_FILTERS, ROUND_PAGE, ROUND_SORTS, roundListHref, roundListPage, type RoundFilter, type RoundListQuery, type RoundPin, type RoundStats } from "@/lib/workflow/round-list";
@@ -44,8 +49,11 @@ import { announce } from "@/lib/workflow/toast";
 import { groupByDate, withScreen } from "@/lib/workflow/native-mode";
 import { roundLabelsHref, roundPaperHref } from "@/lib/workflow/navigation";
 import { useNativeMode } from "./use-detail-level";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne, MarkRow } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { withoutRows } from "@/features/kfid/use-workspace-data";
+import { announceRemoved } from "@/lib/workflow/shell-events";
+import { removeEach, type BulkOutcome } from "@/lib/kfid/bulk-selection";
 import { assigneeValue, groupOptionLabel, groupValue, parseAssigneeValue } from "@/lib/workflow/work-groups";
 import { useWorkGroups } from "./use-work-groups";
 import { INTERVAL_TITLE } from "@/lib/workflow/interval-tabs";
@@ -90,6 +98,8 @@ export type RoundsBackend = {
   /** `holder` (Ny driftrond i ett steg, 2026-12-02): the new round's work order – its period and place – made with it. */
   save: (input: FormScheduleInput, templateName: string, holder?: RoundHolderInput) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Ta bort markerade (0.99.27) in Local: every round leaves the file the one before it left, saved once. Without it: `remove`, one at a time. */
+  removeMany?: (ids: string[]) => Promise<BulkOutcome>;
   /** Local: the file's customers with their places, for Var (Cloud and the demo read them from the server). */
   customers?: CustomerItem[];
   members?: Option[];
@@ -130,6 +140,18 @@ const notDoneTarget = (schedule: ScheduleView) => {
   return schedule.active && current && current.state !== "started" && !occurrenceHandled(current) ? current : null;
 };
 const day = (value: string) => formatSwedish(`${value}T12:00:00`, { dateStyle: "medium" });
+/**
+ * Förhandsvisning (2026-12-20, beslut 2026-12-13): the round shown beside the computer's list (`&round=`). The tablet's app view
+ * opens its own screen (`&step=rond&round=`) and Redigera rond is a page (`&roundId=…&edit=1`), so neither is the pane's.
+ */
+const roundPreviewHref = (id: string) => `/?view=rounds&round=${encodeURIComponent(id)}`;
+const roundPaneAccepts = (href: string) => { const params = new URL(href, "http://local").searchParams; return params.has("round") && !params.has("step") && !params.has("edit"); };
+/** Where the round is done: the work order that holds it now – its place, customer and project – or "" (2026-10-27 kväll). */
+const roundWhere = (schedule: ScheduleView) => {
+  const holder = schedule.holder;
+  const place = roundWhereLabel(holder);
+  return [place, holder?.customerName && holder.customerName !== place ? holder.customerName : "", holder?.projectName].filter(Boolean).join(" · ");
+};
 
 
 /**
@@ -169,10 +191,13 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   // A change (a save, Ta bort, Ej utfört) reads the list's first page again, and the open round.
   const [oneRevision, setOneRevision] = useState(0);
   const reloadRemote = remote.reload;
-  const reload = useCallback(async () => {
+  const mutateRemote = remote.mutate;
+  /** `removed`: rounds just taken away; they leave the rows shown at once, also those Visa fler had added. */
+  const reload = useCallback(async (removed: readonly string[] = []) => {
+    if (source.current.pages && removed.length) mutateRemote(withoutRows(removed));
     if (source.current.pages) { setOneRevision((value) => value + 1); await reloadRemote(); return; }
     try { setLocalData(await source.current.load()); setError(""); } catch (issue) { setError((issue as Error).message); }
-  }, [reloadRemote]);
+  }, [reloadRemote, mutateRemote]);
   useEffect(() => { if (!source.current.pages) void reload(); }, [reload, revision]);
   // A few rounds at a time with Visa fler (the fold rule, 2026-11-02); in Local a new choice starts from the top again.
   const [rows, setRows] = useState(ROUND_PAGE);
@@ -249,8 +274,18 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   } : undefined;
   const remove = async (schedule: ScheduleView): Promise<boolean> => {
     if (!(await confirm({ title: "Ta bort ronden?", message: `${schedule.title} tas bort. Protokoll som redan gjorts finns kvar.`, confirmLabel: "Ta bort", tone: "danger" }))) return false;
-    try { await source.current.remove(schedule.id); await reload(); announce("Ronden är borttagen"); return true; } catch (issue) { setError((issue as Error).message); return false; }
+    try { await source.current.remove(schedule.id); announceRemoved([schedule.id]); await reload([schedule.id]); announce("Ronden är borttagen"); return true; } catch (issue) { setError((issue as Error).message); return false; }
   };
+  // Markera flera (2026-12-21: never a button on each row): the rounds the person may change have a box; Redigera and Ta bort are
+  // the list's. Starta, Fortsätt and Ej utfört stay on the round: they are the work itself.
+  const list = useListMarks({ items: shown, idOf: (schedule) => schedule.id, nameOf: (schedule) => schedule.title, can: (schedule) => Boolean(data && mayEdit(data, schedule)) });
+  const removeMarked = () => list.marked.length === 1 ? remove(list.marked[0]) : list.run({ confirm, noun: ["rond", "ronder"], after: reload,
+    question: { title: `Ta bort ${list.marked.length} ronder?`, message: "Protokoll som redan gjorts finns kvar. Det går inte att ångra.", list: markedNames(list.marked.map((schedule) => schedule.title)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => source.current.removeMany ? source.current.removeMany(ids) : removeEach(ids, (id) => source.current.remove(id)) });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "rounds", cards, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(list.marked.length, "en rond")} busy={list.busy} onClick={() => setEditing(list.marked[0]!)} testId="round-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={list.marked.length ? null : markFirst("ronder")} busy={list.busy} onClick={() => void removeMarked()} testId="round-remove-marked">Ta bort</MarkedButton>
+  </> });
   // Nivå 1 på mobil (2026-10-09): the rounds as rows grouped by the day they are due, the same start and planning.
   // The round's own screen (2026-10-12): start or continue it, change it, and remove it (asks first) – none of that sits in the list's row.
   if (native && nativeEditing) {
@@ -307,11 +342,21 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
     {(form) => editing === "new" && data && !data.canPlan ? <p role="status" className="text-sm text-muted-foreground" data-testid="round-no-permission">Du saknar behörighet att planera ronder.</p> : editing ? <ScheduleDialog page schedule={editing === "new" ? null : editing} backend={backend} planOthers={data?.canPlanOthers} oneStep={editing === "new" ? data?.oneStep : undefined} onClose={form.cancel} onSaved={() => { void reload(); form.done(roundsHref); }} />
       : <p role="status" className="text-sm text-muted-foreground">{(paged ? oneRound?.id === params.get("roundId") : data) ? "Ronden hittades inte." : "Hämtar ronden…"}</p>}
   </FormPage>;
-  const roundItem = (schedule: ScheduleView) => <RoundCard key={schedule.id} row={prefs.view !== "cards"} schedule={schedule} canPlan={data ? mayEdit(data, schedule) : false} todayKey={data?.today ?? ""} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)} onRemove={() => void remove(schedule)}
+  const roundItem = (schedule: ScheduleView) => <RoundCard key={schedule.id} mark={<MarkBox card marks={list.marks} id={schedule.id} name={schedule.title} />} row={prefs.view !== "cards"} schedule={schedule} canPlan={data ? mayEdit(data, schedule) : false} todayKey={data?.today ?? ""} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)}
     onNotDone={canMarkNotDone ? (date) => markNotDone(schedule, date) : undefined} onRevokeNotDone={canMarkNotDone ? (id) => void revokeNotDone(id) : undefined}
     labels={backend === cloudRoundsBackend ? roundLabelsHref(schedule.id) : null}
     paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />;
-  return <div className="space-y-6" data-testid="form-rounds" data-view={prefs.view} data-scope={prefs.scope}>
+  // Lista med förhandsvisning (2026-12-20): Cloud and the demo on a computer (Local pages its file here and has no Mina | Alla).
+  // The pane draws the list's own round – or reads it alone, as Redigera rond does – with the same buttons as its row.
+  const pane = (open: ListSplitPane) => {
+    const id = new URL(open.href, "http://local").searchParams.get("round") ?? "";
+    const known = shown.find((item) => item.id === id) ?? null;
+    const draw = (schedule: RoundView) => <RoundPreview open={open} schedule={schedule} canPlan={data ? mayEdit(data, schedule) : false} todayKey={data?.today ?? ""} onStart={startRound?.(schedule)} onEdit={() => setEditing(schedule)}
+      onNotDone={canMarkNotDone ? (date) => markNotDone(schedule, date) : undefined}
+      labels={backend === cloudRoundsBackend ? roundLabelsHref(schedule.id) : null} paper={backend === cloudRoundsBackend && !schedule.templateMissing ? roundPaperHref(schedule.id) : null} />;
+    return known ? draw(known) : <RoundPreviewRead key={id} open={open} id={id} draw={draw} />;
+  };
+  return <ListSplit list="rounds" enabled={!native && paged} personId={personId} accepts={roundPaneAccepts} pane={pane}><div className="space-y-6" data-testid="form-rounds" data-view={prefs.view} data-scope={prefs.scope}>
     {confirmCard}
     {notDoneDialog}
     <PageHeader title={INTERVAL_TITLE} description={startRound ? "Driftronder är återkommande tillsyn. Varje rond görs i en arbetsorder, som skapas när du startar ronden om den inte redan finns." : "Driftronder är återkommande tillsyn. En arbetsorder samlar ronden under en period. Här startar du dagens rond."}
@@ -335,8 +380,8 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
         // Kort: the same rounds as cards side by side, as many as the list's width holds.
         : <>
           {prefs.view === "cards"
-            ? <div className="@container" data-list-cards=""><ul className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @7xl:grid-cols-4" data-testid="round-list">{shown.map(roundItem)}</ul></div>
-            : <ListTable label="Driftronder" rowsTestId="round-list" busy={paged && remote.busy} grid="md:grid-cols-[minmax(0,1fr)_auto]" columns={[{ label: "Driftrond" }, LIST_ACTIONS_COLUMN]}>{shown.map(roundItem)}</ListTable>}
+            ? <div className="@container" data-list-cards="">{marksHead(true)}<ul className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @7xl:grid-cols-4" data-testid="round-list">{shown.map(roundItem)}</ul></div>
+            : <ListTable label="Driftronder" rowsTestId="round-list" busy={paged && remote.busy} grid="md:grid-cols-[minmax(0,1fr)_auto]" columns={[{ label: "Driftrond" }, LIST_ACTIONS_COLUMN]} marks={marksHead(false)}>{shown.map((schedule) => <MarkRow key={schedule.id} marks={list.marks} id={schedule.id} name={schedule.title}>{roundItem(schedule)}</MarkRow>)}</ListTable>}
           <ShowMore always shown={shown.length} total={listing?.total} hasMore={hasMore} busy={paged && remote.busy} onMore={showMore} testId="round-more" />
         </>}
     {/* Lika är rätt (2026-11-13): nothing between the heading and the toolbar, so the list starts where every other list's
@@ -349,7 +394,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
       <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Brister utan arbetsorder</p><p className={cn("mt-1 text-2xl font-semibold tabular-nums", openFaults && "text-destructive")} data-testid="round-open-faults">{openFaults}</p></div>
       <div className="stat-card rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Aktiva ronder</p><p className="mt-1 text-2xl font-semibold tabular-nums">{stats?.active ?? 0}</p></div>
     </div>}
-  </div>;
+  </div></ListSplit>;
 }
 
 /** The shared "no permission" box (decision 6): the same title and the way out, without the page's numbers and buttons. */
@@ -443,7 +488,7 @@ function AutoStartButton({ action, onStart, schedule, row }: { row: boolean; act
     data-testid={actionNow(schedule) ? "round-start" : "round-start-now"}><Play />{action.label}</Button>;
 }
 
-function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove, labels = null, paper = null, onNotDone, onRevokeNotDone, onStart }: { /** Rader: a row of the shared table; otherwise a card. */ row?: boolean; schedule: ScheduleView; canPlan: boolean; todayKey: string; onEdit: () => void; onRemove: () => void;
+function RoundCard({ row = false, mark, schedule, canPlan, todayKey, onEdit, labels = null, paper = null, onNotDone, onRevokeNotDone, onStart }: { /** Rader: a row of the shared table; otherwise a card. */ row?: boolean; /** The card's box (Markera flera); a row's stands before it. */ mark?: ReactNode; schedule: ScheduleView; canPlan: boolean; todayKey: string; onEdit: () => void;
   /** Starta rond (issue #12, Cloud): makes the occurrence's work order when none holds the day, then opens the protocol. */
   onStart?: (date: string) => void;
   /** QR hör till driftronden (2026-10-22; every Cloud round since 2026-12-03): the round's label sheet – its own label, then its work order's place and the objects under it. */
@@ -462,22 +507,28 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
   const notDoneItems = [...(today?.state === "not_done" ? [today] : []), ...schedule.overview.history.filter((item) => item.state === "not_done")].flatMap((item) => item.notDone ? [{ date: item.date, ...item.notDone }] : []).slice(0, 5);
   // Where the round is done: the work order that holds it now (2026-10-27 kväll) – its place (a temporary place as
   // "Tillfällig: …"), customer and project – or "Ingen arbetsorder".
-  const holder = schedule.holder;
-  const place = roundWhereLabel(holder);
-  const where = [place, holder?.customerName && holder.customerName !== place ? holder.customerName : "", holder?.projectName].filter(Boolean).join(" · ");
-  // Förenkling 0.77.0: the round's name opens the round – its occurrence to do now, as the main button does; Redigera rond is the pencil.
-  const openHref = action && action.kind !== "create" && action.kind !== "auto" ? action.href : null;
+  const where = roundWhere(schedule);
+  // Förenkling 0.77.0: the round's name opens the round – its occurrence to do now, as the main button does; Redigera rond is in the list's head.
+  // With Förhandsvisning on (2026-12-20) the name shows the round beside the list instead, and the pane's Öppna opens the occurrence.
+  const split = useListSplit();
+  const paneHref = roundPreviewHref(schedule.id);
+  const openHref = useListPreviewOn() ? paneHref : roundOpenHref(action);
   const name = openHref ? <Link href={openHref} className="hover:underline underline-offset-4" data-testid="round-open">{schedule.title}</Link> : schedule.title;
+  const marks = { "data-work-key": paneHref, "data-open-beside": split.openHref === paneHref || undefined };
   const badge = <Badge variant="outline" className={indicatorBadge(status.tone)} data-testid="round-status">{status.label}</Badge>;
+  const form = schedule.templateMissing ? <span className={cn("font-medium", indicatorText("warning"))} data-testid="round-form-missing">{roundFormNotice(schedule)}.{canPlan ? <> <button type="button" className="underline underline-offset-4" onClick={onEdit}>Välj ett nytt formulär</button></> : ""}</span> : schedule.templateName;
   const facts = <>
-        <p className={cn("mt-1 text-xs text-muted-foreground", !row && !schedule.templateMissing && "line-clamp-2")} data-testid="round-where-line">{schedule.templateMissing ? <span className={cn("font-medium", indicatorText("warning"))} data-testid="round-form-missing">{roundFormNotice(schedule)}.{canPlan ? <> <button type="button" className="underline underline-offset-4" onClick={onEdit}>Välj ett nytt formulär</button></> : ""}</span> : schedule.templateName}{where ? ` · ${where}` : ""}</p>
-        <p className={cn("mt-1 text-xs text-muted-foreground", !row && "line-clamp-2")}>{schedule.ruleText}{schedule.assignedToName ? ` · Ansvarig ${schedule.assignedToName}` : ""}</p>
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="round-where-line">{form}{where ? ` · ${where}` : ""}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{schedule.ruleText}{schedule.assignedToName ? ` · Ansvarig ${schedule.assignedToName}` : ""}</p>
         {/* Vid användning (2026-12-07): what holds now and the latest check – never "missad": the system does not know the use. */}
         {usage && schedule.active ? <p className="mt-1 text-xs text-foreground" data-testid="round-usage-validity">{usageValidityText(usage)}</p> : null}
   </>;
   // Prydliga rader (2026-11-04): in a row the main button has one width and every icon its own place, so the rows line up. A card
-  // has the button to the left at its foot and the icons to the right (2026-12-14).
-  const actions = <div className={row ? "ml-auto flex flex-wrap items-center justify-end gap-2" : "flex flex-wrap items-center gap-2"} data-testid="round-actions">
+  // has the button to the left at its foot and the icons to the right (2026-12-14); where the card is too narrow for both on
+  // one line the buttons stand on a line of their own over the icons in every card, never beside them in one and over them in the
+  // next (2026-12-21).
+  const actions = <div className={row ? "ml-auto flex flex-wrap items-center justify-end gap-2" : "grid gap-3 @md:flex @md:items-center"} data-testid="round-actions">
+        <div className={row ? "contents" : "flex flex-wrap items-center gap-2 empty:hidden"}>
         {/* "Planering är bara en planering" (2026-10-07): with nothing due, the next occurrence can be started now; an
             occurrence started ahead stays the next one, with Fortsätt rond, until its protocol is completed (2026-10-07). Without
             a work order that holds the day (2026-10-27, punkt 3) the button makes it first – a year from the day by default; the
@@ -491,14 +542,13 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
           : usage?.started.length && onStart && usage.open ? <Button type="button" size="sm" variant="outline" onClick={() => onStart(usage.today)} data-testid="round-new-check"><Play />Ny kontroll</Button> : null}
         {/* Ej utfört (2026-10-28): the occurrence to do now will not be done – a required reason, no protocol. */}
         {notDoneFor ? <Button type="button" size="sm" variant="outline" onClick={() => onNotDone!(notDoneFor.date)} data-testid="round-not-done"><CircleSlash />Ej utfört</Button> : null}
+        </div>
         <div className={cn("flex shrink-0 items-center gap-2", !row && "ml-auto")}>
         {/* Driftrond i arbetsordern (2026-10-27): the round's work orders – the ones holding it for a period (and 0.24.0's per day). */}
         <Button asChild size="icon-sm" variant="ghost" aria-label={`Arbetsordrar för ${schedule.title}`} title="Rondens arbetsordrar"><Link href={`/?view=work_orders&round=${encodeURIComponent(schedule.id)}`} data-testid="round-work-orders"><ClipboardList /></Link></Button>
         {labels ? <Button asChild size="icon-sm" variant="ghost" aria-label={`QR-etiketter för ${schedule.title}`} title="QR-etiketter"><Link href={labels} data-testid="round-labels"><QrCode /></Link></Button> : !row ? null : <span aria-hidden="true" className="size-7 shrink-0" data-testid="round-labels-place" />}
         {/* Rondprotokoll på papper (0.92.0): the round's points to tick by hand when the service cannot be reached. */}
         {paper ? <Button asChild size="icon-sm" variant="ghost" aria-label={`Rondprotokoll på papper för ${schedule.title}`} title="Rondprotokoll på papper"><Link href={paper} data-testid="round-paper"><Printer /></Link></Button> : !row ? null : <span aria-hidden="true" className="size-7 shrink-0" data-testid="round-paper-place" />}
-        {canPlan ? <IconButton size="icon-sm" label={`Redigera ${schedule.title}`} onClick={onEdit}><Pencil /></IconButton> : null}
-        {canPlan ? <RemoveButton size="icon-sm" label={`Ta bort ${schedule.title}`} onClick={onRemove} /> : null}
         </div>
       </div>;
   const days = <>
@@ -509,7 +559,8 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
         const content = <><Icon className="size-3" />{occurrenceChipDate(occurrence.date, todayKey)}</>;
         // An utgått day opens its protocol (read-only); a starting link only ever continues a protocol that is going.
         const opened = occurrence.taskId ?? occurrence.cancelledTaskId;
-        const chip = cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium", indicatorBadge(state.tone));
+        // A card's days have one width, so they stand in straight columns.
+        const chip = cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium tabular-nums", !row && "min-w-[4.625rem] justify-center", indicatorBadge(state.tone));
         // A missed day without a protocol can be marked Ej utfört from its chip (2026-10-28).
         const markable = onNotDone && schedule.active && occurrence.state === "missed";
         const hint = occurrence.notDone ? notDoneLine(occurrence.notDone) : state.label;
@@ -519,7 +570,7 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
           : <span className={chip} title={hint}>{content}<span className="sr-only">{hint}</span></span>}</li>;
       })}
     </ol> : null}
-    {notDoneItems.length ? <ul className="mt-2 space-y-1" aria-label={`Ej utförda tillfällen för ${schedule.title}`} data-testid="round-not-done-history">
+    {notDoneItems.length ? <ul className={cn("space-y-1", row && "mt-2")} aria-label={`Ej utförda tillfällen för ${schedule.title}`} data-testid="round-not-done-history">
       {notDoneItems.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         <span className="min-w-0 break-words"><span className="font-medium text-foreground">{occurrenceChipDate(item.date, todayKey)}</span> · {notDoneLine(item)}</span>
         {onRevokeNotDone ? <button type="button" className="underline underline-offset-4 hover:text-foreground" onClick={() => onRevokeNotDone(item.id)} data-testid="round-not-done-revoke">Öppna igen</button> : null}
@@ -527,7 +578,7 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
     </ul> : null}
   </>;
   // Rader: a row of the shared table, with the area's icon as every list row (the icon standard); Kort: a card of its own.
-  return row ? <div role="row" className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]" data-testid="round-card"><div role="cell" aria-colspan={2} className="flex items-start gap-3"><AreaIcon area="round" /><div className="min-w-0 flex-1">
+  return row ? <div role="row" className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]" data-testid="round-card" {...marks}><div role="cell" aria-colspan={2} className="flex items-start gap-3"><AreaIcon area="round" /><div className="min-w-0 flex-1">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1 basis-64">
         <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">{name}{badge}</h3>
@@ -537,17 +588,80 @@ function RoundCard({ row = false, schedule, canPlan, todayKey, onEdit, onRemove,
     </div>
     {days}
   </div></div></div>
-    // The same shape as every other card (ListCard): icon, name on one line, arrow where the name opens the round, the status, and the buttons at the foot.
-    : <li className="workflow-card group flex min-w-0 flex-col gap-3 p-4" data-testid="round-card">
+    // The same build as every other card (ListCard, Arbetsordrar's; 2026-12-21): icon, name on one line with the form under it,
+    // arrow where the name opens the round, the status, the facts with their icons – each on its own line in the same order – the days,
+    // and the buttons at the foot. The whole card is no link: its name can start a protocol.
+    : <li className="workflow-card group flex min-w-0 flex-col gap-3 p-4" data-testid="round-card" {...marks}>
       <div className="flex min-w-0 items-start gap-3">
+        {mark}
         <AreaIcon area="round" />
-        <div className="min-w-0 flex-1"><h3 className="truncate text-sm font-semibold" data-card-title="">{name}</h3>{facts}</div>
+        <div className="min-w-0 flex-1"><h3 className="truncate text-sm font-semibold" title={schedule.title} data-card-title="">{name}</h3>
+          <p className={cn("mt-0.5 text-xs text-muted-foreground", !schedule.templateMissing && "truncate")} title={schedule.templateMissing ? undefined : schedule.templateName}>{form}</p></div>
         {openHref ? <Link href={openHref} aria-hidden="true" tabIndex={-1} className="mt-1 shrink-0"><RowChevron /></Link> : null}
       </div>
       <div className="flex min-w-0 flex-wrap">{badge}</div>
+      <ListCardFacts facts={[
+        { icon: Repeat, label: "Hur ofta", value: schedule.ruleText, title: schedule.ruleText },
+        { icon: MapPin, label: "Var", value: <span data-testid="round-where-line">{where || "Ingen plats"}</span>, title: where || undefined },
+        { icon: UserRound, label: "Ansvarig", value: schedule.assignedToName || "Inte tilldelad" },
+        usage && schedule.active ? { icon: Clock, label: "Gäller", value: <span className="text-foreground" data-testid="round-usage-validity">{usageValidityText(usage)}</span> } : null,
+      ]} />
       {days}
-      <div className="mt-auto">{actions}</div>
+      <div className="@container mt-auto">{actions}</div>
     </li>;
+}
+
+/** What the round's name opens without the preview: its occurrence to do now (Förenkling 0.77.0); nothing while a work order must be made first. */
+const roundOpenHref = (action: ReturnType<typeof roundAction>) => action && action.kind !== "create" && action.kind !== "auto" ? action.href : null;
+
+/** A round the list has not read (an older address, a later page): read alone, as Redigera rond reads it; the server decides. */
+function RoundPreviewRead({ open, id, draw }: { open: ListSplitPane; id: string; draw: (schedule: RoundView) => ReactNode }) {
+  const { data, error } = usePreview<{ schedule: RoundView | null }>(`/api/form-schedules?round=${encodeURIComponent(id)}`);
+  if (data?.schedule) return <>{draw(data.schedule)}</>;
+  return <ListPreviewPane kind="Driftrond" title="Driftrond" focusKey={open.focusKey} onClose={open.onClose} testId="round-pane"
+    error={error || (data ? "Ronden hittades inte." : undefined)} loading={data || error ? undefined : "Hämtar ronden…"} />;
+}
+
+/**
+ * The pane beside the list (2026-12-20): what the row shows in one place – the status, the next occurrence, how often, who is
+ * responsible, the form and where – with the occurrences and their protocols, and the row's own buttons. Öppna is what the round's
+ * name opens without the preview: the occurrence to do now.
+ */
+function RoundPreview({ open, schedule, canPlan, todayKey, onStart, onEdit, onNotDone, labels, paper }: { open: ListSplitPane; schedule: ScheduleView; canPlan: boolean; todayKey: string;
+  onStart?: (date: string) => void; onEdit: () => void; onNotDone?: (date: string) => void; labels: string | null; paper: string | null }) {
+  const status = roundStatus(schedule);
+  const action = roundAction(schedule, Boolean(onStart));
+  const usage = schedule.overview.usage;
+  const notDoneFor = onNotDone ? notDoneTarget(schedule) : null;
+  const today = schedule.overview.today;
+  const occurrences = [...schedule.overview.upcoming.slice(0, 3).reverse(), ...(today ? [today] : []), ...schedule.overview.history.slice(0, 10)];
+  const where = roundWhere(schedule);
+  const controls = <div className="flex flex-wrap items-center gap-2" data-testid="round-pane-actions">
+    {action?.kind === "auto" && onStart ? <AutoStartButton row={false} action={action} onStart={onStart} schedule={schedule} />
+      : action ? <Button asChild size="sm" variant={action.kind === "start" && !actionNow(schedule) ? "outline" : "default"}><Link href={action.href} data-testid="round-pane-start">
+        {action.kind === "continue" ? <CircleDashed /> : action.kind === "create" ? <ClipboardList /> : <Play />}{action.label}</Link></Button> : null}
+    {notDoneFor ? <Button type="button" size="sm" variant="outline" onClick={() => onNotDone!(notDoneFor.date)} data-testid="round-pane-not-done"><CircleSlash />Ej utfört</Button> : null}
+    {canPlan ? <Button type="button" size="sm" variant="outline" onClick={onEdit} data-testid="round-pane-edit"><Pencil />Redigera</Button> : null}
+    <Button asChild size="sm" variant="ghost"><Link href={`/?view=work_orders&round=${encodeURIComponent(schedule.id)}`}><ClipboardList />Arbetsordrar</Link></Button>
+    {labels ? <Button asChild size="sm" variant="ghost"><Link href={labels}><QrCode />QR-etiketter</Link></Button> : null}
+    {paper ? <Button asChild size="sm" variant="ghost"><Link href={paper}><Printer />Rondprotokoll på papper</Link></Button> : null}
+  </div>;
+  return <ListPreviewPane kind="Driftrond" title={schedule.title} href={roundOpenHref(action) ?? undefined} focusKey={open.focusKey} onClose={open.onClose} testId="round-pane"
+    badges={<Badge variant="outline" className={indicatorBadge(status.tone)} data-testid="round-pane-status">{status.label}</Badge>} controls={controls}
+    facts={[
+      { label: "Nästa tillfälle", value: schedule.overview.next ? day(schedule.overview.next) : schedule.active ? "Inget planerat" : "–" },
+      { label: "Hur ofta", value: schedule.ruleText || "–" },
+      { label: "Ansvarig", value: schedule.assignedToName || "Ingen" },
+      { label: "Formulär", value: schedule.templateMissing ? <span className={indicatorText("warning")}>{roundFormNotice(schedule)}</span> : schedule.templateName || "–" },
+      { label: "Var", value: where || "Ingen arbetsorder" },
+      usage && schedule.active ? { label: "Gäller", value: usageValidityText(usage) } : null,
+    ]}>
+    <PreviewRows title="Tillfällen" testId="round-pane-occurrences" rows={occurrences.map((occurrence) => {
+      const opened = occurrence.taskId ?? occurrence.cancelledTaskId;
+      return { id: occurrence.date, name: occurrenceChipDate(occurrence.date, todayKey), note: occurrence.notDone ? notDoneLine(occurrence.notDone) : undefined, value: chipState(occurrence).label,
+        href: opened ? roundHref(schedule, { date: occurrence.date, taskId: opened }) : undefined };
+    })} />
+  </ListPreviewPane>;
 }
 
 /** The round editor's cards (2026-10-30); the test ids are the old framed parts', so the tests still find them. */

@@ -59,7 +59,7 @@ test("Ny underhållsplan and Redigera underhållsplan are a page with the plan's
     assert.ok(page.includes(kept), `the plan keeps ${kept}`);
   const card = readFileSync("features/maintenance/maintenance-plans.tsx", "utf8");
   assert.doesNotMatch(card, /PlanDialog/);
-  assert.match(card, /router\.push\(planEditHref\(plan\.id\)\)/);
+  assert.match(card, /router\.push\(planEditHref\(marked\[0\]!\.id\)\)/);
   // The round's "Hur ofta" is the same component.
   assert.match(readFileSync("features/workflow/round-rule-fields.tsx", "utf8"), /<ScheduleFields /);
 });

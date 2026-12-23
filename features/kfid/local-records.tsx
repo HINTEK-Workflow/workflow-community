@@ -2,29 +2,25 @@
 
 import { useConfirm } from "./confirm";
 import { PageHeader } from "@/components/page-shell";
-import { CustomerCardLink } from "./customer-card";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CustomerListPage, customerChips } from "./customer-register-layout";
 import Link from "next/link";
 import {
   ArrowLeft,
   HardDrive,
-  Pencil,
   Plus,
-  RotateCcw,
   Search,
-  Trash2,
 } from "lucide-react";
 import { workflowTaskProgress } from "@/lib/workflow/task-model";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Empty, Panel } from "./ui";
-import { customerPayload, type ReadCustomer, type SaveCustomer } from "./customer-form-dialog";
-import { CustomerCreateDialog, CustomerInlineEdit } from "./customer-register-forms";
+import { customerPayload, type SaveCustomer } from "./customer-form-dialog";
+import { CustomerCreateDialog } from "./customer-register-forms";
 import { firstPlaceOf } from "@/lib/kfid/customer-first-place";
 import { CustomerAccordionList } from "./customer-accordion-list";
-import { BulkBar, CustomerRowActions, CustomerWork, SelectAllRow, bulkConfirm, escapeClears, useWideRegister } from "./record-archive";
+import { BulkBar, CustomerWork, SelectAllRow, bulkConfirm, escapeClears } from "./record-archive";
 import { Checkbox } from "@/components/ui/checkbox";
 import { bulkOutcomeMessage, selectionState, toggleAllOnPage, toggleOne } from "@/lib/kfid/bulk-selection";
 import { WorkOverview, type WorkflowOverviewData } from "./analytics";
@@ -109,7 +105,7 @@ export function LocalRecordArchive({
   fileBased?: boolean;
   /** The customer chosen in the address (plan 1R): its card stands beside the list. */
   customerId?: string | null;
-  renderCard?: (customerId: string, extras: { onDeleteCustomer: () => void }) => ReactNode;
+  renderCard: (customerId: string, extras: { onDeleteCustomer: () => void }) => ReactNode;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -117,10 +113,8 @@ export function LocalRecordArchive({
   const [trash, setTrash] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  // Redigera kund folds the form out in the row; Ny kund is a popup on display 3 and a page on display 2 (plan 1Q, 2026-10-11).
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Ny kund is a popup on display 3 and a page on display 2 (plan 1Q, 2026-10-11); Redigera is on the customer's own page.
   const [customerOpen, setCustomerOpen] = useState(false);
-  const wide = useWideRegister();
   // Saved in the open file like the rest of the register; handed back the way the customer choices hold a customer.
   const saveCustomer: SaveCustomer = async (value, existing, options) => {
     const result: { workspace: LocalWorkspaceDocument; customer: LocalCustomer; firstPlaceError?: string } = existing
@@ -129,13 +123,6 @@ export function LocalRecordArchive({
     await commit(result.workspace);
     return { ...localCustomerItem(result.customer), lat: result.customer.lat ?? null, lng: result.customer.lng ?? null, facilities: [], ...(result.firstPlaceError ? { firstPlaceError: result.firstPlaceError } : {}) };
   };
-  const readCustomer: ReadCustomer = async (id) => {
-    const item = workspace.customers.find((candidate) => candidate.id === id);
-    if (!item) throw new Error("Kunden hittades inte.");
-    return { ...localCustomerItem(item), lat: item.lat ?? null, lng: item.lng ?? null, facilities: [] };
-  };
-  const editor = (id: string) => <CustomerInlineEdit customerId={id} read={readCustomer} save={saveCustomer} idPrefix="local-customer" submitLabel="Spara kund lokalt" message="Kunden är uppdaterad lokalt."
-    onClose={() => setEditingId(null)} />;
   // The file owner has full local rights, so every kind of work is counted.
   const localCustomerWork = (id: string) => ({
     projects: workspace.projects.filter((project) => project.customerId === id).length,
@@ -162,10 +149,6 @@ export function LocalRecordArchive({
   const [seenCustomer, setSeenCustomer] = useState(customerId);
   if (customerId !== seenCustomer) { setSeenCustomer(customerId); if (customerId && trash) setTrash(false); }
 
-  function openCustomer(item?: LocalCustomer) {
-    if (item) setEditingId(item.id); else setCustomerOpen(true);
-  }
-
   async function changeState(action: LocalRecordAction, target: string | string[]) {
     const ids = Array.isArray(target) ? target : [target];
     if (!ids.length) return false;
@@ -191,15 +174,15 @@ export function LocalRecordArchive({
   const headState = selectionState(selected, pageIds);
 
   // Display 2 and 3 (2026-10-14): the customer's own page for an address with customerId, otherwise the list page.
-  if (renderCard && !trash && customerId) return <div className="space-y-6">
+  if (!trash && customerId) return <div className="space-y-6">
     {confirmElement}
     {renderCard(customerId, { onDeleteCustomer: () => void changeState("delete", customerId).then((done) => { if (done) router.replace("/?view=customers", { scroll: false }); }) })}
   </div>;
-  if (renderCard && !trash) {
+  if (!trash) {
     return <div className="space-y-6">
       {confirmElement}
       <CustomerListPage description={fileBased ? "Kundregister i den öppna lokala Workflow-arbetsytefilen." : "Kundregister i den anslutna lokala Workflow-mappen."} count={listed.items.length}
-        onTrash={() => setTrash(true)} onNew={() => openCustomer()}
+        onTrash={() => setTrash(true)} onNew={() => setCustomerOpen(true)}
         intro={<p className="notice flex items-center gap-2">
           <HardDrive className="size-4 shrink-0" />
           {fileBased
@@ -221,66 +204,37 @@ export function LocalRecordArchive({
     <div className="space-y-6">
       {confirmElement}
       {/* The papperskorg says so in the heading, with the way back beside it (#32), as in Cloud's register. */}
-      <PageHeader title={trash ? "Papperskorg – Kunder" : "Kunder"} description={trash ? "Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent." : fileBased ? "Kundregister i den öppna lokala Workflow-arbetsytefilen." : "Kundregister i den anslutna lokala Workflow-mappen."}
-        actions={trash ? <Button variant="outline" onClick={() => { setSelected([]); setTrash(false); }} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button> : <Button onClick={() => openCustomer()}><Plus />Ny kund</Button>} />
+      <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent."
+        actions={<Button variant="outline" onClick={() => { setSelected([]); setTrash(false); }} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button>} />
       <p className="notice flex items-center gap-2">
         <HardDrive className="size-4 shrink-0" />
         {fileBased
           ? "Ändringar finns kvar i fliken tills du laddar ned arbetsytefilen."
           : "Ändringar sparas direkt i den valda mappen."}
       </p>
-      <Panel title="Kundregister">
-        <div className="mb-5 flex flex-wrap gap-3">
-          <div className="relative min-w-52 flex-1">
-            <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
-            <Input
-              className="pl-10"
-              aria-label="Sök lokala kunder"
-              placeholder="Sök namn, adress eller kontaktuppgift"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-          <Button
-            variant={trash ? "secondary" : "outline"}
-            onClick={() => { setSelected([]); setTrash((value) => !value); }}
-          >
-            <Trash2 />
-            {trash ? "Visa aktiva" : "Papperskorg"}
-          </Button>
+      <Panel title="Borttagna kunder">
+        <div className="relative mb-5">
+          <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+          <Input className="pl-10" aria-label="Sök lokala kunder" placeholder="Sök namn, adress eller kontaktuppgift" value={query} onChange={(event) => { setSelected([]); setQuery(event.target.value); }} />
         </div>
         {items.length ? (
           <div onKeyDown={escapeClears(() => setSelected([]))}>
           <div className="mb-3 space-y-2">
-            <BulkBar count={selected.length} trash={trash} busy={busy} onRestore={() => void changeState("restore", selected)} onPurge={() => void changeState("purge", selected)} onDelete={() => void changeState("delete", selected)} onClear={() => setSelected([])} />
+            <BulkBar count={selected.length} busy={busy} onRestore={() => void changeState("restore", selected)} onPurge={() => void changeState("purge", selected)} onClear={() => setSelected([])} />
             <SelectAllRow selected={selected} pageIds={pageIds} onChange={setSelected} />
           </div>
           {(
             <CustomerAccordionList
               items={items}
               leading={(item) => <Checkbox aria-label={`Markera ${item.name}`} checked={selected.includes(item.id)} onCheckedChange={(value) => setSelected((current) => toggleOne(current, item.id, value === true))} />}
-              editor={(item) => editingId === item.id && !trash && !wide ? editor(item.id) : null}
               work={(item) => <CustomerWork customerId={item.id} work={localCustomerWork(item.id)} />}
-              actions={(item) => {
-                const customerItem = items.find((candidate) => candidate.id === item.id)!;
-                return (
-                  <div className={`grid grid-cols-1 gap-2 ${trash ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
-                    {trash ? <>
-                      <Button variant="outline" disabled={busy} onClick={() => void changeState("restore", item.id)}><RotateCcw />Återställ</Button>
-                      <Button variant="destructive" disabled={busy} onClick={() => void changeState("purge", item.id)}><Trash2 />Radera permanent</Button>
-                    </> : <>
-                      <Button variant="outline" aria-label={`Redigera ${customerItem.name}`} onClick={() => openCustomer(customerItem)}><Pencil />Redigera</Button><CustomerCardLink customer={customerItem} />
-                      <Button variant="outline" disabled={busy} onClick={() => void changeState("delete", item.id)}><Trash2 />Ta bort</Button>
-                    </>}
-                  </div>
-                );
-              }}
+              actions={() => null}
             />
           )}
           <div className="hidden overflow-x-auto xl:block">
             <table className="data-table min-w-[760px]">
-              {/* Fixed columns (steg 10): the actions' buttons and the tick box keep their width, the rest share the room. */}
-              <colgroup><col className="w-12" /><col /><col /><col className="w-56" /><col /><col className={trash ? "w-52" : "w-64"} /></colgroup>
+              {/* Fixed columns (steg 10): the tick box keeps its width, the rest share the room. */}
+              <colgroup><col className="w-12" /><col /><col /><col className="w-56" /><col /></colgroup>
               <thead>
                 <tr>
                   <th><Checkbox aria-label="Markera alla på sidan" checked={headState === "all" ? true : headState === "some" ? "indeterminate" : false} onCheckedChange={(v) => setSelected((old) => toggleAllOnPage(old, pageIds, v === true || headState === "none"))} /></th>
@@ -288,29 +242,18 @@ export function LocalRecordArchive({
                   <th>Adress</th>
                   <th>Kontakt</th>
                   <th>Arbete</th>
-                  <th aria-label="Åtgärder" />
                 </tr>
               </thead>
               <tbody>
                 {items.map((item) => {
                   return (
-                    <Fragment key={item.id}>
-                    <tr>
+                    <tr key={item.id}>
                       <td><Checkbox aria-label={`Markera ${item.name}`} checked={selected.includes(item.id)} onCheckedChange={(v) => setSelected((old) => toggleOne(old, item.id, v === true))} /></td>
                       <td><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted-foreground">{item.company}</p></td>
                       <td>{[item.address, item.postalCode, item.city].filter(Boolean).join(", ") || "—"}</td>
                       <td>{item.email || item.phone || item.mobile || "—"}</td>
                       <td><CustomerWork customerId={item.id} work={localCustomerWork(item.id)} /></td>
-                      <td>
-                        <CustomerRowActions id={item.id} name={item.name} trash={trash} busy={busy}
-                          onEdit={trash ? undefined : () => openCustomer(item)}
-                          onDelete={trash ? undefined : () => void changeState("delete", item.id)}
-                          onRestore={trash ? () => void changeState("restore", item.id) : undefined}
-                          onPurge={trash ? () => void changeState("purge", item.id) : undefined} />
-                      </td>
                     </tr>
-                    {editingId === item.id && !trash && wide ? <tr data-testid="customer-edit-row"><td colSpan={6} className="bg-muted/20">{editor(item.id)}</td></tr> : null}
-                    </Fragment>
                   );
                 })}
               </tbody>
@@ -319,13 +262,11 @@ export function LocalRecordArchive({
           </div>
         ) : (
           <Empty
-            title={trash ? "Papperskorgen är tom" : "Inga kunder hittades"}
-            description={query ? "Prova ett annat sökord." : "Skapa den första posten i den lokala arbetsytan."}
+            title={query ? "Inga träffar i papperskorgen" : "Papperskorgen är tom"}
+            description={query ? "Prova ett annat sökord." : "Inga kunder har tagits bort. Dina kunder finns kvar i kundlistan."}
           />
         )}
       </Panel>
-      <CustomerCreateDialog open={customerOpen} onOpenChange={setCustomerOpen} save={saveCustomer} idPrefix="local-customer" submitLabel="Skapa kund lokalt" title="Ny lokal kund"
-        message="Kunden är skapad lokalt." onSaved={() => undefined} />
     </div>
   );
 }

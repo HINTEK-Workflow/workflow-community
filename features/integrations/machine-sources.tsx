@@ -57,7 +57,7 @@ const SEVERITY_LABEL: Record<string, string> = { info: "Info", warning: "Varning
 const when = (value: string | null) => (value ? formatSwedish(value, { dateStyle: "medium", timeStyle: "short" }) : "");
 
 const Pill = ({ tone, children, testId }: { tone: IndicatorTone; children: React.ReactNode; testId?: string }) =>
-  <span className={cn("inline-flex h-5 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(tone))} data-testid={testId}>{children}</span>;
+  <span className={cn("inline-flex h-5 items-center rounded-full border px-2 text-xs font-medium", indicatorBadge(tone))} data-testid={testId}>{children}</span>;
 
 /**
  * `simulator` (2026-11-20): the PLC simulator is a demo function that shows how a machine connection works, not something
@@ -295,7 +295,7 @@ function SourceCard({ source, busy, profiles, open, events, onTest, onSignals, o
     more={<Button type="button" variant="ghost" size="sm" className="w-fit text-destructive" disabled={busy} onClick={onRemove} data-testid="machine-remove"><Trash2 />Ta bort källan</Button>}
     moreTestId="machine-source-more">
     <div className="space-y-0.5 text-xs text-muted-foreground">
-      <p><code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{source.displayHint}</code></p>
+      <p><code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{source.displayHint}</code></p>
       <p data-testid="machine-heard">{source.lastEventAt ? `Senast hörd ${when(source.lastEventAt)} · ${source.events24h} ${source.events24h === 1 ? "händelse" : "händelser"} senaste dygnet` : "Har inte hörts av ännu"}</p>
       <p>Nyckel från {when(source.keyIssuedAt)} · {source.keyExpiresAt ? `gäller till ${when(source.keyExpiresAt)}` : "inget slutdatum"}</p>
     </div>

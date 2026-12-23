@@ -6,10 +6,12 @@ import { CalendarClock, ListChecks, Pencil, Play, Plus, Repeat, Route } from "lu
 import { RowChevron } from "@/components/row-chevron";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
 import { DialogActions, Empty, Field, Modal, RowsSkeleton } from "@/features/kfid/ui";
 import { TabTop } from "./part-tab";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { announce } from "@/lib/workflow/toast";
 import { useViewRead } from "@/features/kfid/use-held-view";
@@ -90,6 +92,16 @@ export function PartPlans({ partId }: { partId: string }) {
       await load();
     } catch (cause) { announce((cause as Error).message, true); }
   };
+  // Markera flera (2026-12-21: never a button on each row). One alone is asked about with what the server says of its history.
+  const marking = useListMarks({ items: data?.plans ?? [], idOf: (plan) => plan.id, nameOf: (plan) => plan.name, can: () => Boolean(data?.canEdit) });
+  const { marked } = marking;
+  const removeMarked = () => marked.length === 1 ? remove(marked[0]!) : marking.run({ confirm, noun: ["underhållsplan", "underhållsplaner"], after: load,
+    question: { title: `Ta bort ${marked.length} underhållsplaner?`, message: "Planerna tas bort med sina vilande arbetsordrar. Det går inte att ångra. En plan med historik blir kvar.", list: markedNames(marked.map((plan) => plan.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => maintenancePost({ action: "delete_plan", id })) });
+  const marksHead = listMarksHead({ marks: marking.marks, testId: "maintenance-plans", actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en plan")} busy={marking.busy} onClick={() => router.push(planEditHref(marked[0]!.id))} testId="maintenance-plans-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={marked.length ? null : markFirst("planer")} busy={marking.busy} onClick={() => void removeMarked()} testId="maintenance-plans-remove-marked">Ta bort</MarkedButton>
+  </> });
   if (error && !data) return <p role="alert" className="notice text-destructive">{error}</p>;
   if (!data) return <RowsSkeleton rows={3} label="Hämtar planerna…" />;
   const nextLine = (plan: Plan) => plan.unit === "RUN_HOURS"
@@ -100,10 +112,12 @@ export function PartPlans({ partId }: { partId: string }) {
   return <div className="space-y-3" data-testid="maintenance-plans">
     {data.plans.length ? <TabTop help={help}>{add(true)}</TabTop> : null}
     {data.plans.length ? <PlanFollowUpCard scope="part" id={partId} compact /> : null}
-    {data.plans.length ? <ul className="-mx-4 divide-y border-y text-sm">{data.plans.map((plan) => <li key={plan.id} className="space-y-2 px-4 py-3" data-testid="maintenance-plan">
+    {data.plans.length ? <div className="-mx-4 border-y text-sm">{marksHead}<ul className="divide-y">{data.plans.map((plan) => <li key={plan.id} className="flex items-start" data-marked={marking.marks.selected.includes(plan.id) || undefined} data-testid="maintenance-plan">
+      <MarkBox marks={marking.marks} id={plan.id} name={plan.name} /><div className={cn("min-w-0 flex-1 space-y-2 py-3 pr-4", data.canEdit ? "pl-1" : "pl-4")}>
       <div className="flex flex-wrap items-start gap-2">
         <span className="min-w-0 flex-1 basis-56">
-          <span className="flex items-center gap-1.5 font-semibold"><Repeat className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 [overflow-wrap:anywhere]">{plan.name}</span></span>
+          <span className="flex items-center gap-1.5 font-semibold"><Repeat className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{data.canEdit
+            ? <Link href={planEditHref(plan.id)} className="min-w-0 [overflow-wrap:anywhere] hover:text-primary">{plan.name}</Link> : <span className="min-w-0 [overflow-wrap:anywhere]">{plan.name}</span>}</span>
           <span className="block text-xs text-muted-foreground">{[plan.intervalText, plan.unit !== "RUN_HOURS" && plan.intervalMode ? INTERVAL_MODE_LABELS[plan.intervalMode].toLowerCase() : "", nextLine(plan), plan.assignedToName ? `Ansvarig ${plan.assignedToName}` : ""].filter(Boolean).join(" · ")}</span>
           {plan.round ? <span className="mt-1 flex items-center gap-1 text-xs" data-testid="maintenance-plan-round"><Route className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />Görs i driftronden {plan.round.title}</span> : null}
           {plan.description ? <span className="mt-1 block whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{plan.description}</span> : null}
@@ -111,10 +125,6 @@ export function PartPlans({ partId }: { partId: string }) {
           {plan.articles?.length ? <span className="mt-1 block text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="maintenance-plan-articles-line">Förrådsartiklar: {planArticlesLine(plan.articles)}</span> : null}
         </span>
         {plan.isActive ? null : <Badge variant="outline" className={indicatorBadge("neutral")}>Pausad</Badge>}
-        {data.canEdit ? <span className="flex items-center gap-1">
-          <Button type="button" size="sm" variant="outline" onClick={() => router.push(planEditHref(plan.id))} data-testid="maintenance-plan-edit"><Pencil />Redigera</Button>
-          <RemoveButton size="icon-sm" label={`Ta bort ${plan.name}`} onClick={() => void remove(plan)} />
-        </span> : null}
       </div>
       {plan.waitingText ? <p className="notice text-xs" role="status" data-testid="maintenance-plan-waiting">{plan.waitingText}</p> : null}
       {plan.coming.length ? <ol className="space-y-1" aria-label={`Kommande för ${plan.name}`}>{plan.coming.slice(0, 4).map((occurrence) => <li key={occurrence.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5" data-testid="maintenance-plan-occurrence" data-state={occurrence.state}>
@@ -133,7 +143,7 @@ export function PartPlans({ partId }: { partId: string }) {
       {plan.last ? <p className="text-xs text-muted-foreground">Senast: <Link className="underline-offset-2 hover:underline" href={occurrenceHref(plan.last)}>{PLAN_STATE_LABELS[plan.last.state]} {dayText(plan.last.due)}</Link></p> : null}
       {/* Ändringshistorik (K3.2, 2026-11-27): who changed the plan and how, read when asked for. */}
       <ChangeHistorySection type="MAINTENANCE_PLAN" id={plan.id} compact />
-    </li>)}</ul> : <Empty title="Inga planer än" description={`Återkommande underhåll, till exempel byte av filter var sjätte månad. ${help}`}>{add(false)}</Empty>}
+    </div></li>)}</ul></div> : <Empty title="Inga planer än" description={`Återkommande underhåll, till exempel byte av filter var sjätte månad. ${help}`}>{add(false)}</Empty>}
     {moving ? <PostponeDialog occurrence={moving} onClose={() => setMoving(null)} onSaved={async () => { setMoving(null); await load(); }} /> : null}
     {confirmElement}
   </div>;

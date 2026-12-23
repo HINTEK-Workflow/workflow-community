@@ -12,7 +12,7 @@ test("the demo answers every Översikt tab with the permission matrix of Cloud",
   setDemoUser("demo-elna");
   const me = await read("/api/overview?tab=me");
   assert.equal(me.status, 200);
-  assert.deepEqual(me.body.tabs, { me: true, team: true, economy: true, customers: true });
+  assert.deepEqual(me.body.tabs, { me: true, team: true, economy: true, customers: true, statistics: true });
   assert.ok(me.body.data.week.days.length === 7);
   assert.ok(Array.isArray(me.body.data.plan.items));
   assert.ok(me.body.data.next && Array.isArray(me.body.data.next.rows));

@@ -8,7 +8,7 @@ export type PanelArea = TypeKey | "admin";
 const AREA_TOKEN: Record<PanelArea, string> = {
   "work-order": "--type-work-order", control: "--type-control", risk: "--type-risk", round: "--type-round", time: "--type-time",
   customer: "--type-customer", project: "--type-project", quote: "--type-quote", purchase: "--type-purchase",
-  instrument: "--type-instrument", tools: "--type-tools", calendar: "--type-calendar", maintenance: "--type-maintenance", neutral: "--type-neutral",
+  instrument: "--type-tools", tools: "--type-tools", calendar: "--type-calendar", maintenance: "--type-maintenance", neutral: "--type-neutral",
   checkin: "--type-round", new: "--type-risk", notice: "--type-project",
   admin: "--primary",
 };

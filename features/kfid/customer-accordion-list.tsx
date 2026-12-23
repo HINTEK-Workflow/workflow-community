@@ -16,25 +16,19 @@ export type CustomerAccordionItem = {
   mobile?: string | null;
 };
 
-export function CustomerAccordionList({ items, leading, actions, work, editor }: {
+export function CustomerAccordionList({ items, leading, actions, work }: {
   items: CustomerAccordionItem[];
   leading?: (item: CustomerAccordionItem) => ReactNode;
   actions: (item: CustomerAccordionItem) => ReactNode;
   /** The customer's work in one line (projects, work orders, risk assessments). */
   work: (item: CustomerAccordionItem) => ReactNode;
-  /**
-   * The customer's edit form, folded out in the row (plan 1Q, 2026-10-11); null while the row is not being edited.
-   * An edited row is open and shows the form instead of the details.
-   */
-  editor?: (item: CustomerAccordionItem) => ReactNode | null;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   return (
     /* Up to 1280 px (QA 2026-10-10: at 1024–1279 px beside the menu the table scrolled sideways and cut Ny uppgift). */
     <div className="customer-accordion-list overflow-hidden rounded-xl border bg-card xl:hidden" data-testid="customer-accordion-list">
       {items.map((item, index) => {
-        const editing = editor?.(item) ?? null;
-        const expanded = expandedId === item.id || editing !== null;
+        const expanded = expandedId === item.id;
         const detailsId = `customer-details-${item.id}`;
         return (
           <section key={item.id} className={index ? "border-t" : undefined} data-customer-row={item.id}>
@@ -50,8 +44,7 @@ export function CustomerAccordionList({ items, leading, actions, work, editor }:
                 <ChevronDown className={`size-4 shrink-0 text-muted-foreground ${expanded ? "" : "-rotate-90"}`} aria-hidden="true" />
               </button>
             </div>
-            {editing ? <div id={detailsId} className="border-t bg-muted/20 px-4 py-4" data-testid="customer-accordion-edit">{editing}</div> : null}
-            {expanded && !editing && (
+            {expanded && (
               <div id={detailsId} className="border-t bg-muted/20 px-4 py-4" data-testid="customer-accordion-details">
                 <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
                   <div className="min-w-0"><dt className="text-xs text-muted-foreground">Adress</dt><dd className="mt-1 break-words">{[item.address, item.postalCode, item.city].filter(Boolean).join(", ") || "—"}</dd></div>

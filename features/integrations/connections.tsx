@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { BookOpenCheck, Cpu, Globe, KeyRound, Workflow, type LucideIcon } from "lucide-react";
+import { Blocks, BookOpenCheck, Cpu, Globe, KeyRound, Workflow, type LucideIcon } from "lucide-react";
 import { PayrollParts } from "@/features/payroll/time-payroll-tab";
 import { AccountingSettingsPanel } from "@/features/quotes/accounting-settings";
 import { PageHeader, SplitPane, SplitPaneNav, useSubPageTrail } from "@/components/page-shell";
@@ -13,9 +13,10 @@ import { SettingsOpenPart, useSettingsOpenPart } from "@/features/workflow/secti
 import { reportSettingsFacts } from "@/features/workflow/settings-facts";
 import {
   accountingAreaStatus, activeExternalProviders, apiAreaStatus, AREA_STATE_LABEL, AREA_STATE_TONE, CONNECTION_AREAS, connectionArea, connectionAreaHref, CONNECTIONS_HREF,
-  machinesAreaStatus, payrollAreaStatus, webAreaStatus, type AreaStatus, type ConnectionArea, type ConnectionAreaKey,
+  libraryAreaStatus, machinesAreaStatus, payrollAreaStatus, webAreaStatus, type AreaStatus, type ConnectionArea, type ConnectionAreaKey,
 } from "@/lib/integrations/connection-areas";
 import { WebArea } from "./web-area";
+import { ConnectorLibraryArea } from "./connector-library";
 import { CompanyKeyFileActions } from "./key-file-dialogs";
 import { connectionProviders } from "@/lib/integrations/key-catalog";
 import { FORTNOX_CONNECTION_READY, type AccountingSettings } from "@/lib/quotes/accounting";
@@ -75,7 +76,7 @@ export function ConnectionsPage({ notify, area, simulator = false }: { notify: N
   </div>;
 }
 
-const AREA_ICON: Record<ConnectionAreaKey, LucideIcon> = { accounting: BookOpenCheck, payroll: Workflow, machines: Cpu, api: KeyRound, web: Globe };
+const AREA_ICON: Record<ConnectionAreaKey, LucideIcon> = { accounting: BookOpenCheck, payroll: Workflow, machines: Cpu, api: KeyRound, web: Globe, library: Blocks };
 
 /**
  * Each area's status, read from the endpoints the area pages use; an area whose endpoint does not answer is Okänt. The keys'
@@ -103,6 +104,9 @@ function useAreaStatuses() {
       api<Parameters<typeof webAreaStatus>[2]>("/api/linkedin?part=status", { cache: "no-store" }).catch(() => null),
       api<Parameters<typeof webAreaStatus>[3]>("/api/youtube?part=status", { cache: "no-store" }).catch(() => null),
     ]).then(([website, meta, linkedin, youtube]) => set("web", webAreaStatus(website, meta, linkedin, youtube)));
+    // Fler kopplingar (#77): the connections from the library and the company's use of them.
+    void api<{ connectors: Parameters<typeof libraryAreaStatus>[0] }>("/api/connectors", { cache: "no-store" })
+      .then((result) => set("library", libraryAreaStatus(result.connectors))).catch(() => set("library", unknown));
     void api<Parameters<typeof payrollAreaStatus>[0]>("/api/payroll", { cache: "no-store" })
       .then((result) => set("payroll", payrollAreaStatus(result, PAYROLL_MODE_LABELS[result.settings.mode as keyof typeof PAYROLL_MODE_LABELS] ?? result.settings.mode))).catch(() => set("payroll", unknown));
     return () => { active = false; };
@@ -120,6 +124,7 @@ function ConnectionAreaContent({ area, notify, externalProviders, onStatus, simu
     </div>
     {area.key === "api" ? <IntegrationKeys notify={notify} part="api" />
       : area.key === "web" ? <WebArea notify={notify} onStatus={(status) => onStatus("web", status)} />
+      : area.key === "library" ? <ConnectorLibraryArea notify={notify} onStatus={(status) => onStatus("library", status)} />
       : area.key === "machines" ? <MachineSourcesPanel notify={notify} simulator={simulator} />
         : area.key === "accounting" ? <AccountingArea notify={notify} fortnoxRow={externalProviders?.includes("fortnox") ?? false} />
           // Kopplingar is a company admin's page (COMPANY_ADMIN_VIEWS); the payroll endpoints check the role themselves.

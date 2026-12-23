@@ -264,3 +264,11 @@ test("the answer stays within the tokens it was reserved for, however many calls
   assert.equal(withinTokenBudget(budget, { inputTokens: 70_000, outputTokens: 6_000 }, 14_000), false, "or read past it");
   assert.equal(withinTokenBudget(undefined, { inputTokens: 1e9, outputTokens: 1e9 }, 1), true);
 });
+
+test("an empty text in an optional field is left out of a proposal's input, whatever the field is called", () => {
+  const read = checkProposalInput("create_work_order", JSON.stringify({ title: "Byt fläkt", dueDate: "", plannedStartDate: "", projectId: "", description: "" }));
+  assert.deepEqual(read, { ok: true, input: { title: "Byt fläkt", description: "" } });
+  const missing = checkProposalInput("create_work_order", JSON.stringify({ title: "", dueDate: "" }));
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.ok ? [] : missing.problems.map((text) => /\((\w+)\)/.exec(text)?.[1]), ["title"]);
+});

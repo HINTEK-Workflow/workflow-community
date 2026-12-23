@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
 import { ApiError, body, checkOrigin, context, failure, requireAdmin } from "@/lib/kfid/server";
 import { SUPPORT_ACCESS_DEFAULT_HOURS, SUPPORT_ACCESS_HOURS } from "@/lib/security/access-rules";
-import { grantSupportAccess, revokeSupportAccess, supportAccessForCompany } from "@/lib/security/support-access";
+import { grantSupportAccess, requestSupport, revokeSupportAccess, supportAccessForCompany } from "@/lib/security/support-access";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,8 @@ export async function GET() {
 const hours = z.union([z.literal(SUPPORT_ACCESS_HOURS[0]), z.literal(SUPPORT_ACCESS_HOURS[1]), z.literal(SUPPORT_ACCESS_HOURS[2])]).default(SUPPORT_ACCESS_DEFAULT_HOURS);
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("grant"), hours }),
+  // Begär support (2026-12-19): support may open the company as its admin for 24 hours.
+  z.object({ action: z.literal("request") }),
   z.object({ action: z.literal("revoke") }),
 ]);
 
@@ -42,12 +44,14 @@ export async function POST(request: Request) {
     checkOrigin(request);
     const ctx = await admin();
     const command = input.parse(await body(request));
-    if (command.action === "grant") {
+    if (command.action === "grant" || command.action === "request") {
       // The consent is the company's own: a superadmin who is also a member here can never give it to the installation itself.
       if (ctx.user.role === "SUPERADMIN") throw new ApiError(403, "Supportåtkomst ges av kundföretagets egen administratör.");
       // Like a new key: a password, code or passkey within ten minutes before the company's data opens to anyone outside it.
       await requireFreshAuth(ctx.user.id, ctx.auth);
-      const grant = await grantSupportAccess({ organizationId: ctx.organizationId, actorId: ctx.user.id, hours: command.hours, headers: request.headers });
+      const grant = command.action === "request"
+        ? await requestSupport({ organizationId: ctx.organizationId, actorId: ctx.user.id, headers: request.headers })
+        : await grantSupportAccess({ organizationId: ctx.organizationId, actorId: ctx.user.id, hours: command.hours, headers: request.headers });
       return NextResponse.json({ ok: true, expiresAt: grant.expiresAt.toISOString() }, noStore);
     }
     // Taking it back is always possible at once, without a new confirmation.

@@ -17,7 +17,7 @@ import type { FormDocument, FormValues } from "@/lib/workflow/form-document";
 import { runStructuredAgent } from "@/lib/ai/agent-run";
 import { AliasMap } from "@/lib/ai/alias";
 import {
-  applyWorkOrderEdits, parseProposalRequest, planningLastDay, planningMaterial, planningOutputSchema, planningPayload, riskMaterial, riskMeasuresOutputSchema,
+  applyWorkOrderEdits, parseProposalRequest, planningLastDay, planningMaterial, planningOutputSchema, planningProposal, riskMaterial, riskMeasuresOutputSchema,
   riskMeasuresPayload, summaryOutputSchema, taskDeviations, unplannedTasks, workOrderMaterial, workOrderOutputSchema, workOrderPayload,
   writerInstructions, type CardEdits, type PlanningPayload, type ProposalKind, type WorkOrderPayload,
 } from "@/lib/ai/proposals";
@@ -176,9 +176,9 @@ export async function POST(request: Request) {
       const outcome = await runStructuredAgent({ ...base, surface: "proposal-planning", subject: { type: "PROJECT", id: String(project.id) }, shared: sharesWork,
         input: JSON.stringify(alias.deep(planningMaterial(project, tasks))), schema: planningOutputSchema, schemaName: "hintek_planning_proposal" });
       if (!outcome.used) return NextResponse.json({ proposal: null, reason: outcome.reason });
-      const activities = planningPayload(String(project.id), tasks, outcome.output, lastDay);
-      if (!activities.length) return NextResponse.json({ proposal: null, reason: `${AI_NAME}:s förslag höll sig inte inom projektets ram. Planera uppgifterna i Planering.` });
-      return NextResponse.json({ proposal: await save(ctx, "PROJECT_PLANNING", { type: "PROJECT", id: String(project.id) }, { activities, note: alias.restore(outcome.output.note) }, outcome.runId), chargedCredits: outcome.chargedCredits });
+      const { activities, leftOut } = planningProposal(String(project.id), tasks, outcome.output, lastDay);
+      if (!activities.length) return NextResponse.json({ proposal: null, reason: `${AI_NAME}:s förslag höll sig inte inom projektets ram.${leftOut.length ? ` ${leftOut.join(". ")}.` : ""} Planera uppgifterna i Planering.` });
+      return NextResponse.json({ proposal: await save(ctx, "PROJECT_PLANNING", { type: "PROJECT", id: String(project.id) }, { activities, note: alias.restore(outcome.output.note), ...(leftOut.length ? { leftOut } : {}) }, outcome.runId), chargedCredits: outcome.chargedCredits });
     }
 
     // Godkänn, Avvisa and Ångra are the person's own (#62 etapp 6): never through a key, an app, an agent or Workflow AI's tools.

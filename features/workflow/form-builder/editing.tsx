@@ -187,7 +187,7 @@ export function useSheetEditing({ document, changeDocument, undo, redo, onSelect
   // A block's settings; also for a block that is not selected (the phone's one point at a time shows the point it stands on).
   const settingsFor = (block: FormLeafBlock | FormSection) =>
     <BlockSettings key={block.id} document={document} block={block} issues={issues.filter((issue) => issue.blockId === block.id)}
-      onPatch={(value, group) => patch(block.id, value, group)} onMove={(delta) => actions.move(block.id, delta)} onDuplicate={() => actions.duplicate(block.id)}
+      onPatch={(value, group) => patch(block.id, value, group)} onDuplicate={() => actions.duplicate(block.id)}
       onRemove={() => { remove(block.id); setSettingsOpen(false); }} onMoveToSection={(sectionId) => changeDocument((current) => moveBlockTo(current, block.id, sectionId, current.blocks.find((item) => item.id === sectionId)?.blocks.length ?? 0))} />;
   const settings = selected ? settingsFor(selected) : null;
   const selectedTitle = selected ? (selected.type === "section" ? `Avsnitt${selected.title ? ` · ${selected.title}` : ""}` : blockName(selected)) : "";

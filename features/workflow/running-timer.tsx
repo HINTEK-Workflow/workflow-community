@@ -175,7 +175,7 @@ export function RunningTimerIndicator({ fixed = false }: { fixed?: boolean } = {
           <Button asChild size="sm" variant="outline"><DropdownMenu.Item asChild><Link href={taskHref(current)}>{current.kind === "PROJECT" ? "Öppna projekt" : "Öppna arbetsorder"}</Link></DropdownMenu.Item></Button>
           <Button size="sm" disabled={busy} onClick={() => void pause()}><Square />Stoppa</Button>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">När du trycker på Stoppa sparas tiden. Vill du fortsätta startar du tiden igen från arbetsordern eller projektet.</p>
+        <p className="mt-2 text-xs text-muted-foreground">När du trycker på Stoppa sparas tiden. Vill du fortsätta startar du tiden igen från arbetsordern eller projektet.</p>
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
   </DropdownMenu.Root>{shortStopCard}</>;

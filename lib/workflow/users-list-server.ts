@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { pageAnswer, type PageRequest } from "@/lib/paged-list";
 import { USER_FILTERS, userInvitationHref, userPersonHref, type UserFilter, type UserListItem, type UserListQuery, type UserStatus } from "./users-list";
@@ -18,7 +19,6 @@ export const INVITATION_SELECT = {
   id: true, email: true, name: true, role: true, canDeleteControls: true, workflowPermissions: true, status: true, expiresAt: true, sentAt: true, createdAt: true,
 } satisfies Prisma.OrganizationInvitationSelect;
 
-const like = (word: string) => `%${word.replace(/[\\%_]/g, "\\$&")}%`;
 
 export async function userListPage(organizationId: string, query: UserListQuery, page: PageRequest) {
   const rows = Prisma.sql`WITH rows AS (
@@ -32,7 +32,7 @@ export async function userListPage(organizationId: string, query: UserListQuery,
   // The role's word as userRoleLabel says it, so "admin" and "medarbetare" find the people as the list shows them.
   const roleWord = Prisma.sql`(CASE WHEN role IN ('OWNER', 'ADMIN') THEN 'Företagsadmin' WHEN role = 'MEMBER' THEN 'Medarbetare' ELSE role END)`;
   const words = query.q.toLocaleLowerCase("sv").split(/\s+/).filter(Boolean).slice(0, 8);
-  const search = words.length ? Prisma.sql`AND ${Prisma.join(words.map((word) => Prisma.sql`(name || ' ' || email || ' ' || ${roleWord}) ILIKE ${like(word)}`), " AND ")}` : Prisma.empty;
+  const search = words.length ? Prisma.sql`AND ${Prisma.join(words.map((word) => Prisma.sql`(name || ' ' || email || ' ' || ${roleWord}) ILIKE ${likeContains(word)}`), " AND ")}` : Prisma.empty;
   const chosen = query.filter === "invited" ? Prisma.sql`AND kind = 'invitation'` : query.filter === "active" ? Prisma.sql`AND status = 'active'`
     : query.filter === "paused" ? Prisma.sql`AND status IN ('paused', 'inactive')` : Prisma.empty;
   const order = query.sort === "email" ? Prisma.sql`lower(email) ASC, lower(name) ASC, id ASC`

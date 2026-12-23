@@ -9,6 +9,7 @@ import { expiryDateProblem, expiryView } from "@/lib/secrets/key-expiry";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { CollapsibleSection, Panel } from "../../features/kfid/ui";
@@ -32,6 +33,9 @@ import { StatusPill } from "./status-pill";
  * One thin line on every card (2026-11-12): the one right above Mer; everything else is kept apart by space.
  * Mer längst ner (2026-11-14): side by side in a KeyCardGrid the cards are as tall as their row and the foot (4 and 5)
  * stands at the bottom of each, so Spara and Mer line up; the free room goes above the foot (app/globals.css .key-card).
+ * Fasta platser (2026-12-21: "alla kort får exakt samma utseende"): a card that is one thing on or off has its switch in the
+ * header at the right (`toggle`), in the title's height, never in the text; the short text comes first in the content; one value
+ * with a Spara of its own stands in the foot right above Mer (`saveField`, `KeySaveField`), so it lines up across the cards.
  * A part a card does not need is not drawn. Parts inside the card that save on their own endpoint (the OpenAI key, the e-mail
  * server) join the card's Spara through `useKeyCardPart`.
  */
@@ -45,6 +49,8 @@ export const KEY_STATUS = {
 
 /** The header's Kontrollera. */
 export type KeyCardCheck = { onClick: () => void; busy?: boolean; disabled?: boolean; disabledReason?: string | null; label?: string; testId?: string };
+/** The card is one thing on or off, saved at once: the switch at the right of the header, named by the card's title. */
+export type KeyCardToggle = { id: string; checked: boolean; disabled?: boolean; onCheckedChange: (on: boolean) => void; testId?: string };
 /**
  * The card's own changes: `onSave` saves them and says whether it went well (false keeps the changes; the card said why).
  * `blocked` holds Spara back with a reason.
@@ -104,7 +110,7 @@ export function KeyCardGrid({ children, label, testId, className }: { children: 
   </div>;
 }
 
-export function KeyCard({ icon, title, description, status, statusTestId, problemTestId, check, children, settings, save, saveable = false, saveTestId, actions, more, moreOpenWhen = false, moreTestId, className, foldKey }: {
+export function KeyCard({ icon, title, description, status, statusTestId, problemTestId, check, toggle, children, settings, save, saveable = false, saveTestId, saveField, actions, more, moreOpenWhen = false, moreTestId, className, foldKey }: {
   icon: LucideIcon; title: string;
   /** One line under the title (cards outside the key pages: Säkerhet, 2026-11-12); the key cards have none. */
   description?: string;
@@ -113,6 +119,8 @@ export function KeyCard({ icon, title, description, status, statusTestId, proble
   statusTestId?: string; problemTestId?: string;
   /** Kontrollera in the header. */
   check?: KeyCardCheck;
+  /** The whole card on or off, in the header; the word På or Av beside it takes the status's place. */
+  toggle?: KeyCardToggle;
   /** The fields. */
   children?: React.ReactNode;
   /** The settings, under their small label (no line). */
@@ -121,6 +129,8 @@ export function KeyCard({ icon, title, description, status, statusTestId, proble
   /** The card has a Spara although its parts register later: the row is drawn from the start, so nothing moves. */
   saveable?: boolean;
   saveTestId?: string;
+  /** One value saved with its own Spara (a `KeySaveField`), in the foot above the action row and Mer. */
+  saveField?: React.ReactNode;
   /** The card's other actions, after Spara in the action row: outline buttons, a KeyCardLink for another page. */
   actions?: React.ReactNode;
   /** Mer. A function gets whether it is open, for what should only be drawn then (a map). */
@@ -173,10 +183,14 @@ export function KeyCard({ icon, title, description, status, statusTestId, proble
   const problem = status?.problem;
   // The status and Kontrollera stay on the title's row from a tablet up, so the headers of two cards side by side line up.
   return <Panel icon={icon} title={title} description={description} className={cn("key-card h-full", className)} headerClassName="sm:flex-nowrap" collapsible={Boolean(foldKey)} foldKey={foldKey}
-    actions={status || check ? <span className="flex flex-wrap items-center justify-end gap-2" data-testid="key-card-actions">
+    actions={status || check || toggle ? <span className="flex flex-wrap items-center justify-end gap-2" data-testid="key-card-actions">
       {status ? <StatusPill tone={status.tone} testId={statusTestId}>{status.label}</StatusPill> : null}
       {check ? <Button type="button" variant="outline" size="sm" disabled={check.disabled || saving} disabledReason={check.disabledReason} onClick={check.onClick} aria-label={check.label ?? `Kontrollera ${title}`}
         data-testid={check.testId ?? "key-card-check"} busy={check.busy} busyLabel="Kontrollerar…"><Stethoscope />Kontrollera</Button> : null}
+      {toggle ? <span className="flex items-center gap-2" data-key-card-toggle="">
+        <span aria-hidden="true" className={cn("text-xs font-medium", toggle.checked ? "text-foreground" : "text-muted-foreground")}>{toggle.checked ? "På" : "Av"}</span>
+        <Switch id={toggle.id} checked={toggle.checked} disabled={toggle.disabled} onCheckedChange={toggle.onCheckedChange} aria-label={title} data-testid={toggle.testId} />
+      </span> : null}
     </span> : undefined}>
     {confirmElement}
     <KeyCardParts.Provider value={registry}><KeyCardActionSlot.Provider value={actionSlot}>
@@ -190,6 +204,7 @@ export function KeyCard({ icon, title, description, status, statusTestId, proble
             room above them when the card is as tall as its row in a KeyCardGrid (app/globals.css .key-card), so Spara and Mer line
             up across the cards; alone the card is as tall as its content. Shown only when it holds a button or a link. */}
         <div className="mt-auto hidden flex-col gap-3 has-[button,a]:flex" data-key-card-foot="">
+        {saveField}
         {/* The one action row (2026-11-12): Spara, the card's actions, then the parts' (KeyCardActions); shown only when it
             holds a button or a link. */}
         <div className="hidden flex-wrap items-center gap-x-3 gap-y-2 pt-2 has-[button,a]:flex" data-testid="key-card-save-row" data-key-card-actions-row="">
@@ -221,6 +236,17 @@ export function KeyCardMore({ open, onOpenChange, testId, children }: { open: bo
 /** The foot of a card that is not a KeyCard: the same distance above it and the same free room above it as a key card's foot. */
 export function KeyCardFoot({ children }: { children: React.ReactNode }) {
   return <div className="mt-auto flex flex-col gap-3 pt-3" data-key-card-foot="">{children}</div>;
+}
+
+/**
+ * One value with its own Spara (a last day, a number of days): the label on a line of its own, under it the field in one width
+ * and its buttons right after it – so the field and Spara stand at the same place in every card, also under a long label.
+ */
+export function KeySaveField({ id, label, children, actions, testId }: { id: string; label: React.ReactNode; /** The field, 12 rem wide. */ children: React.ReactNode; /** Spara, then Ta bort. */ actions: React.ReactNode; testId?: string }) {
+  return <div className="grid gap-1.5" data-key-save-field="" data-testid={testId}>
+    <Label htmlFor={id} className="field-label text-xs font-medium">{label}</Label>
+    <div className="flex flex-wrap items-center gap-2"><div className="w-48 max-w-full shrink-0">{children}</div>{actions}</div>
+  </div>;
 }
 
 /** The fields of a card, two side by side where the card is wide enough, else one under the other. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, ClipboardPlus, Clock3 } from "lucide-react";
+import { CheckCircle2, ClipboardPlus, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -126,7 +126,7 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { onOpenChange(false); unregistered.onRegister(); }} data-testid="complete-unregistered-register"><ClipboardPlus />Registrera brist</Button>
       </div> : null}
       <div className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2.5 text-sm">
-        <Clock3 className="size-4 shrink-0 text-primary" />
+        <Clock className="size-4 shrink-0 text-primary" />
         <span>Rapporterad tid: <strong data-testid="complete-reported-time">{formatTimerDuration(totalDurationSec)}</strong>{timerRunning ? timerOnWorkOrder ? " · tidtagningen på arbetsordern fortsätter tills du stoppar den där" : " · tidtagningen pågår och stoppas när du färdigställer" : ""}</span>
       </div>
       {canReportTime ? <fieldset className="space-y-3">

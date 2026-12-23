@@ -1,10 +1,13 @@
+import { outbound, OutboundError, type OutboundBody, type OutboundSender } from "@/lib/integrations/engine/outbound";
+
 /**
  * Facebook och Instagram (2026-11-10): every request the server makes to Meta goes through here. One fixed host,
  * graph.facebook.com over https, and one pinned Graph API version – bump GRAPH_VERSION here (and nowhere else) when Meta
  * retires it (each version lives about two years).
  *
- * - No redirects are followed, a time limit covers the whole answer and the answer's size is limited while it is read (the
- *   same protections as lib/website/net.ts, where the host is the company's own text).
+ * - No redirects are followed, a time limit covers the whole answer and the answer's size is limited while it is read. Since
+ *   flytt M1 (2026-12-20) the request is sent by the engine's shared way out (lib/integrations/engine/outbound.ts), so the address
+ *   is also checked when the connection is made; the host, the request and Meta's errors are still decided here.
  * - The tests and the local stand-in (scripts/meta/demo-meta.ts) may point the base at a loopback address with
  *   META_GRAPH_BASE_URL (http://127.0.0.1:<port> or http://localhost:<port> only); any other value is ignored, so an
  *   installation can never send the tokens anywhere but Meta.
@@ -89,8 +92,8 @@ const MAX_BYTES = 2 * 1024 * 1024;
 
 const clean = (params: GraphParams = {}) => Object.entries(params).filter(([, value]) => value !== undefined && value !== null).map(([key, value]) => [key, String(value)] as [string, string]);
 
-/** The real transport: fetch to the fixed host, no redirects, a time limit and a size limit. */
-export const fetchTransport: GraphTransport = async (request) => {
+/** The request as it leaves: the fixed host and version, the parameters in the address (GET, DELETE) or the body, a file as a form. */
+export function graphWire(request: GraphRequest): { url: URL; method: GraphRequest["method"]; headers: Record<string, string>; body?: OutboundBody; standIn: boolean } {
   const base = graphBase();
   const path = request.path.replace(/^\/+/, "");
   if (!/^[A-Za-z0-9_./-]+$/.test(path) || path.includes("..")) throw new MetaError("Ogiltig adress till Meta.", "other", 400);
@@ -99,7 +102,7 @@ export const fetchTransport: GraphTransport = async (request) => {
   const url = new URL(upload ? `${origin}/video-upload/${GRAPH_VERSION}/${path}` : `${base}/${GRAPH_VERSION}/${path}`);
   if (url.origin !== origin) throw new MetaError("Ogiltig adress till Meta.", "other", 400);
   const params = clean(request.params);
-  let body: BodyInit | undefined;
+  let body: OutboundBody | undefined;
   if (request.method === "GET" || request.method === "DELETE") for (const [key, value] of params) url.searchParams.set(key, value);
   else if (upload && !params.length && !request.file) body = undefined;
   else if (request.file) {
@@ -108,29 +111,27 @@ export const fetchTransport: GraphTransport = async (request) => {
     form.append(request.file.field, new Blob([new Uint8Array(request.file.bytes)], { type: request.file.type }), request.file.name);
     body = form;
   } else body = new URLSearchParams(params);
-  let response: Response;
-  try {
-    response = await fetch(url, { method: request.method, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { ...(request.headers ?? {}), "user-agent": "Workflow" } });
-  } catch (error) {
-    const timeout = (error as Error)?.name === "TimeoutError";
-    throw new MetaError(timeout ? "Meta svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med Meta.", "network", 504);
+  return { url, method: request.method, headers: { ...(request.headers ?? {}), "user-agent": "Workflow" }, ...(body !== undefined ? { body } : {}), standIn: base !== `https://${GRAPH_HOST}` };
+}
+
+/**
+ * The real transport (flytt M1, 2026-12-20): the request above sent through the engine's shared way out – no redirects, a time
+ * limit and a size limit, and the address checked when the connection is made. `send` is for the tests alone.
+ */
+export const transportWith = (send?: OutboundSender): GraphTransport => async (request) => {
+  const wire = graphWire(request);
+  let answer;
+  try { answer = await outbound({ ...wire, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES }, send); } catch (error) {
+    if (!(error instanceof OutboundError)) throw error;
+    if (error.kind === "too-large") throw new MetaError("Svaret från Meta är för stort.", "other", 502);
+    throw new MetaError(error.kind === "timeout" ? "Meta svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med Meta.", "network", 504);
   }
-  if (response.status >= 300 && response.status < 400) throw new MetaError("Meta svarade med en omdirigering, som inte följs.", "other", 502);
-  const reader = response.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (reader) for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { await reader.cancel().catch(() => undefined); throw new MetaError("Svaret från Meta är för stort.", "other", 502); }
-    chunks.push(value);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
+  if (answer.status >= 300 && answer.status < 400) throw new MetaError("Meta svarade med en omdirigering, som inte följs.", "other", 502);
   let parsed: unknown = null;
-  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
-  return { status: response.status, body: parsed };
+  try { parsed = answer.text ? JSON.parse(answer.text) : null; } catch { parsed = null; }
+  return { status: answer.status, body: parsed };
 };
+export const fetchTransport: GraphTransport = transportWith();
 
 /** One call; Meta's error object becomes a MetaError, anything else is the answer. */
 export async function graph<T = Record<string, unknown>>(transport: GraphTransport, request: GraphRequest): Promise<T> {

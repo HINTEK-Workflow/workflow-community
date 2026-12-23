@@ -21,7 +21,7 @@ const NOT_NOW = "Det gick inte just nu.";
 /** The run before the server's first answer: it stands under the message at once, waiting for its turn. */
 const started = (id: string, conversationId: string, startMessageId: string | null, status: string): FollowedRun => ({
   id, conversationId, startMessageId, status, goal: "", plan: null, waitingFor: null, chargedCredits: 0, creditCap: null, left: { toolCalls: 0, activeMs: 0, credits: null },
-  draftText: null, message: null, stopRequested: false, events: [], lastSeq: 0, messages: [], createdAt: new Date().toISOString(), finishedAt: null,
+  draftText: null, message: null, doing: null, stopRequested: false, events: [], lastSeq: 0, messages: [], createdAt: new Date().toISOString(), finishedAt: null,
 });
 
 export function useAgentRun({ open, onRun }: { /** The chat is open. */ open: boolean;

@@ -91,7 +91,7 @@ test("Maskiner at its direct address belongs to Underhåll and says so with the 
   assert.equal(moduleOfPage("advanced", null), null);
   assert.equal(moduleOfPage("maintenance"), "upkeep", "the other pages as before");
   assert.match(moduleOffNotice("upkeep"), /Underhåll är avstängt/);
-  assert.match(read("components/app-shell.tsx"), /moduleOfPage\(view, searchParams\.get\("section"\)\)/);
+  assert.match(read("components/app-shell.tsx"), /moduleOfPage\(view, searchParams\.get\("section"\), searchParams\.get\("tab"\)\)/);
 });
 
 test("Analysera nu is a small button on the existing action, for the same admin", () => {

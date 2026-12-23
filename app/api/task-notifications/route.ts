@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudStorage, type Context } from "@/lib/kfid/server";
-import { prisma } from "@/lib/db";
 import { waitingDraftNotice } from "@/lib/mail/mailing-drafts";
 import { canViewTeam } from "@/lib/workflow/permissions";
-import { collapseRepeated, keysForMarked, keysToMarkRead, NOTICE_HIDDEN_CHANNEL, NOTICE_READ_CHANNEL, NOTIFICATION_MARK_MAX, NOTIFICATION_TABS, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab } from "@/lib/workflow/notification-list";
+import { collapseRepeated, keysToMarkRead, marksFor, NOTIFICATION_MARK_MAX, NOTIFICATION_TABS, notificationCounts, notificationListAnswer, notificationListQuery, parseNotificationTab } from "@/lib/workflow/notification-list";
 import { NOTIFICATION_MAX, notificationLimit, notificationToday, orderNotifications } from "@/lib/workflow/task-notifications";
-import { applyReadMarks, dropHidden, loadCloudNotifications } from "@/lib/workflow/task-notifications-server";
+import { applyReadMarks, dropHidden, loadCloudNotifications, snoozeNotice, writeNoticeMarks } from "@/lib/workflow/task-notifications-server";
 import { closureNotification } from "@/lib/company-closure/server";
 import { serverUpdateNoticeList } from "@/lib/ops/host-status-server";
 import { issueReportNotices } from "@/lib/workflow/issue-report-notice";
@@ -16,11 +15,11 @@ import { serverExtensions } from "@/lib/extensions/server";
 export const dynamic = "force-dynamic";
 
 /** Everything the person's bell may hold now, read and unread. A member's Teamet rows only with team:read, and never for an API key. */
-async function loadAll(ctx: Context) {
+async function loadAll(ctx: Context, options: { includeSnoozed?: boolean } = {}) {
   const now = new Date();
   // The reminders themselves are computed in lib/workflow/task-notifications-server.ts (shared with the job that mails
   // and pushes them).
-  const reminders = await loadCloudNotifications(ctx, now, { includeRead: true, teamReader: !ctx.integration && canViewTeam(ctx) });
+  const reminders = await loadCloudNotifications(ctx, now, { includeRead: true, teamReader: !ctx.integration && canViewTeam(ctx), ...options });
   // Veckobrev (2026-10-07): the installation's superadmin is told in the bell while a draft waits for approval –
   // first, and never inside an API/MCP call or an app connected through OAuth.
   const draft = ctx.user.role === "SUPERADMIN" && !ctx.integration ? await waitingDraftNotice() : null;
@@ -53,7 +52,7 @@ export async function GET(request: Request) {
     const rows = collapseRepeated(all);
     const tab = parseNotificationTab(params.get("tab"));
     // Notislistan (beslut 4, 2026-11-01): one tab and one state at a time, bounded, with "Kräver åtgärd" on top.
-    if (tab) return NextResponse.json({ ...notificationListAnswer(rows, { tab, state: parseNotificationState(params.get("state")), limit, canTeam }), today }, { headers: { "Cache-Control": "private, no-store" } });
+    if (tab) return NextResponse.json({ ...notificationListAnswer(rows, { tab, ...notificationListQuery(params), limit, canTeam }), today }, { headers: { "Cache-Control": "private, no-store" } });
     // The bell, Hem, the API and the assistant: what is unread, each notice for itself, as before. Bounded answer (quality check
     // 2026-10-05, F3: 4 106 reminders, 831 kB every minute): the total and the most urgent `limit` reminders.
     const unread = all.filter((item) => !item.read && (ctx.admin || item.audience !== "team"));
@@ -66,12 +65,14 @@ export async function GET(request: Request) {
 const readInput = z.union([
   z.object({ action: z.literal("read"), id: z.string().trim().min(1).max(300) }),
   z.object({ action: z.literal("read_all"), tab: z.enum(NOTIFICATION_TABS) }),
-  // Markera som lästa and Ta bort on the marked rows (#66, 2026-12-10); Ta bort takes only rows that are read.
-  z.object({ action: z.enum(["read_many", "hide"]), ids: z.array(z.string().trim().min(1).max(300)).min(1).max(NOTIFICATION_MARK_MAX) }),
+  // Påminn om 7 dagar and Ångra (2026-12-21): the person's own, and only the kinds that may wait (canSnooze).
+  z.object({ action: z.enum(["snooze", "unsnooze"]), id: z.string().trim().min(1).max(300) }),
+  // Markera som läst, Markera som oläst and Ta bort on the marked rows (#66, 2026-12-10 and 2026-12-22, som i e-posten).
+  z.object({ action: z.enum(["read_many", "unread_many", "hide"]), ids: z.array(z.string().trim().min(1).max(300)).min(1).max(NOTIFICATION_MARK_MAX) }),
 ]);
 
 /**
- * Oläst/Läst: the person's own marks, never anyone else's. The keys come from what the server itself just computed for this
+ * Oläst/Läst and Ta bort: the person's own marks, never anyone else's. The keys come from what the server itself just computed for this
  * person, so nothing outside what they may read can be marked. Not a change of company data, so a paused company can still do it.
  */
 export async function POST(request: Request) {
@@ -80,11 +81,18 @@ export async function POST(request: Request) {
     const ctx = await context();
     requireCloudStorage(ctx);
     const input = readInput.parse(await body(request));
+    if (input.action === "snooze" || input.action === "unsnooze")
+      return NextResponse.json(await snoozeNotice(ctx, await loadAll(ctx, { includeSnoozed: true }), input.id, input.action), { headers: { "Cache-Control": "private, no-store" } });
     const rows = collapseRepeated(await loadAll(ctx));
-    const keys = ("ids" in input ? keysForMarked(rows, input.ids, input.action === "hide" ? "hide" : "read")
-      : keysToMarkRead(rows, "id" in input ? { id: input.id } : { tab: input.tab, canTeam: !ctx.integration && canViewTeam(ctx) })).slice(0, NOTIFICATION_MAX);
-    const channel = input.action === "hide" ? NOTICE_HIDDEN_CHANNEL : NOTICE_READ_CHANNEL;
-    if (keys.length) await prisma.noticeDelivery.createMany({ data: keys.map((key) => ({ organizationId: ctx.organizationId, userId: ctx.user.id, key, channel })), skipDuplicates: true });
+    if ("ids" in input) {
+      // The marked rows: what the server computed for this person decides which exist and which may be removed.
+      const mark = input.action === "hide" ? "hide" : input.action === "unread_many" ? "unread" : "read";
+      const { keys, done, missing, refused } = marksFor(rows, input.ids, mark);
+      await writeNoticeMarks(ctx, keys.slice(0, NOTIFICATION_MAX), mark);
+      return NextResponse.json({ marked: keys.length, done, missing, refused }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    const keys = keysToMarkRead(rows, "id" in input ? { id: input.id } : { tab: input.tab, canTeam: !ctx.integration && canViewTeam(ctx) }).slice(0, NOTIFICATION_MAX);
+    await writeNoticeMarks(ctx, keys, "read");
     return NextResponse.json({ marked: keys.length }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return failure(error);

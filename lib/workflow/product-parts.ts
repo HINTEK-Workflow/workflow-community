@@ -19,8 +19,10 @@ const PRICING_PARTS: readonly ProductPart[] = [
   { id: "ai", label: "AI-kostnad och användning", holds: ["azure-cost"], top: "azure-cost" },
 ];
 const OPERATION_PARTS: readonly ProductPart[] = [
-  { id: "status", label: "Driftstatus", holds: ["servers", "jobs"], top: "servers" },
-  { id: "access", label: "Inloggning och säkerhet", holds: ["view-as", "operator", "icon"] },
+  { id: "status", label: "Driftstatus", holds: ["servers"], top: "servers" },
+  // A part of its own (2026-12-21: the page was 9 000 px on a phone); a job that failed is still said on Driftstatus.
+  { id: "jobs", label: "Serverjobb" },
+  { id: "access", label: "Inloggning och säkerhet", holds: ["view-as", "operator", "calculators", "icon"] },
   { id: "messages", label: "Meddelanden", holds: ["mail", "push"], top: "mail" },
   { id: "logs", label: "Loggar", holds: ["log", "log-chain"], top: "log" },
   { id: "sitemap", label: "Webbplatskarta" },
@@ -82,6 +84,8 @@ export const PRODUCT_SERVICES: readonly ProductService[] = [
   { id: "solar", section: "keys-wholesale", rows: ["solar"] },
   { id: "smtp", section: "keys-email", rows: ["smtp"] },
   { id: "github", section: "github", rows: ["github"], also: ["keys-support"] },
+  // Kopplingsbiblioteket (#77, 2026-12-19).
+  { id: "connectors", section: "connectors", rows: ["connectors"], also: ["keys-connectors"] },
   { id: "security", section: "keys-security", rows: ["integration_keys", "auth"] },
   { id: "scb", section: "scb", rows: ["scb"], also: ["keys-lookup"] },
   { id: "map", section: "map", rows: ["map"], also: ["address"] },

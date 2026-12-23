@@ -44,7 +44,7 @@ const daysText = (days: number) => `${days} ${days === 1 ? "dag" : "dagar"}`;
 
 /** `column`: the table's status column, where every pill has one width (PILL_FIXED_WIDTH); a card's pill keeps its own. */
 function StatusBadge({ row, column = false }: { row: PortfolioRow; column?: boolean }) {
-  return <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", column && PILL_FIXED_WIDTH, indicatorBadge(statusTone(row)))}>{statusLabel(row)}</span>;
+  return <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", column && PILL_FIXED_WIDTH, indicatorBadge(statusTone(row)))}>{statusLabel(row)}</span>;
 }
 
 function Progress({ row, className }: { row: PortfolioRow; className?: string }) {
@@ -53,7 +53,7 @@ function Progress({ row, className }: { row: PortfolioRow; className?: string })
     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`${row.name}: ${row.completion} procent klart`} aria-valuenow={row.completion} aria-valuemin={0} aria-valuemax={100}>
       <div className={cn("h-full rounded-full", indicatorBar(row.completion >= 100 ? "success" : "info"))} style={{ width: `${row.completion}%` }} />
     </div>
-    <span className="mt-1 block whitespace-nowrap text-[11px] text-muted-foreground">{row.jobsDone} av {row.jobsTotal} jobb</span>
+    <span className="mt-1 block whitespace-nowrap text-xs text-muted-foreground">{row.jobsDone} av {row.jobsTotal} jobb</span>
   </div>;
 }
 
@@ -67,7 +67,7 @@ function Table({ rows, today }: { rows: PortfolioRow[]; today: string }) {
   const number = "px-2 py-2 text-right tabular-nums";
   return <div className="hidden overflow-x-auto rounded-xl border bg-card @5xl:block" data-testid="portfolio-table">
     <table className="w-full text-xs">
-      <thead className="bg-muted/40 text-left text-[11px] font-medium text-muted-foreground">
+      <thead className="bg-muted/40 text-left text-xs font-medium text-muted-foreground">
         <tr>
           <th scope="col" className="px-3 py-2">Projekt</th>
           <th scope="col" className="px-2 py-2">Ansvarig</th>
@@ -91,7 +91,7 @@ function Table({ rows, today }: { rows: PortfolioRow[]; today: string }) {
             <span className="block truncate text-muted-foreground">{row.customer || "Ingen kund"}</span>
           </td>
           <td className="max-w-24 truncate px-2 py-2" title={row.responsible || undefined}>{row.responsible || "–"}</td>
-          <td className="whitespace-nowrap px-2 py-2"><StatusBadge row={row} column /><span className={cn("mt-1 block text-[11px]", indicatorText(frameTone(row)))} data-testid="portfolio-frame">{row.frame.label}</span></td>
+          <td className="whitespace-nowrap px-2 py-2"><StatusBadge row={row} column /><span className={cn("mt-1 block text-xs", indicatorText(frameTone(row)))} data-testid="portfolio-frame">{row.frame.label}</span></td>
           <td className="px-2 py-2"><Progress row={row} /></td>
           <td className={number}>{hours(row.budgetMinutes)}</td>
           <td className={number}>{hours(row.quotedMinutes)}</td>
@@ -117,8 +117,8 @@ function Cards({ rows, today }: { rows: PortfolioRow[]; today: string }) {
           <StatusBadge row={row} />
         </div>
         <Progress row={row} />
-        <dl className="grid grid-cols-5 gap-1.5 text-center text-[11px]">
-          {([["Budget", hours(row.budgetMinutes)], ["Offererat", hours(row.quotedMinutes)], ["Uppskattat", row.effort.estimatedJobs ? effortHours(row.effort.estimatedMinutes) : "–"], ["Bokat", effortHours(row.effort.bookedMinutes)], ["Rapporterat", effortHours(row.effort.reportedMinutes)]] as const).map(([label, value]) => <div key={label} className="rounded-md bg-muted/50 px-1 py-1.5"><dt className="truncate text-[10px] text-muted-foreground">{label}</dt><dd className="mt-0.5 text-xs font-semibold tabular-nums">{value}</dd></div>)}
+        <dl className="grid grid-cols-5 gap-1.5 text-center text-xs">
+          {([["Budget", hours(row.budgetMinutes)], ["Offererat", hours(row.quotedMinutes)], ["Uppskattat", row.effort.estimatedJobs ? effortHours(row.effort.estimatedMinutes) : "–"], ["Bokat", effortHours(row.effort.bookedMinutes)], ["Rapporterat", effortHours(row.effort.reportedMinutes)]] as const).map(([label, value]) => <div key={label} className="rounded-md bg-muted/50 px-1 py-1.5"><dt className="truncate text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 text-xs font-semibold tabular-nums">{value}</dd></div>)}
         </dl>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span className={indicatorText(frameTone(row))}>{row.frame.label}</span>
@@ -183,7 +183,7 @@ export function PortfolioIssues({ issues, projectId, title = "Hinder och förfal
         {shown.map((issue) => <li key={issue.key} data-testid="portfolio-issue" data-kind={issue.kind}>
           <Link href={taskHref({ id: issue.taskId, kind: issue.taskKind })} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 hover:bg-secondary/40">
             <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{issue.title || "Utan rubrik"}</span><span className="block truncate text-xs text-muted-foreground">{line(issue)}</span></span>
-            <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-semibold", indicatorBadge(issue.kind === "LATE" ? "danger" : "warning"))}>{issue.reason}</span>
+            <span className={cn("rounded-full border px-2 py-0.5 text-xs font-semibold", indicatorBadge(issue.kind === "LATE" ? "danger" : "warning"))}>{issue.reason}</span>
             <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{daysText(issue.days)}</span>
           </Link>
         </li>)}

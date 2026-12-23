@@ -19,6 +19,10 @@ export class TranscriptionRefused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
+/** Returns the reservation. A failure here is only logged: the person is to get the real reason, not this one. */
+const giveBack = (ledger: TranscriptionLedger, runId: string, code: string) => ledger.fail(runId, code)
+  .catch((error: unknown) => console.error("Transcription reservation could not be returned", error instanceof Error ? error.name : "Unknown"));
+
 /** The reservation's ceiling: the longest recording at the estimate's rate, twice over. */
 export const VOICE_INPUT_TOKEN_LIMIT = VOICE_MAX_SECONDS * VOICE_TOKENS_PER_SECOND * 2;
 
@@ -50,12 +54,14 @@ export async function transcribeSpeech<F>(input: {
       const file = await input.toFile(audio, `tal.${type.extension}`, type.mime);
       response = await input.client.audio.transcriptions.create(transcriptionRequest(input.deployment, file), input.signal ? { signal: input.signal } : undefined);
     } catch (error) {
-      await input.ledger.fail(runId, input.signal?.aborted ? "CLIENT_ABORTED" : "PROVIDER_FAILED");
+      await giveBack(input.ledger, runId, input.signal?.aborted ? "CLIENT_ABORTED" : "PROVIDER_FAILED");
       throw error;
     }
     const text = cleanTranscript(response.text);
     const usage = transcriptionUsage(response.usage, seconds, text);
-    await input.ledger.settle(runId, usage);
+    // Without a settlement the person gets no text, so the credits must not stay held either.
+    try { await input.ledger.settle(runId, usage); }
+    catch (error) { await giveBack(input.ledger, runId, "SETTLEMENT_FAILED"); throw error; }
     return { text, usage };
   } finally {
     audio.fill(0);

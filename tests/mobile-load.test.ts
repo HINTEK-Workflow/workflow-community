@@ -65,6 +65,8 @@ const HEAVY = [
   "features/ai/provider-administration.tsx", "features/ai/usage-administration.tsx", "components/native/home-edit.tsx",
   // Tid (2026-12-16: "Tid laddas först när den öppnas"; the first page was 757 kB packed, the budget 750).
   "features/workflow/time-report.tsx", "features/workflow/time-list-views.tsx", "features/workflow/time-period-panel.tsx", "features/payroll/time-payroll-tab.tsx", "features/payroll/payroll-panel.tsx",
+  // Säkerhet under Inställningar and the superadmin's Azure card (2026-12-23; the first page was 755 kB packed).
+  "features/security/security-settings.tsx", "features/ai/azure-provider-panel.tsx",
 ];
 
 test("the first page reaches no heavy page through a static import – they load when they open", () => {
@@ -95,6 +97,21 @@ test("the public start page sends a visitor neither the app nor the check librar
     assert.ok(!packages.has("zod"), `${client} brings zod to the public start page`);
     for (const heavy of ["features/kfid/workspace.tsx", "components/app-shell.tsx", "ee/landing/ui/landing-editor.tsx"]) assert.ok(!files.has(heavy), `${client} brings ${heavy}`);
   }
+});
+
+test("the public landing pages' client parts get a few words, never all the texts, and the carousel's pictures load lazily", { skip: !HAS_EE }, () => {
+  // Page speed (2026-12-19): a server page's props to a client part are written into the HTML; the whole texts given to
+  // RepoStateProvider, Läs mer and the map were a third of the start page (460 kB unpacked).
+  const editable = text("ee/landing/ui/editable.tsx");
+  assert.match(editable, /export function RepoStateProvider\(\{ community, children \}/);
+  assert.match(editable, /export function ReadMore\(\{ page, home = "", className, testId \}/);
+  assert.match(text("ee/landing/ui/landing-map.tsx"), /export function MapSection\(\{ map, links \}/);
+  for (const file of ["landing-page", "landing-chrome", "landing-header", "landing-subpage", "landing-news", "landing-films-page", "landing-templates", "personal-film-page", "landing-map"]) {
+    const source = text(`ee/landing/ui/${file}.tsx`);
+    assert.doesNotMatch(source, /<(RepoStateProvider|ReadMore|MapSection) copy=/, `${file} gives a client part all the texts`);
+  }
+  // The carousel starts below the first screen: no picture of it is preloaded ahead of the top picture.
+  assert.doesNotMatch(text("ee/landing/ui/landing-page.tsx"), /first \? "eager"/);
 });
 
 test("the phone's app view stays in the first bundle: Hem, Jobb and Mer; Tid comes when it opens", () => {

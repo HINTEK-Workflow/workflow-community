@@ -30,6 +30,7 @@ test("MOB-22: reset-password without a valid link has its own title, not 'Sätt 
 
 test("KND-15: the setup banner and its settings row follow Visa som, not the real role", () => {
   const source = readFileSync("features/kfid/workspace.tsx", "utf8");
-  assert.match(source, /shownAdmin && !preferences\.tours\.setup \? <div[^>]*data-testid="setup-banner"/);
+  assert.match(source, /const setupOffered = [^;\n]*shownAdmin && !preferences\.tours\.setup;/);
+  assert.match(source, /<OverviewNotices setup=\{setupOffered \?/);
   assert.match(source, /setupHref=\{shownAdmin \?/);
 });

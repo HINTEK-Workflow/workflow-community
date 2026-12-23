@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileText } from "lucide-react";
+import { NotebookText, ReceiptText } from "lucide-react";
 import { PageHeader } from "@/components/page-shell";
 import { DownloadButton } from "@/components/ui/download-button";
 import { Panel } from "@/features/kfid/ui";
@@ -46,12 +46,12 @@ export function CustomerInvoiceLinkView({ token, initial }: { token: string; ini
     : status === "credited" ? "Fakturan är krediterad. Det finns inget att betala."
       : status === "credit" ? "Det här är en kreditfaktura. Den ska inte betalas." : "";
   return <main className="mx-auto w-full max-w-4xl space-y-5 px-4 py-8 pb-28 sm:px-8 sm:py-10 sm:pb-28" data-testid="customer-invoice" data-state={initial.state}>
-    <PageHeader className="mb-0" icon={FileText} title={invoice ? `${invoice.credit ? "Kreditfaktura" : "Faktura"} ${invoice.label}` : "Faktura"} description={initial.company || undefined} />
+    <PageHeader className="mb-0" icon={ReceiptText} title={invoice ? `${invoice.credit ? "Kreditfaktura" : "Faktura"} ${invoice.label}` : "Faktura"} description={initial.company || undefined} />
     {initial.state !== "open" ? <p role="status" className="notice text-sm" data-testid="customer-invoice-state">{STATE_TEXT[initial.state]}</p> : null}
     {invoice && statusText ? <p role="status" className="notice text-sm" data-testid="customer-invoice-status" data-status={status}>{statusText}</p> : null}
     {invoice ? <>
       {/* In a card like the customer's quote page (features/quotes/customer-quote.tsx), the PDF under it. */}
-      <Panel icon={FileText} title="Uppgifter">
+      <Panel icon={NotebookText} title="Uppgifter">
         <dl className="grid gap-x-5 gap-y-1.5 text-sm sm:grid-cols-2" data-testid="customer-invoice-facts">
           {facts.map(([label, value]) => <div key={label} className="flex min-w-0 flex-wrap gap-x-1.5"><dt className="text-muted-foreground">{label}:</dt><dd className="min-w-0 font-medium break-words">{value}</dd></div>)}
         </dl>

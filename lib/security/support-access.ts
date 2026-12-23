@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { recordSecurityEvent } from "@/lib/security/security-log";
-import { openSupportGrant, supportAccessExpiry, SUPPORT_ACCESS_HOURS_LABEL, SUPPORT_PART_LABEL, supportGrantState, type SupportAccessHours, type SupportPart } from "@/lib/security/access-rules";
+import { openSupportGrant, supportAccessExpiry, SUPPORT_ACCESS_HOURS_LABEL, SUPPORT_PART_LABEL, SUPPORT_REQUEST_HOURS, supportGrantState, supportScopeOf, type SupportAccessHours, type SupportLogPart, type SupportPart, type SupportScope } from "@/lib/security/access-rules";
 
 /**
  * Supportåtkomst med medgivande (K2.3, beslut 2026-11-28): the database part. The company's admin opens and closes a grant;
@@ -10,7 +10,7 @@ import { openSupportGrant, supportAccessExpiry, SUPPORT_ACCESS_HOURS_LABEL, SUPP
  */
 type HeaderSource = Headers | null | undefined;
 
-const grantSelect = { id: true, organizationId: true, grantedById: true, hours: true, createdAt: true, expiresAt: true, revokedAt: true, revokedById: true, expiryLoggedAt: true } as const;
+const grantSelect = { id: true, organizationId: true, grantedById: true, hours: true, scope: true, createdAt: true, expiresAt: true, revokedAt: true, revokedById: true, expiryLoggedAt: true } as const;
 
 /** The company's open grant, or null. Expired grants are written to the history once on the way (see logExpired). */
 export async function activeSupportGrant(organizationId: string, now = new Date()) {
@@ -35,15 +35,56 @@ export async function logExpired(organizationId: string, now = new Date()) {
 }
 
 /** Opens a grant for the given length. An open grant is replaced (closed as revoked by the same admin) so there is only one. */
-export async function grantSupportAccess(input: { organizationId: string; actorId: string; hours: SupportAccessHours; headers?: HeaderSource }, now = new Date()) {
+export async function grantSupportAccess(input: { organizationId: string; actorId: string; hours: SupportAccessHours; scope?: SupportScope; headers?: HeaderSource }, now = new Date()) {
+  const scope: SupportScope = input.scope ?? "READ";
   const expiresAt = supportAccessExpiry(input.hours, now);
   const grant = await prisma.$transaction(async (tx) => {
     await tx.supportAccessGrant.updateMany({ where: { organizationId: input.organizationId, revokedAt: null, expiresAt: { gt: now } }, data: { revokedAt: now, revokedById: input.actorId } });
-    const created = await tx.supportAccessGrant.create({ data: { organizationId: input.organizationId, grantedById: input.actorId, hours: input.hours, createdAt: now, expiresAt }, select: grantSelect });
-    await tx.administrationEvent.create({ data: { organizationId: input.organizationId, actorId: input.actorId, action: "support_access_granted", detail: `Gav supporten läsåtkomst i ${SUPPORT_ACCESS_HOURS_LABEL[input.hours]}, till ${expiresAt.toLocaleString("sv-SE", { timeZone: "Europe/Stockholm" })}.` } });
+    const created = await tx.supportAccessGrant.create({ data: { organizationId: input.organizationId, grantedById: input.actorId, hours: input.hours, scope, createdAt: now, expiresAt }, select: grantSelect });
+    const until = expiresAt.toLocaleString("sv-SE", { timeZone: "Europe/Stockholm" });
+    await tx.administrationEvent.create({ data: { organizationId: input.organizationId, actorId: input.actorId, action: "support_access_granted", detail: scope === "ADMIN"
+      ? `Begärde support. Supporten kan öppna företaget som administratör till ${until}.`
+      : `Gav supporten läsåtkomst i ${SUPPORT_ACCESS_HOURS_LABEL[input.hours]}, till ${until}.` } });
     return created;
   });
-  await recordSecurityEvent({ type: "support_access_granted", actorId: input.actorId, organizationId: input.organizationId, platform: false, detail: SUPPORT_ACCESS_HOURS_LABEL[input.hours], headers: input.headers });
+  await recordSecurityEvent({ type: "support_access_granted", actorId: input.actorId, organizationId: input.organizationId, platform: false, detail: scope === "ADMIN" ? `Begär support, ${SUPPORT_ACCESS_HOURS_LABEL[input.hours]}` : SUPPORT_ACCESS_HOURS_LABEL[input.hours], headers: input.headers });
+  return grant;
+}
+
+/** Begär support: an ADMIN grant for 24 hours, replacing any open grant. */
+export const requestSupport = (input: { organizationId: string; actorId: string; headers?: HeaderSource }, now = new Date()) =>
+  grantSupportAccess({ ...input, hours: SUPPORT_REQUEST_HOURS, scope: "ADMIN" }, now);
+
+/** The company's open grant if it lets support in as admin, else null. */
+export async function activeAdminSupportGrant(organizationId: string, now = new Date()) {
+  const grant = await activeSupportGrant(organizationId, now);
+  return grant && supportScopeOf(grant.scope) === "ADMIN" ? grant : null;
+}
+
+/** The companies that have asked for support right now, for the superadmin's Byt företag; by name, bounded. */
+export async function companiesAskingForSupport(now = new Date()) {
+  const grants = await prisma.supportAccessGrant.findMany({ where: { scope: "ADMIN", revokedAt: null, expiresAt: { gt: now } }, select: { organizationId: true, expiresAt: true, organization: { select: { name: true, isActive: true } } }, orderBy: { expiresAt: "desc" }, take: 200 });
+  const seen = new Set<string>();
+  return grants.filter((grant) => !seen.has(grant.organizationId) && seen.add(grant.organizationId))
+    .map((grant) => ({ id: grant.organizationId, name: grant.organization.name, paused: !grant.organization.isActive, supportUntil: grant.expiresAt.toISOString() }))
+    .sort((a, b) => a.name.localeCompare(b.name, "sv"));
+}
+
+/**
+ * One line for what support did as admin: every change each time, and the first visit of each address per grant, so the
+ * company sees what support opened and changed without a line per click. The grant is looked up again here (never taken
+ * from the caller), so another company's grant never counts.
+ */
+export async function logSupportAdminRequest(input: { organizationId: string; userId: string; method: string; address: string; headers?: HeaderSource }, now = new Date()) {
+  const grant = await activeAdminSupportGrant(input.organizationId, now);
+  if (!grant) return null;
+  const changing = !["GET", "HEAD", "OPTIONS"].includes(input.method.toUpperCase());
+  const part: SupportLogPart = changing ? "admin_change" : "admin_view";
+  const detail = `${changing ? input.method.toUpperCase() + " " : ""}${input.address.split("?")[0]}`.slice(0, 200);
+  if (!changing && (await prisma.supportAccessRead.count({ where: { grantId: grant.id, organizationId: input.organizationId, part, detail } }))) return grant;
+  const before = await prisma.supportAccessRead.count({ where: { grantId: grant.id, organizationId: input.organizationId } });
+  await prisma.supportAccessRead.create({ data: { organizationId: input.organizationId, grantId: grant.id, userId: input.userId, part, detail, createdAt: now } });
+  if (!before) await recordSecurityEvent({ type: "support_access_used", actorId: input.userId, organizationId: input.organizationId, platform: false, detail: SUPPORT_PART_LABEL[part], headers: input.headers });
   return grant;
 }
 
@@ -80,9 +121,9 @@ export async function supportAccessForCompany(organizationId: string, now = new 
   const people = await prisma.user.findMany({ where: { id: { in: [...new Set([...grants.flatMap((grant) => [grant.grantedById, grant.revokedById]), ...reads.map((read) => read.userId)].filter((id): id is string => Boolean(id)))] } }, select: { id: true, name: true, email: true } });
   const nameOf = (id: string | null) => (id ? people.find((person) => person.id === id)?.name || people.find((person) => person.id === id)?.email || "Borttagen användare" : null);
   return {
-    open: open ? { id: open.id, hours: open.hours, createdAt: open.createdAt.toISOString(), expiresAt: open.expiresAt.toISOString(), grantedBy: nameOf(open.grantedById) } : null,
-    grants: grants.map((grant) => ({ id: grant.id, hours: grant.hours, createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), state: supportGrantState(grant, now), grantedBy: nameOf(grant.grantedById), revokedAt: grant.revokedAt?.toISOString() ?? null })),
+    open: open ? { id: open.id, hours: open.hours, scope: supportScopeOf(open.scope), createdAt: open.createdAt.toISOString(), expiresAt: open.expiresAt.toISOString(), grantedBy: nameOf(open.grantedById) } : null,
+    grants: grants.map((grant) => ({ id: grant.id, hours: grant.hours, scope: supportScopeOf(grant.scope), createdAt: grant.createdAt.toISOString(), expiresAt: grant.expiresAt.toISOString(), state: supportGrantState(grant, now), grantedBy: nameOf(grant.grantedById), revokedAt: grant.revokedAt?.toISOString() ?? null })),
     // Support is Workflow's people: named as support, with the person's name, so the company sees who read.
-    reads: reads.map((read) => ({ id: read.id, grantId: read.grantId, part: read.part, label: SUPPORT_PART_LABEL[read.part as SupportPart] ?? read.part, detail: read.detail, at: read.createdAt.toISOString(), by: nameOf(read.userId) })),
+    reads: reads.map((read) => ({ id: read.id, grantId: read.grantId, part: read.part, label: SUPPORT_PART_LABEL[read.part as SupportLogPart] ?? read.part, detail: read.detail, at: read.createdAt.toISOString(), by: nameOf(read.userId) })),
   };
 }

@@ -1,3 +1,5 @@
+import { outbound, OutboundError, type OutboundBody, type OutboundSender } from "@/lib/integrations/engine/outbound";
+
 /**
  * LinkedIn (2026-11-11): every request the server makes to LinkedIn goes through here. Server only – the browser is only
  * sent to LinkedIn's own sign-in page (the authorization address) by Koppla LinkedIn, and never loads anything from it.
@@ -111,42 +113,39 @@ export function linkedInUrl(value: string, kind: "oauth" | "api" | "upload"): UR
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 
-/** The real transport: fetch to LinkedIn's hosts only, no redirects, a time limit and a size limit. */
-export const fetchTransport: LinkedInTransport = async (request) => {
+/** The request as it leaves: only to LinkedIn's own hosts, the token in the Authorization header, the API's versioned headers. */
+export function linkedInWire(request: LinkedInRequest): { url: URL; method: LinkedInRequest["method"]; headers: Record<string, string>; body?: OutboundBody } {
   const url = linkedInUrl(request.url, "upload");
   if (!url) throw new LinkedInError("Ogiltig adress till LinkedIn.", "other", 400);
   const headers: Record<string, string> = { "user-agent": "Workflow" };
   if (request.token) headers.authorization = `Bearer ${request.token}`;
   if (request.rest) { headers["linkedin-version"] = LINKEDIN_VERSION; headers["x-restli-protocol-version"] = "2.0.0"; }
-  let body: BodyInit | undefined;
+  let body: OutboundBody | undefined;
   if (request.form) { body = new URLSearchParams(request.form); headers["content-type"] = "application/x-www-form-urlencoded"; }
   else if (request.json !== undefined) { body = JSON.stringify(request.json); headers["content-type"] = "application/json"; }
-  else if (request.bytes) { body = new Blob([new Uint8Array(request.bytes.data)], { type: request.bytes.type }); headers["content-type"] = request.bytes.type; }
-  let response: Response;
-  try {
-    response = await fetch(url, { method: request.method, body, headers, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch (error) {
-    const timeout = (error as Error)?.name === "TimeoutError";
-    throw new LinkedInError(timeout ? "LinkedIn svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med LinkedIn.", "network", 504);
+  else if (request.bytes) { body = new Uint8Array(request.bytes.data); headers["content-type"] = request.bytes.type; }
+  return { url, method: request.method, headers, ...(body !== undefined ? { body } : {}) };
+}
+
+/**
+ * The real transport (flytt M1, 2026-12-20): the request above sent through the engine's shared way out
+ * (lib/integrations/engine/outbound.ts) – no redirects, a time limit and a size limit, and the address checked when the
+ * connection is made. LinkedIn has no stand-in address: it is always LinkedIn's own hosts. `send` is for the tests alone.
+ */
+export const transportWith = (send?: OutboundSender): LinkedInTransport => async (request) => {
+  const wire = linkedInWire(request);
+  let answer;
+  try { answer = await outbound({ ...wire, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES }, send); } catch (error) {
+    if (!(error instanceof OutboundError)) throw error;
+    if (error.kind === "too-large") throw new LinkedInError("Svaret från LinkedIn är för stort.", "other", 502);
+    throw new LinkedInError(error.kind === "timeout" ? "LinkedIn svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med LinkedIn.", "network", 504);
   }
-  if (response.status >= 300 && response.status < 400) throw new LinkedInError("LinkedIn svarade med en omdirigering, som inte följs.", "other", 502);
-  const reader = response.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (reader) for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { await reader.cancel().catch(() => undefined); throw new LinkedInError("Svaret från LinkedIn är för stort.", "other", 502); }
-    chunks.push(value);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
+  if (answer.status >= 300 && answer.status < 400) throw new LinkedInError("LinkedIn svarade med en omdirigering, som inte följs.", "other", 502);
   let parsed: unknown = null;
-  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
-  const out: Record<string, string> = {};
-  response.headers.forEach((value, key) => { out[key.toLowerCase()] = value; });
-  return { status: response.status, headers: out, body: parsed };
+  try { parsed = answer.text ? JSON.parse(answer.text) : null; } catch { parsed = null; }
+  return { status: answer.status, headers: answer.headers, body: parsed };
 };
+export const fetchTransport: LinkedInTransport = transportWith();
 
 async function call(transport: LinkedInTransport, request: LinkedInRequest): Promise<LinkedInAnswer> {
   const answer = await transport(request);

@@ -117,7 +117,11 @@ export function transcriptionUsage(usage: unknown, seconds: number, text: string
   if (value.type === "tokens" && Number.isSafeInteger(value.input_tokens) && Number.isSafeInteger(value.output_tokens))
     return { inputTokens: Math.max(1, value.input_tokens!), cachedInputTokens: 0, outputTokens: Math.max(0, value.output_tokens!) };
   const spoken = typeof value.seconds === "number" && value.seconds > 0 ? value.seconds : seconds;
-  return { inputTokens: Math.max(1, Math.ceil(spoken * VOICE_TOKENS_PER_SECOND)), cachedInputTokens: 0, outputTokens: Math.ceil(text.length / 3) };
+  // An estimate never goes over what was reserved: a long transcript must not make the settlement refuse the call.
+  return {
+    inputTokens: Math.max(1, Math.ceil(Math.min(spoken, VOICE_MAX_SECONDS + 2) * VOICE_TOKENS_PER_SECOND)), cachedInputTokens: 0,
+    outputTokens: Math.min(VOICE_MAX_OUTPUT_TOKENS, Math.ceil(text.length / 3)),
+  };
 }
 
 /** The transcript as it goes into the chat's field: one block of text, at most the field's length. */

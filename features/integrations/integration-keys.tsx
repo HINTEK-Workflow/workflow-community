@@ -1,6 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { Bot, Bug, CreditCard, KeyRound, LogIn, Mail, Map as MapIcon, Plug, Plus, RefreshCw, Store, ShieldCheck, Trash2, type LucideIcon, History, Link2 } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Blocks, Bot, Bug, CreditCard, KeyRound, LogIn, Mail, Map as MapIcon, Plug, Plus, RefreshCw, Store, ShieldCheck, type LucideIcon, History, Link2 } from "lucide-react";
 import { HelpInDialog } from "@/features/ai/help-in-dialog";
 import { sameSectionStatus, ServerKeyStatusReport, type ServerKeyGroupId, type ServerKeySectionId, type ServerKeySectionStatus, type ServiceToggle } from "./server-key-status";
 import { KeyOverview, type OverviewCategory } from "./key-overview";
@@ -19,7 +19,10 @@ import type { IndicatorTone } from "@/features/workflow/indicator-tone";
 import { DialogActions, Modal, Panel, SwitchRow } from "../../features/kfid/ui";
 import { DialogPage } from "../../features/kfid/dialog-page";
 import { api } from "../../features/kfid/api";
-import { useConfirm } from "../../features/kfid/confirm";
+import { useConfirm, type ConfirmOptions } from "../../features/kfid/confirm";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
+import { markedNames, useListMarks } from "../../features/kfid/use-list-marks";
+import { removeEach, type BulkDone } from "@/lib/kfid/bulk-selection";
 import { KeyField, SecretField } from "../../features/kfid/secret-field";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { SolarRegister } from "./solar-register";
@@ -61,6 +64,33 @@ const scopeSummary = (scopes: string[]) => (scopes.length > 3 ? `${scopes.slice(
 const scopeLabel = (key: string) => [...KEY_SCOPES.API, ...KEY_SCOPES.MCP].find((item) => item.key === key)?.label ?? key;
 
 /**
+ * A list of keys or connected apps with a box on each row and its buttons once, in the head (2026-12-21). `take` is what ends
+ * the marked – Återkalla, Ta bort or Koppla från: it always asks first and sends one at a time, the same call as for a single one.
+ */
+function MarkedRows<T extends { id: string }>({ items, nameOf, row, label, testId, rowTestId, busy, confirm, noun, article, take, onReplace, after }: {
+  items: T[]; nameOf: (item: T) => string; row: (item: T) => ReactNode; label: string; testId: string; rowTestId: string; busy: boolean;
+  confirm: (next: ConfirmOptions) => Promise<boolean>; noun: [string, string]; article: string;
+  take: { label: string; name: string; done?: BulkDone; one: (item: T) => { title: string; message: string }; many: (count: number) => { title: string; message: string }; send: (id: string) => Promise<unknown> };
+  onReplace?: (item: T) => void; after: () => Promise<void>;
+}) {
+  const list = useListMarks({ items, idOf: (item) => item.id, nameOf });
+  const { marks, marked } = list;
+  const waiting = busy || list.busy;
+  const takeMarked = () => list.run({ confirm, noun, done: take.done, after, work: (ids) => removeEach(ids, take.send),
+    question: { ...(marked.length === 1 ? take.one(marked[0]!) : { ...take.many(marked.length), list: markedNames(marked.map(nameOf)) }), confirmLabel: take.label, tone: "danger" } });
+  return <div className="overflow-hidden rounded-lg border">
+    {listMarksHead({ marks, testId, actions: <>
+      {onReplace ? <MarkedButton icon={RefreshCw} reason={markOne(marked.length, article, "byta")} busy={waiting} onClick={() => onReplace(marked[0]!)} testId={`${testId}-replace-marked`}>Byt</MarkedButton> : null}
+      <MarkedButton danger reason={marked.length ? null : markFirst(noun[1])} busy={waiting} onClick={() => void takeMarked()} testId={`${testId}-${take.name}-marked`}>{take.label}</MarkedButton>
+    </> })}
+    <ul className="divide-y" aria-label={label}>{items.map((item) => <li key={item.id} className="flex text-sm" data-marked={marks.selected.includes(item.id) || undefined} data-testid={rowTestId}>
+      <MarkBox marks={marks} id={item.id} name={nameOf(item)} />
+      <div className="min-w-0 flex-1 space-y-2 py-3 pl-1 pr-3">{row(item)}</div>
+    </li>)}</ul>
+  </div>;
+}
+
+/**
  * API och MCP (2026-09-29): the keys the company uses with Workflow – keys Workflow issues for the API and for MCP
  * clients, and keys fetched from other services. Company admins only; nothing secret is ever shown again.
  *
@@ -68,7 +98,7 @@ const scopeLabel = (key: string) => [...KEY_SCOPES.API, ...KEY_SCOPES.MCP].find(
  * `part="api"` the API and MCP keys, the connected apps and the addresses; `part="external"` the pasted keys of one connection
  * (`providers`): the Fortnox key on Bokföring, the payroll system's on Lön och export (also under Tid). Every key beside its
  * connection (2026-11-03): the row Andra tjänsters nycklar is gone, and older keys of no connection (AI, Microsoft 365,
- * "Annan tjänst") stand under Övriga nycklar at the foot of API och MCP, folded, with a bin, until the owner removes them.
+ * "Annan tjänst") stand under Övriga nycklar at the foot of API och MCP, folded, with Ta bort, until the owner removes them.
  * The page's own heading is the area's.
  */
 export type IntegrationKeysPart = "api" | "external";
@@ -118,26 +148,17 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
       setBusy(false);
     }
   };
-  const revoke = async (key: KeyRow) => {
-    const external = key.kind === "EXTERNAL";
-    if (!(await confirm(external
-      ? { title: "Ta bort nyckeln?", message: `”${key.name}” raderas. Tjänster som använder den slutar fungera tills en ny nyckel läggs in.`, confirmLabel: "Ta bort", tone: "danger" }
-      : { title: "Återkalla nyckeln?", message: `”${key.name}” slutar fungera direkt för alla som använder den. Det går inte att ångra.`, confirmLabel: "Återkalla", tone: "danger" }))) return;
-    try {
-      await send({ action: "revoke", id: key.id });
-      notify(external ? "Nyckeln är borttagen." : "Nyckeln är återkallad.");
-      await load();
-    } catch (cause) { notify((cause as Error).message, true); }
-  };
-
-  const disconnectApp = async (connection: Connection) => {
-    if (!(await confirm({ title: "Koppla från appen?", message: `”${connection.app}” slutar fungera direkt och måste godkännas igen för att ansluta på nytt.`, confirmLabel: "Koppla från", tone: "danger" }))) return;
-    try {
-      await send({ action: "disconnect_app", id: connection.id });
-      notify("Appen är bortkopplad.");
-      await load();
-    } catch (cause) { notify((cause as Error).message, true); }
-  };
+  // Återkalla, Ta bort and Koppla från: the questions and the calls of the lists' marked rows (MarkedRows).
+  const removeKeys = { label: "Ta bort", name: "remove", send: (id: string) => send({ action: "revoke", id }),
+    one: (key: KeyRow) => ({ title: "Ta bort nyckeln?", message: `”${key.name}” raderas. Tjänster som använder den slutar fungera tills en ny nyckel läggs in.` }),
+    many: (count: number) => ({ title: `Ta bort ${count} nycklar?`, message: "Nycklarna raderas. Tjänster som använder dem slutar fungera tills nya nycklar läggs in." }) };
+  const revokeKeys = { label: "Återkalla", name: "revoke", done: ["återkallad", "återkallade"] as BulkDone, send: removeKeys.send,
+    one: (key: KeyRow) => ({ title: "Återkalla nyckeln?", message: `”${key.name}” slutar fungera direkt för alla som använder den. Det går inte att ångra.` }),
+    many: (count: number) => ({ title: `Återkalla ${count} nycklar?`, message: "Nycklarna slutar fungera direkt för alla som använder dem. Det går inte att ångra." }) };
+  const disconnectApps = { label: "Koppla från", name: "disconnect", done: ["bortkopplad", "bortkopplade"] as BulkDone, send: (id: string) => send({ action: "disconnect_app", id }),
+    one: (connection: Connection) => ({ title: "Koppla från appen?", message: `”${connection.app}” slutar fungera direkt och måste godkännas igen för att ansluta på nytt.` }),
+    many: (count: number) => ({ title: `Koppla från ${count} appar?`, message: "Apparna slutar fungera direkt och måste godkännas igen för att ansluta på nytt." }) };
+  const keyRows = { nameOf: (key: KeyRow) => key.name, noun: ["nyckel", "nycklar"] as [string, string], article: "en nyckel", busy, confirm, after: load };
 
   const changeMcp = async (on: boolean) => {
     if (!on && !(await confirm({ ...MCP_OFF_CONFIRM }))) return;
@@ -160,31 +181,22 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
   const others = part === "api" ? keys.filter((key) => key.kind === "EXTERNAL" && isOtherKeyProvider(key.provider)) : [];
   // The history of the part: issued keys (and removed keys of no connection) on API och MCP, removed keys of the connection on the others.
   const history = revoked.filter((key) => (part === "api" ? key.kind !== "EXTERNAL" || isOtherKeyProvider(key.provider) : key.kind === "EXTERNAL" && shownProvider(key)));
-  const externalRow = (key: KeyRow, replaceable: boolean) => <li key={key.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="external-key">
-    <div className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">{key.name} <Badge variant="secondary">{providerLabel(key.provider)}</Badge><StateBadge state={keyState(key)} /></p>
-      <p className="mt-1 font-mono text-xs text-muted-foreground">{key.displayHint}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">Tillagd {date(key.createdAt)} av {key.createdBy}{key.updatedAt !== key.createdAt ? ` · ändrad ${date(key.updatedAt)}` : ""}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground" data-testid="external-key-use">{providerUse(key.provider)}</p>
-    </div>
-    <div className="flex gap-2">
-      {replaceable ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setReplacing(key)}><RefreshCw />Byt</Button> : null}
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void revoke(key)}><Trash2 />Ta bort</Button>
-    </div>
-  </li>;
+  const externalRow = (key: KeyRow) => <div>
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">{key.name} <Badge variant="secondary">{providerLabel(key.provider)}</Badge><StateBadge state={keyState(key)} /></p>
+    <p className="mt-1 font-mono text-xs text-muted-foreground">{key.displayHint}</p>
+    <p className="mt-0.5 text-xs text-muted-foreground">Tillagd {date(key.createdAt)} av {key.createdBy}{key.updatedAt !== key.createdAt ? ` · ändrad ${date(key.updatedAt)}` : ""}</p>
+    <p className="mt-0.5 text-xs text-muted-foreground" data-testid="external-key-use">{providerUse(key.provider)}</p>
+  </div>;
 
-  const issuedList = (kind: IssuedKind) => ofKind(kind).length ? <ul className="divide-y rounded-lg border" aria-label={kind === "API" ? "API-nycklar" : "MCP-nycklar"}>
-    {ofKind(kind).map((key) => <li key={key.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="integration-key">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">{key.name} <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{key.displayHint}</code><StateBadge state={keyState(key)} /></p>
-        <p className="mt-1 text-xs text-muted-foreground">Gäller för {key.actsFor ?? key.createdBy} · <span title={key.scopes.map(scopeLabel).join(", ")}>{scopeSummary(key.scopes)}</span></p>
-        <p className="mt-0.5 text-xs text-muted-foreground">Skapad {date(key.createdAt)} av {key.createdBy} · {key.expiresAt ? `gäller till ${date(key.expiresAt)}` : "inget slutdatum"} · {key.lastUsedAt ? `senast använd ${date(key.lastUsedAt)}` : "aldrig använd"}</p>
-      </div>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void revoke(key)}><Trash2 />Återkalla</Button>
-      {/* Får publicera inlägg utan godkännande (2026-12-01, moved here from Inlägg): the key's own channels and caps. */}
-      <KeyAutoPublish keyId={key.id} />
-    </li>)}
-  </ul> : <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Inga {kind === "API" ? "API-nycklar" : "MCP-nycklar"} ännu.</p>;
+  const issuedList = (kind: IssuedKind) => ofKind(kind).length ? <MarkedRows {...keyRows} items={ofKind(kind)} label={kind === "API" ? "API-nycklar" : "MCP-nycklar"} testId={kind === "API" ? "api-keys" : "mcp-keys"} rowTestId="integration-key" take={revokeKeys} row={(key) => <>
+    <div>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">{key.name} <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">{key.displayHint}</code><StateBadge state={keyState(key)} /></p>
+      <p className="mt-1 text-xs text-muted-foreground">Gäller för {key.actsFor ?? key.createdBy} · <span title={key.scopes.map(scopeLabel).join(", ")}>{scopeSummary(key.scopes)}</span></p>
+      <p className="mt-0.5 text-xs text-muted-foreground">Skapad {date(key.createdAt)} av {key.createdBy} · {key.expiresAt ? `gäller till ${date(key.expiresAt)}` : "inget slutdatum"} · {key.lastUsedAt ? `senast använd ${date(key.lastUsedAt)}` : "aldrig använd"}</p>
+    </div>
+    {/* Får publicera inlägg utan godkännande (2026-12-01, moved here from Inlägg): the key's own channels and caps. */}
+    <KeyAutoPublish keyId={key.id} />
+  </>} /> : <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Inga {kind === "API" ? "API-nycklar" : "MCP-nycklar"} ännu.</p>;
 
   return <div className="space-y-6">
     {confirmElement}
@@ -217,16 +229,12 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
       <div className="mt-4" data-testid="oauth-connections">
         <p className="text-sm font-medium">Anslutna appar (OAuth)</p>
         <p className="mt-1 text-xs text-muted-foreground">Appar som ChatGPT ansluter genom att personen loggar in, inte med en nyckel. Appen får samma behörigheter som personen.</p>
-        {connections.some((item) => !item.revokedAt) ? <ul className="mt-2 divide-y rounded-lg border" aria-label="Anslutna appar">
-          {connections.filter((item) => !item.revokedAt).map((connection) => <li key={connection.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="oauth-connection">
-            <div className="min-w-0">
-              <p className="font-medium">{connection.app}{connection.redirectHost ? <span className="font-normal text-muted-foreground"> · {connection.redirectHost}</span> : null}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Agerar som {connection.person} · <span title={connection.scopes.map(scopeLabel).join(", ")}>{scopeSummary(connection.scopes)}</span></p>
-              <p className="mt-0.5 text-xs text-muted-foreground">Godkänd {date(connection.createdAt)} · {connection.lastUsedAt ? `senast använd ${date(connection.lastUsedAt)}` : "aldrig använd"}</p>
-            </div>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void disconnectApp(connection)}><Trash2 />Koppla från</Button>
-          </li>)}
-        </ul> : <p className="mt-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Inga anslutna appar.</p>}
+        {connections.some((item) => !item.revokedAt) ? <div className="mt-2"><MarkedRows items={connections.filter((item) => !item.revokedAt)} nameOf={(item) => `${item.app} (${item.person})`} label="Anslutna appar" testId="oauth-apps" rowTestId="oauth-connection"
+          busy={busy} confirm={confirm} noun={["app", "appar"]} article="en app" take={disconnectApps} after={load} row={(connection) => <div>
+            <p className="font-medium">{connection.app}{connection.redirectHost ? <span className="font-normal text-muted-foreground"> · {connection.redirectHost}</span> : null}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Agerar som {connection.person} · <span title={connection.scopes.map(scopeLabel).join(", ")}>{scopeSummary(connection.scopes)}</span></p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Godkänd {date(connection.createdAt)} · {connection.lastUsedAt ? `senast använd ${date(connection.lastUsedAt)}` : "aldrig använd"}</p>
+          </div>} /></div> : <p className="mt-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Inga anslutna appar.</p>}
       </div>
     </Panel>
 
@@ -234,21 +242,21 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
 
     {/* A connection's pasted key (användartest 2026-10-31, F6: "Workflow använder dem inte ännu" was untrue for Fortnox): each row
         says what Workflow does with that service's key. */}
-    {/* The same key card as everywhere (2026-11-11): the pasted keys are a list with Byt and Ta bort, each saved in its own dialog. */}
+    {/* The same key card as everywhere (2026-11-11): the pasted keys are a list with Byt and Ta bort in its head, each saved in its own dialog. */}
     {/* Nothing to add and nothing saved (2026-11-20, the payroll system's key): no card at all. */}
     {part === "external" && !offeredProviders(providers).length && !ofKind("EXTERNAL").length ? null : part === "external" ? (() => { const card = <KeyCard icon={Plug} title={title} status={ofKind("EXTERNAL").length ? KEY_STATUS.untested : KEY_STATUS.missing} statusTestId="external-keys-status"
       more={<p>{description}</p>} moreTestId="external-keys-more"
       actions={offeredProviders(providers).length ? <Button type="button" variant="outline" onClick={() => setExternalOpen(true)} data-testid="add-external"><Plus />Lägg till nyckel</Button> : null}>
-      {ofKind("EXTERNAL").length ? <ul className="space-y-4 [&>li]:p-0" aria-label="Externa nycklar">{ofKind("EXTERNAL").map((key) => externalRow(key, true))}</ul>
+      {ofKind("EXTERNAL").length ? <MarkedRows {...keyRows} items={ofKind("EXTERNAL")} label="Externa nycklar" testId="external-keys" rowTestId="external-key" take={removeKeys} onReplace={setReplacing} row={externalRow} />
         : <p className="text-xs text-muted-foreground" data-testid="external-keys-empty">{offeredProviders(providers).length ? "Ingen nyckel ännu. Lägg till nyckeln från ert system." : "Ingen nyckel är inlagd."}</p>}
     </KeyCard>;
       return inGrid ? <div className="min-w-0" data-testid="external-keys-card">{card}</div> : <KeyCardGrid label={title}><li className="min-w-0" data-testid="external-keys-card">{card}</li></KeyCardGrid>;
     })() : null}
 
-    {/* Övriga nycklar (2026-11-03): older rows of no connection, folded, with a bin only; the card goes when the last row does. */}
+    {/* Övriga nycklar (2026-11-03): older rows of no connection, folded, with Ta bort only; the card goes when the last row does. */}
     {others.length ? <div data-testid="other-keys"><Panel title="Övriga nycklar" icon={Plug} collapsible defaultCollapsed count={others.length}
       description="Gamla nycklar som Workflow inte använder. Ta bort dem när de inte behövs.">
-      <ul className="divide-y rounded-lg border" aria-label="Övriga nycklar">{others.map((key) => externalRow(key, false))}</ul>
+      <MarkedRows {...keyRows} items={others} label="Övriga nycklar" testId="other-keys" rowTestId="external-key" take={removeKeys} row={externalRow} />
     </Panel></div> : null}
 
     {history.length ? <Panel icon={History} title={part === "api" ? "Återkallade nycklar" : "Borttagna nycklar"} collapsible defaultCollapsed description="De senaste nycklarna som har tagits bort, som historik. De fungerar inte längre.">
@@ -294,7 +302,7 @@ type KeyExpiry = { dates: KeyExpiryDates; known: Record<string, string> };
 
 // Sidans grupper i ordning (2026-10-18: "nycklarna ligger lite huller om buller"): listans rutor följer dem, och varje rad
 // öppnar sin tjänst (lib/workflow/product-parts.ts). `keys` är servernycklarnas id, `parts` de andra korten.
-type PartId = "scb" | "map" | "microsoft" | "azure" | "azure_cost" | "github";
+type PartId = "scb" | "map" | "microsoft" | "azure" | "azure_cost" | "github" | "connectors";
 type KeyGroup = { id: ServerKeyGroupId; title: string; icon: LucideIcon; keys: string[]; parts: PartId[] };
 const KEY_GROUPS: KeyGroup[] = [
   { id: "payment", title: "Betalning", icon: CreditCard, keys: ["stripe_secret", "stripe_webhook"], parts: [] },
@@ -304,6 +312,8 @@ const KEY_GROUPS: KeyGroup[] = [
   { id: "email", title: "E-post", icon: Mail, keys: ["smtp"], parts: [] },
   // Rapportera fel eller förslag (2026-11-13): the GitHub key, a card only the commercial part hands over.
   { id: "support", title: "Felrapporter", icon: Bug, keys: [], parts: ["github"] },
+  // Kopplingsbiblioteket (#77, 2026-12-19): the connections the companies switch on under Kopplingar › Fler kopplingar.
+  { id: "connectors", title: "Kopplingar", icon: Blocks, keys: [], parts: ["connectors"] },
   { id: "security", title: "Säkerhet", icon: ShieldCheck, keys: ["integration_keys", "auth"], parts: [] },
   // Lantmäteriet samlat längst ned (2026-10-18).
   { id: "lookup", title: "Uppslag och kartor", icon: MapIcon, keys: [], parts: ["scb", "map"] },
@@ -316,7 +326,7 @@ const KEY_NAME: Record<string, string> = {
 /** The name of a service with several rows. */
 const SERVICE_NAME: Record<string, string> = { stripe: "Stripe", security: "Säkerhet" };
 /** The name a part's row has in the overview until its card has told its own. */
-const PART_NAME: Record<PartId, string> = { scb: "Företagsuppslag (SCB)", map: "Lantmäteriet", microsoft: "Inloggning med Microsoft", azure: `${AI_NAME} (Azure)`, azure_cost: "Azurekostnad", github: "GitHub-ärenden" };
+const PART_NAME: Record<PartId, string> = { scb: "Företagsuppslag (SCB)", map: "Lantmäteriet", microsoft: "Inloggning med Microsoft", azure: `${AI_NAME} (Azure)`, azure_cost: "Azurekostnad", github: "GitHub-ärenden", connectors: "Kopplingsbiblioteket" };
 /**
  * Nycklar som ingen grupp känner till hamnar sist i Säkerhet, så ingen försvinner. A prepared wholesaler (Ahlsell, Rexel,
  * Sonepar: no documented API yet) is no card of its own (D9, UX-punkt 6): the group says "Fler grossister kommer" instead.

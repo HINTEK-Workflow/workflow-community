@@ -35,3 +35,9 @@ export const SHOW_CHROME_EVENT = "workflow:show-chrome";
  */
 export const HOLD_CHROME_EVENT = "workflow:hold-chrome";
 export const holdChrome = (ms = 900) => window.dispatchEvent(new CustomEvent<number>(HOLD_CHROME_EVENT, { detail: ms }));
+
+/** Things were removed from a list (detail: their ids, 0.99.27): the preview beside the list closes when what it shows is one of them. */
+export const LIST_REMOVED_EVENT = "workflow:list-removed";
+export function announceRemoved(ids: readonly string[]) {
+  if (ids.length) window.dispatchEvent(new CustomEvent<readonly string[]>(LIST_REMOVED_EVENT, { detail: ids }));
+}

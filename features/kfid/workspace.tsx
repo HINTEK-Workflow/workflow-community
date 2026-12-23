@@ -12,7 +12,6 @@ import {
   Upload,
   Palette,
   RotateCcw,
-  Rocket,
   Scale,
   SlidersHorizontal,
   Lightbulb,
@@ -47,9 +46,7 @@ import { HelpChapter, HelpContents } from "@/features/workflow/help-chapters";
 import { featureSettingsOf } from "@/lib/workflow/feature-settings";
 import { clientExtensions } from "@ee/client";
 import { Profile } from "./profile";
-import { SecuritySettings } from "@/features/security/security-settings";
 import { PushSettings } from "@/features/workflow/push-settings";
-import { AzureProviderPanel } from "@/features/ai/azure-provider-panel";
 import { ReauthHost } from "@/features/security/reauth-host";
 import { SessionExpiredHost } from "@/features/security/session-expired-host";
 import { TWO_FACTOR_SETUP_REQUIRED } from "@/lib/auth/session-rules";
@@ -62,7 +59,7 @@ import { choiceName, DEVICE_LEVELS, DETAIL_LEVEL_EVENT, DETAIL_LEVEL_LABEL, DEVI
 import { effectiveDetailLevels, WORK_VIEW_DESCRIPTION, WORK_VIEW_LABEL, workViewDefaults } from "@/lib/workflow/work-view";
 import { useWorkProfile } from "@/features/workflow/use-work-view";
 import { workProfileHint, WorkProfileOptions, WorkProfileTitleSearch } from "./work-profile-options";
-import { effectiveMenuChoices, effectiveNativeLayout, effectiveWorkProfile, effectiveWorkView, NO_ADMIN_WORK_CHOICES, NO_WORK_PROFILE, normalizeWorkAreas, ownWorkProfileChoice, ownWorkProfileShown, profileNativeLayout, RESET_CHOICE_BASIS, WORK_PROFILE, type WorkProfile } from "@/lib/workflow/work-profile";
+import { demoNativeLayout, effectiveMenuChoices, effectiveNativeLayout, effectiveWorkProfile, effectiveWorkView, NO_ADMIN_WORK_CHOICES, NO_WORK_PROFILE, normalizeWorkAreas, ownWorkProfileChoice, ownWorkProfileShown, profileNativeLayout, RESET_CHOICE_BASIS, WORK_PROFILE, type WorkProfile } from "@/lib/workflow/work-profile";
 import { forgetWorkListScopes } from "@/features/workflow/work-list";
 import { CreditHistory } from "./credit-history";
 import { creditSummaryLines, EMPTY_CREDIT_SUMMARY } from "@/lib/credits/wallet-summary";
@@ -72,7 +69,7 @@ import dynamic from "next/dynamic";
 import { useLoadEffect } from "@/lib/use-load-effect";
 // Laddtid på mobil (U1/T2, 2026-10-23): the heavy pages load when they open (features/kfid/workspace-views.tsx); the
 // phone's Hem, Jobb, Tid and Mer stay in the first bundle.
-import { TimePayrollTab, TimeReport, AccessReview, AiCostParts, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, LocalCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, preloadViewsOnIntent, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReleaseNotesArchive, ReleaseNotesPanel, ReportArchive, RiskQuestionsSettings, RunningVersionAge, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, MaintenancePlanList, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
+import { TimePayrollTab, TimeReport, SecuritySettings, AzureProviderPanel, AccessReview, AiCostParts, ProductOverviewPage, CapacityPage, Administration, UsersAdministration, OperatorAccountsAdmin, OperatorProductSettings, CalculatorProductSettings, PdfTemplatesPage, PlcDevicesPage, CompanyGoalsPanel, Analytics, OverviewPage, ArticlesPage, BehaviorAnalytics, CalculatorsPage, CloudCompanyValues, LocalCompanyValues, InstrumentsPage, InvoiceBasesList, SelfInspectionPage, CompanyLookupSettings, CompanySecurity, ConnectorTemplatesPanel, CustomerCard, CustomerCompanies, CustomerEditPage, CustomerRegisterSwitch, FormRounds, HistoryRetention, LantmaterietSettings, LocalWorkspace, LoginSettings, Mailings, MailSettings, MicrosoftSignInSettings, PlaceLabels, PlaceLabelsMoved, PlacePage, QrScanner, RoundPaper, RoundScanPage, PlatformSecurity, PlatformSecurityLog, PlatformLogChains, preloadLikely, preloadView, preloadViewsOnIntent, PriceSettingsPanel, ProjectPlanningPage, ProjectSummaryPage, ProviderKeyPanel, PurchaseEditorFromAddress, PurchasesList, QuoteEditorFromAddress, QuotesList, RecordArchive, ReleaseNotesArchive, ReleaseNotesPanel, ReportArchive, RiskQuestionsSettings, RunningVersionAge, CompanyNotices, SandboxBillingPanel, ServerJobs, ServerJobsAlert, ServerUpdates, SetupGuide, SiteMap, TaskTypePicker, ToolsHub, ViewAsPanel, WorkflowProjects, WorkflowTaskEditor, MaintenancePage, MaintenancePlanList, BoardsPage, NewsPage, DocumentsPage } from "./workspace-views";
 import { intervalTabHref, intervalTabOf } from "@/lib/workflow/interval-tabs";
 import { InstanceIconSettings } from "@/features/workflow/instance-icon-settings";
 import { TasksPage } from "./tasks-page";
@@ -101,7 +98,8 @@ import {
 } from "./types";
 import type { View, ShellUser } from "@/components/app-shell";
 import { UpgradeToCloud } from "@/features/workflow/upgrade-cloud";
-import { ReleaseNotice, unseenReleaseVersion } from "@/features/workflow/release-notice";
+import { unseenReleaseVersion } from "@/features/workflow/release-notice";
+import { OverviewNotices } from "@/features/overview/overview-notices";
 import { builtAppVersion } from "@/lib/app-version";
 import { UpdateCheck } from "@/features/workflow/update-check";
 import { LegalLinks } from "@/components/legal-links";
@@ -132,8 +130,8 @@ import { NativeHiddenPage } from "@/components/native/hidden-page";
 import { ShowMoreMarker } from "@/components/native/show-more";
 import { NativeHelpMenu } from "@/features/workflow/native-help";
 import { nativeHidesView } from "@/lib/workflow/native-mode";
-import { SUPPORT_DESCRIPTION, VIEW_LABEL } from "@/lib/workflow/navigation";
-import { nativeLayoutAllowed } from "@/lib/workflow/native-layout";
+import { groupSupportViews, SUPPORT_DESCRIPTION, VIEW_LABEL } from "@/lib/workflow/navigation";
+import { DEFAULT_TABS, nativeLayoutAllowed } from "@/lib/workflow/native-layout";
 import { NATIVE_LAYOUT_EVENT } from "@/lib/workflow/shell-events";
 import { ToastCard } from "@/features/workflow/toast-card";
 import { ServerUpdatesNotice, useServerUpdatesNotice } from "@/features/workflow/server-updates-toast";
@@ -330,7 +328,8 @@ export function Workspace({
   const ownProfile = preferences.ownWorkProfile;
   const workView = useMemo(() => viewsOff ? null : effectiveWorkView(adminWork, ownProfile), [viewsOff, adminWork, ownProfile]);
   const profileInForce = profileOff ? NO_WORK_PROFILE : effectiveWorkProfile(adminWork, ownProfile);
-  const layoutInForce = effectiveNativeLayout(profileInForce, preferences);
+  const layoutOf = demo ? demoNativeLayout : effectiveNativeLayout;
+  const layoutInForce = layoutOf(profileInForce, preferences);
   // Only what changed is sent and the server merges it (simulation 0.6.3: a phone and a tablet open at once wrote back each
   // other's older levels, and the tablet jumped from 2 to 3).
   const savePreferences = useCallback(async (patch: PreferencesPatch, message: string) => {
@@ -343,7 +342,7 @@ export function Workspace({
       const menu = effectiveMenuChoices(inForce, next);
       window.dispatchEvent(new CustomEvent(MENU_VISIBILITY_EVENT, { detail: { hidden: menu.hiddenMenuItems, shortcuts: menu.menuShortcuts, phone: menu.phoneMenu ? { hidden: menu.phoneMenu.hiddenMenuItems, shortcuts: menu.phoneMenu.menuShortcuts } : null } }));
       window.dispatchEvent(new CustomEvent(DETAIL_LEVEL_EVENT, { detail: effectiveDetailLevels(viewsOff ? null : effectiveWorkView(adminWork, next.ownWorkProfile), next) }));
-      if ("ownWorkProfile" in patch || "choiceBasis" in patch) window.dispatchEvent(new CustomEvent(NATIVE_LAYOUT_EVENT, { detail: effectiveNativeLayout(inForce, next) }));
+      if ("ownWorkProfile" in patch || "choiceBasis" in patch) window.dispatchEvent(new CustomEvent(NATIVE_LAYOUT_EVENT, { detail: layoutOf(inForce, next) }));
       // The shell's work view, the menu's order and the overview's start tab come from the server's page.
       if ("ownWorkProfile" in patch) router.refresh();
       // Visning 1: an ordinary automatic save of the display choice is silent (audit 2026-10-12: the toast covered the bottom row's buttons).
@@ -353,7 +352,7 @@ export function Workspace({
       setToast({ text: (issue as Error).message, error: true, at: Date.now() });
       return false;
     }
-  }, [adminWork, profileOff, viewsOff, router]);
+  }, [adminWork, profileOff, viewsOff, layoutOf, router]);
   // Customers are read only for the views whose forms list them (2026-09-26: fetch only what is shown).
   const customerOptions = useCustomerOptions(Boolean(overview) && overview?.organization.storageMode !== "LOCAL" && ["workflow_task", "new_project", "project", "quote", "purchase"].includes(view));
   // A newly registered owner meets the guide at once, whatever page they land on (2026-10-03).
@@ -542,7 +541,7 @@ export function Workspace({
   // Ställ in Workflow: over the whole page the first time, and a part of Företag beside the settings menu after that (2026-12-14).
   const setupGuide = (overview: Overview, backHref: string, inSettings = false) => <SetupGuide key="setup-guide" inSettings={inSettings} admin={overview.admin} gate={overview.legalRequired} cloudPath={instance.features.billing} credits={instance.features.credits}
       askProfile={overview.admin || Boolean(preferences.tours.setupPending && !preferences.tours.setup && !profileInForce.profile)} workProfile={profileInForce.profile} access={user}
-      workAreas={normalizeWorkAreas(overview.settings?.profile?.workAreas)} onModulesSaved={() => router.refresh()} onSaveProfile={(profile: WorkProfile) => savePreferences({ ownWorkProfile: ownWorkProfileChoice(adminWork, profile, new Date()) }, "Yrkesprofilen är sparad.")} local={overview.organization.storageMode === "LOCAL"} aiAvailable={Boolean(SharingPolicyPanel) && instance.features.ai && overview.organization.storageMode !== "LOCAL"}
+      workAreas={normalizeWorkAreas(overview.settings?.profile?.workAreas)} disabledModules={normalizeDisabledModules(overview.organization.disabledModules)} onModulesSaved={() => { router.refresh(); void refresh(); }} onSaveProfile={(profile: WorkProfile) => savePreferences({ ownWorkProfile: ownWorkProfileChoice(adminWork, profile, new Date()) }, "Yrkesprofilen är sparad.")} local={overview.organization.storageMode === "LOCAL"} aiAvailable={Boolean(SharingPolicyPanel) && instance.features.ai && overview.organization.storageMode !== "LOCAL"}
       display={{ device: thisDevice, level: effectiveDetailLevels(workView, preferences)[thisDevice], save: (level) => savePreferences(detailLevelPatch(workView, preferences, thisDevice, level), `Visning på ${DEVICE_LABEL[thisDevice].toLowerCase()} är sparad.`) }}
       companyName={overview.settings?.companyName || overview.organization.name} contactEmail={overview.settings?.contactEmail ?? ""} organizationNumber={overview.settings?.profile?.organizationNumber ?? ""} profile={overview.settings?.profile} notify={notify}
       onLegalAccepted={refresh}
@@ -593,12 +592,8 @@ export function Workspace({
   // Intervall › Underhållsplaner (ärende #25): the tab by Underhåll's own rule – Cloud, the module and the right to read it.
   const intervalPlansAllowed = !localMode && moduleInList(user?.modules, "upkeep") && (shownAdmin || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "maintenance", "read"));
   // Ställ in Workflow on Översikt: under the heading (see underHeadingNow below).
-  const setupBanner = view === "stats" && !loading && !error && overview && !overview.legalRequired && !setupOpen && shownAdmin && !preferences.tours.setup ? <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border bg-secondary/40 p-4" data-testid="setup-banner">
-    <span className="area-icon panel-icon" data-tone="solid" aria-hidden="true"><Rocket className="size-4" /></span>
-    <div className="min-w-0 flex-1"><p className="font-medium">Ställ in Workflow</p><p className="text-xs text-muted-foreground">Några korta steg. Bara avtalet måste godkännas, resten kan du hoppa över.</p></div>
-    <Button asChild className="mobile-form-action"><Link href="/?view=setup">Starta guiden</Link></Button>
-    <Button type="button" variant="ghost" className="mobile-form-action" onClick={() => { setPreferences((current) => ({ ...current, tours: { ...current.tours, setup: new Date().toISOString() } })); void action({ action: "tour", tour: "setup" }).catch(() => undefined); }}>Inte nu</Button>
-  </div> : null;
+  const setupOffered = view === "stats" && !loading && !error && Boolean(overview) && !overview?.legalRequired && !setupOpen && shownAdmin && !preferences.tours.setup;
+  const setupLater = () => { setPreferences((current) => ({ ...current, tours: { ...current.tours, setup: new Date().toISOString() } })); void action({ action: "tour", tour: "setup" }).catch(() => undefined); };
   // Granska behörigheter (K2.4, 2026-11-28): only when the admin turned the quarterly reminder on and the quarter has passed.
   const reviewBanner = view === "stats" && !loading && !error && overview && !overview.legalRequired && shownAdmin && overview.organization.storageMode !== "LOCAL"
     && accessReviewDue({ reminderOn: Boolean(overview.settings?.accessReviewReminder), lastReviewedAt: overview.settings?.accessReviewedAt ? new Date(overview.settings.accessReviewedAt) : null, since: new Date(overview.organization.createdAt ?? 0) })
@@ -650,15 +645,15 @@ export function Workspace({
     content = <ViewRequirement text={view === "place" || view === "place_labels" ? "Platssidan och QR-etiketter finns bara med serverlagring." : "Det här finns bara med serverlagring."} cloudLink={shownAdmin} />;
   // Operatörskonton (a part of Användare since 2026-12-14, with an address of its own): Cloud admins, and the demo's invented accounts.
   else if (operatorsHere)
-    content = <SettingsPart id="operators"><OperatorAccountsAdmin notify={notify} personId={user?.id ?? ""} msResult={searchParams?.get("ms") ?? ""} /></SettingsPart>;
+    content = <SettingsPart id="operators" wide><OperatorAccountsAdmin notify={notify} personId={user?.id ?? ""} msResult={searchParams?.get("ms") ?? ""} /></SettingsPart>;
   else if (view === "administration")
     // Användare (a tab of Inställningar, 2026-11-02; list and the person's own page, as Kunder 2026-10-31): members, invitations
     // and rights for the company you work in. Säkerhet (2026-10-10) and Administrationshistorik (folded; open when the address
     // asks for it, e.g. the older ?view=advanced&section=log) follow under the list; both Cloud companies only.
     content = <UsersAdministration notify={notify} personId={user?.id ?? ""}
       log={!localMode ? (searchParams?.get("section") === "log" ? "open" : "folded") : null} local={localMode}>
-      {shownAdmin && !localMode ? <SettingsPart id="security"><CompanySecurity notify={notify} /></SettingsPart> : null}
-      {shownAdmin && !localMode ? <SettingsPart id="review"><AccessReview notify={notify} /></SettingsPart> : null}
+      {shownAdmin && !localMode ? <SettingsPart id="security" wide><CompanySecurity notify={notify} /></SettingsPart> : null}
+      {shownAdmin && !localMode ? <SettingsPart id="review" wide><AccessReview notify={notify} /></SettingsPart> : null}
     </UsersAdministration>;
   // Företaget (2026-10-07): the profile (Företagsuppgifter), the agreements, and the logo and document profile
   // for the reports. The company's name and contact e-mail are edited only in Företagsuppgifter; the report settings
@@ -754,7 +749,7 @@ export function Workspace({
       {/* Abonnemang och fakturor (UX-granskningen C2, 2026-10-22): part of Företag; ?view=credits lands here (Stripe's return,
           e-mails). Local shows what Cloud adds. Only when the installation sells or counts credits. */}
       {/* The public demo has no payment or credits (2026-11-04: its billing read answered 403 and showed a red line). */}
-      {overview?.admin && !demo && (instance.features.billing || instance.features.credits) ? <SettingsGroup id="billing" title={localMode ? "Uppgradera till Cloud" : "Abonnemang och fakturor"}
+      {overview?.admin && !demo && (instance.features.billing || instance.features.credits) ? <SettingsGroup id="billing" wide title={localMode ? "Uppgradera till Cloud" : "Abonnemang och fakturor"}
         description={localMode ? "Det här ingår gratis i Local, och det här lägger Cloud till." : "Företagets Cloud-abonnemang och AI-krediter: saldo, köp och historik."}>
         {localMode ? <div className="space-y-6"><UpgradeToCloud admin={shownAdmin} />{shownAdmin && BillingRead ? <BillingRead /> : null}</div> : <div>
           {/* Saldot och historiken bredvid varandra; paketen köps under Köp och betalningar nedanför (2026-12-14: inget kort
@@ -796,11 +791,11 @@ export function Workspace({
       </SettingsGroup> : null}
       {/* Avancerat (C2): how long the history is kept, deletion by hand and the latest changes, folded at the foot; an address
           that lands on the history (?section=history, the older ?view=history_retention) opens it. */}
-      {overview?.admin ? <SettingsFoldPart id="history" anchor={false} summary="Historik och lagring: hur länge historiken sparas, radering för hand och senaste ändringar"
+      {overview?.admin ? <SettingsFoldPart id="history" anchor={false} wide summary="Historik och lagring: hur länge historiken sparas, radering för hand och senaste ändringar"
         open={searchParams.get("section") === "history"} openKey={searchParams.get("section") ?? ""}>
         {/* Historik och lagring (2026-10-15: one page per tab): how long the company's history is kept and manual
             deletion, part of Företaget; Cloud only. The older ?view=history_retention lands here (app/page.tsx). */}
-        {overview?.admin ? <SettingsGroup id="history" title="Historik och lagring" description="Välj hur länge historiken sparas, eller radera gammal historik för hand. Det aktuella innehållet påverkas aldrig.">
+        {overview?.admin ? <SettingsGroup id="history" wide title="Historik och lagring" description="Välj hur länge historiken sparas, eller radera gammal historik för hand. Det aktuella innehållet påverkas aldrig.">
           {/* Local keeps its history in the company's own file: the same short answer as every server page there (QA 2026-10-15). */}
           {localMode ? <ViewRequirement text="Det här finns bara med serverlagring." /> : <HistoryRetention notify={notify} embedded />}
         </SettingsGroup> : null}
@@ -830,7 +825,7 @@ export function Workspace({
       {!localMode ? <SettingsGroup id="goals" title="Mål" description="Företagets egna mål för statistik och ekonomi.">
         <CompanyGoalsPanel />
       </SettingsGroup> : null}
-      {SharingPolicyPanel && instance.features.ai && !localMode ? <SettingsGroup id="ai" title={AI_NAME} description="Välj hur företaget använder AI och vad AI får läsa. AI kan aldrig mer än personen som använder den.">
+      {SharingPolicyPanel && instance.features.ai && !localMode ? <SettingsGroup id="ai" wide title={AI_NAME} description="Välj hur företaget använder AI och vad AI får läsa. AI kan aldrig mer än personen som använder den.">
         <SharingPolicyPanel embedded />
         {/* De inbyggda agenterna (2026-12-09, ärende 62 etapp 3): the company's settings, moved here from Agenter, which links here. */}
         <SystemAgentsPanel admin={shownAdmin} demo={demo} />
@@ -838,10 +833,10 @@ export function Workspace({
       {/* Riskfrågor (Cloud) and Gränsvärden stand here in full beside the settings list (2026-12-14: no card with only an Öppna
           button); their older addresses (?view=risk_questions, ?view=company_values, with ?form=) open the part. Where the parts are
           drawn one after another – the phone's level 1 – a card leads to the page of its own, as before. */}
-      {!localMode ? <SettingsPart id="risk" link={<Panel link icon={ShieldAlert} title="Riskfrågor" description="Frågorna i den korta riskbedömningen före arbetet, hur många som ställs och egna frågor per uppgiftstyp.">
+      {!localMode ? <SettingsPart id="risk" wide link={<Panel link icon={ShieldAlert} title="Riskfrågor" description="Frågorna i den korta riskbedömningen före arbetet, hur många som ställs och egna frågor per uppgiftstyp.">
         <Button asChild variant="outline"><Link href="/?view=risk_questions" className="stretched-link" data-testid="open-risk-questions"><ShieldAlert />Öppna riskfrågorna</Link></Button>
       </Panel>}><RiskQuestionsSettings embedded /></SettingsPart> : null}
-      <SettingsPart id="values" link={<Panel link icon={Scale} title="Gränsvärden" description="Företagets egna gränser för mätningarna i formulären, och var varje gräns kommer ifrån.">
+      <SettingsPart id="values" wide link={<Panel link icon={Scale} title="Gränsvärden" description="Företagets egna gränser för mätningarna i formulären, och var varje gräns kommer ifrån.">
         <Button asChild variant="outline"><Link href="/?view=company_values" className="stretched-link" data-testid="open-company-values"><Scale />Öppna registret</Link></Button>
       </Panel>}>{localMode ? <LocalCompanyValues notify={notify} /> : <CloudCompanyValues notify={notify} embedded />}</SettingsPart>
       {/* The accounts for the bookkeeping stood under Avancerat here (C2/C4, 2026-10-22) until 2026-11-03: they are Kopplingar →
@@ -876,7 +871,7 @@ export function Workspace({
   else if (view === "site_contacts")
     content = user?.role === "SUPERADMIN" && user.id && SiteContacts ? <SiteContacts personId={user.id} /> : null;
   // Drift och säkerhet (2026-12-14: one part at a time, lib/workflow/product-parts.ts): Driftstatus first – the servers with their
-  // alarms, the jobs and the backups – then who may sign in and how with the superadmin's two steps and Visa som (?view=view_as lands on
+  // alarms and a job that failed – then Serverjobb with the backups (a part of its own since 2026-12-21), who may sign in and how with the superadmin's two steps and Visa som (?view=view_as lands on
   // it), Meddelanden (which mails are sent, the operations alarm, web push), Loggar with the security log open, and the site map alone.
   // The map and the log keep their own names and open at once (2026-10-24). The keys are under Tjänster och nycklar.
   else if (view === "login_settings" || view === "view_as")
@@ -884,16 +879,21 @@ export function Workspace({
       {heading("Drift och säkerhet", "Servrarnas läge, inloggning och säkerhet, meddelanden, loggar och webbplatskartan.")}
       <PagePart open={productPart === "status"}>
         {/* Servrar och uppdateringar (2026-10-25): each server's updates, restart and automatic updates; ?section=servers. */}
+        <ServerJobsAlert />
         <SettingsPart id="servers"><ServerUpdates /></SettingsPart>
+      </PagePart>
+      <PagePart open={productPart === "jobs"}>
         {/* Serverjobb (2026-11-14): every scheduled job, Pausa/Starta and Kör nu for the app's, the backups read-only; ?section=jobs. */}
         <SettingsPart id="jobs"><ServerJobs notify={notify} /></SettingsPart>
       </PagePart>
       <PagePart open={productPart === "access"}>
         <CardColumns left={<LoginSettings notify={notify} />} right={<>
         <PlatformSecurity notify={notify} />
-        <SettingsPart id="view-as"><ViewAsPanel current={user.viewAs ?? null} notify={notify} /></SettingsPart>
+        <SettingsPart id="view-as"><ViewAsPanel current={user.viewAs ?? null} asked={productSection === "view-as"} notify={notify} /></SettingsPart>
         {/* Operatörssidan (2026-10-30): the product owner's switch for the prepared AI troubleshooting; ?section=operator. */}
         <SettingsPart id="operator"><OperatorProductSettings notify={notify} /></SettingsPart>
+        {/* Kalkylatorer (2026-12-18): only the verified calculators until the product owner shows them all; ?section=calculators. */}
+        <SettingsPart id="calculators"><CalculatorProductSettings notify={notify} /></SettingsPart>
         {/* Appikonen (2026-11-10): the installation's own icon, where it may have one (Community); ?section=icon. */}
         {instance.features.ownIcon ? <SettingsPart id="icon"><InstanceIconSettings notify={notify} /></SettingsPart> : null}
         </>} />
@@ -939,6 +939,8 @@ export function Workspace({
       // Rapportera fel eller förslag (2026-11-13): the GitHub key, only with the commercial part.
       ...(AzureCostSettings ? { azure_cost: <SettingsPart id="azure-cost"><AzureCostSettings notify={notify} /></SettingsPart> } : {}),
       ...(IssueReportSettings ? { github: <SettingsPart id="github"><IssueReportSettings notify={notify} /></SettingsPart> } : {}),
+      // Kopplingsbiblioteket (#77, 2026-12-19): the connections the companies switch on under Kopplingar › Fler kopplingar.
+      connectors: <SettingsPart id="connectors"><ConnectorTemplatesPanel notify={notify} /></SettingsPart>,
     };
     const payments = BillingRead ? <SettingsPart id="payments"><SandboxBillingPanel bare /></SettingsPart> : null;
     const extras = {
@@ -1098,7 +1100,7 @@ export function Workspace({
   else if (view === "maintenance" && overview && !shownAdmin && !hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "maintenance", "read"))
     content = <NoPermissionBox page />;
   else if (view === "maintenance" && overview)
-    content = <MaintenancePage key={overview.organization.id} />;
+    content = <MaintenancePage key={overview.organization.id} personId={user?.id ?? ""} />;
   // Tavlor och skärmar (2026-11-18): the figures are counted on the server and screens need it, so not for a company that keeps
   // its data in its own file (fråga 3); the server checks every call.
   else if (view === "boards" && overview && localMode)
@@ -1158,13 +1160,14 @@ export function Workspace({
     content = <ReportArchive notify={notify} cloud={!localMode} personId={user?.id ?? ""} />;
   // Tid has three tabs (2026-11-01, beslut 13), each its own address; Lön och export reads nothing of the time report.
   else if (view === "time" && overview)
-    content = timeTabDenied(searchParams.get("tab"), timeTabRights) ? <NoPermissionBox page /> : timeTab === "payroll" ? <TimePayrollTab admin={shownAdmin} integrations={instance.features.integrations} /> : <TimeReport focusTaskId={timeTaskId} tab={timeTab} />;
+    content = timeTabDenied(searchParams.get("tab"), timeTabRights) ? <NoPermissionBox page /> : timeTab === "payroll" ? <TimePayrollTab admin={shownAdmin} integrations={instance.features.integrations} personId={user?.id ?? ""} /> : <TimeReport focusTaskId={timeTaskId} tab={timeTab} />;
   // In the app look the address is on its way to the Jobb tab (B3, the effect above): nothing of the old list is drawn first.
   else if (view === "work_orders" && native)
     content = null;
   // Mina arbetsordrar (2026-09-26): its own menu group; the server checks the module permission.
   else if (view === "work_orders" && overview)
     content = <WorkOrderList personId={user?.id ?? ""} canCreate={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "create")}
+      canRemove={Boolean(overview.canDeleteControls) && (Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "edit"))}
       canReadArea={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "read")} />;
   // Intervall › Underhållsplaner (ärende #25, 2026-12-04): every maintenance plan of the company; Underhåll's own rule.
   else if (view === "rounds" && overview && intervalTabOf(searchParams.get("tab")) === "plans" && !localMode && intervalPlansAllowed)
@@ -1173,7 +1176,7 @@ export function Workspace({
   else if (view === "rounds" && overview)
     content = <FormRounds personId={user?.id ?? ""} />;
   else if (view === "notifications" && overview)
-    content = <TaskNotifications key={overview.organization.id} feed={notificationFeed} />;
+    content = <TaskNotifications key={overview.organization.id} feed={notificationFeed} personId={user?.id ?? ""} />;
   // The register itself needs Kunder (2026-10-24): without it a member picks a customer in a job (the picker's
   // fields only, app/api/records), but the list on its address is the permission box – as the menu, which has no Kunder.
   else if (view === "customers" && !customerId && overview && user && !localMode && !shownAdmin && !hasWorkflowPermission(normalizeWorkflowPermissionProfile(user.workflowPermissions), "customers", "read"))
@@ -1185,7 +1188,7 @@ export function Workspace({
   // The customer's own page (decision 12B; 2026-10-14 for display 2 and 3): the register with a customerId opens
   // that customer's card – as screens at level 1, as a page in the normal width otherwise. The register is the list.
   else if (view === "customers" && customerId && overview && user)
-    content = <CustomerCard key={`${customerId}-${refreshCount}`} customerId={customerId} onEdit={customerModal} canDelete={Boolean(overview.admin)} canEdit={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "customers", "edit")}
+    content = <CustomerCard key={`${customerId}-${refreshCount}`} customerId={customerId} personId={user.id} onEdit={customerModal} canDelete={Boolean(overview.admin)} canEdit={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "customers", "edit")}
       canCreateProject={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "projects", "create")} />;
   else if (view === "customers" && overview && user)
     content = (
@@ -1209,7 +1212,7 @@ export function Workspace({
         projects={overview.projects} notifications={notificationFeed.items} tiles={layoutInForce.home} ai={Boolean(clientExtensions.AssistantPanel)} local={localMode}
         release={releaseNotice ? { version: releaseNotice, onSeen: markReleaseSeen } : null}
         // Hem is edited in place (2026-10-21, UX-granskningen A1): the same stored choice as before, the same rule for what is offered.
-        layout={layoutInForce} defaults={profileNativeLayout(profileInForce.profile)}
+        layout={layoutInForce} defaults={demo ? { ...profileNativeLayout(profileInForce.profile), tabs: [...DEFAULT_TABS] } : profileNativeLayout(profileInForce.profile)}
         allowed={nativeLayoutAllowed(user ? { ...user, localStorageMode: localMode, demo, ai: Boolean(clientExtensions.AssistantPanel), importPage: Boolean(clientExtensions.ImportPage), issues: Boolean(IssuesPage) } : null)}
         onSaveLayout={(next) => savePreferences({ nativeLayout: next, ...(profileInForce.stamp ? { choiceBasis: { native: profileInForce.stamp } } : {}) }, "Hemskärmen är sparad.").then((saved) => {
           if (saved) window.dispatchEvent(new CustomEvent(NATIVE_LAYOUT_EVENT, { detail: next }));
@@ -1230,7 +1233,7 @@ export function Workspace({
     // Mina inställningar in four groups (2026-10-09 natt): Visning · Mobil · Notiser och tips · Konto, the same
     // groups as the rows at level 1 on a phone (MY_SETTINGS_GROUPS). Tabeller och mätningar and Kompakt are gone as choices.
     // Each group is a part of the settings list (beslut 2026-12-11, lib/workflow/settings-structure.ts): one at a time beside the list.
-    const settingsGroup = (id: string, title: string, children: React.ReactNode) => <SettingsPart id={id}><section className="space-y-[var(--section-gap)]" aria-label={title} data-testid="settings-group">
+    const settingsGroup = (id: string, title: string, children: React.ReactNode) => <SettingsPart id={id} wide={id === "signin" || id === "account"}><section className="space-y-[var(--section-gap)]" aria-label={title} data-testid="settings-group">
       <NativeScreen show={[]}><h2 className="section-title">{title}</h2></NativeScreen>
       {children}
     </section></SettingsPart>;
@@ -1396,10 +1399,11 @@ export function Workspace({
                 </Modal> : null}
               </div>
             </NativeUnwrap>)}
-            {settingsGroup("account", "Konto", <>
+            {/* Two cards: beside each other where there is room (2026-12-21), one after another in the phone's screens. */}
+            {settingsGroup("account", "Konto", native ? <>
               <NativeScreen show={["profile"]} lead><Profile notify={notify} /></NativeScreen>
               <NativeScreen show={["install"]} lead><InstallApp /></NativeScreen>
-            </>)}
+            </> : <CardColumns><Profile notify={notify} /><InstallApp /></CardColumns>)}
             {settingsGroup("signin", "Inloggningssätt", <>
               {/* Säkerhet (2026-10-10): the person's own sign-in, in every storage mode. */}
               <NativeScreen show={["security"]} lead><SecuritySettings notify={notify} /></NativeScreen>
@@ -1437,14 +1441,14 @@ export function Workspace({
       <WorkflowGuide />
       {/* The Räkneverktyg page is out of the interface for now (2026-10-08); the top bar's calculator took its place. */}
       <NativeScreen show={["kfid", "kalkylator"]}><div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <HelpChapter chapter="kfid"><Panel icon={ClipboardCheck} title="Kontroll före idrifttagning">
+        <HelpChapter chapter="kfid"><Panel icon={ClipboardCheck} area="control" title="Kontroll före idrifttagning">
           <p className="text-sm leading-6">
             Varje mätvärde bedöms mot gränsen på raden. Jordfelsbrytarens profil
             använder tider och testknapp; granska även de övriga provvärdena.
           </p>
         </Panel></HelpChapter>
-        <HelpChapter chapter="kalkylator"><Panel icon={Calculator} title="Kalkylator" description="Räkna ut trefaseffekt med kalkylatorn i toppraden.">
-          <p className="text-sm leading-6">Kalkylatorknappen bredvid Sök räknar P = √3 × U × I × cos φ: fyll i två av P, U och I så beräknas det tredje.</p>
+        <HelpChapter chapter="kalkylator"><Panel icon={Calculator} title="Kalkylator" description="Räkna ut effekt eller ström med kalkylatorn i toppraden.">
+          <p className="text-sm leading-6">Kalkylatorknappen bredvid Sök räknar aktiv effekt eller ström för en 3-fas- eller 1-faslast. Välj typ av last och vad som ska beräknas. Spänningen följer lasten (400 V eller 230 V) och kan ändras; den beräknas aldrig.</p>
         </Panel></HelpChapter>
       </div></NativeScreen>
       {/* Workflow AI (C4, 2026-10-22): the rules that were information panels under Arbetssätt; Arbetssätt links here. */}
@@ -1508,10 +1512,12 @@ export function Workspace({
   // invitation's page are pages of their own (the address names them); Bjud in is a form opened over the list.
   const usersOwnPage = view === "administration" && Boolean(searchParams.get("person") || searchParams.get("invitation"));
   const usersSubPage = usersOwnPage || (view === "administration" && Boolean(searchParams.get("page")));
-  const releaseLine = releaseNotice && view === "stats" && !nativeHomeShown ? <ReleaseNotice version={releaseNotice} onSeen={markReleaseSeen} /> : null;
+  // Ställ in Workflow and the notice after an update: one slim row to open (2026-12-21). Hem on a phone has the update among its notices.
+  const releaseOffered = releaseNotice && view === "stats" && !nativeHomeShown ? { version: releaseNotice, onSeen: markReleaseSeen } : null;
+  const overviewNotices = setupOffered || releaseOffered ? <OverviewNotices setup={setupOffered ? { onLater: setupLater } : null} release={releaseOffered} /> : null;
   // Provperiodens slut (0.99.3, Cloud): on every page while the company is in read mode after its trial (ee/ only).
   const trialLine = TrialNotice && user && overview && !overview.legalRequired && !localMode && !demo && !user.viewAs ? <TrialNotice admin={shownAdmin} companyId={overview.organization.id} /> : null;
-  const underHeadingNow = underHeading || setupBanner || reviewBanner || releaseLine || trialLine ? <>{trialLine}{underHeading}{setupBanner}{reviewBanner}{releaseLine}</> : null;
+  const underHeadingNow = underHeading || overviewNotices || reviewBanner || trialLine ? <>{trialLine}{underHeading}{overviewNotices}{reviewBanner}</> : null;
   // Inställningar som lista med sök (beslut 2026-12-11; features/workflow/settings-nav.tsx): the list of areas and parts beside ONE
   // part at a time replaces the tab row of Inställningar – where the row stood, by the same rule. A page of its own under
   // Användare (a person, an invitation, an operator account) keeps the list beside it (2026-12-13).
@@ -1560,7 +1566,7 @@ export function Workspace({
           // Intervall (ärende #25, 2026-12-04): Driftronder · Underhållsplaner, not over Ny driftrond's or Redigera rond's page; the
           // phone's level 1 keeps the rounds' own list.
           : view === "rounds" && user && overview && !native && intervalPlansAllowed && searchParams.get("new") !== "1" && searchParams.get("edit") !== "1"
-            ? <SectionTabs label="Intervall" current={intervalTabOf(searchParams.get("tab"))} hrefOf={intervalTabHref} tabs={intervalTabs({ plans: true })} />
+            ? <SectionTabs label="Intervall" current={intervalTabOf(searchParams.get("tab"))} hrefOf={intervalTabHref} tabs={intervalTabs({ rounds: moduleInList(user.modules, "rounds") || intervalTabOf(searchParams.get("tab")) === "rounds", plans: true })} />
           // Tavlor · Tabeller · Skärmar · Länkar (2026-11-18): over the lists and, since 2026-11-19, a board's own page too (its
           // head is the list's: name, description, the tabs with Tavlor marked); not over the editor or a table's own page.
           : view === "boards" && user && overview && !localMode && !(searchParams.get("board") && searchParams.get("edit") === "1") && !searchParams.get("table")
@@ -1603,12 +1609,12 @@ export function Workspace({
           part={productRoll === undefined ? landingPart(productTabRow!, view, searchParams.get("section")) : productRoll} place={productTab?.tab.key === "server_keys" ? productSection : null}
           notices={partTabs || underHeadingNow ? <>{partTabs ? <div className={MENU_MIRRORED}>{partTabs}</div> : null}{underHeadingNow}</> : null}>{content}</PageMenuShell>
         : toolsNav ? <PageMenuShell title={VIEW_LABEL.tools} name="listan med sidor" foldKey="tools.list" testId="tools-shell" navTestId="tools-hub" backHref="/?view=tools"
-          rows={supportPages.map((key) => ({ key, href: `/?view=${key}`, label: VIEW_LABEL[key], description: SUPPORT_DESCRIPTION[key], icon: SUPPORT_ICON[key], testId: `hub-${key}`,
+          rows={groupSupportViews(supportPages).flatMap((group) => group.views.map((key) => ({ key, group: group.title, href: `/?view=${key}`, label: VIEW_LABEL[key], description: SUPPORT_DESCRIPTION[key], icon: SUPPORT_ICON[key], testId: `hub-${key}`,
             // Egenkontroll's and Webb och inlägg's parts under the open page (2026-12-15), the tab row only a fallback.
             pages: key !== supportNow ? undefined
               : key === "self_inspection" ? selfInspectionTabs(shownAdmin).map((tab) => ({ href: selfInspectionHref(tab.key), label: tab.label, current: tab.key === selfInspectionTabOf(searchParams), testId: `self-inspection-tab-${tab.key}` }))
               : key === "web_posts" && shownAdmin && !localMode ? webPostsTabs().map((tab) => ({ href: `/?view=${tab.key}`, label: tab.label, current: tab.key === view, testId: `web-posts-tab-${tab.key}` }))
-              : undefined }))}
+              : undefined })))}
           current={supportNow} chosen={askedView !== "tools"} notices={sectionTabs || underHeadingNow ? <>{sectionTabs ? <div className={MENU_MIRRORED}>{sectionTabs}</div> : null}{underHeadingNow}</> : null}>{content}</PageMenuShell>
         : content}
       {/* A page for a larger screen drawn on a phone with Visa mer ("Visa sidan"): Visa mindre puts it back (2026-12-08). */}

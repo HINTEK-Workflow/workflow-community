@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { FileText, Link2 } from "lucide-react";
+import { Link2, ClipboardList, NotebookText } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/features/kfid/ui";
 import type { CustomerItem, ProjectItem } from "@/features/kfid/types";
@@ -12,6 +12,7 @@ import { assigneeGroupChoices, assigneeValue, groupOptionLabel, groupValue } fro
 import { CustomerField, type CustomerPlaceChange, type CustomerQuickLinks } from "./customer-field";
 import type { SavePlace } from "./place-picker";
 import { TaskScheduleFields } from "./task-schedule-fields";
+import { useModuleOn } from "./use-modules";
 
 /**
  * Arbetsordern som hållare (2026-10-30): Grunduppgifter is ONE component, drawn on the same data in the work order,
@@ -45,7 +46,7 @@ export function SharedBasicsPanel({ holder, holderReadable, description, testId 
   children: ReactNode;
 }) {
   // The work order's colour when the data is the work order's; a draft's own Grunduppgifter take the page's (card-headers [ii]).
-  return <Panel icon={FileText} area={holder ? "work-order" : undefined} title="Grunduppgifter" description={description}>
+  return <Panel icon={holder ? ClipboardList : NotebookText} area={holder ? "work-order" : undefined} title="Grunduppgifter" description={description}>
     <div className="grid gap-4" data-testid={testId}>
       {/* The same test id as the locked line it replaces (2026-10-26), so a task's page still names its work order there. */}
       {holder ? <HolderLine workOrder={holder} readable={holderReadable} testId="task-work-order-line" /> : null}
@@ -153,7 +154,7 @@ export function SharedBasicsFields({ value, customers, projects, members, disabl
 export type DealProject = { value: string | null; options: ProjectItem[]; onChange: (id: string | null, project: ProjectItem | null) => void;
   /** The project cannot be changed here: the name is shown, with where it comes from under it. */
   locked?: { name: string; note?: string } | null;
-  /** The saved project when it is no longer among the options (archived). */
+  /** The saved project: named when it is no longer among the options (archived), and what keeps the field with Projekt off. */
   current?: { id: string; name: string } | null; testId?: string };
 export type DealCustomer = { customers: CustomerItem[]; customerId: string | null; facilityId: string | null; onChange: (change: CustomerPlaceChange) => void;
   noPlace?: boolean; search?: boolean; quick?: CustomerQuickLinks; savePlace?: SavePlace; locked?: boolean; lockedNote?: string; label?: string; testId?: string };
@@ -171,19 +172,24 @@ export function DealBasicsFields({ idPrefix, disabled = false, title, project, w
   children?: ReactNode;
 }) {
   const label = "space-y-2 text-xs font-medium text-muted-foreground";
-  const shownProjects = project ? project.options.filter((item) => item.id === project.value || (!item.archivedAt && !item.closedAt)) : [];
+  // With Projekt off the field is gone, except where the document already has a project: it is shown and kept, with no other to choose.
+  const projectsOn = useModuleOn("projects");
+  const stored = project?.current ?? null;
+  const drawn = project && (projectsOn || project.value || stored) ? project : null;
+  const shownProjects = !drawn ? [] : drawn.options.filter((item) => projectsOn ? item.id === drawn.value || (!item.archivedAt && !item.closedAt) : item.id === (stored?.id ?? drawn.value));
+  const storedMissing = stored && !shownProjects.some((item) => item.id === stored.id) && (drawn?.value ? !shownProjects.some((item) => item.id === drawn.value) : !projectsOn);
   return <>
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid={`${idPrefix}-basics`}>
       <label className={label}>Rubrik<Input id={`${idPrefix}-title`} value={title.value} maxLength={200} disabled={disabled} placeholder={title.placeholder} data-testid={title.testId} onChange={(event) => title.onChange(event.target.value)} /></label>
-      {project ? project.locked ? <div className="field-stack grid-cols-1"><span className="block">Projekt</span>
-        <p className="flex h-[var(--control-h)] items-center truncate rounded-md border bg-muted/40 px-3 text-sm text-foreground" data-testid={`${idPrefix}-project-shown`}>{project.locked.name}</p>
-        {project.locked.note ? <span className="block font-normal">{project.locked.note}</span> : null}</div>
+      {drawn ? drawn.locked ? <div className="field-stack grid-cols-1"><span className="block">Projekt</span>
+        <p className="flex h-[var(--control-h)] items-center truncate rounded-md border bg-muted/40 px-3 text-sm text-foreground" data-testid={`${idPrefix}-project-shown`}>{drawn.locked.name}</p>
+        {drawn.locked.note ? <span className="block font-normal">{drawn.locked.note}</span> : null}</div>
         : <label className={label}>Projekt (valfritt)
-          <select className="form-select" value={project.value ?? ""} disabled={disabled} aria-label="Projekt" data-testid={project.testId}
-            onChange={(event) => { const id = event.target.value || null; project.onChange(id, id ? project.options.find((item) => item.id === id) ?? null : null); }}>
+          <select className="form-select" value={drawn.value ?? ""} disabled={disabled} aria-label="Projekt" data-testid={drawn.testId}
+            onChange={(event) => { const id = event.target.value || null; drawn.onChange(id, id ? drawn.options.find((item) => item.id === id) ?? null : null); }}>
             <option value="">Inget projekt</option>
             {shownProjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            {project.value && !shownProjects.some((item) => item.id === project.value) && project.current ? <option value={project.current.id}>{project.current.name}</option> : null}
+            {stored && storedMissing ? <option value={stored.id}>{stored.name}</option> : null}
           </select>
         </label> : null}
       {workOrder ? <div className="field-stack grid-cols-1"><span className="block">Arbetsorder</span>

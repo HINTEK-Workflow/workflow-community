@@ -160,7 +160,7 @@ export function MapNodeList({ targets, elements, ownerName, typeOf, onAdd }: {
               className="flex cursor-grab items-center gap-1.5 rounded-md px-1.5 py-1 text-sm hover:bg-secondary/60 active:cursor-grabbing">
               <GripVertical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span className="min-w-0 flex-1"><span className="block truncate">{item.name}</span>{item.path ? <span className="block truncate text-[11px] leading-4 text-muted-foreground">{item.path}</span> : null}</span>
+              <span className="min-w-0 flex-1"><span className="block truncate">{item.name}</span>{item.path ? <span className="block truncate text-xs leading-4 text-muted-foreground">{item.path}</span> : null}</span>
               {on ? <Check className="size-4 shrink-0 text-muted-foreground" aria-label="Finns på ritningen" /> : null}
               <IconButton label={`Lägg in ${item.name} på ritningen`} className="size-7 shrink-0" onClick={() => onAdd(nodeOf(item))} data-testid="image-map-node-add"><Plus /></IconButton>
             </li>;

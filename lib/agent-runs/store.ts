@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { proposalNote, shownCitations } from "@/lib/ai/conversation-notes";
 import { RUN_LOCK_MS, RUN_WAIT_MS, RUNS_PER_PERSON, runLeft, type RunLeft } from "./limits";
 import { readRunPhoto, type RunPhotoState } from "./photo";
+import { runningToolText } from "./tools";
 import { ACTIVE_RUN_STATUSES, readPlan, readWaitingFor, RUN_EVENTS, type AgentRunStatus, type RunEventAction, type RunPlan, type WaitingFor } from "./model";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -298,6 +299,8 @@ export type RunView = {
   draftText: string | null;
   /** Why the run ended or what it tells the person, in the server's own words. */
   message: string | null;
+  /** The tool that is running right now, in the panel's words; its step (`events`) comes when it is done. Null when none is. */
+  doing: string | null;
   stopRequested: boolean;
   /** The steps after the cursor, in order, and the number of the latest step read (the next cursor). */
   events: RunEventView[];
@@ -332,7 +335,7 @@ export async function readRunView(viewer: { organizationId: string; userId: stri
   return {
     id: run.id, conversationId: run.conversationId, startMessageId: run.startMessageId, status: run.status, goal: run.goal,
     plan: readPlan(run.plan), waitingFor: readWaitingFor(run.waitingFor), chargedCredits: run.chargedCredits, creditCap: run.creditCap, left: runLeft(run),
-    draftText: run.draftText, message: run.message, stopRequested: run.stopRequestedAt !== null,
+    draftText: run.draftText, message: run.message, doing: run.status === "running" ? runningToolText(run.loopState) : null, stopRequested: run.stopRequestedAt !== null,
     events: events.map((event) => ({ seq: event.seq ?? 0, action: event.action, data: event.data, createdAt: event.createdAt.toISOString() })),
     lastSeq: events.length ? events[events.length - 1]!.seq ?? cursor : cursor,
     messages: answers.map((answer) => ({ id: answer.id, role: answer.role, content: answer.content, citations: shownCitations(answer.citations), model: answer.model, createdAt: answer.createdAt.toISOString(),

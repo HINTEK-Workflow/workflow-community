@@ -42,6 +42,9 @@ const TIME_DEFAULT_DAYS = 90;
 const TIME_PICKER_LIMIT = 300;
 const TIME_ENTRY_CAP = 5000;
 
+/** Support as admin (a superadmin standing in the company, lib/kfid/server.ts) has no membership, so no working week of its own. */
+const NO_SCHEDULE = { weeklyWorkMinutes: null as number | null, noFixedHours: true };
+
 export const dynamic = "force-dynamic";
 
 /** What a time entry is registered on: a work order, or a project (kind PROJECT). */
@@ -119,7 +122,7 @@ export async function GET(request: Request) {
           where: { userId: ctx.user.id, startedAt: { gte: week.startsAt, lt: week.endsAt }, AND: [inOrganization] },
           select: { startedAt: true, durationSec: true },
         }),
-        prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { weeklyWorkMinutes: true, noFixedHours: true } }),
+        prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { weeklyWorkMinutes: true, noFixedHours: true } }).then((found) => found ?? NO_SCHEDULE),
       ]);
       return NextResponse.json({
         currentUserId: ctx.user.id,
@@ -176,7 +179,7 @@ export async function GET(request: Request) {
       }) : Promise.resolve([]),
       entryProjectIds.length ? prisma.project.findMany({ where: { organizationId: ctx.organizationId, id: { in: entryProjectIds } }, select: { ...projectSelect, updatedAt: true } }) : Promise.resolve([]),
       canRead("projects") ? prisma.project.findMany({ where: { organizationId: ctx.organizationId, archivedAt: null, closedAt: null }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: TIME_PICKER_LIMIT, select: { ...projectSelect, updatedAt: true } }) : Promise.resolve([]),
-      prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { id: true, weeklyWorkMinutes: true, noFixedHours: true } }), prisma.workScheduleEvent.findMany({ where: { organizationId: ctx.organizationId, OR: [{ scope: "ORGANIZATION" }, { memberId: { not: null }, member: { userId: ctx.user.id } }] }, orderBy: { createdAt: "desc" }, take: 12, select: { id: true, scope: true, previousMinutes: true, nextMinutes: true, actorName: true, createdAt: true } }),
+      prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { id: true, weeklyWorkMinutes: true, noFixedHours: true } }).then((found) => found ?? { id: "", ...NO_SCHEDULE }), prisma.workScheduleEvent.findMany({ where: { organizationId: ctx.organizationId, OR: [{ scope: "ORGANIZATION" }, { memberId: { not: null }, member: { userId: ctx.user.id } }] }, orderBy: { createdAt: "desc" }, take: 12, select: { id: true, scope: true, previousMinutes: true, nextMinutes: true, actorName: true, createdAt: true } }),
       team ? prisma.organizationMember.findMany({ where: { organizationId: ctx.organizationId, isActive: true, user: { isActive: true } }, orderBy: { user: { name: "asc" } }, select: { userId: true, user: { select: { name: true, email: true } } } }) : Promise.resolve([]),
       // Entries changed by someone other than their owner are marked as corrected (only the entries sent).
       timeEntries.length ? prisma.workflowTimeEntryEvent.findMany({ where: { organizationId: ctx.organizationId, entryId: { in: timeEntries.map((entry) => entry.id) }, ...(team ? {} : { userId: ctx.user.id }), NOT: { actorUserId: { equals: prisma.workflowTimeEntryEvent.fields.userId } } }, select: { entryId: true }, distinct: ["entryId"] }) : Promise.resolve([]),
@@ -237,7 +240,7 @@ export async function POST(request: Request) {
       z.object({ action: z.literal("project_timer"), projectId: id, command: z.enum(["START", "PAUSE"]), keepShort: z.boolean().optional() }),
       // Tidstyper (2026-10-29): the company's list, changed by admins (lib/workflow/time-types-server.ts checks the role).
       z.object({ action: z.literal("time_type_save"), type: z.unknown() }),
-      z.object({ action: z.literal("time_type_move"), id, step: z.union([z.literal(-1), z.literal(1)]) }),
+      z.object({ action: z.literal("time_type_move"), id, step: z.number().int().min(-500).max(500) }),
       z.object({ action: z.literal("time_type_remove"), id }),
     ]).parse(await body(request));
     // Företagets moduler (0.39.0): with Tid och lön off nothing new is written, but a person's running timer can always be stopped.

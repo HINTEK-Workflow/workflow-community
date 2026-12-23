@@ -69,7 +69,7 @@ export function viewOf(video: Row, scheduled: boolean): VideoView {
   return {
     id: video.id, status: video.status as VideoStatus, listStatus,
     title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId,
-    privacy: ((PRIVACY_KEYS as readonly string[]).includes(video.privacy) ? video.privacy : "private") as VideoPrivacy, madeForKids: video.madeForKids,
+    privacy: ((PRIVACY_KEYS as readonly string[]).includes(video.privacy) ? video.privacy : "private") as VideoPrivacy, madeForKids: video.madeForKids, aiGenerated: video.aiGenerated,
     playlistId: video.playlistId, playlistName: video.playlistName,
     file: { name: video.fileName, type: video.fileType, size: num(video.fileSize), received: num(video.fileReceived) ?? 0, ready: Boolean(video.fileKey), upload: video.fileUpload },
     thumbnail: video.thumbnailKey ? { source: video.thumbnailSource, version: video.thumbnailUpdatedAt?.toISOString() ?? null } : null,
@@ -80,6 +80,7 @@ export function viewOf(video: Row, scheduled: boolean): VideoView {
     } : null,
     thumbnailPending: video.thumbnailPending, playlistPending: video.playlistPending,
     publishedAt: video.publishedAt?.toISOString() ?? null, createdAt: video.createdAt.toISOString(), updatedAt: video.updatedAt.toISOString(),
+    groupId: video.groupId ?? null,
   };
 }
 
@@ -102,21 +103,29 @@ export async function linkableVideos(organizationId: string) {
 
 // ---------- the draft ----------
 
-export async function createVideo(actor: Actor) {
+/** Ny film, or Ny film i gruppen (Grupper av filmer, 2026-12-20): the draft joins the group last. */
+export async function createVideo(actor: Actor, groupId: string | null = null) {
+  const { joinVideoGroup } = await import("./groups-server");
+  // The group is checked first (the company's own, room left), so a refused group leaves no draft behind.
+  if (groupId && !(await prisma.youTubeVideoGroup.findFirst({ where: { id: groupId, organizationId: actor.organizationId }, select: { id: true } }))) throw new ApiError(404, "Gruppen finns inte.");
   const video = await prisma.youTubeVideo.create({ data: { organizationId: actor.organizationId, createdById: actor.userId, updatedById: actor.userId } });
-  await audit(actor, "youtube_video", `Skapade ett utkast till en film (id ${video.id}).`);
-  return viewOf(video, false);
+  if (groupId) {
+    try { await joinVideoGroup(actor, video.id, groupId); }
+    catch (error) { await prisma.youTubeVideo.deleteMany({ where: { id: video.id, organizationId: actor.organizationId } }); throw error; }
+  }
+  await audit(actor, "youtube_video", `Skapade ett utkast till en film (id ${video.id})${groupId ? " i en grupp" : ""}.`);
+  return groupId ? getVideoView(actor.organizationId, video.id) : viewOf(video, false);
 }
 
-export type VideoFields = { title?: string; description?: string; tags?: string[]; categoryId?: string | null; privacy?: VideoPrivacy; madeForKids?: boolean | null; playlistId?: string | null };
+export type VideoFields = { title?: string; description?: string; tags?: string[]; categoryId?: string | null; privacy?: VideoPrivacy; madeForKids?: boolean | null; aiGenerated?: boolean; playlistId?: string | null };
 
-const metaOf = (video: Pick<Row, "title" | "description" | "tags" | "categoryId" | "privacy" | "madeForKids">): VideoMetadata => ({
-  title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId, privacy: video.privacy, madeForKids: video.madeForKids === true,
+const metaOf = (video: Pick<Row, "title" | "description" | "tags" | "categoryId" | "privacy" | "madeForKids" | "aiGenerated">): VideoMetadata => ({
+  title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId, privacy: video.privacy, madeForKids: video.madeForKids === true, aiGenerated: video.aiGenerated,
 });
 
 /**
  * Spara: the texts and choices. On a published film the change also goes to YouTube at once (title, description, tags, category,
- * who may see it and the children's answer; 50 units). A film that is being uploaded cannot be changed.
+ * who may see it, the children's answer and the AI box; 50 units). A film that is being uploaded cannot be changed.
  */
 export async function updateVideo(actor: Actor, id: string, fields: VideoFields) {
   const video = await rowOf(actor.organizationId, id);
@@ -128,6 +137,7 @@ export async function updateVideo(actor: Actor, id: string, fields: VideoFields)
     categoryId: fields.categoryId !== undefined ? fields.categoryId : video.categoryId,
     privacy: fields.privacy ?? video.privacy,
     madeForKids: fields.madeForKids !== undefined ? fields.madeForKids : video.madeForKids,
+    aiGenerated: fields.aiGenerated ?? video.aiGenerated,
   };
   if (fields.title !== undefined || fields.description !== undefined || fields.tags !== undefined) {
     const problem = textsProblem({ ...next, title: next.title || "x" });
@@ -485,16 +495,33 @@ export async function deleteVideoFromWorkflow(actor: Actor, id: string) {
   if (video.status === "uploading") throw new ApiError(409, "Filmen laddas upp just nu. Avbryt uppladdningen först.");
   await videoChanged(actor.organizationId, video.id, true);
   await prisma.youTubeVideo.deleteMany({ where: { id: video.id, organizationId: actor.organizationId } });
+  // Grupper av filmer (2026-12-20): a group whose last film went goes too.
+  if (video.groupId) { const { dropEmptyVideoGroups } = await import("./groups-server"); await dropEmptyVideoGroups(actor.organizationId); }
   for (const key of [video.fileKey, video.thumbnailKey, video.fileUpload]) await removeStored(actor.organizationId, key).catch(() => undefined);
   await audit(actor, "youtube_video_delete", `Tog bort filmen ur Workflow (id ${video.id})${video.youtubeId ? "; den finns kvar på YouTube" : ""}.`);
   return { removed: video.id };
 }
 
+/**
+ * Ta bort markerade (Filmer som Inlägg, 2026-12-20): each chosen film as Ta bort does it; one that is being uploaded (or is
+ * no longer there) is counted as skipped. On YouTube a published film stays.
+ */
+export async function deleteVideosFromWorkflow(actor: Actor, ids: string[]) {
+  let removed = 0;
+  let skipped = 0;
+  for (const id of [...new Set(ids)]) {
+    try { await deleteVideoFromWorkflow(actor, id); removed += 1; } catch (error) { if (error instanceof ApiError && (error.status === 404 || error.status === 409)) skipped += 1; else throw error; }
+  }
+  return { removed, skipped };
+}
+
 // ---------- Schemalägg (lib/schedule/server.ts) ----------
 
 /** The hash of a film's content: the texts, the choices, the file and the cover picture. A change asks for a new approval. */
-export function videoContentHash(video: Pick<Row, "title" | "description" | "tags" | "categoryId" | "privacy" | "madeForKids" | "playlistId" | "fileKey" | "thumbnailKey">) {
-  const fields = { title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId, privacy: video.privacy, madeForKids: video.madeForKids, playlistId: video.playlistId, fileKey: video.fileKey, thumbnailKey: video.thumbnailKey };
+export function videoContentHash(video: Pick<Row, "title" | "description" | "tags" | "categoryId" | "privacy" | "madeForKids" | "aiGenerated" | "playlistId" | "fileKey" | "thumbnailKey">) {
+  // The AI box (2026-12-20) counts only when it is ticked, so a film scheduled before it existed keeps its approval.
+  const fields = { title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId, privacy: video.privacy, madeForKids: video.madeForKids, playlistId: video.playlistId, fileKey: video.fileKey, thumbnailKey: video.thumbnailKey,
+    ...(video.aiGenerated ? { aiGenerated: true } : {}) };
   return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 

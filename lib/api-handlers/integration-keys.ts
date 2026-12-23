@@ -2,7 +2,6 @@ import { describeIssue, type IssueLike } from "@/lib/tools/issue-text";
 import { serverExtensions } from "@/lib/extensions/server";
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
 import { z } from "zod";
 import { seesServerKeys } from "@/lib/integrations/server-keys-access";
 import { prisma } from "@/lib/db";
@@ -31,6 +30,7 @@ import { disconnect, listConnections } from "@/lib/oauth/server";
 import { openAiSettings, providerSettingsView } from "@/lib/ai/provider-settings-server";
 import { checkOpenAiKey } from "@/lib/ai/openai-provider";
 import { mailConfig } from "@/lib/mail/settings-server";
+import { SmtpAddressError, smtpTransporter } from "@/lib/mail/mailer";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
 import { recordSecurityEvent } from "@/lib/security/security-log";
 import { SERVER_SECRET_CENTRAL, ServerSecretError, saveServerSecret, saveServerSetting, serverKeysWithChanges, serverSecrets, storedServerKeys } from "@/lib/integrations/server-secrets";
@@ -213,11 +213,12 @@ async function checkServerKey(status: ServerKeyStatus, actor: string): Promise<{
   }
   // SMTP: the settings that apply; connect and log in without sending anything.
   const { transport } = await mailConfig();
-  const transporter = nodemailer.createTransport({
-    host: transport.host, port: transport.port, secure: transport.secure,
-    auth: transport.user ? { user: transport.user, pass: transport.password } : undefined,
-    connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 5000,
-  });
+  // The transporter is made where the mail server's address is checked (lib/mail/mailer.ts, flytt M2).
+  let transporter;
+  try { transporter = await smtpTransporter(transport, { connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 5000 }); } catch (error) {
+    if (error instanceof SmtpAddressError) return { ok: false, message: error.message };
+    throw error;
+  }
   try {
     await transporter.verify();
     return { ok: true, message: "E-postservern svarar och godkänner anslutningen (inget skickades)." };

@@ -34,18 +34,18 @@ const videoHref = (id: string) => `/?view=company_videos&video=${encodeURICompon
 /** The list is read again this often while the page is in front, so it follows the job (which publishes every five minutes). */
 const REFRESH_MS = 60_000;
 
-export function useScheduled(filter: { kind?: ScheduleKind; targetId?: string; /** Inlägg's shown period (Visa fler, 2026-12-06): its publications too, as `from=…&to=…`. */ period?: string } = {}) {
+export function useScheduled<G = GroupView>(filter: { kind?: ScheduleKind; targetId?: string; /** Inlägg's shown period (Visa fler, 2026-12-06): its publications too, as `from=…&to=…`. */ period?: string } = {}) {
   const [items, setItems] = useState<ScheduledView[] | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm>(DEFAULT_RHYTHM);
-  // Grupper (2026-12-01): the company's groups come with Inlägg's whole list.
-  const [groups, setGroups] = useState<GroupView[] | null>(null);
+  // Grupper (2026-12-01): the company's groups come with Inlägg's whole list; the film groups with Filmer's (?kind=video, 2026-12-20).
+  const [groups, setGroups] = useState<G[] | null>(null);
   // Ärende #14: when the schedule was last checked (Inlägg's whole list only).
   const [check, setCheck] = useState<ScheduleCheck | null>(null);
   const [error, setError] = useState("");
   const query = [new URLSearchParams({ ...(filter.kind ? { kind: filter.kind } : {}), ...(filter.targetId ? { target: filter.targetId } : {}) }).toString(), filter.period ?? ""].filter(Boolean).join("&");
   const load = useCallback(async () => {
     try {
-      const answer = await api<{ items: ScheduledView[]; rhythm?: Rhythm; groups?: GroupView[]; check?: ScheduleCheck }>(`/api/schedule${query ? `?${query}` : ""}`, { cache: "no-store" });
+      const answer = await api<{ items: ScheduledView[]; rhythm?: Rhythm; groups?: G[]; check?: ScheduleCheck }>(`/api/schedule${query ? `?${query}` : ""}`, { cache: "no-store" });
       setItems(answer.items); if (answer.rhythm) setRhythm(answer.rhythm); setGroups(answer.groups ?? []); setCheck(answer.check ?? null); setError("");
     } catch (cause) { setError((cause as Error).message); setItems((current) => current ?? []); setGroups((current) => current ?? []); }
   }, [query]);
@@ -147,7 +147,7 @@ export function ScheduledPanel({ items, error, onChanged, filter, rhythm, title 
                       {item.kind === "post" ? <Link href={postHref(item.targetId)} scroll={false} className="truncate text-sm font-medium hover:underline">{item.title || "Utan rubrik"}</Link>
                         : item.kind === "video" ? <Link href={videoHref(item.targetId)} className="truncate text-sm font-medium hover:underline">{item.title || "Utan titel"}</Link>
                         : <span className="truncate text-sm font-medium">{item.title || "Sidan"}</span>}
-                      <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status.tone))} data-testid={`${testId}-status-${item.id}`}>{status.label}</span>
+                      <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-xs font-medium", indicatorBadge(status.tone))} data-testid={`${testId}-status-${item.id}`}>{status.label}</span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground"><Clock className="mr-1 inline size-3 align-[-2px]" aria-hidden="true" />
                       {channelText(item.channels)}{item.autoApproved ? ` · godkänd automatiskt av nyckeln ${item.autoApproved.key} ${formatSwedish(item.autoApproved.at, { dateStyle: "short", timeStyle: "short" })}` : item.scheduledByName ? ` · ${item.scheduledByName}` : ""}

@@ -21,6 +21,7 @@ export const ROUTE_GROUPS: Readonly<Record<string, RouteGroupStatus>> = {
   billing: "missing",
   boards: "tools", // list_boards reads; changing and publishing boards, screens and links are not tools
   "calculator-values": "missing",
+  calculators: "none", // which calculators are shown (2026-12-18): a public on/off, the switch itself is the superadmin's
   calendar: "none",
   "calendar-link": "never",
   catalogue: "tools",
@@ -34,6 +35,7 @@ export const ROUTE_GROUPS: Readonly<Record<string, RouteGroupStatus>> = {
   "csp-report": "none",
   "customer-card": "tools",
   "customer-invoice-link": "none",
+  connectors: "never", // Integrationsmotorn (#77): switching a connection on and its keys. HINTEGO ai's drafts and the register's tools do not call this route: they have a narrow way of their own (lib/tools/registry-connectors.ts)
   contact: "none", // the public site's form Kontakta oss: one mail to Workflow and a row in Kontakter (the superadmin's)
   "customer-invoices": "missing",
   "customer-quote": "none",

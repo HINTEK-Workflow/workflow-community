@@ -171,6 +171,8 @@ async function guide(browser) {
   await page.goto(`${base}/?view=setup`, { timeout: 300_000 });
   const step = page.getByTestId("setup-guide");
   await step.waitFor();
+  // The guide's buttons are fixed at the window's foot; the picture is of the step with its buttons right under it.
+  await page.addStyleTag({ content: ".setup-actions { position: static !important; width: auto !important; }" });
   for (let index = 0; index < 6 && !(await step.getByLabel("Bankgiro").count()); index++) {
     const skip = step.getByRole("button", { name: "Hoppa över", exact: true });
     if (await skip.count()) await skip.click(); else await step.getByTestId("setup-next").click();

@@ -5,13 +5,16 @@ import { useCallback, useState } from "react";
 import { Pencil, Plus, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { useLoadEffect } from "@/lib/use-load-effect";
+import { cn } from "@/lib/utils";
 import { announce } from "@/lib/workflow/toast";
 import { WORK_GROUP_NAME_MAX, workGroupProblem, type WorkGroupView } from "@/lib/workflow/work-groups";
 import { api } from "./api";
 import { useConfirm } from "./confirm";
 import { DialogActions, Empty, Field, Modal, Panel, RowsSkeleton } from "./ui";
+import { markedNames, useListMarks } from "./use-list-marks";
 
 /** `demo`: the public demo, where no group can be made (a group decides who gets jobs everywhere in Workflow, ärende #54). */
 type Groups = { groups: WorkGroupView[]; canEdit: boolean; demo?: boolean };
@@ -31,11 +34,17 @@ export function WorkGroupsPanel({ people }: { /** The company's active people, b
     try { setData(await api<Groups>("/api/work-groups")); setError(""); } catch (cause) { setError((cause as Error).message); }
   }, []);
   useLoadEffect(load);
-  const remove = async (group: WorkGroupView) => {
-    if (!(await confirm({ title: `Ta bort ${group.name}?`, message: "Jobb som ingen i gruppen har tagit får ingen ansvarig. Jobb som någon har tagit behåller sin ansvariga.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await api("/api/work-groups", { method: "POST", body: JSON.stringify({ action: "delete", id: group.id }) }); announce(`${group.name} är borttagen.`); await load(); }
-    catch (cause) { announce((cause as Error).message, true); }
-  };
+  // Markera flera (2026-12-21: never a button on each row): Redigera and Ta bort once, in the list's head.
+  const list = useListMarks({ items: data?.groups ?? [], idOf: (group) => group.id, nameOf: (group) => group.name, can: () => Boolean(data?.canEdit) });
+  const { marked } = list;
+  const remove = () => list.run({ confirm, noun: ["grupp", "grupper"], after: load,
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name}?`, message: "Jobb som ingen i gruppen har tagit får ingen ansvarig. Jobb som någon har tagit behåller sin ansvariga.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} grupper?`, message: "Jobb som ingen i grupperna har tagit får ingen ansvarig. Jobb som någon har tagit behåller sin ansvariga.", list: markedNames(marked.map((group) => group.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => api("/api/work-groups", { method: "POST", body: JSON.stringify({ action: "delete", id }) })) });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "work-groups", actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en grupp")} busy={list.busy} onClick={() => setEditing(marked[0]!)} testId="work-groups-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={marked.length ? null : markFirst("grupper")} busy={list.busy} onClick={() => void remove()} testId="work-groups-remove-marked">Ta bort</MarkedButton>
+  </> });
   return <Panel icon={UsersRound} title="Grupper" collapsible foldKey="work-groups" count={data ? data.groups.length : undefined} description="Välj en grupp som ansvarig i arbetsordrar, driftronder, underhållsplaner, avvikelser och bokningar. Gruppen styr vem som får jobbet, inte vad personerna får göra."
     actions={data?.canEdit ? <Button type="button" size="sm" variant="outline" onClick={() => setEditing("new")} data-testid="work-group-new"><Plus />Ny grupp</Button> : null}>
     <div data-testid="work-groups">
@@ -45,17 +54,15 @@ export function WorkGroupsPanel({ people }: { /** The company's active people, b
         : !data.groups.length ? (data.demo
           ? <Empty compact title="Grupper går inte att prova i demot" description="I Workflow skapar administratören grupper här, till exempel Snickare eller Elektriker, och väljer vilka som är med." />
           : <Empty compact title="Inga grupper än" description={data.canEdit ? "Skapa till exempel Snickare eller Elektriker och välj vilka som är med." : "Administratören skapar grupper här, till exempel Snickare eller Elektriker."} />)
-        : <ul className="-mx-4 divide-y border-y text-sm">{data.groups.map((group) => <li key={group.id} className="flex flex-wrap items-start gap-2 px-4 py-3" data-testid="work-group">
-          <span className="min-w-0 flex-1 basis-56">
-            <span className="block font-semibold [overflow-wrap:anywhere]">{group.name}</span>
+        : <div className="-mx-4 border-y text-sm">{marksHead}<ul className="divide-y">{data.groups.map((group) => <li key={group.id} className={cn("flex items-center gap-1 pr-4", data.canEdit ? "py-2" : "py-3 pl-4")} data-marked={list.marks.selected.includes(group.id) || undefined} data-testid="work-group">
+          <MarkBox marks={list.marks} id={group.id} name={group.name} />
+          <span className="min-w-0 flex-1">
+            {data.canEdit ? <button type="button" className="block text-left font-semibold [overflow-wrap:anywhere] hover:text-primary touch:min-h-11" onClick={() => setEditing(group)}>{group.name}</button>
+              : <span className="block font-semibold [overflow-wrap:anywhere]">{group.name}</span>}
             <span className="block text-xs text-muted-foreground">{[`${group.members.length} ${group.members.length === 1 ? "person" : "personer"}`, group.leadName ? `Gruppansvarig ${group.leadName}` : "Ingen gruppansvarig"].join(" · ")}</span>
             {group.members.length ? <span className="mt-1 block text-xs [overflow-wrap:anywhere]">{group.members.map((member) => member.name).join(", ")}</span> : null}
           </span>
-          {data.canEdit ? <span className="flex items-center gap-1">
-            <Button type="button" size="sm" variant="outline" onClick={() => setEditing(group)} data-testid="work-group-edit"><Pencil />Redigera</Button>
-            <RemoveButton size="icon-sm" label={`Ta bort ${group.name}`} onClick={() => void remove(group)} />
-          </span> : null}
-        </li>)}</ul>}
+        </li>)}</ul></div>}
       {data ? <ShowMore shown={data.groups.length} noun="grupper" /> : null}
       {editing ? <WorkGroupDialog group={editing === "new" ? null : editing} people={people} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} /> : null}
     </div>

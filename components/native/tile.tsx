@@ -81,7 +81,7 @@ export function TileList({ title, type, icon, href, count, rows, empty, testId }
       : rows.length ? <ul className="native-tile-list-rows">{rows.slice(0, TILE_LIST_ROWS).map((row) => <li key={row.id}>
         <Link href={row.href} className="native-tile-list-row" data-testid={testId ? `${testId}-row` : undefined}>
           <span className="min-w-0 flex-1 truncate">{row.title}</span>
-          {row.chip ? <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold", indicatorBadge(row.chip.tone))}>{row.chip.label}</span>
+          {row.chip ? <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold", indicatorBadge(row.chip.tone))}>{row.chip.label}</span>
             : row.detail ? <span className={cn("native-tile-list-detail", row.late && "font-medium text-destructive")}>{row.detail}</span> : null}
         </Link>
       </li>)}</ul>

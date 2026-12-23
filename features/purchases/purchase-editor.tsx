@@ -39,6 +39,7 @@ import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { announce } from "@/lib/workflow/toast";
 import { formatSwedish } from "@/lib/swedish-time";
 import { cn } from "@/lib/utils";
+import { useModuleOn } from "@/features/workflow/use-modules";
 import { RemoveButton } from "@/components/ui/remove-button";
 
 /**
@@ -74,6 +75,8 @@ export function PurchaseEditorFromAddress(props: { projects: ProjectItem[]; cust
 
 export function PurchaseEditor({ purchaseId, projectId, projects, customers }: { purchaseId?: string; projectId: string | null; projects: ProjectItem[]; customers: CustomerItem[] }) {
   const router = useRouter();
+  // With Projekt off a new purchase is not tied to the project in the address; a saved one keeps its own.
+  const projectsOn = useModuleOn("projects");
   const [confirm, confirmCard] = useConfirm();
   const [purchase, setPurchase] = useState<PurchaseView | null>(null);
   // The trail names the saved purchase, as an offert's does (Lika är rätt, 2026-11-13).
@@ -105,10 +108,10 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
       const kept = adopting.current && adopting.current.id === purchaseId && draftNow.current ? adopting.current : null;
       adopting.current = null;
       if (kept && draftNow.current) setDirty(JSON.stringify(draftNow.current) !== kept.sent);
-      else { setDraft(draftOf(loaded, projectId)); setDirty(false); }
+      else { setDraft(draftOf(loaded, projectsOn ? projectId : null)); setDirty(false); }
       setError("");
     } catch (cause) { if (isDenied(cause)) setDenied(true); setError((cause as Error).message); }
-  }, [purchaseId, projectId]);
+  }, [purchaseId, projectId, projectsOn]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the purchase is read when the page opens
   useEffect(() => { void load(); }, [load]);
   // The browser's Bakåt asks on a new and a saved purchase alike (Spara-regeln, 2026-12-02). The extra history entry is only

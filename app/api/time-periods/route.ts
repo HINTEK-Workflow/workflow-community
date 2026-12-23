@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ApiError, body, checkOrigin, context, failure, requireCloudStorage, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import { periodOf, timePeriodSchema } from "@/lib/workflow/time-periods";
 import { loadTimePeriods, remindTimePeriod, timePeriodAction } from "@/lib/workflow/time-periods-server";
 
@@ -28,10 +29,11 @@ export async function POST(request: Request) {
     const ctx = await context();
     requireCloudStorage(ctx);
     await requireCloudWriteAccess(ctx);
-    requireModule(ctx, "time");
     if (ctx.integration) throw new ApiError(403, "Det här görs av en person i appen.");
     const input = await body(request);
-    const remind = typeof input === "object" && input !== null && (input as { action?: unknown }).action === "remind";
+    const action = typeof input === "object" && input !== null ? String((input as { action?: unknown }).action ?? "") : "";
+    if (!finishesStartedWork("time", { action })) requireModule(ctx, "time");
+    const remind = action === "remind";
     return NextResponse.json(remind ? await remindTimePeriod(ctx, input) : await timePeriodAction(ctx, input));
   } catch (error) {
     return failure(error);

@@ -19,7 +19,7 @@ import { createBasisPdf } from "./basis-report";
 import { workflowReportFont, workflowReportIdentity } from "@/lib/workflow/report-server";
 import { headingFingerprint, mergeCodeMap, payrollSettingsSchema, readPayrollSettings, type ImportTemplate, type PayrollSettings } from "./settings";
 import { adapterFor } from "./adapters";
-import { SFTP_UNAVAILABLE } from "./transport";
+import { SFTP_UNAVAILABLE, sftpHostProblem } from "./transport";
 import { loadTimeTypePolicies, loadTimeTypes } from "@/lib/workflow/time-types-server";
 import { resolveTimeType, timeCountsAsWork } from "@/lib/workflow/time-types";
 import { customerTitle } from "@/lib/kfid/customer-name";
@@ -384,6 +384,10 @@ export async function savePayrollSettings(ctx: Context, raw: unknown) {
   requireAdmin(ctx);
   await requireCloudWriteAccess(ctx);
   const input = payrollSettingsSchema.parse(raw);
+  // Flytt M2 (2026-12-20): the SFTP host through the engine's address check – resolved here, every address checked – so a name
+  // that points inward is refused when it is saved, not only an address written out (the schema's text rule).
+  const hostProblem = await sftpHostProblem(input.sftp.host);
+  if (hostProblem) throw new ApiError(400, `SFTP-servern kan inte användas: ${hostProblem}`);
   const data = { system: input.system, systemName: input.system === "other" ? input.systemName : "", mode: input.mode, importedEditable: input.importedEditable,
     exportCodes: Object.fromEntries(Object.entries(input.exportCodes).filter(([, code]) => code)) as Prisma.InputJsonValue, sftp: input.sftp as Prisma.InputJsonValue };
   await prisma.payrollIntegration.upsert({ where: { organizationId: ctx.organizationId }, create: { organizationId: ctx.organizationId, ...data }, update: data });

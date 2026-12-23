@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/action-icon";
 import { useCallback, useRef, useState } from "react";
 import { AlertDialog } from "radix-ui";
 import { AlertTriangle, CircleHelp } from "lucide-react";
@@ -11,6 +12,10 @@ import { cn } from "@/lib/utils";
 export type ConfirmOptions = { title: string; message: string; confirmLabel: string; cancelLabel?: string; tone?: "danger" | "default";
   /** A third, plain choice between Avbryt and the action (Stoppa under a minute: Släng, 2026-10-12); resolves "alternative". */
   alternative?: { label: string };
+  /** Names or reasons, one per line under the text (Ta bort markerade, 0.99.27); a long list scrolls in the card. */
+  list?: readonly string[];
+  /** Something to read, not a question: the action button alone, without Avbryt. */
+  notice?: boolean;
   /**
    * A checkbox under the text (Inlägg, 2026-11-10): `required` keeps the action back until it is ticked (a confirmation that is
    * read, not clicked past); `onResult` gets whether it was ticked when the action is chosen.
@@ -52,13 +57,14 @@ export function useConfirm() {
           <div className="min-w-0">
             <AlertDialog.Title className="section-title">{options?.title}</AlertDialog.Title>
             <AlertDialog.Description className="mt-1.5 text-sm leading-6 text-muted-foreground">{options?.message}</AlertDialog.Description>
+            {options?.list?.length ? <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-4 text-sm [overflow-wrap:anywhere]" data-testid="confirm-list">{options.list.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
           </div>
         </div>
         {options?.checkbox ? <CheckboxRow rowTestId={options.checkbox.testId ?? "confirm-checkbox"} className="mt-4" checked={checked} onCheckedChange={(value) => setChecked(value === true)} label={options.checkbox.label} /> : null}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <AlertDialog.Cancel asChild><Button type="button" variant="outline">{options?.cancelLabel ?? "Avbryt"}</Button></AlertDialog.Cancel>
-          {options?.alternative ? <Button type="button" variant="outline" onClick={() => close("alternative")} data-testid="confirm-alternative">{options.alternative.label}</Button> : null}
-          <AlertDialog.Action asChild><Button type="button" variant={danger ? "destructive" : "default"} disabled={Boolean(options?.checkbox?.required && !checked)} onClick={() => close(true)}>{options?.confirmLabel}</Button></AlertDialog.Action>
+          {options?.notice ? null : <AlertDialog.Cancel asChild><Button type="button" variant="outline"><ActionIcon label={options?.cancelLabel ?? "Avbryt"} />{options?.cancelLabel ?? "Avbryt"}</Button></AlertDialog.Cancel>}
+          {options?.alternative ? <Button type="button" variant="outline" onClick={() => close("alternative")} data-testid="confirm-alternative"><ActionIcon label={options.alternative.label} />{options.alternative.label}</Button> : null}
+          <AlertDialog.Action asChild><Button type="button" variant={danger ? "destructive" : "default"} disabled={Boolean(options?.checkbox?.required && !checked)} onClick={() => close(true)}>{options?.confirmLabel ? <ActionIcon label={options.confirmLabel} /> : null}{options?.confirmLabel}</Button></AlertDialog.Action>
         </div>
       </AlertDialog.Content>
     </AlertDialog.Portal>

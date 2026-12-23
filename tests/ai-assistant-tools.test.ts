@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { AliasMap } from "../lib/ai/alias";
 import { ASSISTANT_MAX_TOOL_CALLS, ASSISTANT_READ_TOOLS, assistantToolDefinitions, assistantToolNames, createAssistantToolRunner, isOwnWorkQuestion, strictToolParameters, TOOL_OUTPUT_MAX_CHARS } from "../lib/ai/assistant-tools";
+import { chatProposalInput } from "../lib/ai/chat-proposals";
+import { withoutEmptyFields } from "../lib/ai/empty-fields";
 import { disabledAiSharingPolicy, type AiSharingPolicy } from "../lib/ai/sharing-policy";
 import { executeWorkflowAssistant, type AssistantProviderAdapter } from "../lib/ai/workflow-assistant";
 import { TOOL_CATALOG, type ToolName } from "../lib/tools/catalog";
@@ -160,4 +163,32 @@ test("a search that finds nothing is narrowed by the rules, not by another call 
   const none = createAssistantToolRunner({ policy: everything, alias: new AliasMap(), run: async (_name, input) => { asked.push((input as { query: string }).query); return empty; } });
   assert.deepEqual(JSON.parse(await none.callTool("search", JSON.stringify({ query: "ett två tre fyra fem sex sju" }))).data.customers, []);
   assert.ok(asked.length <= 6, `${asked.length} searches`);
+});
+
+test("strict mode's empty fields: an empty text in an optional date or id is left out, and a wrong value is still refused", async () => {
+  const { tools, ran } = runner(everything, { list_planned_activities: { activities: [] } }, 10);
+  await tools.callTool("list_planned_activities", JSON.stringify({ from: "2026-12-01", to: "", projectId: " " }));
+  await tools.callTool("list_planned_activities", JSON.stringify({ from: "i dag", to: null, projectId: null }));
+  assert.deepEqual(ran.map((call) => call.input), [{ from: "2026-12-01" }, { from: "i dag" }], "only what is empty is left out; the tool judges the rest");
+  assert.equal(TOOL_CATALOG.list_planned_activities.input.safeParse(ran[0]!.input).success, true);
+  assert.equal(TOOL_CATALOG.list_planned_activities.input.safeParse(ran[1]!.input).success, false);
+});
+
+test("withoutEmptyFields follows the tool's own schema at every level", () => {
+  // Every catalog tool (add_store_item wants one of two fields, and tells it on one of them): an optional field that is empty never makes a call that is otherwise right be refused for that field.
+  for (const [name, tool] of Object.entries(TOOL_CATALOG)) {
+    const properties = strictToolParameters(name as ToolName).properties as Record<string, unknown>;
+    for (const empty of ["", null]) {
+      const input = withoutEmptyFields(tool.input, Object.fromEntries(Object.keys(properties).map((key) => [key, empty])));
+      const required = new Set((z.toJSONSchema(tool.input, { io: "input" }) as { required?: string[] }).required ?? []);
+      const parsed = tool.input.safeParse(input);
+      if (!parsed.success) assert.deepEqual(parsed.error.issues.map((issue) => String(issue.path[0] ?? "")).filter((key) => key && !required.has(key) && key in input && !(name === "add_store_item" && key === "name")), [], `${name} with ${JSON.stringify(empty)}`);
+    }
+  }
+  const input = withoutEmptyFields(TOOL_CATALOG.create_work_order.input, { title: "", description: "", dueDate: "", projectId: null, customerId: "" });
+  assert.deepEqual(input, { title: "", description: "" }, "a required field stays, so that it is told as missing; a text may be empty");
+  // Where the empty text is the tool's own way of clearing a field it keeps its meaning, and rows are read the same way.
+  assert.deepEqual(withoutEmptyFields(TOOL_CATALOG.update_task.input, { taskId: "t1", dueDate: "", title: "", status: "", assignedToUserId: null }), { taskId: "t1", dueDate: "", assignedToUserId: null });
+  assert.deepEqual(withoutEmptyFields(TOOL_CATALOG.add_material_rows.input, { taskId: "t1", rows: [{ name: "Kabel", quantity: null, unit: "" }] }), { taskId: "t1", rows: [{ name: "Kabel", unit: "" }] });
+  assert.deepEqual(chatProposalInput.propose_work_order.parse(withoutEmptyFields(chatProposalInput.propose_work_order, { title: "Byt fläkt", description: "", dueDate: "", sourceTaskId: "", projectId: "", customerId: "c1" })), { title: "Byt fläkt", description: "", customerId: "c1" });
 });

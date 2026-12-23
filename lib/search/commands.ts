@@ -66,8 +66,8 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "calculators", label: "Kalkylator", href: "/?view=calculators", keywords: "kalkylator räkna effekt transformator kortslutning frånkoppling spänningsfall kabel gruppledning kompensering ström", shown: () => true },
   { id: "import", label: "Import", href: "/?view=import", keywords: "importera fil excel json", shown: (a) => a.features.import && !a.local },
   { id: "forms", label: "Skapa formulär", href: "/?view=forms", keywords: "formulärskaparen mall bygga verktyg", shown: (a) => a.canBuildForms },
-  // Verktyg (2026-10-23): the hub of Rapportarkiv, Egenkontroll, Instrument, Kalkylator, Skapa formulär and Import.
-  { id: "tools", label: "Mer", href: "/?view=tools", keywords: "verktyg register rapportarkiv egenkontroll instrument import formulär kalkylator", shown: () => true },
+  // Mer (Verktyg before 2026-11-13): the page of the supporting pages, under Register, Verktyg and Kommunikation (2026-12-21).
+  { id: "tools", label: "Mer", href: "/?view=tools", keywords: "verktyg register kommunikation rapportarkiv egenkontroll instrument import formulär kalkylator", shown: () => true },
   { id: "settings", label: "Mina inställningar", href: "/?view=settings", keywords: "inställningar profil lösenord tema visningsnivå meny", shown: () => true },
   { id: "company", label: "Företag", href: "/?view=company", keywords: "inställningar företag företagsuppgifter avtal villkor logotyp logga rapport färger dokumentprofil organisationsnummer", shown: (a) => a.admin },
   // Användare and Operatörskonton: menu buttons of their own under Företaget (2026-10-31).

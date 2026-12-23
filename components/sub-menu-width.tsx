@@ -24,7 +24,8 @@ export function useSubMenuWidth(key: string) {
     let frame = 0;
     const measure = () => {
       frame = 0;
-      if (!element.getClientRects().length) return;
+      // Narrowed for a list's pane (components/list-split.tsx) the text is cut on purpose: the menu does not grow from it.
+      if (!element.getClientRects().length || document.documentElement.dataset.splitSqueeze !== undefined) return;
       let missing = 0;
       for (const text of element.querySelectorAll<HTMLElement>(".place-name, .place-meta, [data-menu-text]")) missing = Math.max(missing, text.scrollWidth - text.clientWidth);
       setAuto((current) => { const next = grownMenuWidth(current, missing, window.innerWidth); grown.set(key, next); return next; });

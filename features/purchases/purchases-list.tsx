@@ -13,7 +13,7 @@ import { LIST_OPEN_COLUMN, ListCard, ListCardGrid, ListFilterBar, ListTable, Lis
 import { useEntryState } from "@/components/history-nav";
 import { useAddressEntryState } from "@/components/use-address-filter";
 import { api } from "@/features/kfid/api";
-import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
+import { keepLoadedPages, useWorkspaceData, withoutRows } from "@/features/kfid/use-workspace-data";
 import { DelayedSkeleton, RowsSkeleton } from "@/components/skeleton";
 import { Empty, ShowMore } from "@/features/kfid/ui";
 import { isDenied, NoAccess } from "@/features/quotes/no-access";
@@ -27,12 +27,17 @@ import type { WorkListScope } from "@/lib/workflow/work-list";
 import { cn } from "@/lib/utils";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { NativePurchasesList } from "@/features/purchases/native-purchases";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, MarkRow } from "@/components/list-marks";
+import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 
 /**
  * Mina inköp (2026-10-16): the company's purchases, read 20 at a time ("Visa fler"), with the shared toppvisning
  * (2026-10-31): Mina / Alla and the status chips with counts, a search on name, project and number (I-7), the sort
  * and Rader | Kort. The same list layout as Mina offerter: status, suppliers, delivered lines and the purchase sum (excl.
- * VAT, only for those who may see prices) in fixed columns.
+ * VAT, only for those who may see prices) in fixed columns. Markera flera (0.99.27): the drafts have a box and can be removed from the
+ * list; an ordered purchase is cancelled (Makulera), never removed.
  */
 type Page = { items: PurchaseListItem[]; total: number; page: number; hasMore: boolean; canEdit: boolean; denied?: boolean; counts?: Record<PurchaseFilter, number> | null };
 /** A 403 kept as an answer: the person may not read purchases (decision 6, the box). */
@@ -79,6 +84,14 @@ export function PurchasesList({ personId }: { personId: string }) {
       setMoreError("");
     } catch (cause) { setMoreError((cause as Error).message); } finally { setMoreBusy(false); }
   };
+  const [confirm, confirmElement] = useConfirm();
+  const list = useListMarks({ items: items ?? [], idOf: (item) => item.id, nameOf: purchaseName, can: (item) => Boolean(meta?.canEdit) && item.status === "DRAFT" });
+  const { marked } = list;
+  const removeMarked = () => list.run({ confirm, noun: ["utkast", "utkast"], gender: "ett", after: (removed) => { read.mutate(withoutRows(removed)); return read.reload(); },
+    question: marked.length === 1 ? { title: "Ta bort utkastet?", message: `${marked[0].label} tas bort. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} utkast?`, message: "Inköpen tas bort. Det går inte att ångra.", list: markedNames(marked.map(purchaseName)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => api("/api/purchases", { method: "POST", body: JSON.stringify({ action: "delete", id }) })) });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "purchases", cards, actions: <MarkedButton danger reason={marked.length ? null : markFirst("utkast")} busy={list.busy} onClick={() => void removeMarked()} testId="purchases-remove-marked">Ta bort</MarkedButton> });
   if (denied) return <div className="space-y-5" data-testid="purchases-list"><PageHeader title="Inköp" /><NoAccess /></div>;
   // Nivå 1 på mobil (Lika är rätt, 2026-11-14): the app screen, as Offerter has.
   if (native) return <NativePurchasesList items={items} total={meta.total} hasMore={meta.hasMore} busy={busy} error={error} canEdit={meta.canEdit}
@@ -86,6 +99,7 @@ export function PurchasesList({ personId }: { personId: string }) {
   // Lista med förhandsvisning (2026-12-13): the shared frame; the row gives the name and the marks while the rest is read.
   const pane = (open: ListSplitPane) => { const item = items?.find((row) => purchaseHref(row) === open.href); return <PurchasePreview open={open} known={item ? { title: purchaseName(item), badges: <PurchaseStatusPill item={item} /> } : undefined} />; };
   return <ListSplit list="purchases" personId={personId} pane={pane}><div className="space-y-5" data-testid="purchases-list" data-view={prefs.view} data-scope={scope}>
+    {confirmElement}
     <PageHeader title="Inköp" description="Inköp och underlag från en eller flera grossister. Belopp är inköpspris exklusive moms."
       actions={<><Button asChild variant="outline"><Link href="/?view=articles"><Package />Artiklar</Link></Button>
         {meta.canEdit ? <Button asChild><Link href="/?view=purchase" data-testid="purchase-new"><Plus />Nytt inköp</Link></Button> : null}</>} />
@@ -102,7 +116,7 @@ export function PurchasesList({ personId }: { personId: string }) {
         ? <Empty title="Inga pågående inköp" description="Sök artiklar under Artiklar eller skapa ett nytt inköp. Det kan bli offertrader, material eller en beställning." />
         : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
       : <>
-        {prefs.view === "cards" ? <ListCardGrid testId="purchases-cards" busy={busy}>{items.map((item) => <ListCard key={item.id} testId="purchase-card" href={purchaseHref(item)}
+        {prefs.view === "cards" ? <ListCardGrid testId="purchases-cards" busy={busy} marks={marksHead(true)}>{items.map((item) => <ListCard key={item.id} testId="purchase-card" href={purchaseHref(item)} mark={<MarkBox card marks={list.marks} id={item.id} name={purchaseName(item)} />}
           icon={<AreaIcon area="purchase" icon={ShoppingCart} />} title={purchaseName(item)} subtitle={[item.title.trim() ? item.label : "", item.suppliers.join(", ")].filter(Boolean).join(" · ")}
           badges={<PurchaseStatusPill item={item} />}
           facts={[
@@ -111,7 +125,7 @@ export function PurchasesList({ personId }: { personId: string }) {
             amountText(item) ? { icon: Wallet, label: "Inköp exkl. moms", value: <span className="tabular-nums">{amountText(item)} exkl. moms</span> } : null,
           ]} />)}</ListCardGrid>
         : <ListTable fluid label="Inköp" busy={busy} testId="purchases-table" grid={PURCHASE_GRID}
-          columns={[{ label: "Inköp" }, { label: "Status" }, { label: "Har kommit" }, { label: "Inköp exkl. moms", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => <ListTableLink key={item.id} grid={PURCHASE_GRID} href={purchaseHref(item)} data-testid="purchase-row">
+          columns={[{ label: "Inköp" }, { label: "Status" }, { label: "Har kommit" }, { label: "Inköp exkl. moms", className: "text-right" }, LIST_OPEN_COLUMN]} marks={marksHead(false)}>{items.map((item) => <MarkRow key={item.id} marks={list.marks} id={item.id} name={purchaseName(item)}><ListTableLink grid={PURCHASE_GRID} href={purchaseHref(item)} data-testid="purchase-row">
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="purchase" icon={ShoppingCart} />
               <span className="min-w-0"><span className="block truncate font-semibold">{purchaseName(item)}</span>
@@ -121,7 +135,7 @@ export function PurchasesList({ personId }: { personId: string }) {
             <span role="cell" className="text-xs text-muted-foreground @max-2xl:order-4 @max-2xl:text-right @2xl:text-sm">{deliveredText(item) || "–"}</span>
             <span role="cell" className="text-right tabular-nums @max-2xl:order-2">{item.amount === null ? <span className="text-xs text-muted-foreground" data-testid="purchase-price-hidden">Pris dolt</span> : amountText(item) || "–"}</span>
             <span role="cell" className="hidden justify-end @2xl:flex"><RowChevron /></span>
-          </ListTableLink>)}</ListTable>}
+          </ListTableLink></MarkRow>)}</ListTable>}
         {/* Visa fler (släpp C): the one footer of every list (ShowMore), as Arbetsordrar. */}
         <ShowMore always shown={items.length} total={meta.total} hasMore={meta.hasMore} busy={busy} onMore={() => void more()} testId="purchases-more" />
       </>}

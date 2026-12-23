@@ -12,6 +12,10 @@ import { ListGroup, NativePickerRow } from "@/components/native/list";
 import { PageHeader } from "@/components/page-shell";
 import { useEntryState } from "@/components/history-nav";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { ListPreviewOn, useListPreviewOn } from "@/components/list-preview";
+import { ListPreviewPane, PreviewRows } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
+import { useListSplit } from "@/components/list-split-context";
 import { listSearchMatches } from "@/lib/list-filter";
 import { RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { usePagedList } from "@/features/kfid/use-paged-list";
@@ -131,8 +135,9 @@ function CostOrders({ figures, orders, prices }: { figures: StoreFigures; orders
 }
 
 /** The chosen store or place (or the whole store): the tabs. The articles come from the page, where the filter row lives. */
-export function StorePlacePane({ id, name, row, level, native, tab: pressed, onTab, articles, onOpenArticle, actions, busy, slow }: {
+export function StorePlacePane({ id, name, row, level, native, tab: pressed, onTab, articles, onOpenArticle, actions, busy, slow, personId }: {
   id: string | null; name: string; row: StoreLocationRow | null; level: number; native: boolean; tab: StoreTab; onTab: (next: StoreTab) => void; articles: ReactNode; onOpenArticle: (id: string) => void;
+  /** Whose choice of Förhandsvisning beside Artiklar and Saldo per plats this is (PROV, 2026-12-20). */ personId: string;
   /** The page's top row beside the sub-menu: what one does with the chosen place, and Ny artikel. */ actions?: ReactNode;
   /** What was chosen next is on its way: nothing here can be pressed, and a small sign when it takes a while. */ busy: boolean; slow: ReactNode;
 }) {
@@ -154,7 +159,7 @@ export function StorePlacePane({ id, name, row, level, native, tab: pressed, onT
       <Figures figures={card.figures} prices={card.pricesVisible} valueTruncated={card.valueTruncated} />
       <p className="text-xs text-muted-foreground">{id ? "Platsen och allt under den." : "Hela förrådet."}</p>
     </div>
-    : tab === "Saldo per plats" ? <BalanceRows card={card} onOpenArticle={onOpenArticle} />
+    : tab === "Saldo per plats" ? <BalanceRows card={card} store={id} onOpenArticle={onOpenArticle} />
     : tab === "Uttag och händelser" ? <div className="@container"><Events store={id} /></div>
     : <CostOrders figures={card.figures} orders={card.costOrders} prices={card.pricesVisible} />;
   if (native) return <div className="space-y-2" data-testid="store-place">
@@ -162,15 +167,75 @@ export function StorePlacePane({ id, name, row, level, native, tab: pressed, onT
     <Tabs tabs={STORE_PLACE_TABS} tab={pressed} onTab={onTab} native label="Förrådets flik" of={{ store: id }} busy={busy} />
     <div className="native-group min-h-40 p-4" data-testid="store-place-content">{body}</div>
   </div>;
-  return <div data-testid="store-place">
+  // Förhandsvisning (PROV, 2026-12-20; beslut 2026-12-13): beside Artiklar and Saldo per plats a press on an article shows it in
+  // the pane – its balance per place, what it is a spare part to – and Öppna its own card as before. The other tabs have no pane
+  // (`listAway`): Uttag och händelser are log rows with nothing more to show, Kostnad leads to work orders, Översikt is figures.
+  const listed = tab === "Artiklar" || tab === "Saldo per plats";
+  return <ListSplit list="store_articles" listAway={!listed} personId={personId} pane={(open) => <StoreArticlePreview open={open} onOpen={onOpenArticle} />}><div data-testid="store-place">
     <PageHeader title={<><span className="min-w-0 truncate" data-testid="store-node-name">{name}</span>{slow}</>} actions={actions} />
     <Tabs tabs={STORE_PLACE_TABS} tab={pressed} onTab={onTab} native={false} label="Förrådets flikar" of={{ store: id }} busy={busy} />
     {row ? facts : null}
     <div className="relative min-h-60" role="tabpanel" id="store-panel" aria-labelledby={`store-tab-${pressed}`} inert={busy || heldTab.waiting} data-testid="store-place-content">{body}<HeldSign corner slow={heldTab.slow} what={pressed} /></div>
-  </div>;
+  </div></ListSplit>;
 }
 
-function BalanceRows({ card, onOpenArticle }: { card: StorePlaceCard; onOpenArticle: (id: string) => void }) {
+/** An article's address in Förrådet (its own card, `&article=`), with the chosen place kept so the tree stays where it was. */
+export const storeArticleHref = (itemId: string, store: string | null) =>
+  `/?view=maintenance&tab=store${store ? `&store=${encodeURIComponent(store)}` : ""}&article=${encodeURIComponent(itemId)}`;
+
+/**
+ * A row of Förrådets lists that opens an article: its own card, as before, or – with Förhandsvisning on (PROV, 2026-12-20) – a
+ * link the list shows beside it (components/list-split.tsx), marked while it is shown.
+ */
+export function StoreArticleRow({ href, onOpen, testId, openTestId, className, children, mark }: { href: string; onOpen: () => void; testId: string; openTestId?: string; className: string; children: ReactNode; /** The row's box (Markera flera, 0.99.27), before what opens the article. */ mark?: ReactNode }) {
+  const previewing = useListPreviewOn();
+  const split = useListSplit();
+  return <li className={mark ? "grid grid-cols-[2.75rem_minmax(0,1fr)] [&>*:last-child]:pl-1" : undefined} data-testid={testId} data-work-key={previewing ? href : undefined} data-open-beside={(previewing && split.openHref === href) || undefined}>
+    {mark}
+    {previewing ? <Link href={href} className={className} data-testid={openTestId}>{children}</Link>
+      : <button type="button" className={className} onClick={onOpen} data-testid={openTestId}>{children}</button>}
+  </li>;
+}
+
+/**
+ * The pane beside Artiklar and Saldo per plats (ListPreviewPane): the article's number and marks, its total and lowest balance, where it
+ * lives, how it is ordered, the balance per place and what it is a spare part to – the article card's own answer. Inleverans, Inventera,
+ * Redigera and Beställ are on the card, one press away (Öppna).
+ */
+function StoreArticlePreview({ open, onOpen }: { open: ListSplitPane; onOpen: (id: string) => void }) {
+  const id = new URL(open.href, "http://local").searchParams.get("article") ?? "";
+  const read = useViewRead<StoreArticleCard>(id ? storeArticleRead(id) : null);
+  const card = read.data ?? null, error = card ? "" : read.error;
+  const item = card?.item ?? null;
+  const unit = (value: number) => `${quantityText(value)} ${item?.unit ?? ""}`.trim();
+  const orderAs = item ? [item.supplierName, item.articleNo].filter(Boolean).join(" ") : "";
+  return <ListPreviewPane kind="Artikel" title={item?.name ?? "Artikel"} href={open.href} onOpen={() => onOpen(id)} focusKey={open.focusKey} onClose={open.onClose}
+    error={error || undefined} loading={card ? undefined : "Hämtar artikeln…"} testId="store-article-pane"
+    badges={item ? <>
+      <Badge variant="outline" className={indicatorBadge(item.ownNumber === null ? "neutral" : "info")}>{item.ownNumber === null ? "Inget eget nummer" : `Nr ${item.ownNumber}`}</Badge>
+      {item.total <= 0 ? <Badge variant="outline" className={indicatorBadge("danger")}>Slut</Badge> : item.low ? <Badge variant="outline" className={indicatorBadge("warning")}>Lågt</Badge> : null}
+      {item.fromRegister ? null : <span className="text-xs text-muted-foreground">Egen artikel</span>}
+    </> : undefined}
+    facts={card && item ? [
+      { label: "Totalt saldo", value: unit(item.total) },
+      { label: "Lägsta saldo", value: item.minQuantity !== null ? unit(item.minQuantity) : "–" },
+      { label: "Förråd", value: item.homeStoreName || "–" },
+      { label: "Hylla", value: item.shelfText || "–" },
+      { label: "Beställs som", value: orderAs || "–" },
+      { label: "Uttag senaste 90 dagar", value: String(Math.max(0, card.figures.withdrawals90)) },
+      card.pricesVisible ? { label: "Lagervärde", value: kronor(card.figures.value) } : null,
+    ] : undefined}>
+    {card && item ? <>
+      <PreviewRows title="Saldo per plats" testId="store-article-pane-balances" rows={card.balances.map((row) => ({ id: row.locationId, name: row.locationName, note: row.isActive ? undefined : "Pausad", value: unit(row.quantity) }))}
+        foot={[{ label: "Totalt", value: unit(item.total) }]} />
+      {card.balances.length ? null : <p className="text-sm text-muted-foreground">Inget saldo än. Lägg in det med Inleverans på artikeln.</p>}
+      <PreviewRows title="Reservdel till" testId="store-article-pane-parts" rows={card.parts.map((part) => ({ id: part.id, name: part.name, href: `/?view=maintenance&part=${encodeURIComponent(part.id)}`,
+        note: [partLevelName(part.level), part.path].filter(Boolean).join(" · "), value: `${unit(part.quantity)} per byte` }))} />
+    </> : null}
+  </ListPreviewPane>;
+}
+
+function BalanceRows({ card, store, onOpenArticle }: { card: StorePlaceCard; /** The place shown, kept in an article's address. */ store: string | null; onOpenArticle: (id: string) => void }) {
   const [query, setQuery] = useEntryState("store.balances.q", "");
   const prefs = useListPrefs("store-balances", "", { sorts: NO_SORTS });
   if (!card.balances.length) return <p className="text-sm text-muted-foreground">Inget saldo här än.</p>;
@@ -178,15 +243,15 @@ function BalanceRows({ card, onOpenArticle }: { card: StorePlaceCard; onOpenArti
   return <>
     <ListFilterBar testId="store-balances-filter" label="Sök i saldot" view={{ value: prefs.view, onChange: prefs.setView }}
       search={{ label: "Sök i saldot", placeholder: "Sök artikel, nummer eller plats", value: query, onChange: setQuery, testId: "store-balances-search" }} />
-    {shown.length && prefs.view === "cards" ? <ListCardGrid testId="store-balances">{shown.map((row) => <ListCard key={`${row.itemId}-${row.locationId}`} testId="store-balance-row" onOpen={() => onOpenArticle(row.itemId)}
+    {shown.length && prefs.view === "cards" ? <ListCardGrid testId="store-balances">{shown.map((row) => <ListPreviewOn key={`${row.itemId}-${row.locationId}`}>{(previewing) => <ListCard testId="store-balance-row"
+      {...previewing ? { href: storeArticleHref(row.itemId, store) } : { onOpen: () => onOpenArticle(row.itemId) }}
       icon={<AreaIcon area="maintenance" icon={Boxes} />} title={row.itemName} subtitle={row.ownNumber ? `Nr ${row.ownNumber}` : "Inget eget nummer"}
-      facts={[{ icon: MapPin, label: "Plats", value: row.locationName }, { icon: Boxes, label: "Saldo", value: `${quantityText(row.quantity)} ${row.unit}` }]} />)}</ListCardGrid>
-    : shown.length ? <ul className={LIST_FRAME} data-testid="store-balances" data-list-table="">{shown.map((row) => <li key={`${row.itemId}-${row.locationId}`} data-testid="store-balance-row">
-    <button type="button" className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-2 text-left hover:bg-muted" onClick={() => onOpenArticle(row.itemId)}>
+      facts={[{ icon: MapPin, label: "Plats", value: row.locationName }, { icon: Boxes, label: "Saldo", value: `${quantityText(row.quantity)} ${row.unit}` }]} />}</ListPreviewOn>)}</ListCardGrid>
+    : shown.length ? <ul className={LIST_FRAME} data-testid="store-balances" data-list-table="">{shown.map((row) => <StoreArticleRow key={`${row.itemId}-${row.locationId}`} testId="store-balance-row"
+      href={storeArticleHref(row.itemId, store)} onOpen={() => onOpenArticle(row.itemId)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-4 py-2 text-left hover:bg-muted">
       <span className="min-w-0"><span className="block truncate font-medium">{row.itemName}</span><span className="block truncate text-xs text-muted-foreground">{[row.ownNumber ? `Nr ${row.ownNumber}` : "", row.locationName].filter(Boolean).join(" · ")}</span></span>
       <span className="tabular-nums">{quantityText(row.quantity)} {row.unit}</span>
-    </button>
-  </li>)}</ul> : <p className="text-sm text-muted-foreground">Inget matchar sökningen.</p>}
+    </StoreArticleRow>)}</ul> : <p className="text-sm text-muted-foreground">Inget matchar sökningen.</p>}
     <ShowMore always shown={shown.length} total={card.balances.length} hasMore={false} noun="rader" testId="store-balances-more" />
   </>;
 }

@@ -8,19 +8,21 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { DialogActions, Empty, Field, Modal, Panel } from "@/features/kfid/ui";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { announce } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
 import {
   CREDENTIAL_ORDER_MESSAGE, LANGUAGE_LEVELS, LICENCE_CLASSES, peopleOverview,
-  type CardVersion, type CompetenceCardView, type CredentialView, type DueState, type LanguageLevel, type LicenceClass, type SelfInspectionView,
+  type CardVersion, type CompetenceCardView, type CredentialView, type DueState, type LanguageLevel, type LicenceClass, type SelfInspectionAction, type SelfInspectionView,
 } from "@/lib/self-inspection/model";
 import { CREDENTIAL_KINDS, CREDENTIAL_SUGGESTIONS, credentialKind, type CredentialKind } from "@/lib/self-inspection/structure";
 import { siDate, Tag, type CredentialFilesApi, type Run } from "./shared";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativePage, useNativeTopBar } from "@/components/native";
 import { useShowMoreNote } from "@/features/workflow/use-detail-level";
 import type { IndicatorTone } from "@/features/workflow/indicator-tone";
-import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { CompetenceExport } from "./competence-export-menu";
 
@@ -37,6 +39,11 @@ export function StateBadge({ state, labels = STATE_LABEL }: { state: DueState; l
 const dayOrNull = (value: string) => value || null;
 const kilobytes = (size: number) => size < 100_000 ? `${Math.max(1, Math.ceil(size / 1024))} kB` : `${(size / 1_000_000).toFixed(1).replace(".", ",")} MB`;
 const languageText = (item: { language: string; level: LanguageLevel }) => `${item.language} – ${LANGUAGE_LEVELS[item.level].toLocaleLowerCase("sv")}`;
+
+/** Several removals through the page's own `run`, one after the other. It shows why one was refused; here that one only counts as not removed. */
+export const removeWith = (run: Run, action: (id: string) => SelfInspectionAction) => (ids: string[]) => removeEach(ids, async (id) => { if (!await run(action(id))) throw new Error("Det gick inte. Försök igen."); });
+/** Local: every `run` starts from the file as it was opened, so a second removal would bring the first one back. */
+export const ONE_IN_A_FILE = "I en Workflow-fil tar du bort en i taget.";
 
 // ---------- competence cards ----------
 
@@ -166,7 +173,7 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
       if (done) setCardDraft(null);
     }} />}
 
-    {groupsOpen && <GroupsModal view={view} busy={busy} run={run} onClose={() => setGroupsOpen(false)} />}
+    {groupsOpen && <GroupsModal view={view} busy={busy} run={run} oneAtATime={!files} onClose={() => setGroupsOpen(false)} />}
 
     {suggesting !== null && <Modal open onOpenChange={(open) => { if (!open) setSuggesting(null); }} title="Föreslå en ändring av ditt kompetenskort" size="compact">
       <div className="space-y-4">
@@ -244,30 +251,9 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
           {view.canEdit ? <Button size="sm" variant="outline" className="mt-2" disabled={busy} onClick={() => void run({ action: "clear_competence_suggestion", personId: person.personId }, "Förslaget är markerat som klart.")}>Klart</Button> : null}
         </div> : null}
         {onlyPerson ? null : <h3 className="mb-1 text-xs font-medium text-muted-foreground">Utbildningar och intyg</h3>}
-        {person.items.length ? <ul className="divide-y">{person.items.map((item) => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0" data-testid="credential-line">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{item.title}{item.kind && item.kind !== "TRAINING" ? <span className="font-normal text-muted-foreground"> · {CREDENTIAL_KINDS[item.kind]}</span> : null}
-              {item.groupId && groups.some((group) => group.id === item.groupId) ? <span className="font-normal text-muted-foreground"> · {groups.find((group) => group.id === item.groupId)!.name}</span> : null}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{[item.provider, item.issuedAt && `Genomförd ${siDate(item.issuedAt)}`, item.validUntil && `giltig till ${siDate(item.validUntil)}`].filter(Boolean).join(" · ") || "Inga datum angivna"}</p>
-            {item.note && <p className="mt-1 whitespace-pre-line text-sm">{item.note}</p>}
-            {item.files.length || (files && view.canEdit && !left) ? <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="credential-files">
-              {item.files.map((file) => <span key={file.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs" data-testid="credential-file">
-                <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {files ? <a href={files.href(file.id)} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:underline" aria-label={`Öppna ${file.filename}`}>{file.filename}</a> : <span className="min-w-0 truncate">{file.filename}</span>}
-                <span className="shrink-0 text-muted-foreground">{kilobytes(file.size)}</span>
-                {view.canEdit && files ? <button type="button" className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Ta bort filen ${file.filename}`} disabled={uploading} onClick={() => void removeFile(file)}><X className="size-3" /></button> : null}
-              </span>)}
-              {files && view.canEdit && !left ? <Button type="button" size="sm" variant="outline" disabled={uploading || busy || item.files.length >= 10} aria-label={`Lägg till fil på ${item.title}`} onClick={() => { uploadFor.current = item.id; fileInput.current?.click(); }}><Paperclip />Lägg till fil</Button> : null}
-            </div> : null}
-          </div>
-          <div className="flex items-center gap-1">
-            <StateBadge state={item.state} />
-            {view.canEdit && <>
-              {!left && <IconButton label={`Redigera ${item.title}`} size="icon-sm" onClick={() => setDraft(lineDraft(item))}><Pencil /></IconButton>}
-              <RemoveButton size="icon-sm" label={`Ta bort ${item.title}`} disabled={busy} onClick={() => void remove(item)} />
-            </>}
-          </div>
-        </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga utbildningar registrerade.</p>}
+        {person.items.length ? <CredentialLines items={person.items} groups={groups} canEdit={view.canEdit} left={left} files={files} busy={busy || uploading} run={run} confirm={confirm}
+          onEdit={(item) => setDraft(lineDraft(item))} onAttach={(credentialId) => { uploadFor.current = credentialId; fileInput.current?.click(); }} onRemove={remove} onRemoveFile={removeFile} />
+          : <p className="text-sm text-muted-foreground">Inga utbildningar registrerade.</p>}
         {onlyPerson ? null : <dl className="mt-4 grid gap-3 border-t pt-4 text-sm sm:grid-cols-3" data-testid="competence-card-facts">
           <div className="min-w-0"><dt className="text-xs font-medium text-muted-foreground">Kompetensgrupper</dt>
             <dd className="mt-1 flex flex-wrap gap-1.5">{card?.groupNames.length ? card.groupNames.map((name) => <Tag key={name} tone="primary">{name}</Tag>) : <span className="text-muted-foreground">Inga</span>}</dd></div>
@@ -285,7 +271,44 @@ export function CompetenceTab({ view, busy, run, files, history, reload, native 
   </div>;
 }
 
-const DUE_PILL: Record<DueState, { label: string; tone: IndicatorTone } | null> = {
+/** One person's trainings and certificates (Markera flera, 2026-12-21): a box per line, and Redigera, Lägg till fil and Ta bort once, in the list's head. */
+function CredentialLines({ items, groups, canEdit, left, files, busy, run, confirm, onEdit, onAttach, onRemove, onRemoveFile }: { items: CredentialView[]; groups: SelfInspectionView["competenceGroups"]; canEdit: boolean; /** Has left the company: the lines can only be removed. */ left: boolean;
+  files?: CredentialFilesApi; busy: boolean; run: Run; confirm: ReturnType<typeof useConfirm>[0]; onEdit: (item: CredentialView) => void; onAttach: (credentialId: string) => void; onRemove: (item: CredentialView) => Promise<void>; onRemoveFile: (file: CredentialView["files"][number]) => Promise<void> }) {
+  const list = useListMarks({ items, idOf: (item) => item.id, nameOf: (item) => item.title, can: () => canEdit });
+  const { marked } = list;
+  const editable = canEdit && !left;
+  const waits = busy || list.busy;
+  const removeMarked = () => marked.length === 1 ? onRemove(marked[0]!) : list.run({ confirm, noun: ["utbildning", "utbildningar"],
+    question: { title: `Ta bort ${marked.length} utbildningar?`, message: `Utbildningarna tas bort från kompetenskortet${marked.some((item) => item.files.length) ? ", med de bifogade filerna" : ""}.`, list: markedNames(marked.map((item) => item.title)), confirmLabel: "Ta bort", tone: "danger" },
+    work: removeWith(run, (id) => ({ action: "remove_credential", id })) });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "credentials", actions: <>
+    {editable ? <MarkedButton icon={Pencil} reason={markOne(marked.length, "en utbildning")} busy={waits} onClick={() => onEdit(marked[0]!)} testId="credentials-edit-marked">Redigera</MarkedButton> : null}
+    {editable && files ? <MarkedButton icon={Paperclip} reason={markOne(marked.length, "en utbildning", "lägga till en fil") ?? (marked.some((item) => item.files.length >= 10) ? "Utbildningen har redan tio filer. Ta bort en först." : null)} busy={waits} onClick={() => onAttach(marked[0]!.id)} testId="credentials-attach-marked">Lägg till fil</MarkedButton> : null}
+    <MarkedButton danger reason={!marked.length ? markFirst("utbildningar") : !files && marked.length > 1 ? ONE_IN_A_FILE : null} busy={waits} onClick={() => void removeMarked()} testId="credentials-remove-marked">Ta bort</MarkedButton>
+  </> });
+  return <div className={cn(marksHead && "overflow-hidden rounded-lg border")}>{marksHead}<ul className="divide-y">{items.map((item) => <li key={item.id} className="flex items-start" data-marked={list.marks.selected.includes(item.id) || undefined} data-testid="credential-line">
+    <MarkBox marks={list.marks} id={item.id} name={item.title} />
+    <div className={cn("flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3 py-3", marksHead && "pl-1 pr-3")}>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{editable ? <button type="button" className="text-left [overflow-wrap:anywhere] hover:text-primary" onClick={() => onEdit(item)}>{item.title}</button> : item.title}{item.kind && item.kind !== "TRAINING" ? <span className="font-normal text-muted-foreground"> · {CREDENTIAL_KINDS[item.kind]}</span> : null}
+          {item.groupId && groups.some((group) => group.id === item.groupId) ? <span className="font-normal text-muted-foreground"> · {groups.find((group) => group.id === item.groupId)!.name}</span> : null}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{[item.provider, item.issuedAt && `Genomförd ${siDate(item.issuedAt)}`, item.validUntil && `giltig till ${siDate(item.validUntil)}`].filter(Boolean).join(" · ") || "Inga datum angivna"}</p>
+        {item.note && <p className="mt-1 whitespace-pre-line text-sm">{item.note}</p>}
+        {item.files.length ? <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="credential-files">
+          {item.files.map((file) => <span key={file.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs" data-testid="credential-file">
+            <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {files ? <a href={files.href(file.id)} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:underline" aria-label={`Öppna ${file.filename}`}>{file.filename}</a> : <span className="min-w-0 truncate">{file.filename}</span>}
+            <span className="shrink-0 text-muted-foreground">{kilobytes(file.size)}</span>
+            {canEdit && files ? <button type="button" className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Ta bort filen ${file.filename}`} disabled={waits} onClick={() => void onRemoveFile(file)}><X className="size-3" /></button> : null}
+          </span>)}
+        </div> : null}
+      </div>
+      <StateBadge state={item.state} />
+    </div>
+  </li>)}</ul></div>;
+}
+
+export const DUE_PILL: Record<DueState, { label: string; tone: IndicatorTone } | null> = {
   NONE: null, OK: { label: "Giltig", tone: "success" }, DUE_SOON: { label: "Går ut snart", tone: "warning" }, OVERDUE: { label: "Har gått ut", tone: "danger" },
 };
 /** The most urgent state on a card: something that has run out, then something running out soon. */
@@ -417,12 +440,27 @@ function CardModal({ draft, setDraft, people, groups, byPerson, busy, onSave }: 
 }
 
 /** The company's own competence groups (admins): add, rename, describe, remove. */
-export function GroupsModal({ view, busy, run, onClose }: { view: SelfInspectionView; busy: boolean; run: Run; onClose: () => void }) {
+export function GroupsModal({ view, busy, run, oneAtATime, onClose }: { view: SelfInspectionView; busy: boolean; run: Run; /** Local (ONE_IN_A_FILE). */ oneAtATime: boolean; onClose: () => void }) {
   const [confirm, confirmElement] = useConfirm();
   const [fresh, setFresh] = useState({ name: "", description: "" });
   const [editing, setEditing] = useState<{ id: string; name: string; description: string } | null>(null);
   const groups = view.competenceGroups ?? [];
   const members = (groupId: string) => (view.competenceCards ?? []).filter((card) => card.groupIds.includes(groupId)).length;
+  const edit = (group: (typeof groups)[number]) => setEditing({ id: group.id, name: group.name, description: group.description });
+  const list = useListMarks({ items: groups, idOf: (group) => group.id, nameOf: (group) => group.name });
+  const { marked } = list;
+  const waits = busy || list.busy;
+  const remove = async (group: (typeof groups)[number]) => {
+    if (!await confirm({ title: "Ta bort gruppen?", message: `${group.name} tas bort och försvinner från ${members(group.id) === 1 ? "en persons kompetenskort" : `${members(group.id)} personers kompetenskort`}. Korten behåller den i sin historik.`, confirmLabel: "Ta bort", tone: "danger" })) return;
+    await run({ action: "remove_competence_group", id: group.id }, "Gruppen är borttagen.");
+  };
+  const removeMarked = () => marked.length === 1 ? remove(marked[0]!) : list.run({ confirm, noun: ["grupp", "grupper"],
+    question: { title: `Ta bort ${marked.length} grupper?`, message: "Grupperna tas bort och försvinner från personernas kompetenskort. Korten behåller dem i sin historik.", list: markedNames(marked.map((group) => group.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: removeWith(run, (id) => ({ action: "remove_competence_group", id })) });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "competence-groups", actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en grupp")} busy={waits} onClick={() => edit(marked[0]!)} testId="competence-groups-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("grupper") : oneAtATime && marked.length > 1 ? ONE_IN_A_FILE : null} busy={waits} onClick={() => void removeMarked()} testId="competence-groups-remove-marked">Ta bort</MarkedButton>
+  </> });
   return <DialogPage pageKey="kompetensgrupper" size="page" open onOpenChange={(open) => { if (!open) onClose(); }} title="Kompetensgrupper" panelTitle="Företagets grupper">
     {confirmElement}
     <div className="space-y-4" data-testid="competence-groups">
@@ -434,28 +472,22 @@ export function GroupsModal({ view, busy, run, onClose }: { view: SelfInspection
           if (await run({ action: "save_competence_group", group: fresh }, "Gruppen är tillagd.")) setFresh({ name: "", description: "" });
         }}><Plus />Lägg till</Button>
       </div>
-      {groups.length ? <ul className="divide-y rounded-lg border">{groups.map((group) => <li key={group.id} className="p-3">
-        {editing?.id === group.id ? <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
+      {groups.length ? <div className="rounded-lg border">{marksHead}<ul className="divide-y">{groups.map((group) => <li key={group.id} data-marked={list.marks.selected.includes(group.id) || undefined} data-testid="competence-group">
+        {editing?.id === group.id ? <div className="grid gap-2 p-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
           <Field id={`si-group-name-${group.id}`} label="Namn" value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
           <Field id={`si-group-description-${group.id}`} label="Beskrivning" value={editing.description} onChange={(description) => setEditing({ ...editing, description })} />
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setEditing(null)}>Avbryt</Button>
             <Button disabled={busy || !editing.name.trim()} onClick={async () => { if (await run({ action: "save_competence_group", group: editing }, "Gruppen är uppdaterad.")) setEditing(null); }}>Spara</Button>
           </div>
-        </div> : <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{group.name}</p>
+        </div> : <div className="flex items-center pr-3">
+          <MarkBox marks={list.marks} id={group.id} name={group.name} />
+          <div className="min-w-0 py-2 pl-1">
+            <button type="button" className="text-left text-sm font-medium [overflow-wrap:anywhere] hover:text-primary" onClick={() => edit(group)}>{group.name}</button>
             <p className="text-xs text-muted-foreground">{[group.description, `${members(group.id)} ${members(group.id) === 1 ? "person" : "personer"}`].filter(Boolean).join(" · ")}</p>
           </div>
-          <div className="flex shrink-0 gap-1">
-            <IconButton size="icon-sm" label={`Redigera ${group.name}`} onClick={() => setEditing({ id: group.id, name: group.name, description: group.description })}><Pencil /></IconButton>
-            <RemoveButton size="icon-sm" label={`Ta bort ${group.name}`} disabled={busy} onClick={async () => {
-              if (!await confirm({ title: "Ta bort gruppen?", message: `${group.name} tas bort och försvinner från ${members(group.id) === 1 ? "en persons kompetenskort" : `${members(group.id)} personers kompetenskort`}. Korten behåller den i sin historik.`, confirmLabel: "Ta bort", tone: "danger" })) return;
-              await run({ action: "remove_competence_group", id: group.id }, "Gruppen är borttagen.");
-            }} />
-          </div>
         </div>}
-      </li>)}</ul> : <p className="text-sm text-muted-foreground">Inga grupper ännu.</p>}
+      </li>)}</ul></div> : <p className="text-sm text-muted-foreground">Inga grupper ännu.</p>}
       <DialogActions cancel={{ label: "Stäng", onClick: onClose }} />
     </div>
   </DialogPage>;

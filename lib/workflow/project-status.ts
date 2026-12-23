@@ -1,5 +1,6 @@
 import { swedishDayKey } from "@/lib/swedish-time";
 import { isTaskClosed, isTaskOpen } from "./task-cancel";
+import { organizationModuleOn } from "./modules";
 
 /**
  * The one project status used everywhere (2026-09-26): cards, tabs, the project view, the overview list,
@@ -52,6 +53,13 @@ const labels: Record<ProjectState, ProjectStatus["label"]> = {
 export function isActivePlanning(activity: NonNullable<ProjectStatusInput["activities"]>[number], now: Date) {
   return !activity.deletedAt && ["PLANNED", "IN_PROGRESS"].includes(activity.status) && new Date(activity.endsAt).getTime() > now.getTime();
 }
+
+/**
+ * Bookings hold a project open only while the company has Planering on: with it off they can be neither changed nor taken away, so a
+ * project would never be possible to close (2026-12-21). They are kept, and count again when the module is on.
+ */
+export const planningThatHolds = <T,>(activities: readonly T[], organization: { disabledModules?: readonly string[] | null } | null | undefined): T[] =>
+  organizationModuleOn(organization, "planning") ? [...activities] : [];
 
 export function summarizeProjectStatus(input: ProjectStatusInput): ProjectStatus {
   const now = input.now ?? new Date();

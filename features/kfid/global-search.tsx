@@ -59,7 +59,7 @@ function writeRecent(key: string, recent: Recent) {
 }
 
 /** The list's group headings in the app's section-label style (the menu's group names, .workspace-menu-label). */
-const SECTION_LABEL = "px-3 text-[0.6875rem] font-semibold uppercase tracking-[.06em] text-muted-foreground";
+const SECTION_LABEL = "px-3 text-xs font-semibold uppercase tracking-[.06em] text-muted-foreground";
 
 /**
  * The text with the query's words marked (2026-11-19: no block like a text selection): the words in a heavier
@@ -279,7 +279,7 @@ export function GlobalSearch({ localMode = false, user, importAvailable = false 
             </span>
           ) : null}
         </span>
-        {state ? <span className={cn("shrink-0 rounded-full px-2 text-[0.6875rem] font-semibold leading-5", indicatorBadge("neutral"))}>{state}</span> : null}
+        {state ? <span className={cn("shrink-0 rounded-full px-2 text-xs font-semibold leading-5", indicatorBadge("neutral"))}>{state}</span> : null}
         {hit.fuzzy ? <span className="sr-only">liknande stavning</span> : null}
       </div>
     );

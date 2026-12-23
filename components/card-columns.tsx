@@ -1,4 +1,5 @@
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import { ModuleGrid } from "@/components/module-height";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,8 +16,10 @@ import { cn } from "@/lib/utils";
  * - `FullWidthCard` marks a card that keeps the whole width (a table, a list, a log, a map, a wide form); the cards after it start
  *   two new columns.
  *
- * - Two cards beside each other – one card in each column – are as high as each other (2026-12-16: "Kort bredvid varandra
- *   är lika höga när det går"). With more cards in a column they keep their own heights, stacked tightly.
+ * - #82 Kortens höjd i fasta steg (2026-12-20, components/module-height.tsx): every card is 1, 1.5, 2 … modules high, the
+ *   smallest step its content fits in, and the steps count the air between the cards so the edges of the columns meet. No card is
+ *   stretched to fill the room beside a taller one. A folded card keeps its own height. With `module={false}` (no page does it)
+ *   two lone cards beside each other are as high as each other, as before (2026-12-16).
  *
  * Not for rows of equal height: KPI tiles, the cards of a list (ListCardGrid) and the key cards (KeyCardGrid).
  */
@@ -32,6 +35,12 @@ type Shape = {
   gap?: string;
   /** The two cards of a row are as high as each other (2026-12-15, Inloggningssätt: "korten är olika höga"); a lone card per column only. */
   stretch?: boolean;
+  /**
+   * #82 Kortens höjd (components/module-height.tsx, 2026-12-19): the cards of the two columns stand in rows, and the two
+   * cards of a row are as high as each other, so their edges meet. Everywhere unless `false`. `true` (Översikten): a column
+   * given as one stack of cards counts card by card, so the lone pair's own stretch stays out of it.
+   */
+  module?: boolean;
   testId?: string;
 };
 type Cards = { children: ReactNode; left?: never; right?: never } | { left: ReactNode; right: ReactNode; children?: never };
@@ -50,11 +59,12 @@ export function FullWidthCard({ children }: { children: ReactNode }) {
   return <div className="min-w-0 empty:hidden" data-card-width="full">{children}</div>;
 }
 
-export function CardColumns({ children, left, right, columns = "equal", from = "pane", gap = "gap-[var(--section-gap)]", stretch = false, testId }: Cards & Shape) {
+export function CardColumns({ children, left, right, columns = "equal", from = "pane", gap = "gap-[var(--section-gap)]", stretch = false, module, testId }: Cards & Shape) {
   // A column without cards gives its room to the other one; on Översikten a lone column keeps its half.
   // `even`: one card in each column, so the two stand as high as each other; the card fills its column, also inside a wrapper of its
   // own. A folded card keeps its own low height.
-  const pair = (first: ReactNode, second: ReactNode, key: number, even = false) => <div key={key} data-card-columns="" data-even={even && !stretch ? "" : undefined}
+  // With the module steps (every page) the steps line the columns up, so the even pair's own stretch stays out of it.
+  const pair = (first: ReactNode, second: ReactNode, key: number, wanted = false, even = wanted && module === false) => <div key={key} data-card-columns="" data-even={even && !stretch ? "" : undefined}
     className={cn("grid grid-cols-1 [&>:empty]:hidden", stretch || even ? "items-stretch" : "items-start", WIDTHS[from][columns], from !== "screen" && "[&:has(>:empty)]:grid-cols-1", gap)}>
     {[first, second].map((cards, index) => <div key={index} className={cn("grid min-w-0 grid-cols-1", stretch ? "content-stretch [&>*]:grid" : even ? "content-stretch [&>*>:only-child]:h-full [&>*:has(>[data-panel-fold-header])]:self-start [&>*>:only-child:has(>[data-panel-fold-header])]:h-auto" : "content-start", gap)}>{cards}</div>)}
   </div>;
@@ -74,5 +84,7 @@ export function CardColumns({ children, left, right, columns = "equal", from = "
     });
     close();
   }
-  return <div className={cn("grid grid-cols-1", gap, from !== "screen" && "@container")} data-testid={testId}>{rows}</div>;
+  const className = cn("grid grid-cols-1", gap, from !== "screen" && "@container");
+  if (module === false) return <div className={className} data-testid={testId}>{rows}</div>;
+  return <ModuleGrid className={className} testId={testId}>{rows}</ModuleGrid>;
 }

@@ -16,7 +16,7 @@ import { expectedWeeklyWorkMinutes } from "@/lib/workflow/work-schedule";
 import { canReadPlannedActivity } from "@/lib/workflow/planned-activity-access";
 import { canViewTeam, hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { readableTaskSql, readableTaskWhere } from "@/lib/workflow/task-access";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { projectAttention } from "@/lib/workflow/project-filters";
 import { overviewKpiHref } from "@/lib/workflow/overview-kpis";
 import { riskCheckOf } from "@/lib/workflow/risk-step";
@@ -441,7 +441,7 @@ async function loadProjects(ctx: Context, now: Date, can: (subject: WorkflowPerm
   const rows = projects.map((project) => ({
     id: project.id, name: project.name, dueDate: project.dueDate ?? "", tasks: project.workflowTasks,
     customerName: project.customer ? project.customer.customerType === "PRIVATE" ? project.customer.name : customerName(project.customer) : "",
-    status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: project.plannedActivities, now }),
+    status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, ctx.organization), now }),
     timeBudgetMinutes: project.timeBudgetMinutes, reportedMinutes: reported.get(project.id) ?? 0,
   })).filter((project) => project.status.ongoing);
   return {

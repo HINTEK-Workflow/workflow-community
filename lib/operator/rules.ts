@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { swedishParts } from "@/lib/swedish-time";
+import { organizationModuleOn } from "@/lib/workflow/modules";
 import { COMMON_PASSWORD_REFUSAL, isCommonPassword } from "@/lib/auth/common-password";
 
 /**
@@ -123,6 +124,13 @@ export function operatorSessionValid(input: OperatorSessionCheck): boolean {
 export const operatorSessionNeedsTouch = (lastSeenAt: Date, now = Date.now()) => now - lastSeenAt.getTime() >= OPERATOR_TOUCH_SECONDS * 1000;
 
 // ---------- the operator page's address ----------
+
+/**
+ * Felanmälan stands on Underhåll's machine tree. With the module off the page says so at once instead of offering a sign-in and a
+ * form that would be refused at Skicka; every call answers the same (2026-12-21). Null while it is on.
+ */
+export const OPERATOR_OFF_TEXT = "Felanmälan är avstängd för företaget just nu. Kontakta din administratör.";
+export const operatorPageOff = (organization: { disabledModules?: readonly string[] | null }) => organizationModuleOn(organization, "upkeep") ? null : OPERATOR_OFF_TEXT;
 
 /** `/operator/<pageKey>`: a random key (never the company's name); `demo` is the public demo's page. */
 export const OPERATOR_DEMO_KEY = "demo";

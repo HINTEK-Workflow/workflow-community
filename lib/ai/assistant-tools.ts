@@ -1,6 +1,7 @@
 import { WEB_SEARCH_MAX_PER_ANSWER, WEB_SEARCH_TOOL, webSearchQuery } from "@/lib/ai/web-search";
 import { z } from "zod";
 import { AliasMap, type AliasKind } from "@/lib/ai/alias";
+import { withoutEmptyFields } from "@/lib/ai/empty-fields";
 import { formatRuleAnswer, type RuleCitation } from "@/lib/ai/assistant-rules";
 import { aiMay, sharesWork, sourceAllowed, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { isChatProposalTool, PLACEHOLDER_KEEPING_TOOLS } from "@/lib/ai/chat-proposals";
@@ -120,7 +121,7 @@ export function strictToolParameters(name: ToolName): Record<string, unknown> {
  * A tool call's arguments as the tool expects them: a field the model left null is left out (an optional field in the tool's own
  * schema), at every level, and placeholders in every text – also in rows and nested fields – get their real names back.
  */
-export function toolArgumentsFrom(argumentsJson: string, restore: (text: string) => string): Record<string, unknown> {
+export function toolArgumentsFrom(argumentsJson: string, restore: (text: string) => string, schema?: z.ZodType): Record<string, unknown> {
   const walk = (value: unknown): unknown => {
     if (typeof value === "string") return restore(value);
     if (Array.isArray(value)) return value.map(walk);
@@ -129,7 +130,8 @@ export function toolArgumentsFrom(argumentsJson: string, restore: (text: string)
   };
   const parsed = JSON.parse(argumentsJson || "{}") as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Indata gick inte att läsa.");
-  return walk(parsed) as Record<string, unknown>;
+  const input = walk(parsed) as Record<string, unknown>;
+  return schema ? withoutEmptyFields(schema, input) : input;
 }
 
 /**
@@ -399,9 +401,16 @@ export function createAssistantToolRunner(options: {
   conversations?: (query: string) => Promise<{ hits: ConversationHit[] }>;
   /** A saved state to go on from (a run, lib/agent-runs); left out, the runner starts empty as the chat's answer always does. */
   state?: unknown;
+  /**
+   * Kopplingarnas läsverktyg (HINTEGO ai Del 1, 2026-12-20): the ones the server allowed for THIS person's answer
+   * (lib/ai/connector-tools.ts). They are not part of the fixed read list: who may use them is decided per person and per
+   * connection, and what they return is already what a model may see (lib/integrations/engine/register-server.ts, forModel).
+   */
+  connectors?: readonly ToolName[];
 }) {
   const allowed = new Set<string>(options.readTools === false ? [] : assistantToolNames(options.policy));
   const proposals = new Set<string>(options.proposer?.allowed ?? []);
+  const connectors = new Set<string>(options.readTools === false ? [] : options.connectors ?? []);
   const maxCalls = options.maxCalls ?? ASSISTANT_MAX_TOOL_CALLS;
   // The runner's whole state, in one object (2026-12-13): `snapshot` gives it as plain JSON and `options.state` gives it back.
   // Calls the server made before the model was asked (preload) do not count against the model's own limit, nor do find_tools calls.
@@ -544,17 +553,15 @@ export function createAssistantToolRunner(options: {
     if (options.conversations && name === CONVERSATION_SEARCH_TOOL) return searchConversations(argumentsJson);
     // A chat proposal tool, or the form mode's propose_form (lib/ai/form-ai.ts): only those the server allowed for this answer.
     if (options.proposer && (isChatProposalTool(name) || name === "propose_form") && proposals.has(name)) return propose(name, argumentsJson, callId);
+    if (isToolName(name) && connectors.has(name)) return connector(name, argumentsJson);
     if (!isToolName(name) || !allowed.has(name)) return refuse(name, "Verktyget är inte tillåtet här.");
     const tool = name as AssistantToolName;
     let input: Row;
     try {
-      const parsed = JSON.parse(argumentsJson || "{}") as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
-      // A null is the model's way of leaving an optional field out.
-      input = Object.fromEntries(Object.entries(parsed as Row).filter(([, value]) => value !== null));
+      // A null, or an empty text where the field cannot be empty, is the model's way of leaving an optional field out. Names the
+      // model saw as placeholders are turned back before the search, so it can ask for "[Kund 1]".
+      input = toolArgumentsFrom(argumentsJson, (text) => options.alias.restore(text), TOOL_CATALOG[tool].input);
     } catch { return refuse(name, "Verktygets indata gick inte att läsa."); }
-    // Names the model saw as placeholders are turned back before the search, so it can ask for "[Kund 1]".
-    input = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === "string" ? options.alias.restore(value) : value]));
     // The team's counts (#62 etapp 4) follow the admin's switch Lagöversikt, like list_team_work; the person's own counts do not.
     if (isAggregateTool(tool) && input.scope === "all" && !aiMay(options.policy, "teamOverview"))
       return refuse(name, `Lagöversikten är avstängd av företagets admin (Inställningar → Arbetssätt → ${AI_NAME}). Räkna användarens egna med scope mine.`);
@@ -581,6 +588,24 @@ export function createAssistantToolRunner(options: {
     }
     // The source keys first, so a long answer that is cut still lets the model cite what it read (2026-10-05).
     const text = JSON.stringify({ sources, data });
+    return text.length > TOOL_OUTPUT_MAX_CHARS ? `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)` : text;
+  }
+
+  /**
+   * One of the connections' read tools. The tool itself decides what a model may see of another system's answer – the content only
+   * with the company's second permission, otherwise that it was shown and how many rows – so nothing is added here: the answer is
+   * masked by pattern like every other text, cut to size and handed on as data.
+   */
+  async function connector(name: ToolName, argumentsJson: string): Promise<string> {
+    let input: Row;
+    try { input = toolArgumentsFrom(argumentsJson, (text) => options.alias.restore(text), TOOL_CATALOG[name].input); } catch { return refuse(name, "Verktygets indata gick inte att läsa."); }
+    let result: unknown;
+    try { result = await options.run(name, input); } catch (error) {
+      const status = (error as { status?: unknown }).status;
+      return refuse(name, typeof status === "number" && error instanceof Error ? error.message.slice(0, 300) : "Verktyget kunde inte köras.");
+    }
+    calls.push({ name, ok: true });
+    const text = JSON.stringify({ sources: [], data: options.alias.deep(result) });
     return text.length > TOOL_OUTPUT_MAX_CHARS ? `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)` : text;
   }
 

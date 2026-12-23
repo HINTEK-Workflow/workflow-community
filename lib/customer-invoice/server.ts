@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { todayInSweden } from "@/lib/catalogue/snapshot";
@@ -313,7 +314,7 @@ export async function listInvoices(caller: InvoiceCaller, options: { filter: Inv
   requireRight(caller, "read");
   await requireOn(prisma, caller.organizationId);
   const page = Math.min(1000, Math.max(1, Math.trunc(options.page) || 1));
-  const like = `%${options.q.replace(/[\\%_]/g, "\\$&")}%`;
+  const like = likeContains(options.q);
   const search = options.q ? Prisma.sql`AND (i."label" ILIKE ${like} OR i."title" ILIKE ${like} OR i."buyerName" ILIKE ${like})` : Prisma.empty;
   const base = Prisma.sql`${FROM} WHERE i."organizationId" = ${caller.organizationId} ${search}`;
   // Senast ändrad (släpp C): an issued invoice is locked, so its change is its latest event (sent, paid, credited …), else when it was made.

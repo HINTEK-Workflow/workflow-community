@@ -49,6 +49,9 @@ export const KEY_SCOPES = {
     { key: "mcp:write", label: "Skapa och ändra" },
     { key: "mcp:invoices", label: "Skapa utkast till fakturaunderlag" },
     { key: "mcp:marketing", label: "Inlägg och besöksstatistik (läsa, skapa utkast)" },
+    // Integrationsmotorn Del 2 (2026-12-20): the company's connections to other systems. Its own scope, off until chosen; which
+    // connections the key then reaches is the admin's choice per connection under Fler kopplingar.
+    { key: "mcp:connectors", label: "Använda företagets kopplingar till andra system" },
     { key: "mcp:delete", label: "Ta bort och arkivera (går att återställa)" },
   ],
 } as const satisfies Record<IssuedKind, readonly { key: string; label: string }[]>;

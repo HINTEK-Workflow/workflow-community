@@ -1,8 +1,9 @@
 "use client";
 
-import { Route, Clock3, Repeat, SlidersHorizontal, Lightbulb, Bell, Archive } from "lucide-react";
+import { Route, Clock, Repeat, SlidersHorizontal, Lightbulb, Bell, Archive, ShieldAlert, ClipboardCheck, FolderKanban, type LucideIcon } from "lucide-react";
 import { CardColumns } from "@/components/card-columns";
 import { Panel } from "@/features/kfid/ui";
+import type { PanelArea } from "@/lib/workflow/panel-color";
 import { HelpChapter } from "@/features/workflow/help-chapters";
 import { useInstance } from "@/components/instance-provider";
 import { GUIDE_SECTIONS, GUIDE_WORK_ORDER, type GuideStep as Step } from "@/lib/help/guide-steps";
@@ -16,6 +17,10 @@ import { AI_NAME } from "@/lib/ai/assistant-name";
 // The steps live in lib/help/guide-steps.ts (2026-11-21), so the help search reads the same words.
 const WORK_ORDER = GUIDE_WORK_ORDER;
 const SECTIONS = GUIDE_SECTIONS;
+/** Ikonernas färger (2026-12-18): a chapter about one function has that function's symbol and colour. */
+const GUIDE_LOOK: Record<string, { icon: LucideIcon; area: PanelArea }> = {
+  riskbedomning: { icon: ShieldAlert, area: "risk" }, protokoll: { icon: ClipboardCheck, area: "control" }, projekt: { icon: FolderKanban, area: "project" },
+};
 
 
 export function WorkflowGuide() {
@@ -29,10 +34,10 @@ export function WorkflowGuide() {
       <p className="notice mt-5">Arbetsorder används som exempel. Alla uppgifter har samma sidhuvud, samma Starta tid, samma Exportera och samma fråga om tid när de färdigställs.</p>
     </Panel></HelpChapter>
     <CardColumns>
-      {SECTIONS.map((section) => <HelpChapter key={section.title} chapter={section.key}><Panel title={section.title}>
+      {SECTIONS.map((section) => <HelpChapter key={section.title} chapter={section.key}><Panel icon={GUIDE_LOOK[section.key]?.icon} area={GUIDE_LOOK[section.key]?.area} title={section.title}>
         <ol className="space-y-4 text-sm leading-6">{section.steps.map((step) => <StepRow key={step.name} step={step} />)}</ol>
       </Panel></HelpChapter>)}
-      <HelpChapter chapter="tid"><Panel icon={Clock3} title="Tid" description="Var och en har en tidtagning igång åt gången.">
+      <HelpChapter chapter="tid"><Panel icon={Clock} area="time" title="Tid" description="Var och en har en tidtagning igång åt gången.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6">
           <li><strong>Starta tid</strong> sparar uppgiften först om den är ny, och sätter den som Pågår.</li>
           <li>Startar du tid på en annan uppgift pausas den förra automatiskt. Kollegors tid påverkas aldrig.</li>
@@ -40,7 +45,7 @@ export function WorkflowGuide() {
           <li>Glömde du starta? Skriv tiden när du färdigställer, eller i Tidrapport. En färdigställd uppgift tar inte emot ny tid (en administratör kan rätta den med en kommentar).</li>
         </ul>
       </Panel></HelpChapter>
-      <HelpChapter chapter="ronder"><Panel icon={Repeat} title="Driftronder och Kalender" description="Kalendern är bara en planering.">
+      <HelpChapter chapter="ronder"><Panel icon={Repeat} area="round" title="Driftronder och Kalender" description="Kalendern är bara en planering.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6">
           <li>I kalendern under Planering visas rondernas tillfällen bland aktiviteterna, uträknade ur rondens schema. De är inga planerade aktiviteter och ändras bara under Intervall › Driftronder.</li>
           <li><strong>Starta nu</strong> på en rond skapar protokollet av rondens formulär i arbetsordern som håller ronden. Protokollet får arbetsorderns kund och plats och rondens ansvarig, och kopplas till tillfället. Det går alla dagar – också före dagen, och för ett missat tillfälle.</li>
@@ -62,20 +67,21 @@ export function WorkflowGuide() {
         </ul>
       </Panel></HelpChapter>
       {/* Notiser per e-post och push, Rapportarkiv (2026-10-07). */}
-      <HelpChapter chapter="notiser"><Panel icon={Bell} title="Notiser" description="Allt samlat i en lista. Det som kräver åtgärd kommer också som e-post och push.">
+      <HelpChapter chapter="notiser"><Panel icon={Bell} area="notice" title="Notiser" description="Allt samlat i en lista. Det som kräver åtgärd kommer också som e-post och push.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6" data-testid="help-notices">
-          <li>Klockan i toppraden räknar det som är nytt för dig. Listan har flikarna Till mig och Teamet, Oläst och Läst, och Läs alla. Teamet ser bara den som har rätten Teamet.</li>
+          <li>Klockan i toppraden räknar det som är nytt för dig. Listan har flikarna Till mig och Teamet. Olästa och lästa står i samma lista, som i en inkorg: en oläst är fet med en prick, en läst är nedtonad. När du öppnar en notis blir den läst och ligger kvar på sin plats. Med Oläst och Läst visar du bara den ena sorten. Läs alla markerar allt som läst utom det som kräver åtgärd. Teamet ser bara den som har rätten Teamet.</li>
           <li>Kräver åtgärd står överst: hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. Det kommer också som e-post och push från början. Du kan stänga av det.</li>
           <li>Under <strong>Mina inställningar → Notiser</strong> väljer du själv om samma påminnelser också ska komma som e-post eller som push på din enhet, och vilka sorter du vill ha. Övriga sorter är avstängda från början.</li>
           <li>E-posten kommer som ett samlat meddelande med nyheter. Push är en kort notis på enheten, även när Workflow är stängt. Samma notis skickas aldrig två gånger och aldrig på natten.</li>
           <li>Push kräver att systemadministratören slagit på webbpush och att webbläsaren tillåter notiser. På iPhone och iPad måste Workflow vara installerat på hemskärmen.</li>
         </ul>
       </Panel></HelpChapter>
-      <HelpChapter chapter="rapportarkiv"><Panel icon={Archive} title="Rapportarkiv" description="PDF- och Excel-rapporter som du har sparat.">
+      <HelpChapter chapter="rapportarkiv"><Panel icon={Archive} area="tools" title="Rapportarkiv" description="PDF- och Excel-rapporter som du har sparat.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6" data-testid="help-report-archive">
           <li>När du exporterar en rapport kan du välja <strong>Spara i rapportarkivet</strong>. Då sparas en kopia som du hittar under Rapportarkiv i menyn och kan hämta igen. Förhandsgranska och tomma mallar sparas inte.</li>
           <li><strong>Mina</strong> visar det du själv har sparat, <strong>Alla</strong> det du får se. Du ser bara rapporter över sådant du har behörighet att läsa.</li>
           <li>Rapporterna sparas lika länge som företagets historik (Inställningar → Företag → Historik och lagring). Du kan ta bort dina egna rapporter, en administratör alla.</li>
+          <li>Kryssa för en eller flera rapporter i listan. Visa, Hämta och Ta bort ovanför listan gäller de du har markerat. Visa öppnar en PDF i taget.</li>
           <li>Rapportarkivet finns för företag som sparar sina uppgifter med serverlagring.</li>
         </ul>
       </Panel></HelpChapter>

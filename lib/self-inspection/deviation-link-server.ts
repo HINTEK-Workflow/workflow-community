@@ -17,6 +17,19 @@ import {
   type DeviationActor, type DeviationOrderFacts, type DeviationPatch, type DeviationRow,
 } from "./deviation-link";
 import { protocolDeviationDrafts } from "./protocol-deviations";
+import { electricalCloseRefusal } from "./incidents";
+import { isComplianceElectrician } from "./electrician";
+
+/**
+ * Rollen Elinstallatör (2026-12-19): whether the person whose save would close an Elinstallation entry may close it –
+ * an admin of the company or its Elinstallatör för regelefterlevnad. Otherwise the entry stays Pågår for them to close.
+ */
+async function mayCloseElectrical(tx: Prisma.TransactionClient, organizationId: string, userId: string, type: string | null | undefined, hasProgram: boolean) {
+  if (!hasProgram) return true;
+  const member = await tx.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId } }, select: { role: true } });
+  const admin = member?.role === "OWNER" || member?.role === "ADMIN";
+  return !electricalCloseRefusal(type, { admin, ere: admin ? false : await isComplianceElectrician(tx, organizationId, userId) }, hasProgram);
+}
 
 /**
  * Avvikelse ↔ arbetsorder in Cloud (2026-10-10): the rules of ./deviation-link.ts on the tables. Everything is read
@@ -87,9 +100,12 @@ export async function linkDeviationsOnOrderSave(tx: Prisma.TransactionClient, in
     }
   }
   if (order.status === "COMPLETED") {
+    const hasProgram = Boolean(await tx.selfInspectionProgram.findUnique({ where: { organizationId_scopeKey: { organizationId, scopeKey: "company" } }, select: { id: true } }));
     // A near miss or an accident without its investigation stays open (closePatch, 2026-10-30), so its fields are read too.
     const entries = await tx.selfInspectionDeviation.findMany({ where: { organizationId, workOrderId: order.id, status: { not: "DONE" } }, select: { id: true, status: true, action: true, closedAt: true, type: true, occurredAt: true, whatHappened: true, cause: true } });
     for (const entry of entries) {
+      // An Elinstallation entry is closed by the order only when its finisher may close it (2026-12-19).
+      if (!(await mayCloseElectrical(tx, organizationId, input.by.id, entry.type, hasProgram))) continue;
       const patch = closePatch({ ...entry, status: entry.status as "OPEN", closedAt: iso(entry.closedAt), occurredAt: iso(entry.occurredAt) }, order, input.by, input.now.toISOString());
       if (patch) changed += (await tx.selfInspectionDeviation.updateMany({ where: { id: entry.id, organizationId, status: { not: "DONE" } }, data: entryData(patch) })).count;
     }
@@ -125,8 +141,14 @@ export async function logProtocolFindings(tx: Prisma.TransactionClient, input: {
   for (const draft of drafts) {
     number += 1;
     const order = await cloudOrderForRow(tx, organizationId, { taskId: protocol.id, rowId: draft.rowId });
-    const start = draft.fixedOnSite ? { status: "DONE" as const, closedAt: now, closedById: by.id, closedByName: name } : { status: "OPEN" as const, closedAt: null, closedById: null, closedByName: "" };
-    const linked: DeviationPatch = order ? newEntryPatch({ status: start.status, action: draft.action, closedAt: start.closedAt, type: draft.type }, order, by, now) : {};
+    // Åtgärdad direkt on an Elinstallation row closes it only for someone who may close it; otherwise it waits as Pågår.
+    const closes = draft.fixedOnSite && await mayCloseElectrical(tx, organizationId, by.id, draft.type, Boolean(program));
+    const start = closes ? { status: "DONE" as const, closedAt: now, closedById: by.id, closedByName: name }
+      : draft.fixedOnSite ? { status: "IN_PROGRESS" as const, closedAt: null, closedById: null, closedByName: "" }
+      : { status: "OPEN" as const, closedAt: null, closedById: null, closedByName: "" };
+    const allowed: DeviationPatch = order ? newEntryPatch({ status: start.status, action: draft.action, closedAt: start.closedAt, type: draft.type }, order, by, now) : {};
+    const linked: DeviationPatch = allowed.status === "DONE" && !(await mayCloseElectrical(tx, organizationId, by.id, draft.type, Boolean(program)))
+      ? { ...allowed, status: "IN_PROGRESS", closedAt: null, closedById: null, closedByName: "" } : allowed;
     const closedAt = linked.closedAt !== undefined ? linked.closedAt : start.closedAt;
     await tx.selfInspectionDeviation.create({
       data: { organizationId, programId: program?.id ?? null, number, kind: "DEVIATION", type: draft.type, title: draft.title, description: draft.description, category: draft.category, systematic: false,

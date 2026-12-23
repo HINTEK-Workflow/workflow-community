@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+/**
+ * The canvas's zoom (1 outside a scaled canvas). Something that moves with the pointer inside the canvas – a block dragged in the
+ * preview (#84, components/sortable-list.tsx) – divides its movement by it: the pointer moves in the screen's pixels, the canvas
+ * draws its own pixels smaller.
+ */
+const CanvasZoom = createContext(1);
+export const useCanvasZoom = () => useContext(CanvasZoom);
 
 /**
  * An editor's canvas shows the page as a visitor on this screen sees it (2026-11-12: "det jag ser i redigeraren är det
@@ -32,6 +40,6 @@ export function TrueWidth({ children, scaled = true, testId = "landing-true-widt
   }, [scaled]);
   const shown = scaled ? fit : null;
   return <div ref={outer} data-testid={testId} data-zoom={shown ? shown.zoom.toFixed(3) : undefined}>
-    <div style={shown ? { width: shown.width, zoom: shown.zoom } : undefined}>{children}</div>
+    <div style={shown ? { width: shown.width, zoom: shown.zoom } : undefined}><CanvasZoom.Provider value={shown?.zoom ?? 1}>{children}</CanvasZoom.Provider></div>
   </div>;
 }

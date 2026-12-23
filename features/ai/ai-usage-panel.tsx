@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Gauge } from "lucide-react";
-import { Field, Panel, RowsSkeleton, SwitchRow } from "@/features/kfid/ui";
+import { Activity } from "lucide-react";
+import { Panel, RowsSkeleton, SwitchRow } from "@/features/kfid/ui";
+import { KeySaveField } from "@/features/integrations/key-card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { cn } from "@/lib/utils";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -48,9 +50,9 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
     } catch (cause) { setError((cause as Error).message); }
   }, [url]);
   useLoadEffect(load);
-  if (error) return <Panel icon={Gauge} title="Användning"><p role="alert" className="text-sm text-destructive">{error}</p></Panel>;
+  if (error) return <Panel icon={Activity} title="Användning"><p role="alert" className="text-sm text-destructive">{error}</p></Panel>;
   // Innehåll på väg (2026-10-16): grey rows in the card's own height, never a spinner.
-  if (!usage) return <Panel icon={Gauge} title="Användning"><RowsSkeleton rows={4} label="Hämtar användningen…" /></Panel>;
+  if (!usage) return <Panel icon={Activity} title="Användning"><RowsSkeleton rows={4} label="Hämtar användningen…" /></Panel>;
   const { week } = usage;
   const post = async (path: string, payload: unknown, done: string) => {
     setBusy(true);
@@ -60,7 +62,7 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
     } catch (cause) { notify?.((cause as Error).message, true); } finally { setBusy(false); }
   };
   const quotaText = week.full ? QUOTA_FULL_REASON : week.warn ? quotaWarnText(week) : `${week.usedPercent} % av veckans kvot är använd. Kvoten börjar om ${opens(week.opensAt)}.`;
-  return <Panel icon={Gauge} title="Användning" description={mode === "superadmin" ? `${AI_NAME} för företaget, som metadata. Aldrig frågor, svar eller vem som frågat.` : `Hur ${AI_NAME} används i företaget.`}>
+  return <Panel icon={Activity} title="Användning" description={mode === "superadmin" ? `${AI_NAME} för företaget, som metadata. Aldrig frågor, svar eller vem som frågat.` : `Hur ${AI_NAME} används i företaget.`}>
     <div className="grid gap-4 text-sm" data-testid={mode === "superadmin" ? "company-ai-usage" : "ai-usage"}>
       {/* Workflow AI för företaget (2026-12-08): Av pauses the company's AI wholly – the chat, agents and proposals – the same way as
           when the company switches it off itself, and the company's admin cannot switch it on. Only the superadmin; the server checks. */}
@@ -100,10 +102,11 @@ export function AiUsagePanel({ mode = "company", organizationId, notify }: { mod
           : <p className="text-xs text-muted-foreground">Inga frågor ännu den här veckan.</p>}
         <p className="mt-1 text-xs text-muted-foreground">Bara antal. Frågorna själva visas aldrig här.</p>
       </section> : <p className="text-xs text-muted-foreground">{usage.askers} personer har frågat den här veckan.</p>}
-      {mode === "superadmin" ? <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void post("/api/superadmin/ai-company-usage", { action: "set_quota", organizationId, quotaKr: ownQuota.trim() === "" ? null : Math.max(0, Math.round(Number(ownQuota) || 0)) }, "Veckokvoten är sparad."); }}>
-        {/* Etikett ovanför fältet (2026-10-09): the shared Field; a field and its own button may stand in one row. */}
-        <Field id="company-ai-own-quota" label="Egen veckokvot (kr)" type="number" value={ownQuota} placeholder="Följer abonnemanget" onChange={setOwnQuota} className="w-48" />
-        <Button type="submit" variant="outline" busy={busy} busyLabel="Sparar…">Spara</Button>
+      {mode === "superadmin" ? <form onSubmit={(event) => { event.preventDefault(); void post("/api/superadmin/ai-company-usage", { action: "set_quota", organizationId, quotaKr: ownQuota.trim() === "" ? null : Math.max(0, Math.round(Number(ownQuota) || 0)) }, "Veckokvoten är sparad."); }}>
+        {/* Etikett ovanför fältet (2026-10-09), Spara right after it as in every card (2026-12-21). */}
+        <KeySaveField id="company-ai-own-quota" label="Egen veckokvot (kr)" actions={<Button type="submit" variant="outline" busy={busy} busyLabel="Sparar…">Spara</Button>}>
+          <Input id="company-ai-own-quota" type="number" step="any" value={ownQuota} placeholder="Följer abonnemanget" onChange={(event) => setOwnQuota(event.target.value)} />
+        </KeySaveField>
       </form> : null}
     </div>
   </Panel>;

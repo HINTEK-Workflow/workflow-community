@@ -12,6 +12,8 @@ import { MenuPartsContext, type MenuParts } from "@/features/workflow/menu-parts
 /** One page in the list: its name, one line on what it is for, and – under the open page – the pages it has of its own. */
 export type PageMenuRow = {
   key: string; href: string; label: string; description?: string; icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" }>; testId?: string;
+  /** The heading the row stands under (Mer, 2026-12-21); the rows of a heading follow each other. */
+  group?: string;
   /** `testId`: the page's tab's test id, which the sub-menu's row carries as `menu-<testId>`. */
   pages?: readonly { href: string; label: string; current: boolean; testId?: string }[];
 };
@@ -75,7 +77,7 @@ export function PageMenuShell({ title, name, foldKey, rows, current, chosen, bac
       </button>
     </li>;
   })}</ul> : null;
-  const list = <ul className="space-y-1 pt-2">{rows.map(({ icon: Icon, ...item }) => {
+  const rowList = (shown: readonly PageMenuRow[], label?: string) => <ul className={cn("space-y-1", !label && "pt-2")} aria-label={label}>{shown.map(({ icon: Icon, ...item }) => {
     const open = item.key === current;
     const pages = open ? item.pages ?? [] : [];
     return <li key={item.key}>
@@ -95,6 +97,11 @@ export function PageMenuShell({ title, name, foldKey, rows, current, chosen, bac
       </li>)}</ul> : open ? partRows("pl-9") : null}
     </li>;
   })}</ul>;
+  const groups = [...new Set(rows.map((item) => item.group))];
+  const list = groups.length > 1 || groups[0] ? <>{groups.map((group) => <div key={group ?? ""}>
+    {group ? <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted-foreground" aria-hidden="true" data-testid="page-menu-group">{group}</p> : null}
+    {rowList(rows.filter((item) => item.group === group), group)}
+  </div>)}</> : rowList(rows);
   const rail = rows.map((item) => <SubMenuRailLink key={item.key} href={item.href} label={item.label} icon={item.icon} current={item.key === current} itemKey={item.key} />);
 
   return <SubMenu title={title} name={name} foldKey={foldKey} chosen={chosen} testId={testId} contentRef={(element) => { pane.current = element; element?.setAttribute("data-page-host", ""); }} list={list} rail={rail} ids={navTestId ? { nav: navTestId } : undefined}>

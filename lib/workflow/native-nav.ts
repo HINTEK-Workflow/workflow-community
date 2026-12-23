@@ -165,11 +165,12 @@ export function flowBarModel(steps: readonly FlowStepInput[], index: number): Fl
   };
 }
 
-/** The address one screen up: a row's `item` goes to its step, a step (and a form's `part`) to the page itself. */
+/** The address one screen up: a row's `item` goes to its step, a step (and a form's `part`) to the page itself, a place in Underhåll to the tree. */
 export function screenParent(params: { get(name: string): string | null; toString(): string }): string | null {
   const next = new URLSearchParams(params.toString());
   if (next.get("item")) next.delete("item");
   else if (next.get("step") || next.get("part")) { next.delete("step"); next.delete("part"); }
+  else if (next.get("view") === "maintenance" && next.get("place")) { next.delete("place"); next.delete("flik"); }
   else return null;
   return `/?${next.toString()}`;
 }

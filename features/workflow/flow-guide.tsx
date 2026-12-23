@@ -192,11 +192,11 @@ function FlowDot({ step, done, remaining, href }: { step: FlowStep; done: boolea
         : step.state === "current" ? "border-primary bg-card ring-4 ring-primary/20"
         : step.state === "skipped" ? "border-dashed border-muted-foreground/50 bg-card"
         : "border-muted-foreground/35 bg-card")} />
-    <span className={cn("mt-1.5 max-w-full truncate text-[11px] leading-4", step.state === "current" ? "font-semibold text-foreground" : step.state === "done" ? "text-foreground/80" : "text-muted-foreground", step.target && "group-hover:text-primary")}>
+    <span className={cn("mt-1.5 max-w-full truncate text-xs leading-4", step.state === "current" ? "font-semibold text-foreground" : step.state === "done" ? "text-foreground/80" : "text-muted-foreground", step.target && "group-hover:text-primary")}>
       {step.display ?? step.label}{step.optional && step.state !== "done" ? <span className="sr-only"> (valfritt)</span> : null}
     </span>
     {/* The space is for the name a screen reader and a check put together; it is not drawn. */}
-    {" "}{remaining ? <span className={cn("max-w-full truncate text-[11px] leading-4 tabular-nums", step.state === "current" ? "font-medium text-primary" : "text-muted-foreground")} data-testid="flow-step-remaining">{remaining.text}</span> : null}
+    {" "}{remaining ? <span className={cn("max-w-full truncate text-xs leading-4 tabular-nums", step.state === "current" ? "font-medium text-primary" : "text-muted-foreground")} data-testid="flow-step-remaining">{remaining.text}</span> : null}
   </>;
   return <li className="relative z-[1] flex min-w-0 flex-1 flex-col items-center" aria-current={step.state === "current" ? "step" : undefined}>
     {/* The whole step is the button, 44 px high on a touch screen (D1, UX punkt 8: "Beställning, pågår nu" was 20 px). */}

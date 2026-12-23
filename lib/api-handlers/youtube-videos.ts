@@ -6,7 +6,7 @@ import { DESCRIPTION_MAX_BYTES, PRIVACY_KEYS, TAG_MAX, TAGS_MAX_COUNT, THUMBNAIL
 import { youTubePublishBlock, youTubeView } from "@/lib/youtube/server";
 import { VideoStoreError } from "@/lib/youtube/storage";
 import {
-  cancelVideoUpload, createVideo, deleteVideoFromWorkflow, getVideoView, linkableVideos, listVideos, removeVideoFromYouTube, retryVideoUpload, setVideoThumbnail,
+  cancelVideoUpload, createVideo, deleteVideoFromWorkflow, deleteVideosFromWorkflow, getVideoView, linkableVideos, listVideos, removeVideoFromYouTube, retryVideoUpload, setVideoThumbnail,
   startVideoPublish, storeVideoPiece, updateVideo, videoLimits, videoPieceState, videoThumbnail,
 } from "@/lib/youtube/videos-server";
 import { actorOf, noStore, youTubeAdmin, youTubeRate } from "./youtube";
@@ -74,10 +74,12 @@ const fields = {
   categoryId: z.string().max(4).nullable().optional(),
   privacy: z.enum(PRIVACY_KEYS).optional(),
   madeForKids: z.boolean().nullable().optional(),
+  aiGenerated: z.boolean().optional(),
   playlistId: z.string().max(64).nullable().optional(),
 };
 const requestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create") }),
+  // Ny film i gruppen (Grupper av filmer, 2026-12-20): the draft joins the company's own group last.
+  z.object({ action: z.literal("create"), groupId: id.nullable().optional() }),
   z.object({ action: z.literal("update"), id, ...fields }),
   z.object({ action: z.literal("publish"), id, confirm: z.literal(true) }),
   z.object({ action: z.literal("retry"), id }),
@@ -85,6 +87,8 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("thumbnail-remove"), id }),
   z.object({ action: z.literal("remove-youtube"), id, confirm: z.literal(true) }),
   z.object({ action: z.literal("delete"), id }),
+  // Ta bort markerade (2026-12-20): the ticked films, each as Ta bort.
+  z.object({ action: z.literal("delete-many"), ids: z.array(id).min(1).max(200) }),
 ]);
 
 export async function POST(request: Request) {
@@ -133,10 +137,10 @@ export async function POST(request: Request) {
     await youTubeRate(ctx, input.action === "publish" || input.action === "retry" ? "publish" : "change");
     await requireCloudWriteAccess(ctx);
     // Webb och inlägg: nothing new while the module is off; a running upload can always be stopped and a film removed.
-    if (input.action !== "cancel-upload" && input.action !== "delete") requireModule(ctx, "web_posts");
+    if (input.action !== "cancel-upload" && input.action !== "delete" && input.action !== "delete-many") requireModule(ctx, "web_posts");
     const actor = actorOf(ctx);
     switch (input.action) {
-      case "create": return NextResponse.json({ video: await createVideo(actor) }, { headers: noStore });
+      case "create": return NextResponse.json({ video: await createVideo(actor, input.groupId ?? null) }, { headers: noStore });
       case "update": { const { action: _update, id: videoId, ...rest } = input; void _update; return NextResponse.json({ video: await updateVideo(actor, videoId, rest) }, { headers: noStore }); }
       case "publish": return NextResponse.json({ video: await startVideoPublish(actor, input.id) }, { headers: noStore });
       case "retry": return NextResponse.json({ video: await retryVideoUpload(actor, input.id) }, { headers: noStore });
@@ -144,6 +148,7 @@ export async function POST(request: Request) {
       case "thumbnail-remove": return NextResponse.json({ video: await setVideoThumbnail(actor, input.id, null) }, { headers: noStore });
       case "remove-youtube": return NextResponse.json({ video: await removeVideoFromYouTube(actor, input.id) }, { headers: noStore });
       case "delete": return NextResponse.json(await deleteVideoFromWorkflow(actor, input.id), { headers: noStore });
+      case "delete-many": return NextResponse.json(await deleteVideosFromWorkflow(actor, input.ids), { headers: noStore });
     }
   } catch (error) {
     return failure(error);

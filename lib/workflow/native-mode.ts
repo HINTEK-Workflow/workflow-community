@@ -1,9 +1,9 @@
 import type { DetailLevel } from "./detail-level";
 import { formBlockVisible, formConditionMet, formSectionShown, type FormBlock } from "./form-document";
 import type { Flow, FlowStep } from "./task-flow";
-import { MENU_LABEL, MENU_SUBTITLE, TOOLS_GROUP_TITLE, menuButtonHref, menuItemLabel, type MenuEntry, type MenuHideable, type MenuRights } from "./menu-items";
+import { MENU_LABEL, MENU_SUBTITLE, menuButtonHref, menuItemLabel, type MenuEntry, type MenuHideable, type MenuRights } from "./menu-items";
 import { TEAM_HREF } from "./native-layout";
-import { VIEW_LABEL } from "./navigation";
+import { groupSupportViews, SUPPORT_GROUPS, VIEW_LABEL } from "./navigation";
 import { COMPANY_VIEWS, PRODUCT_VIEWS } from "./settings-tabs";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
@@ -408,11 +408,11 @@ const LINK_TYPE: Record<string, TypeKey> = {
 /** Skanna's row in Mer (2026-12-03): the camera view; a scanned label of this server opens its round or place. */
 export const NATIVE_MORE_SCAN_ROW: NativeMoreRow = { key: "scan", label: "Skanna", type: "round", href: "/?view=scan", testId: "native-more-scan", subtitle: "QR-etikett på rond eller plats" };
 
-/** The demo's own row in Mer, right after Verktyg, or first when the person has no Verktyg. Only the demo asks for it. */
+/** The demo's own row in Mer, right after Mer's own pages (Register, Verktyg, Kommunikation), or first when the person has none of them. Only the demo asks for it. */
 export function nativeMoreDemo(demo: boolean, sections: NativeMoreSection[]): NativeMoreSection[] {
   if (!demo) return sections;
   const row: NativeMoreSection = { rows: [{ key: "demo", label: VIEW_LABEL.demo, type: "tools", href: "/?view=demo", testId: "native-more-demo" }] };
-  const at = sections.findIndex((section) => section.title === TOOLS_GROUP_TITLE);
+  const at = sections.map((section) => SUPPORT_GROUPS.some((group) => group.title === section.title)).lastIndexOf(true);
   return at < 0 ? [row, ...sections] : [...sections.slice(0, at + 1), row, ...sections.slice(at + 1)];
 }
 
@@ -436,18 +436,19 @@ export function nativeMoreSections(groups: MenuEntry[][], options: { canRead?: M
   for (const group of groups) {
     const rows: NativeMoreRow[] = [];
     let title: string | undefined;
+    // Mer's own pages, with those shown as shortcuts, under the headings Register, Verktyg and Kommunikation (2026-12-21). A
+    // yrkesprofil's first group may hold such a page among the links; it is then none of them.
+    if (group.some((entry) => entry.type === "group") || group.every((entry) => entry.type === "shortcut")) {
+      const keys = group.flatMap((entry): string[] => entry.type === "group" ? entry.children : [entry.key]);
+      for (const part of groupSupportViews(keys)) sections.push({ title: part.title, rows: part.views.map((key) => link(key)) });
+      continue;
+    }
     for (const entry of group) {
+      if (entry.type === "group") continue;
       if (entry.type === "more") {
         // What the yrkesprofil tucks away: lower down on the phone, a tap away. The office's rows among them join the group Kontor (nativeMoreTools).
         title = "Fler";
         for (const child of entry.children) rows.push(link(child));
-      } else if (entry.type === "group") {
-        title = TOOLS_GROUP_TITLE;
-        for (const child of entry.children) rows.push(link(child));
-      } else if (entry.type === "shortcut") {
-        // A yrkesprofil's first group may hold a page of Verktyg among the links; it is then no Verktyg group.
-        if (group.every((other) => other.type !== "link")) title = TOOLS_GROUP_TITLE;
-        rows.push(link(entry.key));
       } else if (entry.key === "ai") {
         ai = true;
       } else {

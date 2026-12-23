@@ -8,8 +8,8 @@ test("The main menu folds in sideways to its icons on a computer; its rows and g
   const shell = read("components/app-shell.tsx");
   const fold = read("components/menu-fold.tsx");
   const css = read("app/globals.css");
-  // The button stands in the menu's top row, and only for a signed-in person.
-  assert.match(shell, /<WorkflowBrand branding=\{branding\} \/>\s+\{\/\*[^*]*\*\/\}\s+\{user \? <span className="workspace-menu-fold-slot ml-auto shrink-0"><FoldOwnerProvider ownerId=\{user\.id\}><MenuFold \/><\/FoldOwnerProvider><\/span> : null\}/);
+  // The button stands on the Arbetsyta row, level with the sub-menu's (2026-12-18), and only for a signed-in person.
+  assert.match(shell, /<div className="workspace-menu-top flex items-center gap-2 pl-3">\s+<p [^>]*>[\s\S]*?Arbetsyta[\s\S]*?<\/p>\s+\{user \? <span className="workspace-menu-fold-slot shrink-0"><FoldOwnerProvider ownerId=\{user\.id\}><MenuFold \/><\/FoldOwnerProvider><\/span> : null\}/);
   // The shared fold button and fold memory (this device, this person): no storage of its own, no request, no server setting.
   assert.match(fold, /const fold = useSideTreeFold\("menu"\);/);
   assert.match(fold, /labels=\{\{ fold: "Fäll in menyn", unfold: "Visa menyn" \}\} testId="menu-fold"/);
@@ -23,12 +23,13 @@ test("The main menu folds in sideways to its icons on a computer; its rows and g
   assert.match(rule, /html\[data-menu="rail"\] \.workspace-shell-pad \{ padding-left: 3\.5rem; \}/);
   assert.match(rule, /html\[data-menu="rail"\] \.workspace-aside \.workspace-menu-item > :not\(:first-child\) \{ display: none; \}/, "the icon alone");
   assert.doesNotMatch(rule, /\.workspace-menu-item \{[^}]*height/, "the rows keep their height, so their rhythm is the menu's own");
-  assert.match(rule, /:is\(nav > p:first-child, \.workspace-menu-label\) \{ visibility: hidden;/, "the groups keep their room");
+  assert.match(rule, /\.workspace-menu-label \{ visibility: hidden;/, "the groups keep their room");
+  assert.match(rule, /html\[data-menu="rail"\] \.workspace-aside \.workspace-menu-top > p \{ display: none; \}/, "folded, the Arbetsyta row keeps its height with the button alone");
   assert.equal((css.match(/\[data-menu="rail"\]/g) ?? []).length, (rule.match(/\[data-menu="rail"\]/g) ?? []).length, "nothing about the fold outside the computer rule");
   // Every row is named for the eye when only its icon is drawn.
   assert.match(shell, /title=\{options\.title \?\? options\.label \?\? item\.label\}/);
   assert.match(shell, /data-testid="menu-logout" title=\{demo \? "Avsluta demot" : "Logga ut"\}/);
-  // What stands against the menu follows its width.
-  assert.match(css, /\.floating-nav\[data-placement="right"\]:has\(button\)::before \{ content: ""; position: fixed; z-index: -1; left: var\(--menu-w, 16rem\);/);
+  // #85 (2026-12-19): the floating buttons stand over the page without a white band of their own along its foot.
+  assert.doesNotMatch(css, /\.floating-nav\[data-placement="right"\]:has\(button\)::before/);
   assert.match(shell, /<div className="workspace-shell-pad lg:pl-64">/);
 });

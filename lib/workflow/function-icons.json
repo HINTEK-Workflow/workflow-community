@@ -1,0 +1,25 @@
+{
+  "description": "Ikonernas färger (2026-12-18): varje funktion har en fast färg och en egen symbol, och symbolen står bara i den färgen – i appen, menyn, listorna, korten och på den publika sidan. Läses av lib/workflow/function-icons.ts, tests/function-icons.test.ts och tests/icon-colours.browser.cjs; tabellen i docs/beslut/design-och-ui.md ska stämma med den.",
+  "functions": [
+    { "name": "Arbetsorder", "area": "work-order", "icon": "ClipboardList", "lucide": "clipboard-list" },
+    { "name": "Protokoll och kontroller", "area": "control", "icon": "ClipboardCheck", "lucide": "clipboard-check" },
+    { "name": "Riskbedömning", "area": "risk", "icon": "ShieldAlert", "lucide": "shield-alert" },
+    { "name": "Avvikelser", "area": "risk", "icon": "OctagonAlert", "lucide": "octagon-alert" },
+    { "name": "Intervall och driftronder", "area": "round", "icon": "Repeat", "lucide": "repeat" },
+    { "name": "Tid", "area": "time", "icon": "Clock", "lucide": "clock" },
+    { "name": "Kunder", "area": "customer", "icon": "Users", "lucide": "users" },
+    { "name": "Projekt", "area": "project", "icon": "FolderKanban", "lucide": "folder-kanban" },
+    { "name": "Översikt", "area": "project", "icon": "LayoutDashboard", "lucide": "layout-dashboard" },
+    { "name": "Tavlor", "area": "project", "icon": "Presentation", "lucide": "presentation" },
+    { "name": "Offerter", "area": "quote", "icon": "FileText", "lucide": "file-text" },
+    { "name": "Fakturaunderlag", "area": "quote", "icon": "Receipt", "lucide": "receipt" },
+    { "name": "Fakturor", "area": "quote", "icon": "ReceiptText", "lucide": "receipt-text" },
+    { "name": "Inköp", "area": "purchase", "icon": "ShoppingCart", "lucide": "shopping-cart" },
+    { "name": "Artiklar", "area": "purchase", "icon": "Package", "lucide": "package" },
+    { "name": "Planering", "area": "calendar", "icon": "CalendarClock", "lucide": "calendar-clock" },
+    { "name": "Underhåll", "area": "maintenance", "icon": "Wrench", "lucide": "wrench" },
+    { "name": "Verktyg", "area": "tools", "icon": "PencilRuler", "lucide": "pencil-ruler" },
+    { "name": "Instrument", "area": "tools", "icon": "Gauge", "lucide": "gauge" },
+    { "name": "Egenkontroll", "area": "tools", "icon": "BadgeCheck", "lucide": "badge-check" }
+  ]
+}

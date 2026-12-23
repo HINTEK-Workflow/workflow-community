@@ -56,8 +56,8 @@ export function createMissionTools(options: {
   async function propose(name: ToolName, argumentsJson: string, stepKey: string): Promise<string> {
     const definition = TOOL_CATALOG[name];
     let args: Row;
-    // Nulls left out and placeholders restored at every level.
-    try { args = toolArgumentsFrom(argumentsJson, restore); } catch { return refusal("Indata gick inte att läsa."); }
+    // Nulls and fields that are only empty left out, and placeholders restored, at every level.
+    try { args = toolArgumentsFrom(argumentsJson, restore, definition.input); } catch { return refusal("Indata gick inte att läsa."); }
     const parsed = definition.input.safeParse(args);
     if (!parsed.success) return refusal(parsed.error.issues[0]?.message ?? "Indata stämmer inte för verktyget.");
     const input = parsed.data as Row;
@@ -88,7 +88,7 @@ export function createMissionTools(options: {
     // The chat's own read tools are the chat runner's: the same cut, the same source keys.
     if (ASSISTANT_READS.has(name)) return null;
     let args: Row;
-    try { args = toolArgumentsFrom(argumentsJson, restore); } catch { return refusal("Indata gick inte att läsa."); }
+    try { args = toolArgumentsFrom(argumentsJson, restore, TOOL_CATALOG[name].input); } catch { return refusal("Indata gick inte att läsa."); }
     try {
       const text = JSON.stringify(toolAnswerForModel(options.policy, options.alias, name, await options.run(name, args)));
       return text.length > TOOL_OUTPUT_MAX_CHARS ? `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)` : text;

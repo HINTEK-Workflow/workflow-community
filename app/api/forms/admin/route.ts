@@ -12,6 +12,19 @@ import { FORM_SHARE_FORMAT, FORM_SHARE_MAX_FORMS, importedFromSchema, publisherL
 import { formDocumentSchema, validateFormDocument } from "@/lib/workflow/form-document";
 import { formPublishChecks, FORM_CATEGORIES, FORM_COLORS, FORM_ICONS, type FormMeta } from "@/lib/workflow/form-publish";
 import { TASK_TYPE_OF_ORIGINAL } from "@/lib/workflow/builtin-originals";
+import { hasCompanyProgram, mayKeepProgram } from "@/lib/self-inspection/electrician";
+
+/**
+ * Låsta inställningar (2026-12-19): in a company with an egenkontrollprogram the forms of Kontroll före idrifttagning are
+ * changed only by an admin or the Elinstallatör för regelefterlevnad – not by everyone with Bygga formulär. Workflow's originals
+ * (no company) follow their own rule.
+ */
+const KFI_LOCKED_TEXT = "Bara administratören och elinstallatören för regelefterlevnad kan ändra formulären för kontroll före idrifttagning.";
+async function requireKfiKeeper(ctx: Awaited<ReturnType<typeof context>>, area: string | null | undefined, organizationId: string | null) {
+  if (area !== "kfid" || !organizationId) return;
+  if (await mayKeepProgram(ctx)) return;
+  if (await hasCompanyProgram(prisma, organizationId)) throw new ApiError(403, KFI_LOCKED_TEXT);
+}
 
 export const dynamic = "force-dynamic";
 
@@ -266,6 +279,7 @@ export async function POST(request: Request) {
         throw new ApiError(409, "Ert företag har redan en egen version av formuläret. Öppna den under Mina formulär.");
       const source = input.copyOf ? await prisma.formTemplate.findFirst({ where: { id: input.copyOf, OR: [{ organizationId: scope.organizationId }, { organizationId: null }] }, select: { importedFrom: true } }) : null;
       if (input.copyOf && !source) throw new ApiError(404, "Formuläret hittades inte.");
+      await requireKfiKeeper(ctx, original?.permissionArea, scope.organizationId);
       const created = await prisma.$transaction(async (tx) => {
         const template = await tx.formTemplate.create({ data: {
           ...metaData(input), organizationId: scope.organizationId, publisherName: scope.publisherName, draft: json(document), createdBy: ctx.user.id, updatedBy: ctx.user.id,
@@ -321,6 +335,7 @@ export async function POST(request: Request) {
     // opened from the Workflow-original library.
     const template = await prisma.formTemplate.findFirst({ where: { id: input.id, ...editableWhere(scope, hintek) } });
     if (!template) throw new ApiError(404, "Formuläret hittades inte.");
+    await requireKfiKeeper(ctx, template.permissionArea, template.organizationId);
     if (input.action === "promote") {
       if (!hintek) throw new ApiError(403, "Bara installationens superadmin kan publicera ett Workflow-original, och inte under Visa som.");
       const blocked = promoteBlock(template, { id: ctx.organizationId });

@@ -79,6 +79,10 @@ function machineViewOf(row: MachineRow, machine: { name: string; place: string |
 const machineViews = (ctx: Context, machines: DemoMachineLookup) =>
   machineRowsOf(ctx).flatMap((row) => { const machine = machines(row.machinePartId); return machine ? [{ row, view: machineViewOf(row, machine) }] : []; });
 
+/** The figure on a customer's tab Dokument (2026-12-21), as Cloud's /api/customer-card; null without the right. */
+export const demoDocumentTotal = (ctx: Context, customerId: string): number | null =>
+  ctx.can("customers", "read") ? rowsOf(ctx).filter((row) => row.customerId === customerId && !row.deletedAt).length : null;
+
 export function demoDocuments(ctx: Context, request: Request, machines: DemoMachineLookup) {
   const rights = { customers: ctx.can("customers", "read"), machines: ctx.can("maintenance", "read") };
   if (!rights.customers && !rights.machines) throw new DemoDocumentsError(403, READ_REFUSAL);

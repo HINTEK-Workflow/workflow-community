@@ -72,7 +72,7 @@ export function ObstacleNotice({ obstacle, canResolve, busy, onResolve, slim = f
 
 /** The small mark in lists and on the Tidplan's rows: "Hinder" with the reason as its title. */
 export function ObstacleChip({ obstacle, className }: { obstacle: Pick<Obstacle, "reason" | "text">; className?: string }) {
-  return <span title={obstacleText(obstacle)} data-testid="obstacle-chip" className={cn("inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-px text-[11px] font-semibold leading-4", indicatorBadge("warning"), className)}>
+  return <span title={obstacleText(obstacle)} data-testid="obstacle-chip" className={cn("inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-px text-xs font-semibold leading-4", indicatorBadge("warning"), className)}>
     <OctagonAlert aria-hidden="true" className="size-3 shrink-0" /><span className="truncate">{OBSTACLE_REASON_LABELS[obstacle.reason as ObstacleReason] ?? "Hinder"}</span>
   </span>;
 }

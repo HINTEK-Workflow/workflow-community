@@ -52,4 +52,14 @@ async function openProjectPart(page, part, { timeout = 30_000 } = {}) {
   await page.locator(`[data-testid="project-part"][data-part="${part}"]`).waitFor({ timeout });
 }
 
-module.exports = { openInPageTab, openProjectPart, partControl, partByName };
+/**
+ * Opens one of the customer page's parts with its tab (2026-12-21, lib/workflow/customer-tabs.ts): `oversikt`, `uppgifter`,
+ * `projekt`, `offerter`, `dokument` or `anlaggningar`. Waits for the read card first (its loading state has the same tabs).
+ */
+async function openCustomerPart(page, part, { timeout = 30_000 } = {}) {
+  await page.getByTestId("customer-part").waitFor({ timeout });
+  await openInPageTab(page, `customer-tab-${part}`, { row: "customer-tabs", timeout });
+  await page.locator(`[data-testid="customer-part"][data-part="${part}"]`).waitFor({ timeout });
+}
+
+module.exports = { openCustomerPart, openInPageTab, openProjectPart, partControl, partByName };

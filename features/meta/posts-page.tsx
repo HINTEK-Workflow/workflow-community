@@ -20,6 +20,7 @@ import { ChannelMarks, ScheduleLine, useScheduled, type ScheduleShow } from "@/f
 import { cancellable, postPlan, ScheduleItemButtons, useScheduleActions, type ScheduleActions } from "@/features/schedule/schedule-actions";
 import { GroupScheduleDialog, type GroupSchedulePlan, type SchedulePlan } from "@/features/schedule/schedule-dialog";
 import { GroupBar, groupNext, SortableGroupPosts } from "@/features/schedule/post-groups";
+import { EditorSection, firstLine } from "@/features/schedule/editor-section";
 import { initialCalendarMode, PostsCalendar, type CalendarMode, type UndatedRow } from "@/features/schedule/posts-calendar";
 import { PeriodStepper } from "@/components/ui/period-stepper";
 import { movePlanningCalendar, planningCalendarDays, planningCalendarTitle } from "@/lib/workflow/planning-calendar-summary";
@@ -27,7 +28,7 @@ import { daysPeriod, monthPeriod, periodQuery } from "@/lib/schedule/period";
 import { channelText, type ScheduledView } from "@/lib/schedule/labels";
 import type { GroupView } from "@/lib/schedule/groups-server";
 import { GROUP_STATE_LABEL } from "@/lib/schedule/groups";
-import { rhythmText } from "@/lib/schedule/rhythm";
+import { rhythmFrom, rhythmText } from "@/lib/schedule/rhythm";
 import { calendarEntries, groupSchedule, movedTo, otherItems, otherItemState, POST_STATE_LABEL, postItem, postState, shortWhen, type CalendarEntry } from "@/lib/schedule/summary";
 import { PageHeader, SplitPane, SplitPaneNav, SplitPaneNavRow, splitPanePillWidth, type SplitPaneNavGroup, type SplitPaneNavItem } from "@/components/page-shell";
 import { Segmented } from "@/components/list-filter-bar";
@@ -38,11 +39,9 @@ import { DisabledReason, disabledReasonProps } from "@/components/ui/disabled-re
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
-import { useFoldMemory } from "@/features/workflow/use-fold-memory";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
-import { foldIsShut } from "@/lib/workflow/fold-memory";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { announce, notice } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
@@ -210,7 +209,7 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
   }, [missing]);
   const openGroup = open?.groupId ? groupOf.get(open.groupId) ?? null : null;
   // Ändra tid, Avbryt, Publicera nu, Godkänn, Försök igen: one set for the open post's row and the calendar's dragging.
-  const actions = useScheduleActions({ items, rhythm: openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, onChanged: reloadAll });
+  const actions = useScheduleActions({ items, rhythm: openGroup ? rhythmFrom(openGroup) : scheduled.rhythm, onChanged: reloadAll });
   // Innehållsuppdrag (2026-11-25): a change's answer has no assignment; the one read with the list stays on the post.
   const replace = useCallback((next: PostView) => setPosts((current) => (current ?? []).map((item) => (item.id === next.id ? { ...next, assignment: next.assignment ?? item.assignment } : item))), []);
   const remove = (id: string) => { dirtyRef.current = false; setPosts((current) => (current ?? []).filter((item) => item.id !== id)); setSelected((current) => current.filter((one) => one !== id)); router.push(POSTS_VIEW, { scroll: false }); void scheduled.reload(); };
@@ -423,7 +422,7 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
         {draftsMore}</>}>
         {open ? <PostEditor key={open.id} post={open} connection={connection} linkedin={linkedin} newsletter={newsletter} logos={logos} campaignHosts={campaignHosts} metaBlock={metaBlock} linkedInBlock={liBlock} onSaved={replace} onRemoved={remove}
           item={items ? postItem(open.id, items) : null} actions={actions}
-          plan={postPlan(items, openGroup ? { weekdays: openGroup.weekdays, time: openGroup.time } : scheduled.rhythm, open.id)} group={openGroup}
+          plan={postPlan(items, openGroup ? rhythmFrom(openGroup) : scheduled.rhythm, open.id)} group={openGroup}
           onDirty={trackDirty}
           onScheduleChanged={async () => { await scheduled.reload(); }} />
           : <div className="hidden rounded-lg border border-dashed p-6 text-sm text-muted-foreground md:block">Välj ett inlägg i listan.</div>}
@@ -438,20 +437,10 @@ function Counter({ value, max }: { value: string; max: number }) {
   return <span className={cn("text-xs tabular-nums", value.length > max ? "text-destructive" : "text-muted-foreground")}>{value.length}/{max}</span>;
 }
 
-/**
- * A part of the editor that folds to a short summary (2026-12-03): the shared card, its fold remembered per person on this
- * device (the fold memory); folded, the card's description is the summary, so a folded part is one line.
- */
-function PostSection({ fold, title, help, summary, startFolded, children, testId }: { fold: string; title: string; help: string; summary: string; startFolded: boolean; children: React.ReactNode; testId?: string }) {
-  const memory = useFoldMemory(`post-${fold}`);
-  const [now, setNow] = useState<boolean | null>(null);
-  const collapsed = foldIsShut({ now, remembered: memory.remembered, start: startFolded });
-  return <Panel title={title} description={collapsed ? summary : help} collapsible collapsed={collapsed} onCollapsedChange={(next) => { setNow(next); memory.remember(next); }}>
-    <div className="space-y-3" data-testid={testId}>{children}</div>
-  </Panel>;
+/** A part of the editor that folds to a short summary (2026-12-03): the shared EditorSection, remembered as post-<fold>. */
+function PostSection({ fold, ...rest }: Parameters<typeof EditorSection>[0]) {
+  return <EditorSection fold={`post-${fold}`} {...rest} />;
 }
-
-const firstLine = (text: string, max = 80) => { const line = text.trim().split("\n").find((part) => part.trim())?.trim() ?? ""; return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
 
 function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHosts, metaBlock, linkedInBlock: liBlock, onSaved, onRemoved, item, actions, plan, group, onDirty, onScheduleChanged }: {
   post: PostView; connection: MetaView | null; linkedin: LinkedInView | null; newsletter: PostNewsletterInfo; logos: LogoAvailability | null; campaignHosts: string[]; metaBlock: string | null; linkedInBlock: string | null;
@@ -848,7 +837,7 @@ export function PostPreview({ draft, picture, rendering = false, storyPicture = 
   const inset = `${(GRID_CROP.x / IMAGE_WIDTH) * 100}%`;
   const count = extras.length + 1;
   const instagramImage = <div className="relative">{image}{grid ? <div className="pointer-events-none absolute inset-y-0 border-2 border-dashed border-white outline-2 outline-dashed outline-slate-900/70" style={{ left: inset, right: inset }} data-testid="preview-instagram-grid">
-    <span className="absolute left-1 top-1 rounded bg-slate-900/75 px-1.5 py-0.5 text-[11px] font-medium text-white">Instagrams rutnät</span></div> : null}
+    <span className="absolute left-1 top-1 rounded bg-slate-900/75 px-1.5 py-0.5 text-xs font-medium text-white">Instagrams rutnät</span></div> : null}
     {extras.length ? <span className="absolute right-2 top-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[11px] font-medium text-white" data-testid="preview-instagram-count">1/{count}</span> : null}</div>;
   const extraRow = extras.length ? <div className="grid grid-cols-4 gap-0.5 border-t bg-white" data-testid="preview-facebook-extras">
     {/* eslint-disable-next-line @next/next/no-img-element -- the post's own pictures from the app's own server. */}

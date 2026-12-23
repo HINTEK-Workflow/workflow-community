@@ -6,7 +6,7 @@ import { customerForMember, mayReadCustomerRegister } from "@/lib/kfid/customer-
 import { jobCustomerCard } from "@/lib/kfid/job-access";
 import { hasWorkflowPermission, readableTaskScope, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { customerFacilityInputSchema, DUPLICATE_PLACE_MESSAGE, duplicatePlace, normalizeFacilityInput, placeInUseMessage, placeParentError } from "@/lib/workflow/customer-facility";
 import { workflowTaskDataSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { placeObjectOf } from "@/lib/workflow/maintenance";
@@ -14,6 +14,7 @@ import { readMaintenance } from "@/lib/workflow/maintenance-setting";
 import { withoutObjectData } from "@/lib/workflow/feature-settings";
 import { openWorkOrderCounts } from "@/lib/kfid/place-server";
 import { quoteAccess } from "@/lib/quotes/server";
+import { countCustomerDocuments } from "@/lib/documents/list-server";
 import { requireCustomersOrOwn, requireOwnPlaceEdit } from "@/lib/kfid/own-company-server";
 import { organizationModuleOn } from "@/lib/workflow/modules";
 import { dormantDay, notDormantWhere } from "@/lib/maintenance/plan-server";
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
     // Kundkortets offerter (2026-10-10): the number of the customer's quotes (latest version of each) for those who
     // may read quotes; the list itself is read from /api/quotes?customerId=, with the same right.
     const quotes = quoteAccess({ admin: ctx.admin, permissions: ctx.workflowPermissions });
-    const [facilities, projects, tasks, taskCounts, quoteCount] = await Promise.all([
+    const [facilities, projects, tasks, taskCounts, quoteCount, projectTotal, documentTotal] = await Promise.all([
       prisma.customerFacility.findMany({
         where: { organizationId: ctx.organizationId, customerId: customer.id },
         orderBy: [{ isActive: "desc" }, { name: "asc" }],
@@ -89,6 +90,10 @@ export async function GET(request: Request) {
       }) : Promise.resolve([]),
       prisma.workflowTask.groupBy({ by: ["kind"], where: { ...taskWhere, AND: listed }, _count: { _all: true } }),
       quotes.read ? prisma.quote.count({ where: { organizationId: ctx.organizationId, customerId: customer.id, supersededAt: null } }) : Promise.resolve(null),
+      // The figures on the page's tabs (2026-12-21): every project of the customer, also past the ones read here, and its
+      // documents for whoever may read them.
+      can("projects") ? prisma.project.count({ where: { organizationId: ctx.organizationId, customerId: customer.id } }) : Promise.resolve(0),
+      customer.ownCompany ? Promise.resolve(null) : countCustomerDocuments(ctx, customer.id),
     ]);
     const items = tasks.map((task) => ({ id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress({ ...task, data: workflowTaskDataSchema.parse(task.data) }), updatedAt: task.updatedAt.toISOString(), facilityId: task.facilityId, projectName: task.project?.name ?? "" }));
     // Open work orders per place for the Anläggningar cards (Underhåll stage 3): one grouped query for the customer.
@@ -106,9 +111,11 @@ export async function GET(request: Request) {
       maintenance,
       projects: projects.map(({ workflowTasks, plannedActivities, ...project }) => ({
         ...project,
-        status: summarizeProjectStatus({ ...project, tasks: workflowTasks, activities: plannedActivities }),
+        status: summarizeProjectStatus({ ...project, tasks: workflowTasks, activities: planningThatHolds(plannedActivities, ctx.organization) }),
       })),
+      projectTotal,
       canReadProjects: can("projects"),
+      documentTotal,
       // Without Kunder the register's own notes are withheld (blank): the card leaves their rows out instead of showing "–".
       registerNotes: mayReadCustomerRegister(ctx),
       quotes: quoteCount === null ? null : { total: quoteCount, canCreate: quotes.edit && !customer.deletedAt },

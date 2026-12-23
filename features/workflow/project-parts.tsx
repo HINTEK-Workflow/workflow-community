@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarDays, CalendarRange, Clock, Gauge, LayoutDashboard, ListChecks, OctagonAlert, ReceiptText, ScrollText, type LucideIcon } from "lucide-react";
+import { CalendarDays, CalendarRange, Clock, LayoutDashboard, ListChecks, OctagonAlert, ReceiptText, ScrollText, type LucideIcon, Activity } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Panel } from "@/features/kfid/ui";
 import { focusTarget, setMissingTargetHandler } from "@/features/workflow/flow-guide";
@@ -22,7 +22,9 @@ export function ProjectParts({ projectId, offered, parts }: { projectId: string;
   const native = useNativeMode();
   const params = useSearchParams();
   const current = projectTabOf({ tab: params.get("tab"), step: params.get("step") }, offered);
-  const { panel, round, select, isOpened } = usePageParts<ProjectTab>({ current, hrefOf: (tab) => projectTabHref(projectId, tab), always: ["oversikt"] });
+  // Opened from a customer's page: the parts keep the way back there in their addresses.
+  const fromCustomer = params.get("fromCustomer");
+  const { panel, round, select, isOpened } = usePageParts<ProjectTab>({ current, hrefOf: (tab) => projectTabHref(projectId, tab, fromCustomer), always: ["oversikt"] });
   // A step of the flow, or a tip, that leads to something in another part opens that part first.
   useEffect(() => {
     if (native) return;
@@ -65,24 +67,25 @@ export function ProjectNow({ projectId, next, nextDue, obstacles, obstacleCount,
   obstacleCount: number;
   decision: ProjectNowRow | null;
 }) {
+  const fromCustomer = useSearchParams().get("fromCustomer");
   const row = (item: ProjectNowRow) => <>
     {item.href ? <Link href={item.href} className="line-clamp-2 font-medium hover:text-primary hover:underline">{item.title}</Link> : <p className="line-clamp-3 font-medium">{item.title}</p>}
     {item.detail ? <p className="text-xs text-muted-foreground">{item.detail}</p> : null}
   </>;
   const more = "text-xs font-medium text-primary hover:underline";
   const none = "text-sm text-muted-foreground";
-  return <Panel icon={Gauge} title="Just nu" description="Det som kommer härnäst och det som hindrar arbetet." className="@container">
+  return <Panel icon={Activity} title="Just nu" description="Det som kommer härnäst och det som hindrar arbetet." className="@container">
     <div className="grid gap-x-6 gap-y-5 text-sm @2xl:grid-cols-3" data-testid="project-now">
       <section aria-labelledby="project-now-next" className="min-w-0 space-y-2" data-testid="project-now-next">
         <h3 id="project-now-next" className="flex items-center gap-2 text-sm font-semibold"><CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />Nästa aktivitet</h3>
         {next ? <div>{row(next)}</div> : <p className={none}>Inga kommande bokningar.</p>}
         {nextDue ? <div><p className="text-xs text-muted-foreground">Närmast att bli klart</p>{row(nextDue)}</div> : null}
-        <Link href={projectTabHref(projectId, "planering")} scroll={false} className={more}>Till planeringen</Link>
+        <Link href={projectTabHref(projectId, "planering", fromCustomer)} scroll={false} className={more}>Till planeringen</Link>
       </section>
       <section aria-labelledby="project-now-obstacles" className="min-w-0 space-y-2" data-testid="project-now-obstacles">
         <h3 id="project-now-obstacles" className="flex items-center gap-2 text-sm font-semibold"><OctagonAlert className="size-4 text-muted-foreground" aria-hidden="true" />Hinder</h3>
         {obstacles.length ? <ul className="space-y-2">{obstacles.map((item) => <li key={item.href ?? item.title}>{row(item)}</li>)}</ul> : <p className={none}>Inga hinder är rapporterade.</p>}
-        {obstacleCount > obstacles.length ? <Link href={projectTabHref(projectId, "jobb")} scroll={false} className={more}>{obstacleCount - obstacles.length} till under Jobb</Link> : null}
+        {obstacleCount > obstacles.length ? <Link href={projectTabHref(projectId, "jobb", fromCustomer)} scroll={false} className={more}>{obstacleCount - obstacles.length} till under Jobb</Link> : null}
       </section>
       <section aria-labelledby="project-now-decision" className="min-w-0 space-y-2" data-testid="project-now-decision">
         <h3 id="project-now-decision" className="flex items-center gap-2 text-sm font-semibold"><ScrollText className="size-4 text-muted-foreground" aria-hidden="true" />Senaste beslut</h3>

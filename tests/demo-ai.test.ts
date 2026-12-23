@@ -105,7 +105,9 @@ test("ärende #49.5/#49.6: the example's count is Arbetsordrar's Öppna, and a p
 test("the browser never calls an AI provider: only the server's route for visitors, with the entry, the question and who asks", () => {
   assert.doesNotMatch(readFileSync("features/demo/demo-ai.ts", "utf8"), /fetch\(|openai|anthropic/i);
   const backend = readFileSync("features/demo/demo-backend.ts", "utf8");
-  assert.equal(backend.match(/serverFetch\("/g)?.length, 1, "one call leaves the demo");
+  // Two calls leave the demo: the visitor chat, and the calculators' on/off (2026-12-18), without cookies.
+  assert.equal(backend.match(/serverFetch\("/g)?.length, 2, "two calls leave the demo");
+  assert.match(backend, /serverFetch\("\/api\/calculators\/visibility", \{ credentials: "omit", cache: "no-store" \}\)/);
   assert.match(backend, /serverFetch\("\/api\/visitor-chat", \{[^\n]*JSON\.stringify\(\{ entry: "demo", question: question\.slice\(0, VISITOR_QUESTION_MAX\.demo\), userId \}\)/);
 });
 

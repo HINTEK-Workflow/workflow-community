@@ -16,31 +16,59 @@
  * scrolls as a whole. Open ([data-open], only where the list has room), the list and the preview are two columns of the same page
  * (2026-12-13: "delarna ser inte integrerade ut"), as the sub-menu and its page: from the top bar to the window's foot and
  * from the menu to the right edge (measured, --work-split-…), with one line between them and their top rows in line. Each scrolls
- * inside itself with the thin line, so the window has nothing to scroll. The pane's width is the same rule as workSplitPaneWidth:
- * 36 % of the room, between 24 and 36 rem.
+ * inside itself with the thin line, so the window has nothing to scroll. The pane's width is workSplitPaneWidth's, set as
+ * --work-split-pane (36 % of the room between 24 and 36 rem, narrower down to 20 rem so the list keeps its least).
  */
 .work-split { min-width: 0; }
-.work-split[data-open] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(24rem, 36%, 36rem); align-items: stretch; height: var(--work-split-h, auto);
+.work-split[data-open] { display: grid; grid-template-columns: minmax(0, 1fr) var(--work-split-pane, clamp(24rem, 36%, 36rem)); align-items: stretch; height: var(--work-split-h, auto);
   margin: 0 calc(-1 * var(--work-split-right, 0px)) calc(-1 * var(--work-split-down, 0px)) calc(-1 * var(--work-split-left, 0px)); }
 /* position: what is placed absolutely in a row (text for screen readers) belongs to the column, or it would give the window something to scroll. */
 .work-split[data-open] > .work-split-list { position: relative; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 .5rem calc(1rem + var(--work-split-spare, 0px)) max(3px, var(--work-split-left, 0px)); }
 /* The heading keeps its place over the list (2026-12-13: the rows slid over the white row), as beside the sub-menu
    (.split-pane-content .page-header): the page's top row stays, and the list passes under it. */
 @media (min-width: 1024px) {
-  html:not([data-native]) .work-split[data-open] > .work-split-list .page-header { position: sticky; top: 0; z-index: 5; margin-inline: calc(-1 * max(3px, var(--work-split-left, 0px))) -.5rem; padding-inline: max(3px, var(--work-split-left, 0px)) .5rem;
+  html:not([data-native]) .work-split[data-open]:not([data-nested]) > .work-split-list .page-header { position: sticky; top: 0; z-index: 5; margin-inline: calc(-1 * max(3px, var(--work-split-left, 0px))) -.5rem; padding-inline: max(3px, var(--work-split-left, 0px)) .5rem;
     background: linear-gradient(var(--border), var(--border)) 0 calc(var(--workspace-header-h) - 1px) / 100% 1px no-repeat,
       var(--row-face, linear-gradient(var(--card), var(--card))) 0 0 / 100% var(--workspace-header-h) no-repeat, var(--background); }
-  /* The air under the heading covers the rows that pass, without taking height: nothing moves when the preview opens. */
-  html:not([data-native]) .work-split[data-open] > .work-split-list .page-header::after { content: ""; position: absolute; inset: 100% 0 auto; height: .75rem; background: var(--background); pointer-events: none; }
+  /* Nothing covers the rows under the heading (2026-12-19: "grå strimma ligger kvar"): they pass right up to the row's line. */
 }
-/* The floating buttons at the window's foot have a band of their own: both columns end above it, as beside the sub-menu. */
-html[data-panes]:has(.floating-nav[data-placement="right"] button) .work-split[data-open] > * { margin-bottom: 5.25rem; }
+/*
+ * Inside a pane that scrolls by itself (the page beside a sub-menu: Inställningar, Produktadministration, Mer; 2026-12-19,
+ * ärende #85 and punkt 2): the page scrolls as a whole in that pane, from its heading to its last part (Avancerat under
+ * Kundföretag), under its heading row, which stays at the top as beside the sub-menu everywhere. The preview stands fixed at the window's right edge, from under the top
+ * bar to the foot with .375 rem of air on every side ("6 px runt om"), and the whole page beside it – the list and what stands
+ * under it – is as much narrower. A preview kept beside the list alone was pushed up as soon as the page went on past the list.
+ * --nested-pane-w is the preview's width (the window's, so the page and the fixed card measure it alike).
+ */
+@media (min-width: 1024px) {
+  .split-panes > .split-pane-content:has(.work-split[data-open][data-nested]) { --nested-pane-w: clamp(20rem, 26vw, 36rem);
+    /* The card has .375 rem of air at the window's edge and the page 1 rem to the card, as beside a list (Arbetsordrar): with
+       less the two cards' shadows met in a dark line (2026-12-19: "konstig skuggeffekt"). */
+    padding-right: calc(var(--nested-pane-w) + 1.375rem); scrollbar-width: none; }
+  /* The pane's thin scroll line would stand under the card: hidden while the preview is open; the wheel and the touchpad scroll as before. */
+  .split-panes > .split-pane-content:has(.work-split[data-open][data-nested])::-webkit-scrollbar { display: none; }
+  /* The page's own gap after the list (space-y-…) is kept: with margin: 0 the next part stood edge to edge with it (Avancerat). */
+  .work-split[data-open][data-nested] { display: block; height: auto; margin: 0; margin-block-end: revert-layer; }
+  .work-split[data-open][data-nested] > .work-split-list { overflow: visible; scrollbar-gutter: auto; padding: 0; }
+  .split-panes > .split-pane-content .work-split[data-open][data-nested] > .work-split-pane { position: fixed; z-index: 6;
+    top: calc(var(--pane-top, var(--workspace-header-h)) + var(--pane-air)); right: var(--pane-air); bottom: var(--pane-air); width: var(--nested-pane-w); height: auto; margin: 0; }
+  /* The heading row stays at the top of the pane as on every page beside a sub-menu (2026-12-19: "rubriken försvinner"),
+     and ends at the page's edge, beside the card, never under it. */
+  .split-panes > .split-pane-content .work-split[data-open][data-nested] > .work-split-list .page-header { margin-right: 0; padding-right: 0; }
+}
+/* The floating buttons float over the preview's foot (no band since ärende #85): its facts keep room below them. */
+.work-split[data-open] .work-split-pane-scroll { padding-bottom: 4.5rem; }
 /* The preview is one white card (2026-12-15: "gör förhandsgranskningen vit som ett enda stort kort"): its facts stand on it, in line with the title. */
-.work-split-pane { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); background: var(--card); }
-.work-split-pane-top { display: flex; flex: none; align-items: center; gap: .5rem; height: var(--workspace-header-h); padding: 0 1rem 0 1.5rem; border-bottom: 1px solid var(--border); background: var(--card); }
+.work-split-pane { --pane-air: .375rem; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); background: var(--card); }
+/* The card's top row ends where the page's heading row beside it does, and its words stand in the middle of that row (2026-12-21:
+   the two lines were 7 px apart): the card starts --pane-air and its own 1 px edge below the row's top, so its row is as much lower,
+   and the same air is given back under the words. */
+.work-split-pane-top { display: flex; flex: none; align-items: center; gap: .5rem; height: calc(var(--workspace-header-h) - var(--pane-air) - 1px); padding: 0 1rem var(--pane-air) 1.5rem; border-bottom: 1px solid var(--border); background: var(--card); }
 .work-split-pane-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* Rounded and lifted a little off the page (2026-12-15: "Runda av förhandsgranskningens hörn som det blir lite overlay känsla"; "nästan ända till toppen, och i sidled samma som i botten"). */
-.work-split[data-open] > .work-split-pane { margin: .375rem .375rem .375rem 0; border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: 0 10px 28px rgb(15 23 42 / .12), 0 2px 6px rgb(15 23 42 / .06); }
+.work-split[data-open] > .work-split-pane { margin: var(--pane-air) var(--pane-air) var(--pane-air) 0; border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: 0 10px 28px rgb(15 23 42 / .12), 0 2px 6px rgb(15 23 42 / .06); }
+/* Under the page's own heading (the customer's tabs, 2026-12-21) the pane starts in line with the cards beside it; the air above is the page's. */
+.work-split[data-open]:not([data-nested]):not(:has(.page-header)) > .work-split-pane { margin-top: 0; }
 /* The rows drawn as on a phone (a narrow list column) have no column headings, as on a phone. */
 .work-split[data-rows="narrow"] [data-list-table-head]:not([data-fluid]) { display: none; }
 /* The row, card or bar of what is shown in the pane: its line in the page's own colour, the colour of the page's icon
@@ -48,3 +76,9 @@ html[data-panes]:has(.floating-nav[data-placement="right"] button) .work-split[d
    for Inställningar and Produktadministration). */
 .work-split [data-open-beside] { --open-tone: var(--page-tone, var(--primary)); background: color-mix(in srgb, var(--open-tone) 9%, var(--card)); box-shadow: inset 3px 0 0 var(--open-tone); }
 .work-split a[data-open-beside]:not([role="row"]) { box-shadow: 0 0 0 2px var(--open-tone); }
+/* The same everywhere (2026-12-22, the model Lön och export's templates): the line at the row's far left, before the box to
+   mark it, and the light colour over the whole row. Where the row's link stands beside its box (MarkRow, a list's own row that says
+   data-mark-row) that one row carries the mark and the link none – never a group of rows round it. */
+.work-split [data-mark-row]:has([data-open-beside]) {
+  --open-tone: var(--page-tone, var(--primary)); background: color-mix(in srgb, var(--open-tone) 9%, var(--card)); box-shadow: inset 3px 0 0 var(--open-tone); }
+.work-split [data-mark-row] [data-open-beside] { background: transparent; box-shadow: none; }

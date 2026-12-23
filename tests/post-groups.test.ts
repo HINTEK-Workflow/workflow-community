@@ -5,7 +5,7 @@ import {
   appendPositions, cleanGroupSettings, groupChannels, groupNameProblem, groupPostDefaults, groupSettingsProblem, groupState, GROUP_POSTS_MAX, inheritedChanges, inOrder, mergePlan,
   reorderTimes, respreadByRhythm, splitPlan, type GroupShared,
 } from "../lib/schedule/groups";
-import { confirmQueue, DEFAULT_RHYTHM, spreadQueue } from "../lib/schedule/rhythm";
+import { confirmQueue, DEFAULT_RHYTHM, spreadQueue, withStartDay } from "../lib/schedule/rhythm";
 import { autoPublishDecision, keyIsOn, keyRuleFor, keyRuleProblem, keyRulesOf, ruleOf, OFF_RULE } from "../lib/content-assignments/auto-publish";
 import { swedishDayKey, toSwedishDateTimeInput } from "../lib/swedish-time";
 
@@ -179,13 +179,43 @@ test("the posts page has no Ny serie, I tur och ordning, Ändra rytm or Uppdrag 
   assert.equal(/channels:/.test(changed), false, "postChanged never writes the post's channels onto a publication");
   const keys = readFileSync("features/integrations/integration-keys.tsx", "utf8");
   assert.match(keys, /<KeyAutoPublish keyId=\{key\.id\} \/>/);
+  // The group's posts use the shared drag and drop (#84, components/sortable-list.tsx): mouse, finger and keyboard, read aloud in Swedish.
   const sortable = readFileSync("features/schedule/post-groups.tsx", "utf8");
-  assert.match(sortable, /useSensor\(PointerSensor, \{ activationConstraint: \{ distance: 4 \} \}\)/);
-  assert.match(sortable, /useSensor\(KeyboardSensor/);
+  // Filmer (2026-12-20) uses the same list as the variant video: `post-group-…` and `video-group-…`.
+  assert.match(sortable, /<SortableList id=\{`\$\{variant\}-group-/);
+  assert.match(sortable, /variant = "post"/, "the posts' list is the default");
+  const films = readFileSync("features/youtube/videos-page.tsx", "utf8");
+  assert.match(films, /<SortableGroupPosts variant="video"/, "Filmer drags with the same list");
+  assert.match(films, /<GroupBar variant="video"/);
+  assert.match(films, /<GroupScheduleDialog variant="video"/);
+  assert.match(films, /<ScheduleLine /);
+  assert.equal(films.includes("<ScheduledPanel"), false, "no Schemalagt panel on Filmer either");
+  for (const action of ["video-group-schedule", "video-group-settings", "video-group-reorder", "video-group-split", "video-group-merge", "video-group-cancel"]) assert.ok(readFileSync("lib/api-handlers/schedule.ts", "utf8").includes(`"${action}"`), action);
+  assert.match(sortable, /useSortableItem\(id,/);
   assert.match(sortable, /GripVertical/);
-  assert.match(sortable, /onDragStart: \(\{ active \}\) => `Lyfte/, "announcements in Swedish");
+  const shared = readFileSync("components/sortable-list.tsx", "utf8");
+  assert.match(shared, /useSensor\(PointerSensor, \{ activationConstraint: \{ distance: 4 \} \}\)/);
+  assert.match(shared, /useSensor\(KeyboardSensor/);
+  assert.match(shared, /onDragStart: \(\{ active \}\) => `Lyfte/, "announcements in Swedish");
   const handler = readFileSync("lib/api-handlers/schedule.ts", "utf8");
   for (const gone of ["series-create", "series-posts", "queue-schedule"]) assert.equal(handler.includes(gone), false, gone);
   for (const action of ["group-schedule", "group-settings", "group-reorder", "group-split", "group-merge", "group-cancel", "cancel-many"]) assert.ok(handler.includes(`"${action}"`), action);
   assert.match(handler, /action: z\.literal\("group-schedule"\)[^\n]*\n[^\n]*confirm: z\.literal\(true\)/, "Schemalägg for a group is the admin's approval");
+});
+
+test("Varannan dag: reels at 24, 26 and 28 Dec at 21:00 set to every other day from 24 Dec at 21:00 keep exactly their times", () => {
+  // 2026-12-20: the group's own times are not taken (the respread leaves them out), so the same rhythm moves nothing.
+  const now = at("2026-12-20T12:00:00Z");
+  const reels = [at("2026-12-24T20:00:00Z"), at("2026-12-26T20:00:00Z"), at("2026-12-28T20:00:00Z")];
+  const rhythm = withStartDay({ weekdays: [0, 1, 2, 3, 4, 5, 6], time: "21:00", everyDays: 2, startDay: null }, { previous: { weekdays: [2, 4, 6], time: "21:00" }, firstPlanned: reels[0], now });
+  assert.equal(rhythm.startDay, "2026-12-24", "the start is the group's first planned day");
+  const spread = respreadByRhythm(["r1", "r2", "r3"], rhythm, { now, taken: [at("2026-12-25T09:00:00Z")] });
+  assert.ok(!("error" in spread));
+  assert.deepEqual(spread.map((entry) => entry.at.toISOString()), reels.map((one) => one.toISOString()));
+  assert.ok(spread.every((entry, index) => entry.at.getTime() === reels[index].getTime()), "no reel moves");
+  // Var tredje dag from the same start moves the second and the third.
+  const third = respreadByRhythm(["r1", "r2", "r3"], { ...rhythm, everyDays: 3 }, { now });
+  assert.ok(!("error" in third));
+  assert.deepEqual(third.map((entry) => entry.at.toISOString()), ["2026-12-24T20:00:00.000Z", "2026-12-27T20:00:00.000Z", "2026-12-30T20:00:00.000Z"]);
+  assert.deepEqual(respreadByRhythm(Array.from({ length: 30 }, (_, index) => `r${index}`), { ...rhythm, everyDays: 14 }, { now }), { error: "Det finns inte tillräckligt många tider inom ett år. Välj färre dagar mellan publiceringarna." });
 });

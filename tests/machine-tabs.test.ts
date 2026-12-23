@@ -35,7 +35,7 @@ test("Arbetsordrar on a machine: the work order list's own rows, read from the l
   assert.match(reads, /status === 403\) return \{ denied: true, page: null \}/, "without the right to read work orders the tab is not shown");
   const list = read("features/workflow/work-list.tsx");
   assert.match(list, /export function WorkOrderRows\(/);
-  assert.match(list, /columns=\{workColumns\(FIRST_COLUMN\[props\.list\], Boolean\(props\.priorityColumn\), fit\)\}/, "one set of columns for the list and for the rows elsewhere");
+  assert.match(list, /columns=\{workColumns\(FIRST_COLUMN\[props\.list\], Boolean\(props\.priorityColumn\), fit, [^)]*\)\}/, "one set of columns for the list and for the rows elsewhere");
   // The server: the same route, tenant and permission checks; only a further filter – the machine, the parts under it, or an item on one.
   const route = read("app/api/work-items/route.ts");
   assert.match(route, /machine: z\.string\(\)\.min\(1\)\.max\(100\)\.optional\(\),/);

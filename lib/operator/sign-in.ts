@@ -5,7 +5,7 @@ import { assertMayTry, countIpTry, SIGN_IN_UNAVAILABLE_TEXT } from "@/lib/auth/s
 import { clientIp } from "@/lib/security/client-ip";
 import { clearRateLimit, hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { recordSecurityEvent } from "@/lib/security/security-log";
-import { normalizeUsername, OPERATOR_LOCK_MINUTES, OPERATOR_PASSWORD_MAX } from "@/lib/operator/rules";
+import { normalizeUsername, OPERATOR_LOCK_MINUTES, OPERATOR_PASSWORD_MAX, operatorPageOff } from "@/lib/operator/rules";
 import { settingsByPageKey } from "@/lib/operator/settings-server";
 
 /**
@@ -26,6 +26,8 @@ const limitError = (error: unknown) => {
 export async function signInWithPassword(input: { pageKey: string; username: string; password: string; headers: Headers }) {
   const settings = await settingsByPageKey(input.pageKey);
   if (!settings) throw new ApiError(404, "Sidan finns inte. Fråga din administratör efter rätt adress.");
+  const off = operatorPageOff(settings.organization);
+  if (off) throw new ApiError(409, off);
   const organizationId = settings.organizationId;
   const name = normalizeUsername(input.username);
   const subject = `${organizationId}:${name.ok ? name.key : input.username.trim().toLowerCase().slice(0, 100)}`;

@@ -1,3 +1,4 @@
+import { withElectrician } from "@/lib/self-inspection/electrician";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { Context } from "@/lib/kfid/server";
@@ -61,7 +62,7 @@ const ORDER: Record<Exclude<DeviationPageQuery["sort"], "due">, Prisma.SelfInspe
 
 /** The entries as the reader sees them: names, Mina, may handle, and the work order (title and status only with the right). */
 async function readerViews(ctx: Context, rows: Prisma.SelfInspectionDeviationGetPayload<{ include: typeof DEVIATION_ENTRY_INCLUDE }>[], people: readonly { id: string; name: string }[]): Promise<DeviationView[]> {
-  const viewer = deviationViewerOf(ctx);
+  const viewer = (await withElectrician(deviationViewerOf(ctx), ctx.organizationId));
   const reader = { ...viewer, team: viewer.admin || viewer.team };
   const names = new Map(people.map((person) => [person.id, person.name]));
   const nameOf = (personId: string | null, fallback = "") => (personId && names.get(personId)) || fallback || "";
@@ -74,7 +75,7 @@ async function readerViews(ctx: Context, rows: Prisma.SelfInspectionDeviationGet
 /** Entries by id as the reader may read them (Exportera): the read rule is part of the query. */
 export async function cloudDeviationsById(ctx: Context, ids: readonly string[]): Promise<DeviationView[]> {
   if (!ids.length) return [];
-  const viewer = deviationViewerOf(ctx);
+  const viewer = (await withElectrician(deviationViewerOf(ctx), ctx.organizationId));
   const [rows, people] = await Promise.all([
     prisma.selfInspectionDeviation.findMany({ where: { organizationId: ctx.organizationId, id: { in: [...ids] }, AND: [deviationReadWhere(viewer)] }, orderBy: { number: "desc" }, include: DEVIATION_ENTRY_INCLUDE }),
     companyPeople(ctx.organizationId),
@@ -84,7 +85,7 @@ export async function cloudDeviationsById(ctx: Context, ids: readonly string[]):
 
 export async function cloudDeviationPage(ctx: Context, query: DeviationPageQuery, page: PageRequest = pageRequest(null, DEVIATION_PAGE), now = new Date()): Promise<DeviationPage> {
   const organizationId = ctx.organizationId;
-  const viewer = deviationViewerOf(ctx);
+  const viewer = (await withElectrician(deviationViewerOf(ctx), ctx.organizationId));
   const today = swedishDayKey(now);
   const [people, groupIds] = await Promise.all([companyPeople(organizationId), query.scope === "mine" ? myWorkGroupIds(organizationId, ctx.user.id) : Promise.resolve([] as string[])]);
   const base: Where[] = [{ organizationId }, deviationReadWhere(viewer), deviationScopeWhere(query.scope, ctx.user.id, groupIds), deviationSearchWhere(query.q, people.all)];

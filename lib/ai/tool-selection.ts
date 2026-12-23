@@ -43,6 +43,8 @@ export const TOOL_GROUPS = {
   // Steg 5 (2026-12-13): the customer list, and the search in the person's own earlier conversations (lib/ai/conversation-search.ts).
   customers: ["list_customers"],
   conversations: ["search_my_conversations"],
+  // HINTEGO ai Del 1 (2026-12-20): the connections' read tools, for the people and companies the server allows them for (lib/ai/connector-tools.ts).
+  connectors: ["list_connector_library", "test_connector_draft", "list_connector_functions", "run_connector_read"],
 } as const satisfies Record<string, readonly string[]>;
 export type ToolGroup = keyof typeof TOOL_GROUPS;
 
@@ -55,6 +57,8 @@ const VIEW_GROUPS: Record<string, readonly ToolGroup[]> = {
   maintenance: ["maintenance"], articles: ["articles"], news: ["news"], boards: ["news"], purchase: ["articles"], purchases: ["articles"],
   customers: ["documents", "customers"], place: ["documents"], facilities: ["documents"], documents: ["documents"],
   deviations: ["deviations"], self_inspection: ["deviations", "forms"], forms: ["forms"], new_task: ["forms"],
+  // Kopplingsbiblioteket (Tjänster och nycklar) and Inställningar › Kopplingar.
+  server_keys: ["connectors"], advanced: ["connectors"],
 };
 /** The progress line's page kinds (the older page context). */
 const PAGE_KIND_GROUPS: Record<string, readonly ToolGroup[]> = { PROJECT: ["projects"] };
@@ -79,6 +83,7 @@ const WORD_GROUPS: [RegExp, ToolGroup[]][] = [
   [/avvikelse|tillbud|olyck|förbättringsförslag|riskobservation/i, ["deviations"]],
   [/formulär|blankett|kontrolltyp|jobbtyp|uppgiftstyp|vilken typ|vilket protokoll|vilken kontroll/i, ["forms"]],
   [/\bkund/i, ["customers"]],
+  [/koppling|integration|annat system|andra system|externt system|\bapi\b|bokföringssystem|lönesystem|affärssystem/i, ["connectors"]],
 ];
 /** What the shared source words (lib/agents/tool-policy.ts) add. */
 const SOURCE_GROUPS: Partial<Record<SourceKey, ToolGroup[]>> = { deviations: ["deviations"], time: ["time"], quotes: ["quotes"], planning: ["planning"], projects: ["projects"], invoices: ["invoicing"] };

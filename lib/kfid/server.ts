@@ -27,6 +27,28 @@ import { headers } from "next/headers";
 import { isErasedCompany, NO_ACTIVE_COMPANY_TEXT, PAUSED_COMPANY_TEXT, pausedCompanyRefusal, REQUEST_METHOD_HEADER } from "@/lib/kfid/paused-company";
 import { moduleOffText, moduleTitle, organizationModuleOn, type ModuleKey } from "@/lib/workflow/modules";
 import { superadminSeesAll, viewAsFromCookieHeader, type ViewAs } from "@/lib/workflow/view-as";
+import { activeAdminSupportGrant, logSupportAdminRequest } from "@/lib/security/support-access";
+import { resolveInitialOrganizationId } from "@/lib/auth/service";
+
+export const SUPPORT_ENDED_TEXT = "Supportåtkomsten har gått ut eller återkallats. Du är tillbaka i ditt eget företag – ladda om sidan.";
+
+/**
+ * Support som administratör (2026-12-18/19): a superadmin – signed in, never a key – who is not a member of the active
+ * company stands in it as its admin only while the company's own admin has asked for support (an open ADMIN grant). Nothing is
+ * stored as a membership. When the grant has ended the superadmin is put back in their own company and told to reload.
+ */
+async function supportMembership(user: { id: string; role: string }, organizationId: string, signedIn: boolean) {
+  if (!signedIn || user.role !== "SUPERADMIN") return null;
+  const grant = await activeAdminSupportGrant(organizationId);
+  if (!grant) {
+    const own = await prisma.user.findUnique({ where: { id: user.id }, select: { activeOrganizationId: true, organizationMemberships: { where: { isActive: true }, select: { organizationId: true } } } });
+    if (own) await prisma.user.update({ where: { id: user.id }, data: { activeOrganizationId: resolveInitialOrganizationId(own) } });
+    throw new ApiError(403, SUPPORT_ENDED_TEXT);
+  }
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId } });
+  if (!organization) return null;
+  return { grant, membership: { organizationId, organization, isActive: true, role: "ADMIN" as const, canDeleteControls: true, workflowPermissions: null } };
+}
 
 export { ApiError } from "@/lib/kfid/errors";
 
@@ -94,7 +116,7 @@ export async function context(options: { skipLegal?: boolean; allowedWhenPaused?
       403,
       "Välj ett aktivt företag innan du öppnar arbetsytan.",
     );
-  const membership = await prisma.organizationMember.findUnique({
+  const member = await prisma.organizationMember.findUnique({
     where: {
       organizationId_userId: {
         organizationId: activeOrganizationId,
@@ -103,6 +125,8 @@ export async function context(options: { skipLegal?: boolean; allowedWhenPaused?
     },
     include: { organization: true },
   });
+  const support = member?.isActive ? null : await supportMembership(user, activeOrganizationId, Boolean(signedIn));
+  const membership = member?.isActive ? member : support?.membership;
   if (!membership?.isActive) throw new ApiError(403, NO_ACTIVE_COMPANY_TEXT);
   // Pausat företag (beslut 11, 2026-11-01): read mode, not a lockout. lib/kfid/paused-company.ts holds the rule.
   if (!membership.organization.isActive) {
@@ -118,6 +142,12 @@ export async function context(options: { skipLegal?: boolean; allowedWhenPaused?
   // Who is never counted in Beteendeanalys (2026-11-16): the installation's own people and a browser switched off by the owner.
   const analytics: CountingSubject = { cookie: requestHeaders?.get("cookie") ?? null, superadmin: user.role === "SUPERADMIN", ownCompany: isHintekOrganization(membership.organization) };
   countUsage(requestHeaders, analytics);
+  // Everything support does as admin is shown to the company: each change, and the first visit of each address per grant.
+  if (support) {
+    const method = requestHeaders?.get(REQUEST_METHOD_HEADER) ?? "GET";
+    const address = requestHeaders?.get(ADDRESS_HEADER) ?? "";
+    if (address) await logSupportAdminRequest({ organizationId, userId: user.id, method, address, headers: requestHeaders });
+  }
   // Read only (2026-10-08): a status or list read must not create credit data. `wallet` is null until an explicit
   // credit action creates it with ensureCreditWallet() (lib/credits/ensure-wallet.ts); reads show a zero balance.
   const wallet = await prisma.creditWallet.findUnique({ where: { organizationId } });
@@ -139,6 +169,8 @@ export async function context(options: { skipLegal?: boolean; allowedWhenPaused?
     integration: principal,
     /** Beteendeanalys: who this request is, for the counters that skip the installation's own people (lib/analytics/exclusion.ts). */
     analytics,
+    /** Set while a superadmin stands in the company as support (an open ADMIN grant): until when. */
+    support: support ? { grantId: support.grant.id, expiresAt: support.grant.expiresAt.toISOString() } : null,
     /** This sign-in (null inside an API/MCP call): for "färsk inloggning" before sensitive changes. */
     auth: signedIn ? { sessionId: signedIn.sessionId, authAt: signedIn.authAt, method: signedIn.method } : null,
   };

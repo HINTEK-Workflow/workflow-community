@@ -130,6 +130,20 @@ export type ViewKey = keyof typeof VIEW_LABEL;
  */
 export const SUPPORT_VIEWS = ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents", "issues"] as const;
 export type SupportView = (typeof SUPPORT_VIEWS)[number];
+/**
+ * Mer's pages under three headings (2026-12-21, topp 10 punkt 10): the same headings in the sub-menu on a computer, on the phone's
+ * Mer and in Anpassa menyn. Only headings: every page keeps its address, its name and its rights. Register is first, because Mer opens
+ * the first page the person may use, and that is Rapportarkiv as before.
+ */
+export const SUPPORT_GROUPS: readonly { title: string; views: readonly SupportView[] }[] = [
+  { title: "Register", views: ["report_archive", "instruments", "documents"] },
+  { title: "Verktyg", views: ["self_inspection", "calculators", "forms", "import", "agents"] },
+  { title: "Kommunikation", views: ["web_posts", "news", "issues"] },
+];
+/** The given pages under their headings, in the headings' order; a heading without pages is left out. */
+export function groupSupportViews(views: readonly string[]): { title: string; views: SupportView[] }[] {
+  return SUPPORT_GROUPS.map((group) => ({ title: group.title, views: group.views.filter((view) => views.includes(view)) })).filter((group) => group.views.length > 0);
+}
 /** One line per support page for the hub page and the settings. */
 export const SUPPORT_DESCRIPTION: Record<SupportView, string> = {
   report_archive: "PDF- och Excelrapporter som sparades vid export.",
@@ -206,8 +220,8 @@ export const roundScanHref = (roundId: string) => `/?view=round_scan&roundId=${e
  */
 export function menuViewOfPage(view: string, labels: TrailLabels | null | undefined, fromCustomer?: string | null): string {
   if (view === "customers" && labels?.ownCompany) return "company";
-  // A job opened from a customer's page (N14, 2026-11-01) marks Kunder, like its trail.
-  if (view === "workflow_task" && fromCustomer) return "customers";
+  // A job, a project or a quote opened from a customer's page (N14, 2026-11-01; all three alike since 2026-12-21) marks Kunder, like its trail.
+  if (fromCustomer && (view === "workflow_task" || view === "project" || view === "quote")) return "customers";
   return view;
 }
 
@@ -223,6 +237,8 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
   if (known === "stats") return [here(VIEW_LABEL.stats)];
   const tools = crumb("tools");
   const customers = crumb("customers");
+  // Opened from a customer's page: the way there, not the list of its kind (N14, 2026-11-01).
+  const viaCustomer: Crumb[] | null = params.fromCustomer ? [root, customers, { label: named(labels.customer, "Kund"), href: href("customers", { customerId: params.fromCustomer }) }] : null;
   switch (known) {
     case "new_task": return [root, crumb("tasks"), here(VIEW_LABEL.new_task)];
     case "new": return [root, crumb("tasks"), here(VIEW_LABEL.new)];
@@ -249,14 +265,14 @@ export function breadcrumbTrail({ view, params = {}, labels = {} }: TrailInput):
       const name = named(labels.project, VIEW_LABEL.project);
       // The project's own forms as pages: Redigera projekt, Koppla befintlig uppgift, Ny / Redigera planering.
       const form = params.link ? "Koppla befintlig uppgift" : params.new ? "Ny planering" : params.activityId && params.edit ? "Redigera planering" : params.edit ? "Redigera projekt" : null;
-      return form ? [root, crumb("projects"), { label: name, href: href("project", { projectId: params.projectId }) }, here(form)] : [root, crumb("projects"), here(name)];
+      const parents = viaCustomer ?? [root, crumb("projects")];
+      return form ? [...parents, { label: name, href: href("project", { projectId: params.projectId, fromCustomer: params.fromCustomer }) }, here(form)] : [...parents, here(name)];
     }
-    case "quote": return [root, crumb("quotes"), here(params.quoteId ? named(labels.quote, "Offert") : VIEW_LABEL.quote)];
+    case "quote": return [...(viaCustomer ?? [root, crumb("quotes")]), here(params.quoteId ? named(labels.quote, "Offert") : VIEW_LABEL.quote)];
     case "workflow_task": {
       const isWorkOrder = params.taskType === "WORK_ORDER";
       const title = params.taskId ? named(labels.task, isWorkOrder ? "Arbetsorder" : "Uppgift") : named(labels.heading, isWorkOrder ? "Ny arbetsorder" : "Ny uppgift");
-      // Opened from a customer's page (N14, 2026-11-01): the way there, not the project's.
-      if (params.fromCustomer) return [root, customers, { label: named(labels.customer, "Kund"), href: href("customers", { customerId: params.fromCustomer }) }, here(title)];
+      if (viaCustomer) return [...viaCustomer, here(title)];
       const parents: Crumb[] = [];
       if (params.projectId) parents.push(crumb("projects"), { label: named(labels.project, VIEW_LABEL.project), href: href("project", { projectId: params.projectId }) });
       if (params.workOrderId && !isWorkOrder) {

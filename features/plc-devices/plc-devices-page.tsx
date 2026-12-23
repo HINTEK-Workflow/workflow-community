@@ -631,7 +631,7 @@ function TerminalEditor({ kind, terminals, onChange }: { kind: DeviceKindId; ter
           const marking = terminalMarking(kind, terminal);
           const links = terminals.filter((other) => other.id !== terminal.id && other.used && other.joins !== terminal.id);
           const off = !terminal.used;
-          const cell = (label: string, control: React.ReactNode, wide = false) => <label className={cn("grid min-w-0 gap-0.5", wide && "col-span-2 @min-[40rem]:col-span-1")}><span className="text-[11px] text-muted-foreground @min-[40rem]:sr-only">{label}</span>{control}</label>;
+          const cell = (label: string, control: React.ReactNode, wide = false) => <label className={cn("grid min-w-0 gap-0.5", wide && "col-span-2 @min-[40rem]:col-span-1")}><span className="text-xs text-muted-foreground @min-[40rem]:sr-only">{label}</span>{control}</label>;
           return <div key={terminal.id} className={cn("grid grid-cols-2 items-end gap-2 px-2 py-2 text-sm @min-[40rem]:grid-cols-[3.5rem_4.5rem_6rem_4rem_minmax(0,1fr)_6.5rem_5.5rem_2.5rem] @min-[40rem]:items-center @min-[40rem]:py-1", off && "bg-muted/40 text-muted-foreground")} data-testid="plc-devices-terminal" data-terminal={terminal.id} title={need ?? undefined}>
             <div className="col-span-2 flex items-center justify-between gap-2 @min-[40rem]:col-span-1 @min-[40rem]:block">
               <span className="font-semibold tabular-nums">{marking || "Ny"}<span className="ml-1 text-[10px] font-normal text-muted-foreground @min-[40rem]:ml-0 @min-[40rem]:block">{extra ? "extra" : need ? "krävs" : "funktionens"}</span></span>

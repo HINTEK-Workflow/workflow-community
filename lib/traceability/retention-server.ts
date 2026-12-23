@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { sqlIdentifier } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { securityLogCutoff } from "@/lib/security/security-log-core";
 import { CHAIN_LOGS, CHAIN_TABLES, PLATFORM_CHAIN, type ChainLog } from "./chain";
@@ -16,7 +17,7 @@ import { logRetentionCutoff, logRetentionYears } from "./log-retention";
  */
 export type LogRetentionResult = { log: ChainLog; chainKey: string; organizationId: string | null; rows: number; skipped?: "broken" };
 
-const table = (log: ChainLog) => Prisma.raw(`"${CHAIN_TABLES[log]}"`);
+const table = (log: ChainLog) => sqlIdentifier(CHAIN_TABLES[log]);
 
 export async function applyLogRetention(now = new Date(), options: { dryRun?: boolean; logs?: readonly ChainLog[] } = {}): Promise<LogRetentionResult[]> {
   const logs = options.logs ?? CHAIN_LOGS;

@@ -68,7 +68,7 @@ export const MODULE_EFFECTS: Record<ModuleKey, readonly string[]> = {
   customers: ["Jobb kan sparas utan kund, eller på Eget företag.", "Kunder som redan står på jobb finns kvar där."],
   projects: ["Arbetsordrar, kontroller och tid fungerar utan projekt.", "Tidplanen i Planering försvinner. Kalender och Kapacitet finns kvar."],
   planning: ["Jobbens datum finns kvar. Bokningar och Tidplan går inte att ändra."],
-  rounds: ["Påminnelser om ronder slutar. Arbetsordrar som redan har en rond finns kvar."],
+  rounds: ["Påminnelser om ronder slutar. Arbetsordrar som redan har en rond finns kvar och går att avsluta."],
   upkeep: ["Nya maskinlarm tas inte emot. Enheten får ett tydligt svar och behåller larmen i sin kö.", "Underhållsplaner skapar inga nya arbetsordrar. Vilande arbetsordrar väntar tills modulen slås på."],
   time: ["Jobb kan utföras och färdigställas utan tid.", "Pågående tid kan alltid stoppas. Tid som redan finns kan faktureras."],
   quotes: ["Priser på materialrader följer fortfarande personens rätt.", "Kunder kan inte längre svara på skickade offerter."],
@@ -110,6 +110,13 @@ export const moduleOnWhere = (key: ModuleKey) => ({ NOT: { disabledModules: { ha
 export const moduleOffText = (key: ModuleKey) => key === "staff_register"
   ? "Personalliggaren är avstängd för företaget. Kontrollvyn och exporten går alltid att nå. Slå på den under Inställningar → Arbetssätt."
   : `${moduleTitle(key)} är avstängt för företaget. Det som finns går att läsa. Slå på det under Inställningar → Arbetssätt.`;
+
+/**
+ * A record's link to a project or a customer while that module is off (2026-12-21): what it already has, or what it follows
+ * (`kept`: the stored value, the work order's own), stays; a new choice is refused. No link is never refused.
+ */
+export const refusesNewLink = (disabled: readonly string[] | null | undefined, key: ModuleKey, next: string | null | undefined, kept: readonly (string | null | undefined)[]) =>
+  Boolean(next) && !moduleOn(disabled, key) && !kept.includes(next);
 
 /** One line on a page of a module that is off (a direct link, the archive). */
 export const moduleOffNotice = (key: ModuleKey) => `${moduleTitle(key)} är avstängt för företaget. Du kan läsa det som finns, men inget nytt kan göras här.`;
@@ -190,9 +197,12 @@ const MODULE_OF_VIEW: Readonly<Record<string, ModuleKey>> = {
   // documents: shared by Kunder and Underhåll (MODULES_OF_SHARED).
 };
 export const moduleOfView = (view: string): ModuleKey | null => MODULE_OF_VIEW[view] ?? null;
-/** A page's module, also where the page is a section of a bigger page: Maskiner under Kopplingar is Underhåll's, Webb och sociala medier is Webb och inlägg's. */
-export const moduleOfPage = (view: string, section?: string | null): ModuleKey | null =>
-  view === "advanced" && section === "machines" ? "upkeep" : view === "advanced" && section === "web" ? "web_posts" : moduleOfView(view);
+/**
+ * A page's module, also where the page is a section or a tab of a bigger page: Maskiner under Kopplingar is Underhåll's, Webb och
+ * sociala medier is Webb och inlägg's, and Intervall's tab Underhållsplaner is Underhåll's, not Driftronder's.
+ */
+export const moduleOfPage = (view: string, section?: string | null, tab?: string | null): ModuleKey | null =>
+  view === "advanced" && section === "machines" ? "upkeep" : view === "advanced" && section === "web" ? "web_posts" : view === "rounds" && tab === "plans" ? "upkeep" : moduleOfView(view);
 
 /** The search's kinds of record that belong to one module. Places stay: the company's own places are always there. */
 export const MODULE_OF_SEARCH_TYPE: Readonly<Record<string, ModuleKey>> = {
@@ -258,6 +268,24 @@ export const ALWAYS_ON_SELF_INSPECTION_ACTIONS: readonly string[] = [
 ];
 export const selfInspectionActionNeedsModule = (action: string) => !ALWAYS_ON_SELF_INSPECTION_ACTIONS.includes(action);
 
+/**
+ * What only ends something already begun (2026-12-21): it stays open while the module is off, so no order, quote, basis,
+ * project or month is left hanging. Nothing new is started, written, sent to a customer or deleted here; the right, the company and
+ * the state are checked as before. An action with a target (`to`) lists the targets that end something. The other endings have their
+ * own line in their routes: a running timer, a person checked in, a scheduled post and a driftrond. `unpaid` takes back a mistaken `paid`.
+ */
+export const MODULE_FINISHING_ACTIONS: Partial<Record<ModuleKey, Readonly<Record<string, true | readonly string[]>>>> = {
+  purchasing: { deliver: true, status: ["cancel"] },
+  quotes: { status: ["accept", "decline", "expire"], close_link: true },
+  invoicing: { invoice: true, paid: true, unpaid: true },
+  projects: { close: true },
+  time: { approve: true },
+};
+export function finishesStartedWork(key: ModuleKey, input: { action: string; to?: unknown }): boolean {
+  const rule = MODULE_FINISHING_ACTIONS[key]?.[input.action];
+  return rule === true || (Array.isArray(rule) && rule.includes(input.to));
+}
+
 // ---------- machine intake ----------
 
 export const MACHINE_INTAKE_OFF_CODE = "module_off";
@@ -299,6 +327,29 @@ export function modulePackageChanges(areas: readonly WorkArea[]): ModuleChanges 
   if (!areas.length) return null;
   const on = new Set<ModuleKey>(areas.flatMap((area) => MODULE_PACKAGES[area]));
   return Object.fromEntries(MODULE_KEYS.filter((key) => !MODULES_OUTSIDE_PACKAGES.includes(key)).map((key) => [key, on.has(key)])) as ModuleChanges;
+}
+
+/**
+ * Snabbval (2026-12-21): what Workflow is to be used for, as one choice instead of a switch per module. The titles are the
+ * approved ones. A choice names every module – those listed are on, all others off, also the ones outside the packages – so what is
+ * saved is exactly what the confirmation showed. The parts in ALWAYS_ON_PARTS are never touched.
+ */
+export type ModulePresetKey = "all" | "rounds" | "sales" | "web";
+export type ModulePreset = { key: ModulePresetKey; title: string; modules: readonly ModuleKey[] };
+export const MODULE_PRESETS: readonly ModulePreset[] = [
+  { key: "all", title: "Allt", modules: MODULE_KEYS },
+  { key: "rounds", title: "Driftronder", modules: ["rounds"] },
+  { key: "sales", title: "Offert, inköp och faktura", modules: ["customers", "quotes", "invoicing", "purchasing"] },
+  { key: "web", title: "Inlägg och webb", modules: ["web_posts", "news"] },
+];
+const presetModules = (key: ModulePresetKey) => MODULE_PRESETS.find((preset) => preset.key === key)!.modules;
+export function modulePresetChanges(key: ModulePresetKey): ModuleChanges {
+  const on = presetModules(key);
+  return Object.fromEntries(MODULE_KEYS.map((module) => [module, on.includes(module)])) as ModuleChanges;
+}
+/** The choice the company's modules are exactly right now; null when an own mix is on. */
+export function modulePresetOf(disabled: readonly string[] | null | undefined): ModulePresetKey | null {
+  return MODULE_PRESETS.find((preset) => MODULE_KEYS.every((key) => moduleOn(disabled, key) === preset.modules.includes(key)))?.key ?? null;
 }
 
 /**

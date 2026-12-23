@@ -114,12 +114,28 @@ export const REPORTABLE_HINT = "Dödsfall, svår personskada, skada på flera sa
 /** Arbetsmiljöverket's own page on what is reported (a link, never its text). */
 export const REPORTABLE_GUIDE_URL = "https://www.av.se/arbetsmiljoarbete-och-inspektioner/arbetsgivarens-ansvar-for-arbetsmiljon/anmal-arbetsskada-dodsfall-och-allvarliga-tillbud-till-arbetsmiljoverket/";
 
-export type DeviationViewer = { id: string; admin: boolean; /** The Teamet right (team:read); admins have it anyway. */ team?: boolean };
+export type DeviationViewer = { id: string; admin: boolean; /** The Teamet right (team:read); admins have it anyway. */ team?: boolean;
+  /** Elinstallatör för regelefterlevnad in the company's programme (./electrician.ts): reads and handles every Elinstallation entry. */ ere?: boolean };
+
+/** An entry in the electrical installation work (Elinstallation; an older entry without a type reads as one). */
+export const isElectricalEntry = (type: string | null | undefined) => deviationType(type) === "SELF_INSPECTION";
+
+export const ELECTRICAL_CLOSE_REFUSAL = "Bara elinstallatören för regelefterlevnad och administratören kan markera en avvikelse i elinstallationen som klar.";
+/**
+ * Låsta inställningar (2026-12-19): in a company with an egenkontrollprogram only the Elinstallatör för regelefterlevnad and
+ * an admin close an Elinstallation entry – by hand, by finishing its work order or as fixed on site. Without a programme the
+ * entry follows the older rules. Null = may close.
+ */
+export function electricalCloseRefusal(type: string | null | undefined, closer: { admin: boolean; ere?: boolean }, hasProgram: boolean): string | null {
+  if (!hasProgram || !isElectricalEntry(type) || closer.admin || closer.ere) return null;
+  return ELECTRICAL_CLOSE_REFUSAL;
+}
 export type DeviationAccessEntry = { type?: string | null; reportedById: string; responsibleId?: string | null };
 
 /** Rule 2: who reads an entry (the list, one entry, counts, reminders, photos, tools – everything that reads the log). */
 export function mayReadDeviation(viewer: DeviationViewer, entry: DeviationAccessEntry): boolean {
   if (viewer.admin || entry.reportedById === viewer.id) return true;
+  if (viewer.ere && isElectricalEntry(entry.type)) return true;
   if (isIncidentType(entry.type)) return Boolean(viewer.team);
   return Boolean(entry.responsibleId) && entry.responsibleId === viewer.id;
 }
@@ -130,7 +146,7 @@ export function mayReadDeviation(viewer: DeviationViewer, entry: DeviationAccess
  */
 export function mayHandleDeviation(viewer: DeviationViewer, entry: DeviationAccessEntry): boolean {
   if (!mayReadDeviation(viewer, entry)) return false;
-  return viewer.admin || (Boolean(entry.responsibleId) && entry.responsibleId === viewer.id) || (isIncidentType(entry.type) && Boolean(viewer.team));
+  return viewer.admin || (Boolean(viewer.ere) && isElectricalEntry(entry.type)) || (Boolean(entry.responsibleId) && entry.responsibleId === viewer.id) || (isIncidentType(entry.type) && Boolean(viewer.team));
 }
 
 /**
@@ -144,6 +160,8 @@ export function deviationReadWhere(viewer: DeviationViewer) {
       // Every type but the incidents (the company's own types are "OWN:<namn>", so a list of the open types would leave them out).
       { type: { notIn: [...INCIDENT_TYPES] }, OR: [{ reportedById: viewer.id }, { responsibleUserId: viewer.id }] },
       { type: { in: [...INCIDENT_TYPES] }, ...(viewer.team ? {} : { reportedById: viewer.id }) },
+      // The Elinstallatör för regelefterlevnad reads every Elinstallation entry (2026-12-19).
+      ...(viewer.ere ? [{ type: "SELF_INSPECTION" }] : []),
     ],
   };
 }

@@ -123,7 +123,7 @@ export function CookieNotice({ statistics = false }: { statistics?: boolean }) {
             <summary className="cursor-pointer p-3 font-medium text-foreground">Vad sparas om du tillåter statistik?</summary>
             <div className="space-y-1 border-t p-3 leading-5 text-muted-foreground">
               {groups.filter((group) => group.optional === "statistics").flatMap((group) => group.entries).map((entry) => <div key={entry.name} className="space-y-1">
-                <p className="font-mono text-[11px] text-foreground">{entry.name}</p>
+                <p className="font-mono text-xs text-foreground">{entry.name}</p>
                 <p><span className="font-medium text-foreground">Ändamål:</span> {entry.purpose}</p>
                 <p><span className="font-medium text-foreground">Innehåll:</span> {entry.content}</p>
                 <p><span className="font-medium text-foreground">Lagringstid:</span> {entry.lifetime}</p>
@@ -178,12 +178,12 @@ export function CookieNotice({ statistics = false }: { statistics?: boolean }) {
                 <ChevronDown className="size-4 shrink-0 text-muted-foreground -rotate-90 group-open:rotate-0" aria-hidden="true" />
                 <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{group.title}</span><span className="block text-xs text-muted-foreground">{group.description}</span></span>
                 {group.optional === "statistics"
-                  ? <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground" data-testid="statistics-state">{consent === "statistics" ? "På" : "Av"}</span>
-                  : <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">Alltid på</span>}
+                  ? <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground" data-testid="statistics-state">{consent === "statistics" ? "På" : "Av"}</span>
+                  : <span className="shrink-0 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">Alltid på</span>}
               </summary>
               <ul className="divide-y border-t text-xs">
                 {group.entries.map((entry) => <li key={entry.name} className="grid gap-1 p-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:gap-4" data-testid="cookie-entry">
-                  <div className="min-w-0"><p className="break-words font-mono text-[11px] text-foreground">{entry.name}</p><p className="mt-0.5 text-muted-foreground">{entry.kind}</p></div>
+                  <div className="min-w-0"><p className="break-words font-mono text-xs text-foreground">{entry.name}</p><p className="mt-0.5 text-muted-foreground">{entry.kind}</p></div>
                   <div className="min-w-0 space-y-0.5 text-muted-foreground">
                     <p><span className="font-medium text-foreground">Ändamål:</span> {entry.purpose}</p>
                     <p><span className="font-medium text-foreground">Innehåll:</span> {entry.content}</p>

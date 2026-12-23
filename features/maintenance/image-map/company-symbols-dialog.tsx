@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FileUp, LoaderCircle, Sparkles, Trash2, Upload } from "lucide-react";
+import { FileUp, LoaderCircle, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { listMarksHead, markFirst, MarkBox, MarkedButton } from "@/components/list-marks";
 import { useInstance } from "@/components/instance-provider";
 import { creditsNote, proposalRequest, useAiCreditsCharged } from "@/features/ai/proposal-client";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 import { clientExtensions } from "@ee/client";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { announce } from "@/lib/workflow/toast";
 import { SYMBOL, type SymbolKind } from "@/lib/maintenance/image-map";
@@ -26,7 +28,7 @@ import { PathBadge } from "./symbols";
  *   as on when the company's AI is on and the person may change Underhåll; otherwise the reason.
  * - Med extern AI: download the package (app/api/maintenance/symbol-ai-package), give it to any AI, paste or open its JSON answer, see
  *   every drawing on the badge and choose per symbol: add it, replace the built-in picture, or skip it.
- * - The company's own symbols, each removable (with a question).
+ * - The company's own symbols: a box on each and one Ta bort over them (with a question).
  * Every change is saved at once (Spara-regeln for small settings) and checked again by the server; nothing but path data is drawn.
  * A drawing is shown on the same badge as every symbol on the map (PathBadge, ./symbols.tsx).
  */
@@ -77,10 +79,15 @@ export function CompanySymbolsDialog({ open, onClose, symbols, version, canEdit,
       return true;
     } catch (cause) { announce((cause as Error).message, true); return false; } finally { setBusy(false); }
   };
-  const remove = async (symbol: CompanySymbol) => {
-    if (!(await confirm({ title: `Ta bort ${symbol.name}?`, message: symbol.replaces ? `Den inbyggda bilden för ${SYMBOL[symbol.replaces].label} används igen.` : "Symboler med den här bilden på kartorna visas som en Givare tills du väljer en ny.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    await save(symbols.filter((item) => item.id !== symbol.id), `${symbol.name} är borttagen.`);
-  };
+  // The whole list is what is saved, so the marked leave it in one save.
+  const list = useListMarks({ items: symbols, idOf: (symbol) => symbol.id, nameOf: (symbol) => symbol.name, can: () => canEdit });
+  const { marked } = list;
+  const removeMarked = () => list.run({ confirm, noun: ["symbol", "symboler"], after: onSaved,
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name}?`, message: marked[0]!.replaces ? `Den inbyggda bilden för ${SYMBOL[marked[0]!.replaces].label} används igen.` : "Symboler med den här bilden på kartorna visas som en Givare tills du väljer en ny.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} symboler?`, message: [marked.some((symbol) => symbol.replaces) ? "De inbyggda bilderna som ersattes används igen." : "", marked.some((symbol) => !symbol.replaces) ? "Symboler med de egna bilderna på kartorna visas som en Givare tills du väljer en ny." : ""].filter(Boolean).join(" "),
+        list: markedNames(marked.map((symbol) => symbol.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: async (ids) => { await maintenancePost({ action: "save_map_symbols", version, symbols: symbols.filter((symbol) => !ids.includes(symbol.id)) }); return { ok: ids.length, failed: [] }; } });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "image-map-own", cards: true, actions: <MarkedButton danger reason={marked.length ? null : markFirst("symboler")} busy={busy || list.busy} onClick={() => void removeMarked()} testId="image-map-own-remove-marked">Ta bort</MarkedButton> });
 
   // ---------- Skapa med AI ----------
   const askAi = async () => {
@@ -135,14 +142,14 @@ export function CompanySymbolsDialog({ open, onClose, symbols, version, canEdit,
     <div className="space-y-6" data-testid="image-map-symbols-dialog">
       <section className="space-y-2" aria-labelledby="own-symbols-title">
         <h3 id="own-symbols-title" className="section-title">Företagets egna symboler</h3>
-        {symbols.length ? <ul className="grid gap-1.5 sm:grid-cols-2" data-testid="image-map-own-list">
-          {symbols.map((symbol) => <li key={symbol.id} className="flex items-center gap-2 rounded-lg border p-1.5">
+        {symbols.length ? <div>{marksHead}<ul className="grid gap-1.5 sm:grid-cols-2" data-testid="image-map-own-list">
+          {symbols.map((symbol) => <li key={symbol.id} className="flex items-center gap-2 rounded-lg border p-1.5" data-marked={list.marks.selected.includes(symbol.id) || undefined}>
+            <MarkBox marks={list.marks} id={symbol.id} name={symbol.name} />
             <PathBadge path={symbol.path} line={symbol.line} className="size-9 shrink-0" />
             <span className="min-w-0 flex-1 text-sm"><span className="block truncate font-medium">{symbol.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{symbol.replaces ? `Ersätter ${SYMBOL[symbol.replaces].label}` : "Egen symbol"}</span></span>
-            {canEdit ? <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => void remove(symbol)} disabled={busy} aria-label={`Ta bort ${symbol.name}`}><Trash2 /></Button> : null}
           </li>)}
-        </ul> : <p className="text-sm text-muted-foreground">Inga egna symboler än. Skapa dem med AI eller importera dem nedan.</p>}
+        </ul></div> : <p className="text-sm text-muted-foreground">Inga egna symboler än. Skapa dem med AI eller importera dem nedan.</p>}
       </section>
 
       {canEdit ? <>

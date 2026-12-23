@@ -4,7 +4,7 @@ import { riskDone } from "./helpers/risk-step";
 import { workflowTaskInputSchema } from "../lib/workflow/task-model";
 import {
   holderLine, inheritFromWorkOrder, newLinkedTaskHref, SHARED_BASIC_LABELS, sharedBasicsChanged, sharedBasicsDifference, PROJECT_LINK_WORK_ORDER_ONLY, taskIsSigned, tasksFollowingWorkOrder, timeOnWorkOrderLabel, timeOwnerId, taskNeedsWorkOrder, WORK_ORDER_KEPT, WORK_ORDER_MISSING_LABEL, WORK_ORDER_REQUIRED, workOrderChoiceAllowed,
-  workOrderLinkError, workOrderLinkShapeError, workOrderLockedLine, workOrderOptionsQuery, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError,
+  workOrderLinkError, workOrderLinkShapeError, workOrderLockedLine, workOrderOptionsQuery, workOrderRemovalRefusal, workOrderRemovalSummary, workOrderRequiredError, workOrdersRemovalQuestion,
 } from "../lib/workflow/work-order-link";
 import { taskListContext, taskListItem } from "../features/workflow/work-list-items";
 import {
@@ -266,4 +266,15 @@ test("a protocol row in the work order is named by its form, with the place unde
   assert.deepEqual(linkedTaskHeading({ title: "Kontorshuset Fasvägen 3, 123 42 Elstad", formName: "Kontroll före idrifttagning" }), { title: "Kontroll före idrifttagning", place: "Kontorshuset Fasvägen 3, 123 42 Elstad" });
   assert.deepEqual(linkedTaskHeading({ title: "Kontroll före idrifttagning", formName: "Kontroll före idrifttagning" }), { title: "Kontroll före idrifttagning", place: "" });
   assert.deepEqual(linkedTaskHeading({ title: "Riskbedömning tak" }), { title: "Riskbedömning tak", place: "" });
+});
+
+test("Ta bort markerade arbetsordrar (0.99.27): one keeps its own words, several are counted, a protected one stays", () => {
+  const check = (tasks: number, refusal: string | null = null) => ({ refusal, summary: "Arbetsordern har inga uppgifter.", tasks: Array.from({ length: tasks }, (_, index) => ({ title: `P${index}` })) });
+  assert.deepEqual(workOrdersRemovalQuestion([check(0)]), { blocked: false, title: "Ta bort arbetsordern?", message: "Arbetsordern har inga uppgifter. Det går inte att ångra." });
+  assert.deepEqual(workOrdersRemovalQuestion([check(0, "Den har ett signerat protokoll.")]), { blocked: true, title: "Arbetsordern kan inte tas bort", message: "Den har ett signerat protokoll." });
+  assert.deepEqual(workOrdersRemovalQuestion([check(2), check(1), check(0)]), { blocked: false, title: "Ta bort 3 arbetsordrar?", message: "De 3 uppgifterna i dem tas också bort. Det går inte att ångra." });
+  const some = workOrdersRemovalQuestion([check(1), check(4, "Nej."), check(0)]);
+  assert.equal(some.title, "Ta bort 2 arbetsordrar?", "the protected one is not counted");
+  assert.match(some.message, /^Uppgiften i dem tas också bort\. 1 av de markerade har färdigställda eller signerade protokoll och blir kvar\./);
+  assert.equal(workOrdersRemovalQuestion([check(1, "Nej."), check(1, "Nej.")]).blocked, true);
 });

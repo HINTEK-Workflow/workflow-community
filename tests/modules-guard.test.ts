@@ -240,7 +240,8 @@ test("Webb och inlägg (2026-11-20): every way a company is made starts with it 
   for (const file of ["lib/api-handlers/website.ts", "lib/api-handlers/meta.ts", "lib/api-handlers/linkedin.ts", "lib/api-handlers/youtube.ts"]) assert.match(read(file), /if \(!reads && input\.action !== "disconnect"\) requireModule\(ctx, "web_posts"\)/, file);
   assert.match(read("lib/api-handlers/meta-posts.ts"), /input\.action !== "cancel-publish"\) requireModule\(ctx, "web_posts"\)/);
   assert.match(read("lib/api-handlers/schedule.ts"), /if \(input\.action !== "cancel"\) requireModule\(ctx, "web_posts"\)/);
-  assert.match(read("lib/api-handlers/youtube-videos.ts"), /input\.action !== "cancel-upload" && input\.action !== "delete"\) requireModule\(ctx, "web_posts"\)/);
+  // Ta bort markerade (2026-12-20) removes as Ta bort does.
+  assert.match(read("lib/api-handlers/youtube-videos.ts"), /input\.action !== "cancel-upload" && input\.action !== "delete" && input\.action !== "delete-many"\) requireModule\(ctx, "web_posts"\)/);
 });
 
 test("the core works without ee/, and the migration only adds", () => {

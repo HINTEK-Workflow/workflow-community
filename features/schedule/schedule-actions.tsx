@@ -20,10 +20,10 @@ import { ScheduleDialog, type SchedulePlan } from "./schedule-dialog";
  */
 const WHEN = { dateStyle: "medium", timeStyle: "short" } as const;
 
-/** The rhythm and the times other posts have (all but `except`'s own), for the dialog's suggestion. */
-export function postPlan(items: readonly ScheduledView[] | null, rhythm: Rhythm, except?: string | readonly string[] | null): SchedulePlan {
+/** The rhythm and the times other posts (`kind` video: other films) have (all but `except`'s own), for the dialog's suggestion. */
+export function postPlan(items: readonly ScheduledView[] | null, rhythm: Rhythm, except?: string | readonly string[] | null, kind: "post" | "video" = "post"): SchedulePlan {
   const skip = new Set(typeof except === "string" ? [except] : except ?? []);
-  return { rhythm, taken: (items ?? []).filter((item) => item.kind === "post" && !skip.has(item.targetId) && (ACTIVE_STATUSES as readonly string[]).includes(item.status)).map((item) => item.runAt) };
+  return { rhythm, taken: (items ?? []).filter((item) => item.kind === kind && !skip.has(item.targetId) && (ACTIVE_STATUSES as readonly string[]).includes(item.status)).map((item) => item.runAt) };
 }
 
 /** Whether an item can be cancelled (Avbryt, Avbryt markerade). */
@@ -59,7 +59,8 @@ export function useScheduleActions({ items, rhythm, onChanged }: {
   // Avbryt markerade (2026-12-01): the marked items are cancelled; the posts stay as drafts.
   const cancelMany = async (ids: readonly string[]) => {
     if (!ids.length) return false;
-    if (!(await confirm({ title: `Avbryta ${ids.length} ${ids.length === 1 ? "publicering" : "publiceringar"}?`, message: "De publiceras inte. Inläggen finns kvar som utkast.", confirmLabel: "Avbryt markerade", cancelLabel: "Behåll", tone: "danger" }))) return false;
+    const films = (items ?? []).filter((item) => ids.includes(item.id)).every((item) => item.kind === "video");
+    if (!(await confirm({ title: `Avbryta ${ids.length} ${ids.length === 1 ? "publicering" : "publiceringar"}?`, message: films ? "De laddas inte upp. Filmerna finns kvar." : "De publiceras inte. Inläggen finns kvar som utkast.", confirmLabel: "Avbryt markerade", cancelLabel: "Behåll", tone: "danger" }))) return false;
     setBusy("marked");
     try {
       const answer = await api<{ cancelled: number; skipped: number }>("/api/schedule", { method: "POST", body: JSON.stringify({ action: "cancel-many", ids }) });
@@ -84,7 +85,7 @@ export function useScheduleActions({ items, rhythm, onChanged }: {
   // On Inlägg (2026-12-03) the open post's failure is hidden the same way, in the post's own words (Dölj felet).
   const removeFromList = async (item: ScheduledView, inPost = false) => {
     const rest = item.kind === "post" ? "Utkastet finns kvar under Inlägg." : item.kind === "video" ? "Filmen finns kvar under Filmer." : "Sidan ändras inte.";
-    if (inPost ? await confirm({ title: "Dölja felet?", message: `Den misslyckade publiceringen tas bort. Inlägget finns kvar och kan schemaläggas igen.`, confirmLabel: "Dölj felet" })
+    if (inPost ? await confirm({ title: "Dölja felet?", message: `Den misslyckade publiceringen tas bort. ${item.kind === "video" ? "Filmen finns kvar och kan schemaläggas igen." : "Inlägget finns kvar och kan schemaläggas igen."}`, confirmLabel: "Dölj felet" })
       : await confirm({ title: "Ta bort ur listan?", message: `Raden tas bort ur Schemalagt. ${rest}`, confirmLabel: "Ta bort ur listan", tone: "danger" }))
       await act(item, { action: "remove" }, inPost ? "Felet är borttaget." : "Borttagen ur listan.");
   };
@@ -119,7 +120,7 @@ export function useScheduleActions({ items, rhythm, onChanged }: {
     {confirmElement}
     <ScheduleDialog open={Boolean(moving)} title={moving?.retry ? "Försök igen" : "Ändra tid"} text={moving ? `${what(moving.item)} ${moving.item.title ? `"${moving.item.title}" ` : ""}publiceras vid den nya tiden.` : ""}
       initial={moving && !moving.retry ? toSwedishDateTimeInput(moving.item.runAt) : null}
-      plan={moving?.item.kind === "post" && rhythm ? postPlan(items, rhythm, moving.item.targetId) : null}
+      plan={(moving?.item.kind === "post" || moving?.item.kind === "video") && rhythm ? postPlan(items, rhythm, moving.item.targetId, moving.item.kind) : null}
       confirmLabel={moving?.retry ? "Försök igen" : "Spara tiden"} busy={Boolean(busy)} error={moveError} onCancel={() => { setMoving(null); setMoveError(null); }} onConfirm={(at) => void move(at)} testId="scheduled-move" />
   </>;
   return {

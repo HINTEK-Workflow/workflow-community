@@ -4,7 +4,7 @@ import { showMoreCountText } from "@/lib/list-filter";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bar, CartesianGrid, ComposedChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis, Brush } from "recharts";
-import { AlarmClock, CalendarCheck2, ChevronLeft, ChevronRight, FolderKanban, FolderPlus, Activity, Users } from "lucide-react";
+import { AlarmClock, CalendarCheck2, ChevronLeft, ChevronRight, FolderKanban, FolderPlus, Activity, UserRoundCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CardColumns } from "@/components/card-columns";
@@ -156,7 +156,7 @@ export function ProjectStatistics({ from, to, bucket }: { from: string; to: stri
                 ))}
               </ul>
             </Panel>
-            <Panel icon={Users} title="Per ansvarig" collapsible foldKey="project-statistics-people" description="Pågående nu och avslutade i perioden">
+            <Panel icon={UserRoundCheck} title="Per ansvarig" collapsible foldKey="project-statistics-people" description="Pågående nu och avslutade i perioden">
               {data.responsible.length ? (
                 <ul className="space-y-3" aria-label="Projekt per ansvarig">
                   {data.responsible.map((row) => (

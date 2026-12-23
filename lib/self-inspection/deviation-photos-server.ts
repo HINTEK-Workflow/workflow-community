@@ -1,3 +1,4 @@
+import { withElectrician } from "@/lib/self-inspection/electrician";
 import { prisma } from "@/lib/db";
 import { ApiError, type Context } from "@/lib/kfid/server";
 import { DEVIATION_PHOTO_LIMIT, mayHandleDeviation, mayReadDeviation, type DeviationPhotoPhase } from "./incidents";
@@ -12,7 +13,7 @@ import { deviationViewerOf } from "./server";
 async function readableEntry(ctx: Context, deviationId: string) {
   const entry = await prisma.selfInspectionDeviation.findFirst({ where: { id: deviationId, organizationId: ctx.organizationId },
     select: { id: true, type: true, status: true, reportedById: true, responsibleUserId: true, personalDataRemovedAt: true } });
-  const viewer = deviationViewerOf(ctx);
+  const viewer = (await withElectrician(deviationViewerOf(ctx), ctx.organizationId));
   const access = entry ? { type: entry.type, reportedById: entry.reportedById, responsibleId: entry.responsibleUserId } : null;
   if (!entry || !access || !mayReadDeviation(viewer, access)) throw new ApiError(404, "Avvikelsen hittades inte.");
   return { entry, handles: mayHandleDeviation(viewer, access), reporter: entry.reportedById === ctx.user.id };

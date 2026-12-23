@@ -8,8 +8,9 @@ import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { OUTCOME_TYPE_LABELS, OUTCOME_TYPES, RULE_OPERATOR_LABELS, RULE_OPERATORS, RULE_SAFETY_TEXT, type RuleOperator } from "@/lib/machine/signal-rules";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 
 /**
  * Integrationsmotorn E3 (2026-10-24, beslut 1 och 6): a signal's rules on its row on the signal page. A rule is a
@@ -44,30 +45,38 @@ export function SignalRules({ signal, rules, onChanged, notify }: { signal: { id
   const [editing, setEditing] = useState<{ rule: RuleRow | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, confirmElement] = useConfirm();
+  const post = (body: Record<string, unknown>) => api("/api/machine-sources", { method: "POST", body: JSON.stringify(body) });
   const send = async (body: Record<string, unknown>, done: string) => {
     setBusy(true);
-    try { await api("/api/machine-sources", { method: "POST", body: JSON.stringify(body) }); notify(done); setEditing(null); await onChanged(); }
+    try { await post(body); notify(done); setEditing(null); await onChanged(); }
     catch (cause) { notify((cause as Error).message, true); } finally { setBusy(false); }
   };
-  const remove = async (rule: RuleRow) => {
-    if (!(await confirm({ title: "Ta bort regeln?", message: rule.summary, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    await send({ action: "delete_rule", ruleId: rule.id }, "Regeln är borttagen.");
-  };
-  const toggle = (rule: RuleRow) => send({ action: "update_rule", ruleId: rule.id, rule: { ...payload(draftOf(rule, signal.kind), signal.kind), isActive: !rule.isActive } }, rule.isActive ? "Regeln är pausad." : "Regeln är på.");
+  // Markera flera (2026-12-21): Redigera, Pausa, Slå på and Ta bort once, in the list's head.
+  const list = useListMarks({ items: rules, idOf: (rule) => rule.id, nameOf: (rule) => rule.summary });
+  const { marks, marked } = list;
+  const waiting = busy || list.busy;
+  const nothing = marked.length ? null : markFirst("regler");
+  const shared = { confirm, noun: ["regel", "regler"] as [string, string], after: () => { setEditing(null); return onChanged(); } };
+  const removeMarked = () => list.run({ ...shared, work: (ids) => removeEach(ids, (ruleId) => post({ action: "delete_rule", ruleId })),
+    question: marked.length === 1 ? { title: "Ta bort regeln?", message: marked[0]!.summary, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} regler?`, message: "Signalen ger inga händelser av reglerna längre.", list: markedNames(marked.map((rule) => rule.summary)), confirmLabel: "Ta bort", tone: "danger" } });
+  const setActive = (isActive: boolean) => list.run({ ...shared, done: isActive ? ["påslagen", "påslagna"] : ["pausad", "pausade"],
+    work: (ids) => removeEach(ids, (ruleId) => post({ action: "update_rule", ruleId, rule: { ...payload(draftOf(marked.find((rule) => rule.id === ruleId)!, signal.kind), signal.kind), isActive } })) });
   return <div className="mt-2 space-y-2 border-t pt-2" data-testid="machine-rules">
     {confirmElement}
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-xs font-semibold text-muted-foreground">Regler</h4>
       {!editing ? <Button type="button" variant="ghost" size="sm" className="-my-1 text-primary touch:h-11" onClick={() => setEditing({ rule: null })} data-testid="machine-rule-new"><Plus />Ny regel</Button> : null}</div>
-    {rules.length ? <ul className="space-y-1.5">{rules.map((rule) => <li key={rule.id} className="flex flex-wrap items-center justify-between gap-2 text-xs" data-testid="machine-rule">
-      <span className="min-w-0 [overflow-wrap:anywhere]">{rule.summary}{" "}
+    {rules.length ? <div>{listMarksHead({ marks, testId: "machine-rules", cards: true, actions: <>
+      <MarkedButton icon={Pencil} reason={markOne(marked.length, "en regel")} busy={waiting} onClick={() => setEditing({ rule: marked[0]! })} testId="machine-rules-edit-marked">Redigera</MarkedButton>
+      <MarkedButton icon={Pause} reason={nothing ?? (marked.some((rule) => !rule.isActive) ? "Markera bara regler som är på för att pausa." : null)} busy={waiting} onClick={() => void setActive(false)} testId="machine-rules-pause-marked">Pausa</MarkedButton>
+      <MarkedButton icon={Play} reason={nothing ?? (marked.some((rule) => rule.isActive) ? "Markera bara pausade regler för att slå på." : null)} busy={waiting} onClick={() => void setActive(true)} testId="machine-rules-start-marked">Slå på</MarkedButton>
+      <MarkedButton danger reason={nothing} busy={waiting} onClick={() => void removeMarked()} testId="machine-rules-remove-marked">Ta bort</MarkedButton>
+    </> })}<ul>{rules.map((rule) => <li key={rule.id} className="flex items-center gap-1 text-xs" data-marked={marks.selected.includes(rule.id) || undefined} data-testid="machine-rule">
+      <MarkBox marks={marks} id={rule.id} name={rule.summary} />
+      <span className="min-w-0 [overflow-wrap:anywhere]"><button type="button" disabled={waiting} className="text-left hover:text-primary touch:min-h-11" onClick={() => setEditing({ rule })}>{rule.summary}</button>{" "}
         {!rule.isActive ? <Badge variant="outline" className={indicatorBadge("neutral")}>Pausad</Badge> : rule.active ? <Badge variant="outline" className={indicatorBadge("danger")} data-testid="machine-rule-struck">Har slagit till</Badge> : null}</span>
-      <span className="flex gap-1">
-        <IconButton size="icon-sm" label="Redigera regeln" title="Redigera" disabled={busy} onClick={() => setEditing({ rule })} data-testid="machine-rule-edit"><Pencil /></IconButton>
-        <IconButton size="icon-sm" label={rule.isActive ? "Pausa regeln" : "Slå på regeln"} title={rule.isActive ? "Pausa" : "Slå på"} disabled={busy} onClick={() => void toggle(rule)} data-testid="machine-rule-toggle">{rule.isActive ? <Pause /> : <Play />}</IconButton>
-        <RemoveButton size="icon-sm" label="Ta bort regeln" title="Ta bort" disabled={busy} onClick={() => void remove(rule)} data-testid="machine-rule-remove" />
-      </span>
-    </li>)}</ul> : !editing ? <p className="text-xs text-muted-foreground">Signalen har inga regler än. Utan en regel blir det ingen händelse av den.</p> : null}
-    {editing ? <RuleEditor kind={signal.kind} initial={draftOf(editing.rule, signal.kind)} busy={busy} onCancel={() => setEditing(null)}
+    </li>)}</ul></div> : !editing ? <p className="text-xs text-muted-foreground">Signalen har inga regler än. Utan en regel blir det ingen händelse av den.</p> : null}
+    {editing ? <RuleEditor key={editing.rule?.id ?? "new"} kind={signal.kind} initial={draftOf(editing.rule, signal.kind)} busy={busy} onCancel={() => setEditing(null)}
       onSave={(draft) => void send(editing.rule ? { action: "update_rule", ruleId: editing.rule.id, rule: payload(draft, signal.kind) } : { action: "create_rule", signalId: signal.id, rule: payload(draft, signal.kind) }, "Regeln är sparad.")} /> : null}
   </div>;
 }

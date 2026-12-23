@@ -24,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { TaskNotifications, useTaskNotificationFeed } from "@/features/workflow/task-notifications";
 import { SelfInspectionPage } from "@/features/self-inspection/self-inspection-page";
 import { InstrumentsPage, instrumentsBackendFrom } from "@/features/self-inspection/instruments";
+import { foldEach } from "@/lib/kfid/bulk-selection";
+import { taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
 import { localSelfInspectionBackend, localSelfInspectionWork } from "@/features/self-inspection/local-backend";
 import { localWorkOrderFromDeviation, localWorkspaceAfterOrderSave } from "@/features/self-inspection/local-deviation-link";
 import { SelfInspectionWorkProvider } from "@/features/self-inspection/work";
@@ -565,6 +567,24 @@ export function LocalWorkspace({
   const native = useNativeMode();
   let localContent: React.ReactNode = null;
   if (workspace && storage) {
+    // The file's projects and jobs as the lists take them: the pages of Projekt and the open customer's Projekt and Uppgifter.
+    const localProjects = (): WorkflowProject[] => workspace.projects.map((project) => ({
+      ...project,
+      // Same rule as Cloud: reported time on a Swedish day outside the project's frame.
+      outsideFrameMinutes: hasProjectFrame(project) ? Math.round([...workspace.workflowTasks.filter((task) => task.projectId === project.id).flatMap((task) => task.timeEntries), ...project.timeEntries]
+        .filter((entry) => entry.endedAt && !dayInFrame(swedishDayKey(entry.startedAt), project)).reduce((sum, entry) => sum + entry.durationSec, 0) / 60) : 0,
+      // Projekttid (2026-10-26): the project's own time, finished and running.
+      projectTimeSec: project.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0),
+      customer: customerItems.find((customer) => customer.id === project.customerId) ?? null,
+      facility: localFacility(project.facilityId),
+      // Material i projektet (2026-10-09): the open project's summed material rows, as in Cloud.
+      ...(view === "project" && project.id === projectId ? { materials: summarizeProjectMaterials(workOrderMaterialSources(workspace.workflowTasks.filter((task) => task.projectId === project.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))), undefined, { prices: true }) } : {}),
+      // Samlad bild (Fas 4B): the work order a task belongs to and each job's current step, as in Cloud.
+      workflowTasks: workspace.workflowTasks.filter((task) => task.projectId === project.id).map((task) => ({ id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, dueDate: task.dueDate, plannedStartDate: task.plannedStartDate ?? "", createdAt: task.createdAt, roundScheduleId: task.roundScheduleId ?? null, estimatedMinutes: task.estimatedMinutes ?? null,
+        workOrderId: task.workOrderId ?? null, step: localJobStep(workspace.workflowTasks, task), customerId: task.customerId, progress: workflowTaskProgress(task), kind: task.kind, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name, tempPlaceOf(task.data)), totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0) })),
+    }));
+    const localTaskRows = () => workspace.workflowTasks.map((task) => ({ id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, dueDate: task.dueDate, plannedStartDate: task.plannedStartDate ?? "", createdAt: task.createdAt, roundScheduleId: task.roundScheduleId ?? null, customerId: task.customerId, progress: workflowTaskProgress(task), kind: task.kind,
+      workOrderId: task.workOrderId ?? null, workOrderTitle: task.workOrderId ? workspace.workflowTasks.find((item) => item.id === task.workOrderId)?.title ?? "" : "", assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name, tempPlaceOf(task.data)), maintenance: task.data.kind === "WORK_ORDER" ? { waitingOn: task.data.details.waitingOn ?? "" } : null, totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0) }));
     if (view === "notifications")
       localContent = <TaskNotifications feed={notificationFeed} />;
     else if (view === "self_inspection" && selfInspection)
@@ -711,6 +731,7 @@ export function LocalWorkspace({
         },
         save: async (input, templateName, holder) => { await commit(holder ? saveLocalRoundWithHolder(workspace, input, templateName, holder).workspace : saveLocalFormSchedule(workspace, input, templateName).workspace); },
         remove: async (id) => { await commit(removeLocalFormSchedule(workspace, id)); },
+        removeMany: async (ids) => { const { state, outcome } = await foldEach(workspace, ids, removeLocalFormSchedule); if (outcome.ok) await commit(state); return outcome; },
         members: user ? [{ id: user.email, name: user.name || user.email }] : [],
         customers: customerItems,
       }} />;
@@ -718,7 +739,19 @@ export function LocalWorkspace({
     else if (view === "work_orders") {
       // Local is one person's file: every work order in it counts as created by the owner.
       const identity = user?.email ?? "local-user";
-      localContent = <WorkOrderList canCreate personId={identity} local={{ tasks: workspace.workflowTasks.filter((task) => task.kind === "WORK_ORDER").map((task) => ({
+      localContent = <WorkOrderList canCreate personId={identity} local={{ removal: {
+        check: async (id) => {
+          const inside = workspace.workflowTasks.filter((item) => item.workOrderId === id).map((item) => ({ id: item.id, kind: item.kind, title: item.title, status: item.status, signed: taskIsSigned(item.data) }));
+          return { refusal: workOrderRemovalRefusal(inside), summary: workOrderRemovalSummary(inside), tasks: inside };
+        },
+        // Every order leaves the file the one before it left; the file is saved once, then the attachment files go.
+        remove: async (ids) => {
+          const attachments: LocalWorkspaceDocument["attachments"] = [];
+          const { state, outcome } = await foldEach(workspace, ids, (file, id) => { const result = removeLocalWorkOrder(file, id); attachments.push(...result.attachments); return result.workspace; });
+          if (outcome.ok) { await commit(state); if (storage && attachments.length) await removeLocalAttachmentFiles(storage, attachments); }
+          return outcome;
+        },
+      }, tasks: workspace.workflowTasks.filter((task) => task.kind === "WORK_ORDER").map((task) => ({
         // Local has no maintenance items: the list knows only what a paused order waits for.
         maintenance: task.data.kind === "WORK_ORDER" ? { waitingOn: task.data.details.waitingOn ?? "" } : undefined,
         id: task.id, kind: task.kind, title: task.title, status: task.status, progress: workflowTaskProgress(task), responsibleName: task.assignedToName, isMine: true,
@@ -729,21 +762,6 @@ export function LocalWorkspace({
       })) }} />;
     }
     else if (["new_project", "projects", "planning", "project", "tasks"].includes(view)) {
-      const projects: WorkflowProject[] = workspace.projects.map((project) => ({
-        ...project,
-        // Same rule as Cloud: reported time on a Swedish day outside the project's frame.
-        outsideFrameMinutes: hasProjectFrame(project) ? Math.round([...workspace.workflowTasks.filter((task) => task.projectId === project.id).flatMap((task) => task.timeEntries), ...project.timeEntries]
-          .filter((entry) => entry.endedAt && !dayInFrame(swedishDayKey(entry.startedAt), project)).reduce((sum, entry) => sum + entry.durationSec, 0) / 60) : 0,
-        // Projekttid (2026-10-26): the project's own time, finished and running.
-        projectTimeSec: project.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0),
-        customer: customerItems.find((customer) => customer.id === project.customerId) ?? null,
-        facility: localFacility(project.facilityId),
-        // Material i projektet (2026-10-09): the open project's summed material rows, as in Cloud.
-        ...(view === "project" && project.id === projectId ? { materials: summarizeProjectMaterials(workOrderMaterialSources(workspace.workflowTasks.filter((task) => task.projectId === project.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))), undefined, { prices: true }) } : {}),
-        // Samlad bild (Fas 4B): the work order a task belongs to and each job's current step, as in Cloud.
-        workflowTasks: workspace.workflowTasks.filter((task) => task.projectId === project.id).map((task) => ({ id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, dueDate: task.dueDate, plannedStartDate: task.plannedStartDate ?? "", createdAt: task.createdAt, roundScheduleId: task.roundScheduleId ?? null, estimatedMinutes: task.estimatedMinutes ?? null,
-          workOrderId: task.workOrderId ?? null, step: localJobStep(workspace.workflowTasks, task), customerId: task.customerId, progress: workflowTaskProgress(task), kind: task.kind, assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name, tempPlaceOf(task.data)), totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0) })),
-      }));
       const localBookedJob = (taskId: string | null) => { const task = taskId ? workspace.workflowTasks.find((item) => item.id === taskId) : undefined; return task ? { status: task.status } : null; };
       localContent = <WorkflowProjects
         view={view as "new_project" | "projects" | "planning" | "project" | "tasks"}
@@ -760,9 +778,8 @@ export function LocalWorkspace({
             await commit(result.workspace);
             return result.stopped;
           },
-          projects,
-          workflowTasks: workspace.workflowTasks.map((task) => ({ id: task.id, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, dueDate: task.dueDate, plannedStartDate: task.plannedStartDate ?? "", createdAt: task.createdAt, roundScheduleId: task.roundScheduleId ?? null, customerId: task.customerId, progress: workflowTaskProgress(task), kind: task.kind,
-            workOrderId: task.workOrderId ?? null, workOrderTitle: task.workOrderId ? workspace.workflowTasks.find((item) => item.id === task.workOrderId)?.title ?? "" : "", assignedToUserId: task.assignedToUserId, assignedToName: task.assignedToName, customerName: localCustomerName(task.customerId), placeName: listPlaceLabel(localFacility(task.facilityId)?.name, tempPlaceOf(task.data)), maintenance: task.data.kind === "WORK_ORDER" ? { waitingOn: task.data.details.waitingOn ?? "" } : null, totalDurationSec: task.timeEntries.reduce((sum, entry) => sum + entry.durationSec + (!entry.endedAt ? Math.max(0, Math.floor((Date.now() - new Date(entry.startedAt).getTime()) / 1000)) : 0), 0) })),
+          projects: localProjects(),
+          workflowTasks: localTaskRows(),
           save: async (input) => {
             const result = saveLocalProjectRecord(workspace, input, user?.name || user?.email || "");
             await commit(result.workspace);
@@ -852,7 +869,7 @@ export function LocalWorkspace({
       // The customer card (decision 12B) from the open file, with the same facility rules as Cloud. Redigera kund on the card
       // (2026-10-08) uses the same form as the quick link; the card is read again after a save. On display 2 and 3 the card
       // stands beside the register's list on one page (plan 1R); at level 1 it is screens of its own.
-      const card = (id: string, extras?: { onDeleteCustomer: () => void }) => <CustomerCard key={`${id}-${workspace.customers.find((item) => item.id === id)?.version ?? 0}`} customerId={id} onEdit={(customer) => setCardCustomerEdit(customer)} canCreateProject onDeleteCustomer={extras?.onDeleteCustomer} customerEditor={{ save: saveLocalCustomerFromField, read: async (customer) => {
+      const card = (id: string, extras?: { onDeleteCustomer: () => void }) => <CustomerCard key={`${id}-${workspace.customers.find((item) => item.id === id)?.version ?? 0}`} customerId={id} personId={user?.email ?? "local-user"} onEdit={(customer) => setCardCustomerEdit(customer)} canCreateProject onDeleteCustomer={extras?.onDeleteCustomer} customerEditor={{ save: saveLocalCustomerFromField, read: async (customer) => {
           const item = workspace.customers.find((candidate) => candidate.id === customer);
           if (!item) throw new Error("Kunden hittades inte.");
           return { ...localCustomerItem(item), lat: item.lat ?? null, lng: item.lng ?? null, facilities: workspace.customerFacilities.filter((facility) => facility.customerId === customer) };
@@ -861,6 +878,8 @@ export function LocalWorkspace({
         saveFacility: async (input) => { await commit(saveLocalCustomerFacility(workspace, id, input)); },
         setFacilityActive: async (facility, isActive) => { await commit(setLocalCustomerFacilityActive(workspace, facility, isActive)); },
         deleteFacility: async (facility) => { await commit(deleteLocalCustomerFacility(workspace, facility)); },
+        // Uppgifter and Projekt on the customer's page (2026-12-21): the same rows as the lists of the menu, from the open file.
+        lists: { tasks: localTaskRows().filter((task) => task.customerId === id).map((task) => ({ ...task, projectName: workspace.projects.find((project) => project.id === task.projectId)?.name ?? "" })), projects: localProjects().filter((project) => project.customerId === id) },
       }} />;
       localContent = native && customerId
         ? <>{card(customerId)}

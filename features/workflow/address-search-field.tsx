@@ -20,7 +20,9 @@ export function useAddressLookupStatus() {
   useEffect(() => {
     const demo = (window as typeof window & { __workflowDemo?: boolean }).__workflowDemo;
     if (demo) return;
-    lookupRequest ??= fetch("/api/places/address-lookup").then((response) => response.ok ? response.json().then((data: { available?: boolean }) => Boolean(data.available)) : false).catch(() => false);
+    // Only an answer is kept: a failed check (a lost connection) is asked again by the next field instead of a plain field until a reload.
+    lookupRequest ??= fetch("/api/places/address-lookup").then((response) => response.ok ? response.json().then((data: { available?: boolean }) => Boolean(data.available)) : null).catch(() => null)
+      .then((value) => { if (value === null) lookupRequest = null; return value ?? false; });
     let active = true;
     void lookupRequest.then((value) => { if (active) setAvailable(value); });
     return () => { active = false; };
@@ -127,7 +129,7 @@ export function AddressSearchField({ id, label, value, onChange, onPick, availab
             <span className="min-w-0 truncate">{suggestion.label}</span>
           </li>)}
         </ul> : null}
-        <p className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-muted-foreground" data-testid={`${testId}-attribution`}>{ADDRESS_ATTRIBUTION_TEXT}</p>
+        <p className="px-2 pb-1 pt-1.5 text-xs leading-4 text-muted-foreground" data-testid={`${testId}-attribution`}>{ADDRESS_ATTRIBUTION_TEXT}</p>
       </div> : null}
     </div>
   </div>;

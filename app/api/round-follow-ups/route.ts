@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
  * - ?workOrderId= – "Från ronden" on the round's work order: the work orders made from its brister (Akut/Planerad, Öppen/Klar)
  *   that the person may read, and how many brister were fixed on the spot.
  * - ?protocolId=&rowId= – the dialog of Akut or Planerad arbetsorder: the round point's machine, and whether machines can be chosen.
- * Every call checks the session and the company (context), Cloud, the module Driftronder and the person's read rights
- * (lib/kfid/round-follow-up-server.ts). The work order itself is made by POST /api/workflow-tasks (`roundFollowUp`), which also
+ * Every call checks the session and the company (context), Cloud and the person's read rights (lib/kfid/round-follow-up-server.ts).
+ * "Från ronden" is history and is read with Driftronder off too; the dialog leads to a new work order, so it needs the module. The work order itself is made by POST /api/workflow-tasks (`roundFollowUp`), which also
  * checks Origin, write access and the test account's limits.
  */
 const id = z.string().trim().min(1).max(100);
@@ -21,12 +21,12 @@ export async function GET(request: Request) {
   try {
     const ctx = await context();
     requireCloudStorage(ctx);
-    requireModule(ctx, "rounds");
     const url = new URL(request.url);
     const workOrderId = url.searchParams.get("workOrderId");
     if (workOrderId) return NextResponse.json(await roundFollowUpsOf(ctx, id.parse(workOrderId)), { headers: noStore });
     const protocolId = url.searchParams.get("protocolId");
     if (protocolId) {
+      requireModule(ctx, "rounds");
       const rowId = url.searchParams.get("rowId");
       return NextResponse.json(await followUpChoices(ctx, id.parse(protocolId), rowId ? id.parse(rowId) : null), { headers: noStore });
     }

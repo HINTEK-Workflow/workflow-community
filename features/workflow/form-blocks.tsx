@@ -154,11 +154,11 @@ export function MatrixBlock({ block, label }: { block: Extract<FormLeafBlock, { 
   const legend = [...block.bands].sort((a, b) => a.from - b.from).filter((band) => band.label);
   return <div className="w-fit max-w-full rounded-xl border bg-card p-4" data-testid="form-matrix">
     <h3 className="text-sm font-semibold">{label ?? block.label}</h3>
-    <p className="mt-1 text-[11px] text-muted-foreground">{block.yLabel} lodrätt · {block.xLabel.toLowerCase()} vågrätt</p>
+    <p className="mt-1 text-xs text-muted-foreground">{block.yLabel} lodrätt · {block.xLabel.toLowerCase()} vågrätt</p>
     <div className="mt-3 grid w-fit max-w-full gap-1 text-center text-[11px]" style={{ gridTemplateColumns: `1.25rem repeat(${block.size}, minmax(0, 2.15rem))` }} role="img" aria-label={`${block.label}: ${block.yLabel} gånger ${block.xLabel.toLowerCase()}`}>
       <span />{steps.map((x) => <span key={`x-${x}`} className="py-0.5">{x}</span>)}
       {[...steps].reverse().flatMap((y) => [<span key={`y-${y}`} className="flex items-center justify-center font-medium">{y}</span>, ...steps.map((x) => <span key={`${x}-${y}`} className={cn("flex aspect-square w-full items-center justify-center rounded border font-semibold", bandClass(formBand(block.bands, x * y)))} title={`${formBand(block.bands, x * y)?.label ?? ""}: ${x * y}`}>{x * y}</span>)])}
     </div>
-    {legend.length ? <div className="mt-3 flex flex-wrap gap-1.5">{legend.map((band) => <span key={band.label} className={cn("rounded-full border px-2 py-0.5 text-[10px] font-medium", bandClass(band))}>{band.label}</span>)}</div> : null}
+    {legend.length ? <div className="mt-3 flex flex-wrap gap-1.5">{legend.map((band) => <span key={band.label} className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", bandClass(band))}>{band.label}</span>)}</div> : null}
   </div>;
 }

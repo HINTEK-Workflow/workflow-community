@@ -35,6 +35,10 @@ import { useConfirm } from "./confirm";
 import { DialogPage } from "./dialog-page";
 import { CardColumns } from "@/components/card-columns";
 import { DangerZone, DialogActions, Empty, Field, Panel, ShowMore } from "./ui";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne, MarkRow } from "@/components/list-marks";
+import { markedNames, useListMarks } from "./use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
+import { announceRemoved } from "@/lib/workflow/shell-events";
 import { WorkGroupsPanel } from "./work-groups-panel";
 
 /**
@@ -243,11 +247,11 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
    * Aktivera: a move up (confirmed in seatCheck) goes with the activation, and the server checks it again and makes it before the
    * person is activated (as an invitation does); without the yes the server refuses.
    */
-  async function reactivate(m: Member) {
-    if (!members) return;
+  async function reactivate(m: { user: Pick<Member["user"], "email" | "isActive"> }) {
+    if (!members) return false;
     const check = m.user.isActive ? await seatCheck(m.user.email, true) : { go: true, apply: null };
-    if (!check.go) return;
-    await perform({ action: "member_status", organizationId: members.id, email: m.user.email, isActive: true, ...(check.apply ? { tierChange: check.apply } : {}) }, "Medlemskapet är aktiverat.");
+    if (!check.go) return false;
+    return perform({ action: "member_status", organizationId: members.id, email: m.user.email, isActive: true, ...(check.apply ? { tierChange: check.apply } : {}) }, "Medlemskapet är aktiverat.");
   }
   /** An action that ends the open page: back to the list when it is done, and no "finns inte" on the way. */
   async function performAndLeave(input: unknown, message: string) {
@@ -315,6 +319,45 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
     const yes = await confirmCard({ title: "Vill du använda de föreslagna behörigheterna?", message: `${WORK_PROFILE[next!].label} föreslår: ${WORK_PROFILE[next!].rights.join(", ")}. Behåller du de nuvarande ändras inte vad personen får göra.`, confirmLabel: "Sätt föreslagna", cancelLabel: "Behåll nuvarande" });
     if (yes) setMember((m) => ({ ...m, workflowPermissions: suggestedRights(next!) }));
   }
+
+  // Markera flera (2026-12-22, "Det raden redan kan"): only what a person's or an invitation's own page does – Pausa, Aktivera and
+  // Ta bort medlem; Skicka and Återkalla inbjudan – through the same calls, one record at a time, so /api/administration decides every one
+  // (an owner, the last administrator, a fresh sign-in) and says why it refused. Never one's own row: the server refuses a change to it.
+  const marking = useListMarks({ items: list.items ?? [], idOf: (item) => item.id, nameOf: (item) => item.name,
+    can: (item) => !local && Boolean(members) && !(item.kind === "member" && item.id === personId) });
+  const marked = marking.marked;
+  const waits = busy || marking.busy;
+  const allMembers = marked.length > 0 && marked.every((item) => item.kind === "member");
+  const allInvitations = marked.length > 0 && marked.every((item) => item.kind === "invitation");
+  const emailOf = (id: string) => marked.find((item) => item.id === id)?.email ?? "";
+  const administer = (input: Record<string, unknown>) => api("/api/administration", { method: "POST", body: JSON.stringify({ organizationId: members?.id, ...input }) });
+  const names = markedNames(marked.map((item) => item.name));
+  const pauseMarked = () => marking.run({ confirm: confirmCard, noun: ["medlemskap", "medlemskap"], gender: "ett", done: ["pausat", "pausade"], after: refresh,
+    // One is paused at once, as on the person's page; several are asked about first.
+    question: marked.length > 1 ? { title: `Pausa ${marked.length} medlemskap?`, message: "Personerna kommer inte åt företaget förrän medlemskapet aktiveras igen.", list: names, confirmLabel: "Pausa" } : undefined,
+    work: (ids) => removeEach(ids, (id) => administer({ action: "member_status", email: emailOf(id), isActive: false })) });
+  const removeMarked = () => marking.run({ confirm: confirmCard, noun: ["medlem", "medlemmar"], after: refresh,
+    question: marked.length === 1 ? { title: "Ta bort medlemskapet?", message: "Personen förlorar åtkomsten till företaget. Kontroller och kunder behålls i företaget. Personens kompetenskort sparas i tre månader och raderas sedan. Du kan ta bort det tidigare under Egenkontroll.", confirmLabel: "Ta bort medlem", tone: "danger" }
+      : { title: `Ta bort ${marked.length} medlemskap?`, message: "Personerna förlorar åtkomsten till företaget. Kontroller och kunder behålls i företaget. Personernas kompetenskort sparas i tre månader och raderas sedan. Du kan ta bort dem tidigare under Egenkontroll.", list: names, confirmLabel: "Ta bort medlemmarna", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => administer({ action: "member_remove", email: emailOf(id) })) });
+  const sendMarked = () => marking.run({ confirm: confirmCard, noun: ["inbjudan", "inbjudningar"], done: ["skickad", "skickade"], after: refresh,
+    work: (ids) => removeEach(ids, (id) => administer({ action: "invitation_send", invitationId: id })) });
+  const revokeMarked = () => marking.run({ confirm: confirmCard, noun: ["inbjudan", "inbjudningar"], done: ["återkallad", "återkallade"], after: (gone) => { announceRemoved(gone); return refresh(); },
+    question: marked.length === 1 ? { title: "Återkalla inbjudan?", message: "En skickad inbjudningslänk slutar fungera.", confirmLabel: "Återkalla inbjudan", tone: "danger" }
+      : { title: `Återkalla ${marked.length} inbjudningar?`, message: "Skickade inbjudningslänkar slutar fungera.", list: names, confirmLabel: "Återkalla inbjudningarna", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => administer({ action: "invitation_revoke", invitationId: id })) });
+  const notMembers = "Avmarkera inbjudningarna först. De återkallas med Återkalla inbjudan.";
+  const notInvitations = "Avmarkera personerna först. Bara inbjudningar kan skickas och återkallas.";
+  const marksHead = (cards: boolean) => listMarksHead({ marks: marking.marks, testId: "users", cards, actions: <>
+    <MarkedButton icon={PauseCircle} reason={!marked.length ? markFirst("personer") : !allMembers ? notMembers : marked.every((item) => item.status === "active") ? null : "Bara aktiva medlemskap kan pausas. Avmarkera de andra först."}
+      busy={waits} onClick={() => void pauseMarked()} testId="users-pause-marked">Pausa</MarkedButton>
+    <MarkedButton icon={PlayCircle} reason={markOne(marked.length, "en person", "aktivera") ?? (marked[0]?.status === "paused" ? null : "Bara ett pausat medlemskap kan aktiveras.")}
+      busy={waits} onClick={() => { const [item] = marked; if (item) void reactivate({ user: { email: item.email, isActive: true } }).then((done) => { if (done) marking.marks.onChange([]); }); }} testId="users-activate-marked">Aktivera</MarkedButton>
+    {data?.invitationDeliveryEnabled ? <MarkedButton icon={RotateCw} reason={!marked.length ? markFirst("inbjudningar") : allInvitations ? null : notInvitations}
+      busy={waits} onClick={() => void sendMarked()} testId="users-send-marked">{allInvitations && marked.every((item) => item.status === "sent") ? "Skicka igen" : "Skicka"}</MarkedButton> : null}
+    <MarkedButton danger reason={!marked.length ? markFirst("inbjudningar") : allInvitations ? null : notInvitations} busy={waits} onClick={() => void revokeMarked()} testId="users-revoke-marked">Återkalla inbjudan</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("personer") : allMembers ? null : notMembers} busy={waits} onClick={() => void removeMarked()} testId="users-remove-marked">Ta bort</MarkedButton>
+  </> });
 
   if (error)
     return (
@@ -430,12 +473,12 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
           </div> : null}
           <div className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Färdiga val">{workflowPermissionPresets.map((preset) => {
             const selected = preset.profile.grants.length === member.workflowPermissions.grants.length && preset.profile.grants.every((grant) => member.workflowPermissions.grants.includes(grant));
-            return <button key={preset.id} type="button" aria-pressed={selected} className={`rounded-lg border p-3 text-left transition-colors ${selected ? "border-primary bg-primary/10" : "bg-card hover:bg-muted"}`} onClick={() => setMember((current) => ({ ...current, workflowPermissions: { version: 1, grants: [...preset.profile.grants] } }))}><span className="block text-xs font-semibold">{preset.label}</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">{preset.description}</span></button>;
+            return <button key={preset.id} type="button" aria-pressed={selected} className={`rounded-lg border p-3 text-left transition-colors ${selected ? "border-primary bg-primary/10" : "bg-card hover:bg-muted"}`} onClick={() => setMember((current) => ({ ...current, workflowPermissions: { version: 1, grants: [...preset.profile.grants] } }))}><span className="block text-xs font-semibold">{preset.label}</span><span className="mt-1 block text-xs leading-4 text-muted-foreground">{preset.description}</span></button>;
           })}</div>
           <div className="mt-4"><AdvancedFold title="Anpassa behörigheter" summary="Välj behörighet för behörighet i varje område" testId="member-custom-rights"
             open={member.workflowPermissions.grants.length > 0 && !workflowPermissionPresets.some((preset) => preset.profile.grants.length === member.workflowPermissions.grants.length && preset.profile.grants.every((grant) => member.workflowPermissions.grants.includes(grant)))}
             openKey={inviteOpen ? member.email || "ny" : ""}>
-          <div className="flex flex-wrap items-start justify-between gap-3"><p className="text-[11px] leading-4 text-muted-foreground">Det som behövs läggs till av sig självt. Den som får skapa, redigera eller rapportera får också läsa. Den som får färdigställa eller återöppna får också redigera.</p><Button type="button" size="sm" variant="outline" onClick={() => setMember((current) => ({ ...current, workflowPermissions: noWorkflowPermissionProfile() }))}>Rensa alla</Button></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><p className="text-xs leading-4 text-muted-foreground">Det som behövs läggs till av sig självt. Den som får skapa, redigera eller rapportera får också läsa. Den som får färdigställa eller återöppna får också redigera.</p><Button type="button" size="sm" variant="outline" onClick={() => setMember((current) => ({ ...current, workflowPermissions: noWorkflowPermissionProfile() }))}>Rensa alla</Button></div>
           <div className="space-y-3">{(Object.entries(workflowPermissionMatrix).filter(([subject]) => subject !== "invoicing" || clientExtensions.CustomerInvoices) as [WorkflowPermissionSubject, readonly ("read" | "create" | "edit" | "complete" | "reopen" | "report" | "archive" | "publish")[]][]).map(([subject, actions]) => {
             return <fieldset key={subject} className="field-group rounded-lg border p-3"><legend className="px-1 text-xs font-semibold">{subjectLabel(subject)}</legend><div className="mt-1 flex flex-wrap gap-x-4 gap-y-2">{actions.map((action) => {
               const grant = `${subject}:${action}` as WorkflowPermissionGrant;
@@ -569,7 +612,7 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
         <PageHeader title="Användare" description={`Medarbetare, inbjudningar och behörigheter${members ? ` i ${members.name}` : ""}.`}
           actions={<>{!data || members ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
         {/* The list is the first part of Användare in the settings list (beslut 2026-12-11); the heading and Bjud in stand over every part. */}
-        <SettingsPart id="users">
+        <SettingsPart id="users" wide>
         <ListFilterBar testId="users"
           chips={{ label: "Visa", chips: USER_FILTERS.map((value) => ({ value, label: USER_FILTER_LABEL[value], count: counts?.[value] ?? null })), value: filter, onChange: setFilter, testId: "users-filter" }}
           search={{ label: "Sök användare", placeholder: "Sök namn, e-post eller roll", value: query, onChange: setQuery, testId: "users-search" }}
@@ -580,11 +623,12 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
             : list.error && !list.items?.length ? <p role="alert" className="notice text-destructive">{list.error}</p>
             : !rowsRead ? <DelayedSkeleton testId="users-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar användare…" /></div></DelayedSkeleton>
             : !visible.length ? (empty ? <Empty title="Inga användare" description="Bjud in den första medarbetaren." /> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
-            : prefs.view === "cards" ? <ListCardGrid>{visible.map((item) => <ListCard key={`${item.kind}-${item.id}`} testId="users-row" href={item.href} icon={<UserIcon kind={item.kind} />}
+            : prefs.view === "cards" ? <ListCardGrid marks={marksHead(true)}>{visible.map((item) => <ListCard key={`${item.kind}-${item.id}`} testId="users-row" href={item.href} icon={<UserIcon kind={item.kind} />}
+              mark={<MarkBox card marks={marking.marks} id={item.id} name={item.name} />}
               title={item.name} subtitle={item.email !== item.name ? item.email : undefined} badges={<StatusBadge status={item.status} />}
               facts={[{ icon: ShieldCheck, label: "Roll", value: userRoleLabel(item.role) }]} />)}</ListCardGrid>
-            : <ListTable label={`Användare, ${list.total ?? visible.length}`} fluid grid={USERS_GRID} columns={[{ label: "Användare" }, { label: "Roll" }, { label: "Status" }, LIST_OPEN_COLUMN]}>
-              {visible.map((item) => <ListTableLink key={`${item.kind}-${item.id}`} grid={USERS_GRID} className="tap-card grid-cols-[minmax(0,1fr)_auto_1rem]" href={item.href} data-testid="users-row">
+            : <ListTable label={`Användare, ${list.total ?? visible.length}`} fluid grid={USERS_GRID} columns={[{ label: "Användare" }, { label: "Roll" }, { label: "Status" }, LIST_OPEN_COLUMN]} marks={marksHead(false)}>
+              {visible.map((item) => <MarkRow key={`${item.kind}-${item.id}`} marks={marking.marks} id={item.id} name={item.name}><ListTableLink grid={USERS_GRID} className="tap-card grid-cols-[minmax(0,1fr)_auto_1rem]" href={item.href} data-testid="users-row">
                 <span role="cell" className="flex min-w-0 items-center gap-3"><UserIcon kind={item.kind} />
                   <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
                     {item.email !== item.name ? <span className="block truncate text-xs text-muted-foreground" title={item.email}>{item.email}</span> : null}
@@ -592,7 +636,7 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
                 <span role="cell" className="hidden min-w-0 truncate text-muted-foreground @2xl:block">{userRoleLabel(item.role)}</span>
                 <span role="cell"><StatusBadge status={item.status} /></span>
                 <span role="cell" className="flex justify-end"><RowChevron /></span>
-              </ListTableLink>)}
+              </ListTableLink></MarkRow>)}
             </ListTable>}
           {rowsRead ? <ShowMore shown={visible.length} total={list.total} hasMore={list.hasMore} busy={list.busy} onMore={() => void list.more()} testId="users-more" /> : null}
         </div>
@@ -602,10 +646,10 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
       {/* The other parts have no preview of their own: their lists show no Förhandsvisning, also where every part stands on the page. */}
       <ListPreviewProvider value={null}>
       {/* Grupper (2026-12-04): who gets a job – Snickare, Elektriker – with an optional Gruppansvarig; Cloud only. */}
-      {members && !local ? <SettingsPart id="groups"><WorkGroupsPanel people={people ?? []} /></SettingsPart> : null}
+      {members && !local ? <SettingsPart id="groups" wide><WorkGroupsPanel people={people ?? []} /></SettingsPart> : null}
       {children}
       {/* Administrationshistorik (one page per tab, 2026-10-15): folded at the end, open when the address asks for it. */}
-      {log && data ? <SettingsPart id="log">
+      {log && data ? <SettingsPart id="log" wide>
         <ActivityLogPanel icon={History} title="Administrationshistorik" description="Vem som ändrade användare, roller och inställningar, senaste först." foldKey="administration-history" startOpen openWhen={log === "open"}
           source="/api/administration?part=log" testId="administration-log" searchLabel="Sök i administrationshistoriken" empty="Ändringar av företag och medlemskap visas här." revision={revision} />
       </SettingsPart> : null}

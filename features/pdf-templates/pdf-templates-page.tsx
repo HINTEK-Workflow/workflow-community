@@ -3,9 +3,10 @@
 import { scrollPagePlace } from "@/lib/workflow/page-scroll";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Eye, EyeOff, FileText, ListTree, Lock, RotateCcw, Save, Search, SlidersHorizontal, Undo2, X } from "lucide-react";
-import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorMoreMenu, EditorPanelEmpty, EditorRibbon, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup } from "@/components/editor-ribbon";
+import { Eye, EyeOff, FileText, ListTree, Lock, RotateCcw, Save, Search, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorMoreMenu, EditorPanelEmpty, EditorRibbon, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonTabs } from "@/components/editor-ribbon";
 import { PageHeader, useSubPageTrail } from "@/components/page-shell";
+import { DragHandle, Sortable, SortableList, type SortableItemState } from "@/components/sortable-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -54,8 +55,8 @@ const sameDrafts = (a: Drafts, b: Drafts) => [...new Set([...Object.keys(a), ...
  * PDF-mallar (2026-11-03 and 2026-11-04: "PDF:erna kan jag inte alls redigera med en editor som jag kan med
  * egenkontrollprogrammet eller startsidan? Det vill jag ju."): the document itself is the canvas, like the landing editor. The
  * real generator draws the real PDF with invented data; pdf.js shows those very pages, and the generator reports where each
- * template text landed. A click on a text edits it in place and the page is drawn again; the tools on the text hide, show and
- * move it; the panel holds the block's rules, its placeholders, "Förvalet ändrades" and the list of all texts. Texts,
+ * template text landed. A click on a text edits it in place and the page is drawn again; the tools on the text hide and show it,
+ * its grip moves it; the panel holds the block's rules, its placeholders, "Förvalet ändrades" and the list of all texts. Texts,
  * visibility and order only, never the layout. Superadmin only; the server checks every call.
  */
 export function PdfTemplatesPage({ notify, section, contentLinks = false }: { notify: Notify; section?: string | null; /** The person can open Skapa formulär and Egenkontroll. */ contentLinks?: boolean }) {
@@ -161,13 +162,14 @@ function PdfEditor({ view, section, contentLinks, notify, onSaved, onReload }: {
   const groupOrder = useCallback((docId: string, group: string) => (docByType.get(docId)?.blocks ?? []).filter((block) => block.group === group)
     .map((block, index) => ({ block, place: drafts[docId]?.[block.id]?.orderIndex ?? index }))
     .sort((a, b) => a.place - b.place).map((item) => item.block), [docByType, drafts]);
-  const move = (docId: string, block: PdfEditorBlock, step: -1 | 1) => {
-    if (!block.group) return;
+  // A text dropped on another's place in the page (#84) moves as many steps at once; there are no arrows (2026-12-20).
+  const move = (docId: string, block: PdfEditorBlock, step: number) => {
+    if (!block.group || !step) return;
     const order = groupOrder(docId, block.group);
     const from = order.findIndex((item) => item.id === block.id);
     const to = from + step;
-    if (to < 0 || to >= order.length) return;
-    [order[from], order[to]] = [order[to]!, order[from]!];
+    if (from < 0 || to < 0 || to >= order.length) return;
+    order.splice(to, 0, ...order.splice(from, 1));
     const defaults = (docByType.get(docId)?.blocks ?? []).filter((other) => other.group === block.group);
     const isDefault = order.every((item, index) => defaults[index]!.id === item.id);
     change((all) => {
@@ -308,34 +310,31 @@ function PdfEditor({ view, section, contentLinks, notify, onSaved, onReload }: {
   const selectedDoc = selected?.doc ?? docType;
   const flaggedOf = (docId: string, item: PdfEditorBlock) => (item.state === "changed" || item.state === "legal") && !drafts[docId]?.[item.id]?.confirm && (drafts[docId]?.[item.id]?.text ?? null) === (item.override?.text ?? null);
   const flaggedHere = doc.blocks.filter((item) => flaggedOf(docType, item)).length;
-  const order = block?.group ? groupOrder(selectedDoc, block.group) : [];
-  const place = block ? order.findIndex((item) => item.id === block.id) : -1;
   const shownNow = block ? visibleOf(selectedDoc, block) : true;
   const draft = block ? drafts[selectedDoc]?.[block.id] : undefined;
   const hideBlock = (docId: string, item: PdfEditorBlock, visible: boolean) => patch(docId, item.id, { visible: visible ? null : false });
   const resetBlock = (docId: string, item: PdfEditorBlock) => patch(docId, item.id, { text: null, visible: null, confirm: undefined });
   const openSettings = () => { if (!sideBySide) setPanelOpen(true); };
 
-  const ribbon: EditorRibbonGroup[] = [
+  // The shared tabs (2026-12-18): Markerat the selected text, Sida the document as a whole.
+  const ribbon: EditorRibbonTabs = { selected: [
     { label: "Markerad text", items: [
-      { key: "up", label: "Flytta upp", icon: ArrowUp, hint: "Flytta upp i gruppen", onSelect: () => block && move(selectedDoc, block, -1), disabled: !block?.group || place <= 0 },
-      { key: "down", label: "Flytta ned", icon: ArrowDown, hint: "Flytta ned i gruppen", onSelect: () => block && move(selectedDoc, block, 1), disabled: !block?.group || place < 0 || place === order.length - 1 },
       { key: "show", label: shownNow ? "Visas" : "Dold", labels: ["Visas", "Dold"], icon: shownNow ? Eye : EyeOff, hint: block && !block.mayHide ? "Krävs – kan inte döljas" : "Visa eller dölj texten", onSelect: () => block && hideBlock(selectedDoc, block, !shownNow), disabled: !block?.mayHide, pressed: Boolean(block) && shownNow },
       { key: "reset", label: "Återställ", icon: RotateCcw, hint: "Återställ texten till förvalet", onSelect: () => block && resetBlock(selectedDoc, block), disabled: !draft || (draft.text === null && draft.visible === null && !draft.confirm) },
       { key: "settings", label: "Inställningar", icon: SlidersHorizontal, hint: "Textens regler och platshållare", onSelect: () => { setTab("block"); openSettings(); }, disabled: !block },
     ] },
+  ], page: [
     { label: "Dokumentet", items: [
       { key: "all", label: "Alla texter", icon: ListTree, hint: "Alla texter i dokumentet, också de som inte står i det här exemplet", onSelect: () => { setTab("all"); openSettings(); } },
       { key: "open", label: "Visa PDF", icon: FileText, hint: "Öppna den riktiga filen", onSelect: openPdf, disabled: !preview.state },
       { key: "reset-all", label: "Återställ allt", icon: RotateCcw, hint: "Återställ hela dokumentet till förvalen", onSelect: () => void resetDocument(), disabled: !Object.keys(drafts[docType] ?? {}).length },
     ] },
-  ];
+  ] };
 
   const panelContent = <SettingsPanel tab={tab} onTab={setTab} doc={doc} docType={docType} block={block} blockDoc={selectedDoc} docName={(type) => docByType.get(type)?.name ?? type}
     placeholders={docByType.get(selectedDoc)?.placeholders ?? {}} draft={draft} text={block ? textOf(selectedDoc, block) : ""} visible={shownNow} error={block ? errorOf(selectedDoc, block) : null} flagged={Boolean(block && flaggedOf(selectedDoc, block))}
-    first={place <= 0} last={place < 0 || place === order.length - 1} printedHere={Boolean(selected && targets.some((target) => target.doc === selected.doc && target.id === selected.id))} printedElsewhere={block ? coverage[docType]?.[selectedDoc]?.[block.id] ?? [] : []} variants={variants}
-    groupName={block?.group ? docByType.get(selectedDoc)?.groups[block.group] ?? block.group : null}
-    onText={(value) => block && setText(selectedDoc, block, value)} onVisible={(value) => block && hideBlock(selectedDoc, block, value)} onMove={(step) => block && move(selectedDoc, block, step)} onReset={() => block && resetBlock(selectedDoc, block)}
+    printedHere={Boolean(selected && targets.some((target) => target.doc === selected.doc && target.id === selected.id))} printedElsewhere={block ? coverage[docType]?.[selectedDoc]?.[block.id] ?? [] : []} variants={variants}
+    onText={(value) => block && setText(selectedDoc, block, value)} onVisible={(value) => block && hideBlock(selectedDoc, block, value)} onReset={() => block && resetBlock(selectedDoc, block)}
     onKeep={() => block && patch(selectedDoc, block.id, { text: block.override?.text ?? null, confirm: true })} onTakeDefault={() => block && patch(selectedDoc, block.id, { text: null, confirm: undefined })}
     onShowVariant={(key) => setVariantBy((current) => ({ ...current, [docType]: key }))}
     onChoose={(item) => goTo(docType, item)} textOf={(item) => textOf(docType, item)} visibleOf={(item) => visibleOf(docType, item)} flaggedOf={(item) => flaggedOf(docType, item)} changedOf={(item) => Boolean(drafts[docType]?.[item.id])}
@@ -346,7 +345,7 @@ function PdfEditor({ view, section, contentLinks, notify, onSaved, onReload }: {
 
   return <div ref={host} className="space-y-4" data-testid="pdf-template-editor" data-document={docType}>
     {confirmElement}
-    <EditorBar testId="pdf-template-toolbar" ribbon={<EditorRibbon label="Redigera dokumentet" groups={ribbon} testId="pdf-template-ribbon" />}>
+    <EditorBar testId="pdf-template-toolbar" ribbon={<EditorRibbon label="Redigera dokumentet" tabs={ribbon} testId="pdf-template-ribbon" />}>
       <EditorUndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} />
       <label className="min-w-0 shrink max-sm:w-full"><span className="sr-only">Dokument</span>
         <select className="form-select max-w-full sm:w-56" value={docType} onChange={(event) => chooseDocument(event.target.value)} data-testid="pdf-template-document">
@@ -490,7 +489,7 @@ type OverlayProps = {
   page: number; size: PdfPageSize; targets: readonly PdfTraceTarget[]; selected: Selected | null; editing: boolean; pageWidth: number;
   blockOf: (doc: string, id: string) => PdfEditorBlock | null; flagged: (doc: string, block: PdfEditorBlock) => boolean; changed: (doc: string, id: string) => boolean; hasChange: (doc: string, id: string) => boolean;
   textOf: (doc: string, block: PdfEditorBlock) => string; errorOf: (doc: string, block: PdfEditorBlock) => string | null; visibleOf: (doc: string, block: PdfEditorBlock) => boolean;
-  move: (doc: string, block: PdfEditorBlock, step: -1 | 1) => void; groupOrder: (doc: string, group: string) => PdfEditorBlock[];
+  move: (doc: string, block: PdfEditorBlock, step: number) => void; groupOrder: (doc: string, group: string) => PdfEditorBlock[];
   onSelect: (target: Selected, edit: boolean) => void; onEdit: (editing: boolean) => void; onText: (doc: string, block: PdfEditorBlock, text: string) => void; onVisible: (doc: string, block: PdfEditorBlock, visible: boolean) => void; onReset: (doc: string, block: PdfEditorBlock) => void;
 };
 
@@ -514,7 +513,21 @@ function PageOverlay(props: OverlayProps) {
   const place = (x: number, y: number, width: number, height: number): CSSProperties => ({ left: `${(x / size.width) * 100}%`, top: `${((size.height - y - height) / size.height) * 100}%`, width: `${(width / size.width) * 100}%`, height: `${(height / size.height) * 100}%` });
   const lines = selected && selected.page === page ? occurrence(targets, selected, page) : [];
   const selectedBlock = selected && lines.length ? blockOf(selected.doc, selected.id) : null;
+  // Dra och släpp på sidan (#84 resten, 2026-12-19): the texts of the selected text's group on this page are dragged among
+  // themselves by the grip beside the selected one, each by its first box here. The page is the real PDF, so nothing else moves until
+  // it is drawn again; the place it lands on is marked. The grip is the only way to move a text (2026-12-20: no arrows).
+  const groupDoc = selected && selectedBlock?.group ? selected.doc : null;
+  const order = groupDoc && selectedBlock?.group ? props.groupOrder(groupDoc, selectedBlock.group) : [];
+  const firstBox = new Map<string, number>();
+  here.forEach((target, index) => { if (target.doc === groupDoc && !firstBox.has(target.id) && order.some((item) => item.id === target.id)) firstBox.set(target.id, index); });
+  const items = order.filter((item) => firstBox.has(item.id)).map((item) => item.id);
+  const drop = (from: number, to: number) => {
+    const active = groupDoc ? blockOf(groupDoc, items[from] ?? "") : null;
+    if (!groupDoc || !active) return;
+    props.move(groupDoc, active, order.findIndex((item) => item.id === items[to]) - order.findIndex((item) => item.id === active.id));
+  };
   return <div className="absolute inset-0" data-testid="pdf-template-targets">
+    <SortableList id={`pdf-template-page-${page}`} items={items} strategy="still" name={(id) => (groupDoc ? blockOf(groupDoc, id)?.name : null) ?? "Texten"} onMove={(_next, from, to) => drop(from, to)}>
     {here.map((target, index) => {
       const block = blockOf(target.doc, target.id);
       if (!block) return null;
@@ -523,19 +536,29 @@ function PageOverlay(props: OverlayProps) {
       // On a small page a small text still gets a target a finger can hit, grown evenly so its middle stays on the text.
       const padY = pageWidth && pageWidth < IN_PLACE_FROM ? Math.max(0, (16 / scale - target.height) / 2) : 0;
       const padX = pageWidth && pageWidth < IN_PLACE_FROM ? Math.max(0, (24 / scale - target.width) / 2) : 0;
-      return <button key={index} type="button" aria-label={`Ändra: ${block.name}`} aria-pressed={isSelected} title={block.name}
+      const box = place(target.x - 1.5 - padX, target.y - 0.5 - padY, target.width + 3 + padX * 2, target.height + 1 + padY * 2);
+      const draw = (item?: SortableItemState) => <button key={index} ref={item?.itemRef} type="button" aria-label={`Ändra: ${block.name}`} aria-pressed={isSelected} title={block.name}
         data-testid="pdf-template-target" data-doc={target.doc} data-block={target.id} data-state={warned ? block.state : props.changed(target.doc, target.id) ? "custom" : "default"}
         onClick={(event) => { event.stopPropagation(); props.onSelect({ doc: target.doc, id: target.id, page, y: target.y }, true); }}
-        style={place(target.x - 1.5 - padX, target.y - 0.5 - padY, target.width + 3 + padX * 2, target.height + 1 + padY * 2)}
+        style={item ? { ...box, ...item.style } : box} data-drop={item?.over ? "" : undefined}
         className={cn("absolute cursor-text rounded-[2px] after:hidden outline outline-1 outline-offset-0 outline-transparent transition-colors hover:bg-primary/10 hover:outline-primary focus-visible:outline-2 focus-visible:outline-ring",
-          props.changed(target.doc, target.id) && "outline-primary/35", warned && "bg-amber-400/20 outline-amber-500", isSelected && "bg-primary/10 outline-primary")} />;
+          props.changed(target.doc, target.id) && "outline-primary/35", warned && "bg-amber-400/20 outline-amber-500", isSelected && "bg-primary/10 outline-primary",
+          item?.dragging && "z-20 bg-primary/20 outline-2 outline-primary", item?.over && "bg-primary/15 outline-2 outline-dashed outline-primary")} />;
+      if (firstBox.get(target.id) !== index || target.doc !== groupDoc) return draw();
+      return <Sortable key={index} id={target.id} roleDescription="flyttbar text">{(item) => <>
+        {draw(item)}
+        {/* The grip beside the selected text; a click on it is not a click on the page (which would end the selection). */}
+        {isSelected ? <DragHandle handle={{ ...item.handle, onClick: (event) => event.stopPropagation() }} label={`Dra ${block.name}`} testId="pdf-template-drag"
+          className="pointer-events-auto absolute z-20 min-h-7 w-6 border bg-popover shadow-sm" style={{ left: `calc(${box.left} - 1.75rem)`, top: box.top, ...item.style }} /> : null}
+      </>}</Sortable>;
     })}
+    </SortableList>
     {selected && selectedBlock ? <SelectedText key={`${selected.doc}:${selected.id}:${selected.page}`} {...props} selected={selected} block={selectedBlock} lines={lines} scale={scale} editing={editing} /> : null}
   </div>;
 }
 
 /** The selected text on the page: the field over it (the same font, size, weight and colour as the print) and its tools. */
-function SelectedText({ size, selected, block, lines, scale, editing, textOf, errorOf, visibleOf, move, groupOrder, onEdit, onText, onVisible, onReset, hasChange }: OverlayProps & { selected: Selected; block: PdfEditorBlock; lines: PdfTraceTarget[]; scale: number }) {
+function SelectedText({ size, selected, block, lines, scale, editing, textOf, errorOf, visibleOf, onEdit, onText, onVisible, onReset, hasChange }: OverlayProps & { selected: Selected; block: PdfEditorBlock; lines: PdfTraceTarget[]; scale: number }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const atStart = useRef(textOf(selected.doc, block));
   const first = lines[0]!;
@@ -561,13 +584,7 @@ function SelectedText({ size, selected, block, lines, scale, editing, textOf, er
     element.style.height = "auto";
     element.style.height = `${element.scrollHeight}px`;
   });
-  const order = block.group ? groupOrder(selected.doc, block.group) : [];
-  const place = order.findIndex((item) => item.id === block.id);
   const tools = <div className="pointer-events-auto absolute z-20 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-md" style={{ left: `${(Math.min(left, size.width - 170) / size.width) * 100}%`, bottom: `${(top / size.height) * 100 + 0.3}%` }} data-testid="pdf-template-tools" onClick={(event) => event.stopPropagation()}>
-    {block.group ? <>
-      <IconButton size="icon-sm" label="Flytta upp" disabled={place <= 0} onClick={() => move(selected.doc, block, -1)} data-testid="pdf-template-up"><ArrowUp /></IconButton>
-      <IconButton size="icon-sm" label="Flytta ned" disabled={place === order.length - 1} onClick={() => move(selected.doc, block, 1)} data-testid="pdf-template-down"><ArrowDown /></IconButton>
-    </> : null}
     {block.mayHide
       ? <IconButton size="icon-sm" label="Dölj texten" onClick={() => { onEdit(false); onVisible(selected.doc, block, !visibleOf(selected.doc, block)); }} data-testid="pdf-template-hide"><EyeOff /></IconButton>
       : <span className="flex size-7 items-center justify-center text-muted-foreground" title={block.locked ? "Lagtext – kan inte ändras eller döljas" : "Krävs – kan inte döljas"} data-testid="pdf-template-required"><Lock className="size-3.5" aria-hidden="true" /></span>}
@@ -592,8 +609,8 @@ function SelectedText({ size, selected, block, lines, scale, editing, textOf, er
 
 type PanelProps = {
   tab: "block" | "all"; onTab: (tab: "block" | "all") => void; doc: PdfEditorDocument; docType: string; block: PdfEditorBlock | null; blockDoc: string; docName: (type: string) => string; placeholders: Record<string, string>;
-  draft: Draft | undefined; text: string; visible: boolean; error: string | null; flagged: boolean; first: boolean; last: boolean; printedHere: boolean; printedElsewhere: readonly string[]; variants: readonly { key: string; label: string }[]; groupName: string | null;
-  onText: (text: string) => void; onVisible: (visible: boolean) => void; onMove: (step: -1 | 1) => void; onReset: () => void; onKeep: () => void; onTakeDefault: () => void; onShowVariant: (key: string) => void;
+  draft: Draft | undefined; text: string; visible: boolean; error: string | null; flagged: boolean; printedHere: boolean; printedElsewhere: readonly string[]; variants: readonly { key: string; label: string }[];
+  onText: (text: string) => void; onVisible: (visible: boolean) => void; onReset: () => void; onKeep: () => void; onTakeDefault: () => void; onShowVariant: (key: string) => void;
   onChoose: (block: PdfEditorBlock) => void; textOf: (block: PdfEditorBlock) => string; visibleOf: (block: PdfEditorBlock) => boolean; flaggedOf: (block: PdfEditorBlock) => boolean; changedOf: (block: PdfEditorBlock) => boolean; onPage: (block: PdfEditorBlock) => boolean; selectedId: string | null;
 };
 
@@ -608,7 +625,7 @@ function SettingsPanel(props: PanelProps) {
   </div>;
 }
 
-function BlockSettings({ doc, docType, block, blockDoc, docName, placeholders, draft, text, visible, error, flagged, first, last, printedHere, printedElsewhere, variants, groupName, onText, onVisible, onMove, onReset, onKeep, onTakeDefault, onShowVariant }: PanelProps) {
+function BlockSettings({ doc, docType, block, blockDoc, docName, placeholders, draft, text, visible, error, flagged, printedHere, printedElsewhere, variants, onText, onVisible, onReset, onKeep, onTakeDefault, onShowVariant }: PanelProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const line = useRef<HTMLInputElement>(null);
   if (!block) return <EditorPanelEmpty title="Ingen text markerad">
@@ -651,10 +668,6 @@ function BlockSettings({ doc, docType, block, blockDoc, docName, placeholders, d
     <div className="flex flex-wrap items-center gap-2">
       {/* A choice saved with the template's Spara, so a checkbox, never a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
       <CheckboxRow textSize="xs" className="text-muted-foreground" rowProps={{ title: block.mayHide ? undefined : "Krävs – kan inte döljas" }} checked={visible} disabled={!block.mayHide} onCheckedChange={(value) => onVisible(value === true)} aria-label={`Visa ${block.name}`} data-testid="pdf-template-visible" label={visible ? "Visas" : "Dold"} />
-      {groupName ? <span className="flex items-center gap-0.5" title={groupName}>
-        <IconButton size="icon-sm" label={`Flytta upp i ${groupName.toLowerCase()}`} disabled={first} onClick={() => onMove(-1)} data-testid="pdf-template-panel-up"><ArrowUp /></IconButton>
-        <IconButton size="icon-sm" label={`Flytta ned i ${groupName.toLowerCase()}`} disabled={last} onClick={() => onMove(1)} data-testid="pdf-template-panel-down"><ArrowDown /></IconButton>
-      </span> : null}
       <Button type="button" variant="ghost" size="sm" className="ml-auto" disabled={!draft || (draft.text === null && draft.visible === null && !draft.confirm)} onClick={onReset} data-testid="pdf-template-panel-reset"><RotateCcw />Återställ</Button>
     </div>
     {flagged ? <ChangedDefault block={block} onKeep={onKeep} onTakeDefault={onTakeDefault} onMerge={() => { onText(block.override?.text ?? block.defaultText); requestAnimationFrame(() => field.current?.focus()); }} /> : null}

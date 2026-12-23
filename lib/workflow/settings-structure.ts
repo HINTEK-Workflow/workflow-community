@@ -200,6 +200,10 @@ const PARTS: Readonly<Record<string, readonly SettingsPartDef[]>> = {
       item("website", "Webbplats", "WordPress-webbplatsen för Min webbsida.", "wordpress webbplats hemsida applikationslösenord", "Webb och sociala medier"),
       item("social", "Sociala medier", "Kontona som Inlägg publicerar på.", "facebook instagram linkedin youtube sociala medier konto", "Webb och sociala medier"),
     ] },
+    // Integrationsmotorn (#77, 2026-12-19): the connections from the library.
+    { id: "library", title: "Fler kopplingar", items: [
+      item("connectors", "Fler kopplingar", "Färdiga kopplingar till andra system och era nycklar till dem.", "koppling kopplingar integration system nyckel api bibliotek", "Fler kopplingar"),
+    ] },
   ],
 };
 

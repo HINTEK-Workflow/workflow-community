@@ -8,7 +8,7 @@ import type { IndicatorTone } from "@/features/workflow/indicator-tone";
  * switch, so the page shows at a glance what is in place, what is missing and what is on. The cards keep their own fetching,
  * masking and access; outside a page with an overview (no provider) the report goes nowhere.
  */
-export type ServerKeyGroupId = "payment" | "ai" | "login" | "wholesale" | "email" | "support" | "lookup" | "security";
+export type ServerKeyGroupId = "payment" | "ai" | "login" | "wholesale" | "email" | "support" | "connectors" | "lookup" | "security";
 export type ServerKeySectionId = ServerKeyGroupId | "server" | "scb" | "map" | "address" | "microsoft" | "azure" | "website" | "meta" | "linkedin" | "youtube" | "github" | "azure_cost";
 /**
  * A service's on/off in the overview (activation, separate from the status): saved at once. `onChange` says whether it went

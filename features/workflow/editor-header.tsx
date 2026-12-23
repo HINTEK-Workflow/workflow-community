@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
-import { Clock3, MoreHorizontal, Pause, Play } from "lucide-react";
+import { Clock, MoreHorizontal, Pause, Play } from "lucide-react";
 import { NativeSheet } from "@/components/native/sheet";
 import { useNativeBarSlot } from "@/components/native/top-bar";
 import { useNativeMode } from "./use-detail-level";
@@ -141,7 +141,7 @@ export function EditorHeader({
     {listed ? listed.filter((item) => !moved.has(item.key)).map((item) => <Fragment key={item.key}>{item.node}</Fragment>) : actions as ReactNode}
     {menuItems.length ? <EditorMoreMenu items={menuItems} label="Mer" testId={moreTestId} triggerClassName="size-[var(--control-h)] max-lg:size-11" /> : null}
   </> : actions as ReactNode;
-  const allFacts: EditorFact[] = [...(facts ?? []), ...(timer ? [{ icon: Clock3, label: `${formatTimerDuration(timer.totalDurationSec)} rapporterad${timer.onWorkOrder ? " på arbetsordern" : ""}`, iconClassName: "text-muted-foreground" }] : [])];
+  const allFacts: EditorFact[] = [...(facts ?? []), ...(timer ? [{ icon: Clock, label: `${formatTimerDuration(timer.totalDurationSec)} rapporterad${timer.onWorkOrder ? " på arbetsordern" : ""}`, iconClassName: "text-muted-foreground" }] : [])];
   const timerButton = timer ? (
     <Button type="button" variant="outline" disabled={timer.disabled && timer.busy} disabledReason={timerReason} aria-describedby={timerReason ? timerReasonId : undefined} aria-pressed={timer.running} className={timer.running ? "border-emerald-300 text-emerald-800 dark:text-emerald-200" : undefined} onClick={timer.onToggle}>
       {timer.running ? <Pause /> : <Play />}{timer.running ? "Pausa tid" : timer.onWorkOrder ? "Starta tid på arbetsordern" : "Starta tid"}

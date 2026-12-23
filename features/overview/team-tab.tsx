@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSubPageHref } from "@/features/kfid/use-return-to";
 import { bookJobHref } from "@/lib/workflow/bookings";
 import { useModuleOn } from "@/features/workflow/use-modules";
-import { AlarmClock, CalendarClock, CircleCheck, CircleSlash, FileSignature, FolderKanban, ListChecks, Play, RotateCcw, ShieldAlert, ShieldCheck, OctagonAlert, UserX, Users, Clock3, BadgeCheck, CalendarX, GraduationCap, IdCard, Gauge, Wrench, type LucideIcon } from "lucide-react";
+import { AlarmClock, CircleCheck, CircleSlash, FileSignature, FolderKanban, ListChecks, Play, RotateCcw, ShieldAlert, ShieldCheck, OctagonAlert, UserX, Users, Clock, BadgeCheck, CalendarX, GraduationCap, IdCard, Gauge, Wrench, type LucideIcon, CircleDashed, Activity } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { indicatorBar, indicatorText } from "@/features/workflow/indicator-tone";
@@ -45,10 +45,10 @@ function TeamHeadline({ data }: { data: TeamTabData }) {
       { count: figures.working, label: "arbetar nu", href: "#just-nu", icon: Play, tone: "info", testId: "team-chip-working" },
       { count: figures.groups.conflicts, label: figures.groups.conflicts === 1 ? "krock" : "krockar", href: "#team-group-conflicts", icon: UserX, tone: "danger", testId: "team-chip-conflicts" },
       { count: figures.groups.obstacles, label: "hinder", href: "#team-group-obstacles", icon: CircleSlash, tone: "danger", testId: "team-chip-obstacles" },
-      { count: figures.groups.approvals, label: "att godkänna", href: "#team-group-approvals", icon: Clock3, tone: "warning", testId: "team-chip-approvals" },
+      { count: figures.groups.approvals, label: "att godkänna", href: "#team-group-approvals", icon: Clock, tone: "warning", testId: "team-chip-approvals" },
       { count: figures.groups.overdue, label: figures.groups.overdue === 1 ? "förfallen" : "förfallna", href: "#team-group-overdue", icon: AlarmClock, tone: "danger", testId: "team-chip-overdue" },
-      { count: figures.groups.notStarted, label: "ej startat", href: "#team-group-notStarted", icon: CalendarClock, tone: "warning", testId: "team-chip-not-started" },
-      { count: figures.missingTime, label: "saknar tidrapport", href: "#tidrapport", icon: Clock3, tone: "warning", testId: "team-chip-time" },
+      { count: figures.groups.notStarted, label: "ej startat", href: "#team-group-notStarted", icon: CircleDashed, tone: "warning", testId: "team-chip-not-started" },
+      { count: figures.missingTime, label: "saknar tidrapport", href: "#tidrapport", icon: Clock, tone: "warning", testId: "team-chip-time" },
       { count: figures.expiring, label: "går ut snart", href: "#behorigheter", icon: BadgeCheck, tone: "warning", testId: "team-chip-expiring" },
       { count: figures.overbooked, label: "överbokade", href: "#belastning", icon: Users, tone: "warning", testId: "team-chip-overbooked" },
       { count: figures.lateProjects, label: figures.lateProjects === 1 ? "förfallet projekt" : "förfallna projekt", href: "#projektlage", icon: FolderKanban, tone: "danger", testId: "team-chip-projects" },
@@ -86,14 +86,14 @@ function NowCard({ data, absence, onChanged }: { data: NonNullable<TeamTabData["
               : <>
                 <Pill tone="neutral" className="min-w-[6.5rem] shrink-0 justify-center">I dag</Pill>
                 {person.dayMinutes !== 0 ? <GrowBar value={person.todayMinutes} max={Math.max(1, person.dayMinutes ?? 480)} className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 @[13rem]/meta:block" fill={person.todayMinutes >= (person.dayMinutes ?? 480) ? "bg-[var(--type-round)]" : "bg-primary"} /> : null}
-                <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground">{person.dayMinutes === 0 ? `${hours(person.todayMinutes)} h i dag` : `${hours(person.todayMinutes)} av ${hours(person.dayMinutes ?? 480)}`}</span>
+                <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">{person.dayMinutes === 0 ? `${hours(person.todayMinutes)} h i dag` : `${hours(person.todayMinutes)} av ${hours(person.dayMinutes ?? 480)}`}</span>
               </>}
           </div> : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 self-start text-right">
           {person.running ? <Pill tone="info" className="whitespace-nowrap"><Play className="size-3" aria-hidden="true" />{elapsed(person.running.since)}</Pill>
             : person.absent ? <Pill tone="warning" className="whitespace-nowrap">{person.absent.label}</Pill> : null}
-          {person.running ? <span className="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">i dag {hours(person.todayMinutes)}</span> : null}
+          {person.running ? <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">i dag {hours(person.todayMinutes)}</span> : null}
         </div>
       </li>)}
     </ul> : <Calm text="Teamet har inga aktiva medlemmar" />}
@@ -103,7 +103,7 @@ function NowCard({ data, absence, onChanged }: { data: NonNullable<TeamTabData["
 /** One row of a group, with what puts it first in its group (the smallest first). */
 type GroupRow = { key: string; order: string; node: ReactNode };
 type GroupLook = { icon: LucideIcon; tone: "danger" | "warning" };
-const GROUP_LOOK: Record<TeamGroup, GroupLook> = { conflicts: { icon: UserX, tone: "danger" }, obstacles: { icon: CircleSlash, tone: "danger" }, approvals: { icon: Clock3, tone: "warning" }, overdue: { icon: AlarmClock, tone: "danger" }, notStarted: { icon: CalendarClock, tone: "warning" } };
+const GROUP_LOOK: Record<TeamGroup, GroupLook> = { conflicts: { icon: UserX, tone: "danger" }, obstacles: { icon: CircleSlash, tone: "danger" }, approvals: { icon: Clock, tone: "warning" }, overdue: { icon: AlarmClock, tone: "danger" }, notStarted: { icon: CircleDashed, tone: "warning" } };
 
 const open = (href: string, label: string, text = "Välj ansvarig") => <Button asChild size="sm" variant="outline"><Link href={href} aria-label={label}>{text}</Link></Button>;
 
@@ -128,7 +128,7 @@ function FollowUp({ data, level, onHandle }: { data: TeamTabData; level: Level; 
     obstacles: [
       ...data.deviations.rows.filter((row) => row.reportable && !row.overdue).map((row) => ({ key: `dev:${row.id}`, order: "0", node: <Row key={`dev:${row.id}`} columns
         row={{ id: row.id, title: row.title, href: row.href, detail: [row.label, row.responsibleName ?? "Ingen ansvarig"].join(" · ") }}
-        area="tools" icon={OctagonAlert} meta={<Progression kind="DEVIATION" status={row.status} />} pill={<Pill tone="danger" className="whitespace-nowrap">{REPORTABLE_LABEL}</Pill>}
+        area="risk" icon={OctagonAlert} meta={<Progression kind="DEVIATION" status={row.status} />} pill={<Pill tone="danger" className="whitespace-nowrap">{REPORTABLE_LABEL}</Pill>}
         action={open(row.href, `Åtgärda ${row.title}`, "Åtgärda")} /> })),
       ...(data.needsAction?.rows ?? []).map((row) => ({ key: `job:${row.id}`, order: "1", node: <Row key={`job:${row.id}`} columns
         row={{ id: row.id, title: row.title, href: row.href, detail: [row.obstacle ?? "", row.customerName].filter(Boolean).join(" · ") }}
@@ -139,7 +139,7 @@ function FollowUp({ data, level, onHandle }: { data: TeamTabData; level: Level; 
     // Månadens tid (användartest 2026-10-31, F5): a month sent in waits for one of those who see Teamet.
     approvals: (data.pendingTime?.rows ?? []).map((row) => ({ key: `time:${row.userId}:${row.period}`, order: row.submittedAt ?? "", node: <Row key={`time:${row.userId}:${row.period}`} columns
       row={{ id: `${row.userId}:${row.period}`, title: `${row.name} · ${periodLabel(row.period)}`, href: data.pendingTime!.href, detail: row.submittedAt ? `Inskickad ${day(swedishDayKey(new Date(row.submittedAt)))}` : "Inskickad" }}
-      area="time" icon={Clock3} pill={<Pill tone="warning" className="whitespace-nowrap">Tid att godkänna</Pill>}
+      area="time" icon={Clock} pill={<Pill tone="warning" className="whitespace-nowrap">Tid att godkänna</Pill>}
       action={<Button asChild size="sm" variant="outline"><Link href={data.pendingTime!.href} aria-label={`Granska tiden för ${row.name}`} data-testid="team-pending-time">Granska</Link></Button>} /> })),
     // The earliest end date first, jobs and deviations together.
     overdue: [
@@ -149,7 +149,7 @@ function FollowUp({ data, level, onHandle }: { data: TeamTabData; level: Level; 
         pill={<Pill tone="danger" className="whitespace-nowrap">{LATE_STATE_LABEL.overdue}</Pill>} /> })),
       ...data.deviations.rows.filter((row) => row.overdue).map((row) => ({ key: `dev:${row.id}`, order: row.dueDate, node: <Row key={`dev:${row.id}`} columns
         row={{ id: row.id, title: row.title, href: row.href, late: true, detail: [row.label, row.responsibleName ?? "Ingen ansvarig", row.dueDate ? `${LATE_STATE_LABEL.overdue} ${day(row.dueDate)}` : ""].filter(Boolean).join(" · ") }}
-        area="tools" icon={OctagonAlert} meta={<Progression kind="DEVIATION" status={row.status} />} pill={<Pill tone="danger" className="whitespace-nowrap">{row.reportable ? REPORTABLE_LABEL : LATE_STATE_LABEL.overdue}</Pill>}
+        area="risk" icon={OctagonAlert} meta={<Progression kind="DEVIATION" status={row.status} />} pill={<Pill tone="danger" className="whitespace-nowrap">{row.reportable ? REPORTABLE_LABEL : LATE_STATE_LABEL.overdue}</Pill>}
         action={open(row.href, `Åtgärda ${row.title}`, "Åtgärda")} /> })),
     ],
     // What should have started first, then a risk step before a coming start, then work without an owner or a booking.
@@ -242,15 +242,15 @@ type Tone = "danger" | "warning" | "success";
  */
 function TimeGaps({ data }: { data: NonNullable<TeamTabData["timeGaps"]> }) {
   const range = data.days.length ? `${day(data.days[0])}–${day(data.days[data.days.length - 1])}` : "";
-  return <Box title="Tidrapportering" area="time" icon={Clock3} anchor="tidrapport" className="h-full"
+  return <Box title="Tidrapportering" area="time" icon={Clock} anchor="tidrapport" className="h-full"
     action={<Button asChild size="sm" variant="ghost"><Link href={data.href}>Tid</Link></Button>}>
-    {data.rows.length ? <RowList testId="team-time-gaps">{data.rows.map((row) => <Row key={row.userId} columns pillColumn={false} area="time" icon={Clock3}
+    {data.rows.length ? <RowList testId="team-time-gaps">{data.rows.map((row) => <Row key={row.userId} columns pillColumn={false} area="time" icon={Clock}
       row={{ id: row.userId, title: row.name, href: data.href, late: true, detail: `Saknar ${hours(row.missingMinutes)} · ${row.days.map((item) => item.label).join(", ")}` }}
       meta={<>
         {/* The pill says the state, not the bar's word (kundresa 2026-11-07, L56: "Rapporterat" beside "Saknar 40 h"). */}
         <Pill tone="warning" className="min-w-[6.5rem] shrink-0 justify-center">{row.reportedMinutes ? "Delvis" : "Inget"}</Pill>
         <GrowBar value={row.reportedMinutes} max={Math.max(1, row.expectedMinutes)} className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 @[13rem]/meta:block" fill="bg-primary" />
-        <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground">{hours(row.reportedMinutes)} av {hours(row.expectedMinutes)}</span>
+        <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">{hours(row.reportedMinutes)} av {hours(row.expectedMinutes)}</span>
       </>} />)}</RowList>
       : <Calm text={`Alla har rapporterat sin tid ${range}`} />}
   </Box>;
@@ -301,14 +301,14 @@ function Projects({ data }: { data: NonNullable<TeamTabData["projects"]> }) {
 function Deviations({ data, level }: { data: TeamTabData["deviations"]; level: Level }) {
   const rows = data.rows.slice(0, rowLimit(level));
   const notes = [data.counts.withoutResponsible ? `${data.counts.withoutResponsible} utan ansvarig` : "", data.counts.systematic ? `${data.counts.systematic} systematisk${data.counts.systematic === 1 ? "" : "a"}` : ""].filter(Boolean);
-  return <Box title="Avvikelser" area="tools" icon={OctagonAlert} anchor="avvikelser" className="h-full"
+  return <Box title="Avvikelser" area="risk" icon={OctagonAlert} anchor="avvikelser" className="h-full"
     action={<span className="flex flex-wrap items-baseline gap-x-3">
       <CountLink href={data.links.open} count={data.counts.open} testId="team-deviations-open">öppna</CountLink>
       <CountLink href={data.links.overdue} count={data.counts.overdue} tone="danger">förfallna</CountLink>
     </span>}>
     {notes.length || data.scope === "own" ? <p className="mb-3 text-xs text-muted-foreground">{[data.scope === "own" ? "Avvikelser som du har rapporterat eller ansvarar för" : "", ...notes].filter(Boolean).join(" · ")}</p> : null}
     {rows.length ? <RowList testId="team-deviation-rows">
-      {rows.map((row) => <Row key={row.id} columns pillColumn={false} area="tools" icon={OctagonAlert}
+      {rows.map((row) => <Row key={row.id} columns pillColumn={false} area="risk" icon={OctagonAlert}
         row={{ id: row.id, title: row.title, href: row.href, late: row.overdue,
           detail: [row.label, row.responsibleName ?? "Ingen ansvarig", row.dueDate ? (row.overdue ? `Förfallen ${day(row.dueDate)}` : `Klart senast ${day(row.dueDate)}`) : "", `${row.ageDays} ${row.ageDays === 1 ? "dag" : "dagar"}`].filter(Boolean).join(" · ") }}
         meta={<><Progression kind="DEVIATION" status={row.status} />{row.reportable ? <span className="flex shrink-0" data-testid="team-deviation-reportable"><Pill tone="danger" className="whitespace-nowrap">{REPORTABLE_LABEL}</Pill></span> : null}</>}
@@ -334,7 +334,7 @@ function Load({ data, level, absenceCounted }: { data: TeamTabData["load"]; leve
   const days = data.days ?? [];
   const today = new Date().toISOString().slice(0, 10);
   const week = data.weeks[0];
-  return <Box title="Belastning" area="calendar" icon={Users} anchor="belastning"
+  return <Box title="Belastning" area="calendar" icon={Activity} anchor="belastning"
     action={<Button asChild size="sm" variant="ghost"><Link href={data.href}>Kapacitet</Link></Button>}>
     {week ? <section aria-label="Veckan" data-testid="team-load-week">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
@@ -345,7 +345,7 @@ function Load({ data, level, absenceCounted }: { data: TeamTabData["load"]; leve
       {overThis || overNext ? <p className={cn("mt-1 text-xs font-medium", indicatorText(overThis ? "danger" : "warning"))}>{[overThis ? `${overThis} överbokad${overThis === 1 ? "" : "e"} v. ${week.week}` : "", overNext && data.weeks[1] ? `${overNext} överbokad${overNext === 1 ? "" : "e"} v. ${data.weeks[1].week}` : ""].filter(Boolean).join(" · ")}</p> : null}
     </section> : null}
     {data.people.length ? <div className="@container/load mt-5" data-testid="team-load">
-      <div className="hidden grid-cols-[minmax(9rem,1.4fr)_repeat(5,minmax(0,1fr))_6.5rem_6.5rem] gap-2 pb-1 text-[11px] font-medium text-muted-foreground @xl/load:grid" aria-hidden="true">
+      <div className="hidden grid-cols-[minmax(9rem,1.4fr)_repeat(5,minmax(0,1fr))_6.5rem_6.5rem] gap-2 pb-1 text-xs font-medium text-muted-foreground @xl/load:grid" aria-hidden="true">
         <span />{days.map((date, index) => <span key={date} className={cn("text-center", date === today && "text-primary")}>{DAY_SHORT[index]} {Number(date.slice(8))}</span>)}
         <span className="text-right">v. {data.weeks[0]?.week}</span><span className="text-right">{data.weeks[1] ? `v. ${data.weeks[1].week}` : ""}</span>
       </div>
@@ -358,15 +358,15 @@ function Load({ data, level, absenceCounted }: { data: TeamTabData["load"]; leve
               title={`${DAY_SHORT[index]}: ${cell.absent}${cell.plannedMinutes ? ` – ${hours(cell.plannedMinutes)} är fortfarande bokat` : ""}`}>
               {/* An absent day says why; work still booked on it is red, so the clash is seen (Frånvaro, 2026-10-29). */}
               <span className={cn("h-1.5 rounded-full ring-1", cell.plannedMinutes ? "bg-[repeating-linear-gradient(135deg,var(--destructive)_0_4px,transparent_4px_8px)] ring-[var(--destructive)]" : "bg-[repeating-linear-gradient(135deg,var(--muted)_0_4px,transparent_4px_8px)] ring-border")} />
-              <span className={cn("truncate text-center text-[11px] font-medium", cell.plannedMinutes ? indicatorText("danger") : "text-muted-foreground")}>{cell.absent}{cell.plannedMinutes ? ` · ${hours(cell.plannedMinutes)}` : ""}</span>
+              <span className={cn("truncate text-center text-xs font-medium", cell.plannedMinutes ? indicatorText("danger") : "text-muted-foreground")}>{cell.absent}{cell.plannedMinutes ? ` · ${hours(cell.plannedMinutes)}` : ""}</span>
             </span> : <span key={days[index] ?? index} className="hidden flex-col gap-1 @xl/load:flex" title={`${DAY_SHORT[index]}: ${hours(cell.plannedMinutes)} av ${hours(cell.capacityMinutes)}`}>
               <GrowBar value={cell.plannedMinutes} max={Math.max(1, cell.capacityMinutes * 1.25)} fill={indicatorBar(loadTone(cell.plannedMinutes, cell.capacityMinutes))} className="h-1.5" />
-              <span className={cn("text-center text-[11px] tabular-nums", cell.plannedMinutes > cell.capacityMinutes ? cn("font-semibold", indicatorText("danger")) : "text-muted-foreground")}>{cell.plannedMinutes ? hours(cell.plannedMinutes) : "–"}</span>
+              <span className={cn("text-center text-xs tabular-nums", cell.plannedMinutes > cell.capacityMinutes ? cn("font-semibold", indicatorText("danger")) : "text-muted-foreground")}>{cell.plannedMinutes ? hours(cell.plannedMinutes) : "–"}</span>
             </span>)}
             {/* Booked on days away is a clash, said under the week's total (användartest 2026-10-31, K7). */}
             {current ? <span className={cn("flex flex-col items-end whitespace-nowrap text-right text-xs tabular-nums", current.plannedMinutes > current.capacityMinutes ? cn("font-semibold", indicatorText("danger")) : "text-foreground")}>
               <span>{hours(current.plannedMinutes)} / {hours(current.capacityMinutes)}</span>
-              {person.conflictMinutes ? <span className={cn("text-[11px] font-semibold", indicatorText("danger"))} data-testid="team-load-conflict" title="Bokat på dagar då personen är frånvarande">Krock {hours(person.conflictMinutes)}</span> : null}
+              {person.conflictMinutes ? <span className={cn("text-xs font-semibold", indicatorText("danger"))} data-testid="team-load-conflict" title="Bokat på dagar då personen är frånvarande">Krock {hours(person.conflictMinutes)}</span> : null}
             </span> : <span />}
             {level === 3 && next ? <span className={cn("hidden whitespace-nowrap text-right text-xs tabular-nums @xl/load:block", next.plannedMinutes > next.capacityMinutes ? cn("font-semibold", indicatorText("danger")) : "text-muted-foreground")}>{hours(next.plannedMinutes)} / {hours(next.capacityMinutes)}</span> : <span className="hidden @xl/load:block" />}
           </li>;

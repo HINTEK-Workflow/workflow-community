@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRight, CalendarClock, ClipboardCheck, Clock3, FolderKanban, GanttChart, Link2, ShieldCheck, OctagonAlert, ClipboardList, Network } from "lucide-react";
+import { ArrowDown, ArrowRight, CalendarClock, ClipboardCheck, Clock, FolderKanban, GanttChart, Link2, ShieldCheck, OctagonAlert, ClipboardList, Network } from "lucide-react";
 import { Panel } from "@/features/kfid/ui";
 
 /**
@@ -34,7 +34,7 @@ export function CoreModelGuide() {
             <ArrowDown className="mx-auto size-4 text-muted-foreground" />
             <div className="grid gap-2 sm:grid-cols-3">
               <ModelBox icon={<Link2 />} title="Uppgifter" note="ärver arbetsorderns kund och projekt" />
-              <ModelBox icon={<Clock3 />} title="Tid" note="på arbetsordern eller projektet" />
+              <ModelBox icon={<Clock />} title="Tid" note="på arbetsordern eller projektet" />
               <ModelBox icon={<OctagonAlert />} title="Avvikelse" note="blir en uppföljande arbetsorder" />
             </div>
           </div>
@@ -44,7 +44,7 @@ export function CoreModelGuide() {
           <Fact icon={<ClipboardList />} term="Arbetsordern styr">Allt arbete görs i en <strong>arbetsorder</strong>. En uppgift (ett protokoll, en kontroll eller en riskbedömning) kan skapas först och sparas som utkast, men kopplas med <strong>Koppla till arbetsorder</strong> innan arbetet börjar. Ett utkast märks <strong>Saknar arbetsorder</strong>.</Fact>
           <Fact icon={<ClipboardCheck />} term="Stegen">Arbetsordern går genom sex steg: Beställning, Planering (valfri), Riskbedömning, Utförande, Signering och Färdigställ. Tryck <strong>Varför kan jag inte gå vidare?</strong> för att se vad som saknas.</Fact>
           <Fact icon={<Link2 />} term="Uppgifterna">Arbetsordern visar sina uppgifter under <strong>Uppgifter</strong>, med <strong>Lägg till uppgift</strong>. En uppgift har egen rubrik, ansvarig, klart senast och plats. Kund och projekt följer arbetsordern.</Fact>
-          <Fact icon={<Clock3 />} term="Tiden">Tid rapporteras på en <strong>arbetsorder</strong> eller på ett <strong>projekt</strong> (projekttid, till exempel projektledning och möten), med timer eller i Tid. Startar du tid i en uppgift räknas den på arbetsordern. Du har en timer i taget.</Fact>
+          <Fact icon={<Clock />} term="Tiden">Tid rapporteras på en <strong>arbetsorder</strong> eller på ett <strong>projekt</strong> (projekttid, till exempel projektledning och möten), med timer eller i Tid. Startar du tid i en uppgift räknas den på arbetsordern. Du har en timer i taget.</Fact>
           <Fact icon={<ShieldCheck />} term="Riskbedömningen">Riskbedömningen görs på arbetsordern och gäller alla uppgifter i den. Som standard är den förenklad: du svarar på några frågor och bekräftar. <strong>Utökad</strong> krävs när ett svar stoppar arbetet eller kräver en åtgärd, eller om du väljer det. Tiden kan startas först när steget är klart.</Fact>
           <Fact icon={<CalendarClock />} term="Driftronder">En rond har ett formulär, hur ofta den ska göras och en ansvarig. En arbetsorder samlar ronden under en period, till exempel ett år, och har kund och plats. Varje gång ronden startas registreras ett nytt tillfälle i den, efter en kort säkerhetsavstämning. Ingen arbetsorder skapas av sig själv. En missad rond syns som förfallen.</Fact>
           <Fact icon={<GanttChart />} term="Planering"><strong>Planering</strong> i menyn har vyerna Kalender, Tidplan och Kapacitet. Tidplan samlar ett projekts tidplan, bokningar, hinder och timmar. Med Alla projekt ser du alla projekt på en tidsaxel.</Fact>

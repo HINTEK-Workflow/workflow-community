@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, body, checkOrigin, failure, requireCloudWriteAccess, requireModule } from "@/lib/kfid/server";
 import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { SCHEDULE_KINDS } from "@/lib/schedule/labels";
-import { QUEUE_MAX } from "@/lib/schedule/rhythm";
+import { EVERY_DAYS_MAX, EVERY_DAYS_MIN, QUEUE_MAX } from "@/lib/schedule/rhythm";
 import { GROUP_POSTS_MAX } from "@/lib/schedule/groups";
 import { HASHTAG_STORE_MAX, LINK_MAX } from "@/lib/meta/text";
 import { approveScheduled, cancelItem, listScheduled, publishItemNow, removeItem, rescheduleItem, scheduleCheck, schedulePost, scheduleVideo, scheduleWebsite } from "@/lib/schedule/server";
@@ -26,6 +26,9 @@ async function rate(ctx: MetaContext, kind: "change" | "read" | "publish") {
 const id = z.string().min(1).max(40);
 const at = z.string().max(20);
 const weekdays = z.array(z.number().int().min(0).max(6)).min(1).max(7);
+// Var N:e dag (2026-12-20): every N:th day from a start day instead of the weekdays; missing or null is the weekdays.
+const everyDays = z.number().int().min(EVERY_DAYS_MIN).max(EVERY_DAYS_MAX).nullable().optional();
+const startDay = z.string().max(10).nullable().optional();
 
 export async function GET(request: Request) {
   try {
@@ -39,8 +42,11 @@ export async function GET(request: Request) {
     // Schemalagt i korthet (ärende #14): when the schedule was last checked, for the summary at the top of Inlägg's list.
     // Inlägg per period (Visa fler, 2026-12-06): the shown period's publications come too, also those done long ago.
     const period = url.searchParams.get("from") || url.searchParams.get("to") ? postPeriod(url.searchParams.get("from"), url.searchParams.get("to")) : undefined;
+    // Filmer som Inlägg (2026-12-20): the films' own list (?kind=video) comes with the film groups and the check, as Inlägg's.
+    const films = kind === "video" && !target;
+    const { listVideoGroups } = await import("@/lib/youtube/groups-server");
     const [items, rhythm, groups, check] = await Promise.all([listScheduled(ctx.organizationId, { kind, targetId: target, period }), getRhythm(ctx.organizationId),
-      kind || target ? Promise.resolve(undefined) : listGroups(ctx.organizationId), kind || target ? Promise.resolve(undefined) : scheduleCheck()]);
+      films ? listVideoGroups(ctx.organizationId) : kind || target ? Promise.resolve(undefined) : listGroups(ctx.organizationId), (kind && !films) || target ? Promise.resolve(undefined) : scheduleCheck()]);
     return NextResponse.json({ items, rhythm, ...(groups ? { groups } : {}), ...(check ? { check } : {}) }, { headers: noStore });
   } catch (error) {
     return failure(error);
@@ -61,12 +67,12 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve"), id, confirm: z.literal(true) }),
   z.object({ action: z.literal("publish-now"), id, confirm: z.literal(true) }),
   // Återkommande (2026-11-12): the company's rhythm, the suggestion for a post outside a group.
-  z.object({ action: z.literal("rhythm-set"), weekdays, time: z.string().max(5) }),
+  z.object({ action: z.literal("rhythm-set"), weekdays, time: z.string().max(5), everyDays, startDay }),
   // Grupper (2026-12-01): Schemalägg with ticked posts (a new group by its name, or an existing one), the group's settings, the
   // order after a drop, Dela upp, Slå ihop, Avbryt gruppen and Avbryt markerade.
-  z.object({ action: z.literal("group-schedule"), groupId: id.nullable().optional(), name: z.string().max(120).nullable().optional(), weekdays, time: z.string().max(5), fromDay: z.string().max(10).nullable().optional(),
+  z.object({ action: z.literal("group-schedule"), groupId: id.nullable().optional(), name: z.string().max(120).nullable().optional(), weekdays, time: z.string().max(5), everyDays, startDay, fromDay: z.string().max(10).nullable().optional(),
     items: z.array(z.object({ postId: id, at })).min(1).max(QUEUE_MAX), confirm: z.literal(true) }),
-  z.object({ action: z.literal("group-settings"), groupId: id, name: z.string().max(120), weekdays, time: z.string().max(5), toFacebook: z.boolean(), toInstagram: z.boolean(), toLinkedIn: z.boolean(),
+  z.object({ action: z.literal("group-settings"), groupId: id, name: z.string().max(120), weekdays, time: z.string().max(5), everyDays, startDay, toFacebook: z.boolean(), toInstagram: z.boolean(), toLinkedIn: z.boolean(),
     hashtags: z.string().max(HASHTAG_STORE_MAX + 500), link: z.string().max(LINK_MAX).nullable(), campaignLinks: z.boolean(), aiGenerated: z.boolean() }),
   z.object({ action: z.literal("group-reorder"), groupId: id, postIds: z.array(id).min(1).max(GROUP_POSTS_MAX) }),
   z.object({ action: z.literal("group-split"), postIds: z.array(id).min(1).max(200) }),
@@ -74,6 +80,14 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("group-merge"), postIds: z.array(id).min(1).max(200) }),
   z.object({ action: z.literal("group-cancel"), groupId: id }),
   z.object({ action: z.literal("cancel-many"), ids: z.array(id).min(1).max(200) }),
+  // Grupper av filmer (2026-12-20): the same for the films on Filmer – a group has a name and a rhythm only.
+  z.object({ action: z.literal("video-group-schedule"), groupId: id.nullable().optional(), name: z.string().max(120).nullable().optional(), weekdays, time: z.string().max(5), everyDays, startDay, fromDay: z.string().max(10).nullable().optional(),
+    items: z.array(z.object({ videoId: id, at })).min(1).max(QUEUE_MAX), confirm: z.literal(true) }),
+  z.object({ action: z.literal("video-group-settings"), groupId: id, name: z.string().max(120), weekdays, time: z.string().max(5), everyDays, startDay }),
+  z.object({ action: z.literal("video-group-reorder"), groupId: id, videoIds: z.array(id).min(1).max(GROUP_POSTS_MAX) }),
+  z.object({ action: z.literal("video-group-split"), videoIds: z.array(id).min(1).max(200) }),
+  z.object({ action: z.literal("video-group-merge"), videoIds: z.array(id).min(1).max(200) }),
+  z.object({ action: z.literal("video-group-cancel"), groupId: id }),
 ]);
 
 export async function POST(request: Request) {
@@ -100,12 +114,12 @@ export async function POST(request: Request) {
       case "remove": await removeItem(actor, input.id); return NextResponse.json(await list(), { headers: noStore });
       case "approve": await approveScheduled(actor, input.id); return NextResponse.json(await list(), { headers: noStore });
       case "publish-now": { const result = await publishItemNow(actor, input.id); return NextResponse.json({ ...result, ...(await list()) }, { headers: noStore }); }
-      case "rhythm-set": { const { setRhythm } = await import("@/lib/schedule/rhythm-server"); return NextResponse.json({ rhythm: await setRhythm(actor, { weekdays: input.weekdays, time: input.time }) }, { headers: noStore }); }
+      case "rhythm-set": { const { setRhythm } = await import("@/lib/schedule/rhythm-server"); return NextResponse.json({ rhythm: await setRhythm(actor, { weekdays: input.weekdays, time: input.time, everyDays: input.everyDays ?? null, startDay: input.startDay ?? null }) }, { headers: noStore }); }
       default: break;
     }
     const groups = await import("@/lib/schedule/groups-server");
     switch (input.action) {
-      case "group-schedule": return NextResponse.json({ ...(await groups.scheduleGroup(actor, { groupId: input.groupId ?? null, name: input.name ?? null, weekdays: input.weekdays, time: input.time, fromDay: input.fromDay ?? null, items: input.items })), ...(await list()) }, { headers: noStore });
+      case "group-schedule": return NextResponse.json({ ...(await groups.scheduleGroup(actor, { groupId: input.groupId ?? null, name: input.name ?? null, weekdays: input.weekdays, time: input.time, everyDays: input.everyDays ?? null, startDay: input.startDay ?? null, fromDay: input.fromDay ?? null, items: input.items })), ...(await list()) }, { headers: noStore });
       case "group-settings": {
         const { action: _action, groupId, ...settings } = input; void _action;
         return NextResponse.json(await groups.updateGroup(actor, groupId, settings), { headers: noStore });
@@ -116,6 +130,16 @@ export async function POST(request: Request) {
       case "group-merge": return NextResponse.json(await groups.mergeGroups(actor, input.postIds), { headers: noStore });
       case "group-cancel": return NextResponse.json(await groups.cancelGroup(actor, input.groupId), { headers: noStore });
       case "cancel-many": return NextResponse.json(await groups.cancelMany(actor, input.ids), { headers: noStore });
+      default: break;
+    }
+    const films = await import("@/lib/youtube/groups-server");
+    switch (input.action) {
+      case "video-group-schedule": return NextResponse.json({ ...(await films.scheduleVideoGroup(actor, { groupId: input.groupId ?? null, name: input.name ?? null, weekdays: input.weekdays, time: input.time, everyDays: input.everyDays ?? null, startDay: input.startDay ?? null, fromDay: input.fromDay ?? null, items: input.items })), items: await listScheduled(ctx.organizationId, { kind: "video" }) }, { headers: noStore });
+      case "video-group-settings": return NextResponse.json(await films.updateVideoGroup(actor, input.groupId, { name: input.name, weekdays: input.weekdays, time: input.time, everyDays: input.everyDays ?? null, startDay: input.startDay ?? null }), { headers: noStore });
+      case "video-group-reorder": return NextResponse.json(await films.reorderVideoGroup(actor, input.groupId, input.videoIds), { headers: noStore });
+      case "video-group-split": return NextResponse.json(await films.splitVideoGroups(actor, input.videoIds), { headers: noStore });
+      case "video-group-merge": return NextResponse.json(await films.mergeVideoGroups(actor, input.videoIds), { headers: noStore });
+      case "video-group-cancel": return NextResponse.json(await films.cancelVideoGroup(actor, input.groupId), { headers: noStore });
       default: break;
     }
     throw new ApiError(400, "Okänd åtgärd.");

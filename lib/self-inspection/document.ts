@@ -16,7 +16,7 @@ export function withChartOrder<T extends { roleId: string; parentId: string | nu
 import { swedishDayKey } from "@/lib/swedish-time";
 import { programFromTemplate } from "./template";
 import { manualStatusPatch, newEntryInDocument, withoutSourceNote, type DeviationOrderFacts, type DeviationRow } from "./deviation-link";
-import { closedInvestigation, deviationCloseRefusal, deviationSeverity, deviationType, incidentFields, incidentResponsibleRefusal, isIncidentType, mayHandleDeviation, mayReadDeviation, normalizeOwnTypes, reportToAuthorityRefusal, resolvedDeviationType } from "./incidents";
+import { closedInvestigation, electricalCloseRefusal, deviationCloseRefusal, deviationSeverity, deviationType, incidentFields, incidentResponsibleRefusal, isIncidentType, mayHandleDeviation, mayReadDeviation, normalizeOwnTypes, reportToAuthorityRefusal, resolvedDeviationType } from "./incidents";
 
 /**
  * The self-inspection programme kept as one document: the Local .hwf file and the demo apply every change here, with
@@ -150,6 +150,10 @@ export async function applySelfInspectionAction(
     }
     if (input.action === "mark_deviation_done") {
       if (current.status === "DONE") throw new SelfInspectionError(409, "Avvikelsen är redan klar.");
+      // Rollen Elinstallatör (2026-12-19): the same lock as Cloud, the programme's ERE read from the file.
+      const ere = Boolean(doc.program?.roles.some((role) => role.isEre && role.members.some((member) => member.personId === actor.id)));
+      const locked = electricalCloseRefusal(current.type, { admin: actor.admin, ere }, Boolean(doc.program));
+      if (locked) throw new SelfInspectionError(403, locked);
       const merged = closedInvestigation(current, input.investigation);
       const refusal = deviationCloseRefusal(merged);
       if (refusal) throw new SelfInspectionError(409, refusal);

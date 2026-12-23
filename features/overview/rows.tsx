@@ -97,10 +97,10 @@ export function Progression({ kind, status, progress }: { kind?: string; status?
       <span className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 gap-0.5 @[13rem]/meta:flex" aria-hidden="true">
         {DEVIATION_STEPS.map((item, index) => <span key={item} className={cn("h-full flex-1 rounded-full", index < step ? "bg-primary" : "bg-muted")} />)}
       </span>
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground">steg {step} av {DEVIATION_STEPS.length}</span>
+      <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">steg {step} av {DEVIATION_STEPS.length}</span>
     </> : typeof progress === "number" ? <>
       <GrowBar value={progress} max={100} className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 @[13rem]/meta:block" fill={progress >= 100 ? "bg-[var(--type-round)]" : "bg-primary"} />
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground">{progress} % klart</span>
+      <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">{progress} % klart</span>
     </> : null}
   </>;
 }

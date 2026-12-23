@@ -14,7 +14,9 @@ import { formUsedAs, WORK_ORDER_FORM_LABELS, WORK_ORDER_FORMS, type WorkOrderFor
 import { FORM_ICON_COMPONENTS, FormIcon, FormTypeCardContent } from "../form-card";
 import { FORM_COLOR_OPTIONS, formColorClass } from "../form-colors";
 
-const label = "grid gap-1.5 text-xs font-medium text-muted-foreground";
+const label = "grid content-start gap-1.5 text-xs font-medium text-muted-foreground";
+/** The small heading over a group of fields, as the settings part of a key card (KeySection). */
+const group = "text-xs font-semibold text-foreground";
 
 type DocumentSettings = Pick<EditorDocument, "report" | "moments" | "task">;
 
@@ -22,8 +24,8 @@ type DocumentSettings = Pick<EditorDocument, "report" | "moments" | "task">;
  * Grunduppgifter (2026-09-26): compact at the top and collapsible while working in the editor. Open for a new
  * form, collapsed for an existing one; the card beside the icon and colour is exactly what Ny uppgift will show. The
  * form's report heading and its moments (2026-09-27) are set here too; they are saved with the form's version.
- * The content uses the whole width of the card (2026-10-07): fields in rows of up to four, the limits in two
- * columns, so nothing ends far from the card's right edge.
+ * The content uses the whole width of the card (2026-10-07): three columns of one width, in two groups with the card
+ * beside them (2026-12-21), the limits in two columns, so nothing ends far from the card's right edge.
  */
 export function MetaPanel({ meta, status, version, open, onToggle, onChange, settings, onSettings, titleFields = [], limits, riskClass, valuesHref, riskStep, family = null }: {
   meta: FormMeta; status: string; version: number | null; open: boolean; onToggle: () => void; onChange: (patch: Partial<FormMeta>, group: string) => void;
@@ -52,38 +54,42 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
     leadingIcon={<span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", formColorClass(meta.color))} aria-hidden="true"><FormIcon icon={meta.icon} className="size-4" /></span>}
     description={open ? undefined : `${meta.name || "Namnlöst formulär"} · visas som ”${formDisplayName(meta)}” · ${formCategoryLabel(meta.category)} · ${status}`}
     collapsible collapsed={!open} onCollapsedChange={(collapsed) => { if (collapsed === open) onToggle(); }}>
-    <div id="form-meta-content" className="grid gap-5" data-testid="form-meta-body">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <label className={label}>Namn<Input id="form-meta-name" value={meta.name} maxLength={120} placeholder="t.ex. Isolationsmätning" onChange={(event) => set("name")(event.target.value)} /></label>
-        <label className={label}>Namn under Ny uppgift<Input id="form-meta-displayName" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
-        <label className={label}>Kategori<select id="form-meta-category" className="form-select" value={meta.category} onChange={(event) => set("category")(event.target.value as FormMeta["category"])}>{FORM_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
-        {/* Används som (2026-12-02): the form the work order takes when it holds a protocol of this form; a built-in form has it preset. */}
-        <label className={label}>Används som<select id="form-meta-usedAs" className="form-select" value={formUsedAs({ task: settings.task }, family)} data-testid="form-meta-used-as"
-          onChange={(event) => onSettings({ task: { ...settings.task, usedAs: event.target.value as WorkOrderForm } }, "task:usedAs")}>
-          {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select>
-          <span className="text-[11px] font-normal">Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond.</span></label>
-        <fieldset className="grid content-start gap-1.5"><legend className="mb-1.5 text-xs font-medium text-muted-foreground">Får användas</legend>
-          <CheckboxRow id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} label="Utan projekt" />
-          <CheckboxRow checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} label="I projekt" />
-        </fieldset>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="grid content-start gap-4 lg:col-span-2">
-          <div className={label}>Ikon
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Ikon">{FORM_ICONS.map((icon) => {
+    <div id="form-meta-content" className="@container grid gap-5" data-testid="form-meta-body">
+      {/* Raka kolumner (2026-12-21): three columns of one width over the whole block – the form's own facts and what Ny uppgift
+          shows in the first two, the card itself in the third – so every field is as wide as the others and starts on the same line. */}
+      <div className="grid gap-x-4 gap-y-5 @2xl:grid-cols-3" data-testid="form-meta-fields">
+        <div className="grid content-start gap-x-4 gap-y-5 @lg:grid-cols-2 @2xl:col-span-2">
+          <h3 className={cn(group, "-mb-2 @lg:col-span-2")}>Formuläret</h3>
+          <label className={label}>Namn<Input id="form-meta-name" value={meta.name} maxLength={120} placeholder="t.ex. Isolationsmätning" onChange={(event) => set("name")(event.target.value)} /></label>
+          <label className={label}>Kategori<select id="form-meta-category" className="form-select" value={meta.category} onChange={(event) => set("category")(event.target.value as FormMeta["category"])}>{FORM_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+          {/* Används som (2026-12-02): the form the work order takes when it holds a protocol of this form; a built-in form has it preset. */}
+          <label className={label}>Används som<select id="form-meta-usedAs" className="form-select" value={formUsedAs({ task: settings.task }, family)} data-testid="form-meta-used-as"
+            onChange={(event) => onSettings({ task: { ...settings.task, usedAs: event.target.value as WorkOrderForm } }, "task:usedAs")}>
+            {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select>
+            <span className="text-xs font-normal">Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond.</span></label>
+          <div className={label} role="group" aria-labelledby="form-meta-allowed"><span id="form-meta-allowed" className="field-label">Får användas</span>
+            <div className="grid gap-1.5 pt-1.5 text-sm font-normal">
+              <CheckboxRow id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} label="Utan projekt" />
+              <CheckboxRow checked={meta.allowInProject} onCheckedChange={(value) => set("allowInProject")(value === true)} label="I projekt" />
+            </div>
+          </div>
+          {riskClass ? <div className="@lg:col-span-2" data-testid="form-risk-class-field">{riskClass}</div> : null}
+          <h3 className={cn(group, "-mb-2 pt-1 @lg:col-span-2")}>Under Ny uppgift</h3>
+          <label className={label}>Namn under Ny uppgift<Input id="form-meta-displayName" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
+          <div className={label}><span className="field-label">Färg</span>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Färg">{FORM_COLOR_OPTIONS.map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={meta.color === value} aria-label={text} title={text} onClick={() => set("color")(value)} className={cn("size-[var(--control-h)] rounded-lg border-2", formColorClass(value), meta.color === value ? "border-primary" : "border-transparent")} />)}</div>
+          </div>
+          <div className={cn(label, "@lg:col-span-2")}><span className="field-label">Ikon</span>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Ikon">{FORM_ICONS.map((icon) => {
               const Icon = FORM_ICON_COMPONENTS[icon].icon;
               return <button key={icon} type="button" role="radio" aria-checked={meta.icon === icon} aria-label={FORM_ICON_COMPONENTS[icon].label} title={FORM_ICON_COMPONENTS[icon].label} onClick={() => set("icon")(icon)}
-                className={cn("flex size-9 items-center justify-center rounded-lg border-2 transition-colors hover:bg-secondary", meta.icon === icon ? "border-primary bg-secondary text-primary" : "border-transparent text-muted-foreground")}><Icon className="size-4" /></button>;
+                className={cn("flex size-[var(--control-h)] items-center justify-center rounded-lg border-2 transition-colors hover:bg-secondary", meta.icon === icon ? "border-primary bg-secondary text-primary" : "border-transparent text-muted-foreground")}><Icon className="size-4" /></button>;
             })}</div>
           </div>
-          <div className={label}>Färg
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Färg">{FORM_COLOR_OPTIONS.map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={meta.color === value} aria-label={text} title={text} onClick={() => set("color")(value)} className={cn("size-8 rounded-lg border-2", formColorClass(value), meta.color === value ? "border-primary" : "border-transparent")} />)}</div>
-          </div>
-          <label className={label}>Kort beskrivning under Ny uppgift<textarea className="form-textarea min-h-20" maxLength={500} value={meta.description} placeholder="Vad protokollet används till." onChange={(event) => set("description")(event.target.value)} /><span className="text-[11px] font-normal">{meta.description.length}/500 tecken. Kort text blir tydligast på kortet.</span></label>
-          {riskClass ? <div data-testid="form-risk-class-field">{riskClass}</div> : null}
+          <label className={cn(label, "@lg:col-span-2")}>Kort beskrivning under Ny uppgift<textarea className="form-textarea min-h-20" maxLength={500} value={meta.description} placeholder="Vad protokollet används till." onChange={(event) => set("description")(event.target.value)} /><span className="text-xs font-normal">{meta.description.length}/500 tecken. Kort text blir tydligast på kortet.</span></label>
         </div>
-        <div className="grid content-start gap-2">
-          <p className="text-xs font-medium text-muted-foreground">Så visas den under Ny uppgift</p>
+        <div className="grid content-start gap-3">
+          <h3 className={group}>Så visas den under Ny uppgift</h3>
           <div className="flex min-h-52 flex-col rounded-xl border bg-card p-5 shadow-xs" data-testid="form-card-preview"><FormTypeCardContent form={{ ...meta, name: formDisplayName(meta), version }} /></div>
           <p className="text-xs text-muted-foreground">Status: <Badge variant="outline">{status}</Badge></p>
         </div>

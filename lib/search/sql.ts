@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { escapeLike as likeEscape, sqlColumn } from "@/lib/security/sql";
 import { PLACE_KIND_LABELS, PLACE_MAX_DEPTH } from "@/lib/workflow/customer-facility";
 import { canViewTeam, hasWorkflowPermission, readableTaskScope, type WorkflowPermissionProfile, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { ARCHIVE_KIND_LABELS, archiveReadableSubjects } from "@/lib/workflow/report-archive";
@@ -42,7 +43,6 @@ export const TYPO_SIMILARITY = 0.3;
 /** The typing-error pass runs when the whole search gave fewer hits than this (not per kind; quality check F10). */
 export const TYPO_PASS_BELOW = 5;
 
-const likeEscape = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 const regexEscape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TRUE = Prisma.sql`true`;
 const FALSE = Prisma.sql`false`;
@@ -59,8 +59,7 @@ function alternativeSql(alternative: SearchAlternative, haystack: Prisma.Sql) {
 
 /** The place's name (placeName() in SQL; the marking moved to the work order 2026-10-24). */
 const placeLabelSql = (alias: string) => {
-  const a = Prisma.raw(`"${alias}"`);
-  return Prisma.sql`${a}.name`;
+  return sqlColumn(alias, "name");
 };
 /** Every place's whole way, "Kund › Anläggning › Byggnad › Objekt", for the company's places only. */
 const placePathsCte = (organizationId: string) => Prisma.sql`WITH RECURSIVE chain AS (

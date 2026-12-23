@@ -2,7 +2,7 @@ import { z } from "zod";
 import { purchaseRefSchema } from "@/lib/purchases/ref";
 import { storeRefSchema } from "./store-ref";
 import { productInfoSchema } from "@/lib/catalogue/product-info";
-import { formCompletion, formDocumentSchema, formFieldFilledIn, formLeafBlocks, formRowMeasure, formRowStarted, formValuesSchema, formVerdictBasis, type FormDocument, type FormRequirement, type FormValues } from "./form-document";
+import { formCompletion, formDocumentSchema, formFieldFilledIn, formLeafBlocks, formRowMeasure, formRowStarted, formSignatureBasis, formValuesSchema, formVerdictBasis, type FormDocument, type FormRequirement, type FormValues } from "./form-document";
 import { waitingOnSchema } from "./maintenance";
 import { tempPlaceSchema } from "./temp-place";
 import { workOrderLinkShapeError } from "./work-order-link";
@@ -385,15 +385,76 @@ export function stampCustomerAndJudgements(data: TaskData, previous: unknown, ac
   const { finalVerdict: verdict, ...values } = data.details.values;
   const sameValues = Boolean(stored) && formVerdictBasis(stored!) === formVerdictBasis({ ...values, tables });
   const finalVerdict = verdict ? stampWord(verdict, stored?.finalVerdict, stored?.finalVerdict?.choice === verdict.choice, sameValues, actor, now) : null;
-  return { ...data, details: { ...data.details, values: { ...values, tables, ...(finalVerdict ? { finalVerdict } : {}) } } };
+  const next = { ...values, tables, ...(finalVerdict ? { finalVerdict } : {}) };
+  // #83 B2: a signature given on other values goes too, before the completion check (stampWorkflowTaskApproval stamps the rest).
+  const sameBasis = Boolean(stored) && formSignatureBasis(stored!) === formSignatureBasis(next);
+  const signatures = Object.fromEntries(Object.entries(next.signatures).map(([key, signature]) => [key,
+    signatureFate(signature, stored?.signatures[key], sameBasis) === "stale" ? unsigned(signature) : signature]));
+  return { ...data, details: { ...data.details, values: { ...next, signatures } } };
 }
 
-/** Timestamps are assigned by the persistence boundary, never trusted from a client. */
-export function stampWorkflowTaskApproval(data: TaskData, now: string): TaskData {
-  if (data.kind === "FORM") return { ...data, details: { ...data.details, values: { ...data.details.values, signatures: Object.fromEntries(Object.entries(data.details.values.signatures).map(([key, signature]) => [key, { ...signature, signedAt: signature.confirmed ? now : null }])) } } };
-  return data.kind === "WORK_ORDER"
-    ? { ...data, details: { ...data.details, signature: { ...data.details.signature, signedAt: data.details.signature.confirmed ? now : null } } }
-    : { ...data, details: { ...data.details, approval: { ...data.details.approval, approvedAt: data.details.approval.confirmed ? now : null } } };
+type FormSignature = FormValues["signatures"][string];
+/** Who saved a signature: the account (Cloud), the file's own identity (Local) or the demo's person. */
+export type SignatureActor = { id: string | null; name: string };
+
+const unsigned = (signature: FormSignature): FormSignature => ({ name: signature.name, confirmed: false, signedAt: null });
+
+/**
+ * What becomes of a ticked signature when the task is saved (#83 B1 and B2, 2026-12-19). A signature the store already holds
+ * under the same name keeps its time and account as long as what it was given on is the same ("keep"): saving again never
+ * moves the time. When the values changed and the client sends the stored time back, it is an old signature on other values
+ * and it goes ("stale"); the editor unticks it itself (formWithoutStaleWords). Anything else ticked is signed now ("new").
+ */
+export function signatureFate(signature: FormSignature, stored: FormSignature | undefined, sameBasis: boolean): "none" | "keep" | "stale" | "new" {
+  if (!signature.confirmed) return "none";
+  const held = Boolean(stored?.confirmed && stored.signedAt) && stored!.name.trim() === signature.name.trim();
+  if (held && sameBasis) return "keep";
+  if (held && signature.signedAt === stored!.signedAt) return "stale";
+  return "new";
+}
+
+function storedFormValues(previous: unknown): FormValues | undefined {
+  const value = previous && typeof previous === "object" ? previous as { kind?: unknown; details?: { values?: unknown } } : null;
+  if (value?.kind !== undefined && value.kind !== "FORM") return undefined;
+  const parsed = formValuesSchema.safeParse(value?.details?.values);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** The stored signature or approval of a work order or risk assessment: kept when it is still ticked under the same name. */
+function heldStamp(previous: unknown, kind: "WORK_ORDER" | "RISK_ASSESSMENT", name: string): string | null {
+  const value = previous && typeof previous === "object" ? previous as { kind?: unknown; details?: { signature?: { name?: unknown; confirmed?: unknown; signedAt?: unknown }; approval?: { name?: unknown; confirmed?: unknown; approvedAt?: unknown } } } : null;
+  if (value?.kind !== kind) return null;
+  const word = kind === "WORK_ORDER" ? value.details?.signature : value.details?.approval;
+  const at = kind === "WORK_ORDER" ? value.details?.signature?.signedAt : value.details?.approval?.approvedAt;
+  return word?.confirmed === true && typeof at === "string" && typeof word.name === "string" && word.name.trim() === name.trim() ? at : null;
+}
+
+/**
+ * Timestamps are assigned by the persistence boundary, never trusted from a client. #83 B1 (2026-12-19): a signature or
+ * approval keeps the time it was first given while it stays ticked under the same name – `previous` is the stored task
+ * data. A protocol's signature also gets the account that saved it (`actor`, B2) and lasts only as long as what it was
+ * given on (signatureFate).
+ */
+export function stampWorkflowTaskApproval(data: TaskData, now: string, previous: unknown = null, actor?: SignatureActor): TaskData {
+  if (data.kind === "FORM") {
+    const stored = storedFormValues(previous);
+    const sameBasis = Boolean(stored) && formSignatureBasis(stored!) === formSignatureBasis(data.details.values);
+    const signatures = Object.fromEntries(Object.entries(data.details.values.signatures).map(([key, signature]): [string, FormSignature] => {
+      const before = stored?.signatures[key];
+      switch (signatureFate(signature, before, sameBasis)) {
+        case "keep": return [key, { name: signature.name, confirmed: true, signedAt: before!.signedAt, ...(before!.signedBy ? { signedBy: before!.signedBy } : {}) }];
+        case "new": return [key, { name: signature.name, confirmed: true, signedAt: now, ...(actor ? { signedBy: { userId: actor.id, name: actor.name.trim().slice(0, 160) } } : {}) }];
+        default: return [key, unsigned(signature)];
+      }
+    }));
+    return { ...data, details: { ...data.details, values: { ...data.details.values, signatures } } };
+  }
+  if (data.kind === "WORK_ORDER") {
+    const signature = data.details.signature;
+    return { ...data, details: { ...data.details, signature: { ...signature, signedAt: signature.confirmed ? heldStamp(previous, "WORK_ORDER", signature.name) ?? now : null } } };
+  }
+  const approval = data.details.approval;
+  return { ...data, details: { ...data.details, approval: { ...approval, approvedAt: approval.confirmed ? heldStamp(previous, "RISK_ASSESSMENT", approval.name) ?? now : null } } };
 }
 
 export function resetWorkflowTaskApproval(data: TaskData): TaskData {
@@ -407,7 +468,7 @@ export function resetWorkflowTaskApproval(data: TaskData): TaskData {
   if (data.kind === "FORM") {
     const { finalVerdict: _verdict, ...values } = data.details.values;
     void _verdict;
-    return { ...data, details: { ...data.details, values: { ...values, signatures: Object.fromEntries(Object.entries(values.signatures).map(([key, signature]) => [key, { ...signature, confirmed: false, signedAt: null }])) } } };
+    return { ...data, details: { ...data.details, values: { ...values, signatures: Object.fromEntries(Object.entries(values.signatures).map(([key, signature]) => [key, unsigned(signature)])) } } };
   }
   return { ...data, details: { ...data.details, approval: { ...data.details.approval, confirmed: false, approvedAt: null } } };
 }

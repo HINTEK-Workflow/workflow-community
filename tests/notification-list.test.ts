@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { noticeKey, noticeKindsOf, noticePreferenceInput, noticesToSend, noticeStateText } from "../lib/workflow/notice-channels";
-import { ABSENCE_CONFLICT_PREFIX, collapseRepeated, keysForMarked, keysToMarkRead, withoutHidden, notificationCounts, notificationListAnswer, parseNotificationState, parseNotificationTab, requiresAction, sendsFromTheStart, withReadMarks , notificationSection, notificationsBySection, notificationTabCount } from "../lib/workflow/notification-list";
+import { ABSENCE_CONFLICT_PREFIX, canHide, collapseRepeated, inState, keysForMarked, marksFor, statesAfter, keysToMarkRead, withoutHidden, notificationCounts, notificationListAnswer, notificationListQuery, parseNotificationState, parseNotificationTab, requiresAction, sendsFromTheStart, withReadMarks , notificationSection, notificationsBySection, notificationTabCount, canSnooze, noticePreviewHref, noticePreviewId, noticeSubject, SNOOZE_DAYS, snoozedUntil, snoozeKey, snoozeSince, withHeldRows, withoutSnoozed } from "../lib/workflow/notification-list";
 import { applyNoticeChange } from "../lib/workflow/notice-save-queue";
 import type { TaskNotification } from "../lib/workflow/task-notifications";
 
@@ -53,6 +53,24 @@ test("tabs and states: each row in one place, the bell counts what is new for th
   assert.deepEqual(notificationCounts(rows, true), { mineUnread: 2, mineRead: 1, teamUnread: 1, teamRead: 1, required: 2, teamRequired: 1, bell: 4 }, "the team's reminders stay out of the bell");
 });
 
+test("Notiser som listsida (2026-12-21): Alla, the search and the sort narrow and order the list, never the bell", () => {
+  const read = { ...base("WORK_ORDER:r"), title: "Byt filter", read: true };
+  const rows = collapseRepeated([{ ...obstacle, title: "Ventilen läcker", detail: "Rapporterat av Åsa" }, { ...mine, title: "Smörj pumpen" }, { ...needs, title: "avläsning 10" }, { ...base("WORK_ORDER:n2"), title: "Avläsning 9", assignedAt: "2026-11-06T08:00:00Z" }, read]);
+  const ask = (query: Partial<Parameters<typeof notificationListAnswer>[1]> = {}) => notificationListAnswer(rows, { tab: "mine", state: "all", limit: 50, canTeam: false, ...query });
+  const names = (query = {}) => ask(query).items.map((item) => item.title);
+  assert.deepEqual(ask().states, { unread: 4, read: 1, all: 5 });
+  assert.deepEqual(ask().required.map((item) => item.title), ["Ventilen läcker"], "what requires action stands first under Alla too");
+  assert.deepEqual(names({ sort: "title" }), ["Avläsning 9", "avläsning 10", "Byt filter", "Smörj pumpen"]);
+  assert.equal(names({ sort: "due" })[0], "Smörj pumpen", "the one with a date first");
+  assert.deepEqual(names({ sort: "recent" }).slice(0, 2), ["Avläsning 9", "Smörj pumpen"]);
+  assert.deepEqual(ask({ search: "åsa ventil" }).required.length, 1, "every word, in the name or the line under it");
+  assert.deepEqual(names({ search: "arbetsorder" }).length, 4, "what it is called on its row");
+  assert.deepEqual(ask({ search: "filter" }).states, { unread: 0, read: 1, all: 1 });
+  assert.deepEqual(ask({ search: "filter" }).counts, ask().counts, "the bell is the same");
+  assert.deepEqual(notificationListQuery(new URLSearchParams("state=all&sort=due&q=+pump+")), { state: "all", sort: "due", search: "pump" });
+  assert.deepEqual(notificationListQuery(new URLSearchParams("state=x&sort=x")), { state: "unread", sort: "important", search: "" });
+});
+
 test("the bell's figure is what Till mig says, and what requires action of the team also stands under Teamet (2026-11-05: 14, 10 and 3)", () => {
   const teamObstacle = { ...obstacle, id: "OBSTACLE:team", audience: "team" as const };
   const rows = collapseRepeated([obstacle, teamObstacle, mine, needs, theirs]);
@@ -73,6 +91,9 @@ test("sections: every row in one, what comes from a machine in its own, what is 
   assert.equal(notificationSection(fault), "machines");
   for (const item of [obstacle, reportable, severe, absence, urgent]) assert.equal(notificationSection(item), "required", item.id);
   assert.equal(notificationSection({ ...obstacle, read: true }), "work");
+  // One list as an inbox (2026-12-21): what is there until it is solved keeps its place when it is read.
+  for (const item of [reportable, severe, urgent]) assert.equal(notificationSection({ ...item, read: true }), "required", item.id);
+  assert.deepEqual(notificationsBySection([{ ...obstacle, read: true }], { [obstacle.id]: "required" }).map((group) => group.key), ["required"], "read on this visit, a row stays in its section");
   assert.equal(notificationSection(mine), "work");
   assert.equal(notificationSection(base("self-inspection:kompetens:1", { kind: "SELF_INSPECTION" })), "reminders");
   const groups = notificationsBySection([mine, alarm, fault, obstacle, base("self-inspection:kompetens:1", { kind: "SELF_INSPECTION" })]);
@@ -145,6 +166,7 @@ test("the query: an unknown tab is the old answer, an unknown state is unread", 
   assert.equal(parseNotificationTab("all"), null);
   assert.equal(parseNotificationTab(null), null);
   assert.equal(parseNotificationState("read"), "read");
+  assert.equal(parseNotificationState("all"), "all");
   assert.equal(parseNotificationState("x"), "unread");
 });
 
@@ -177,9 +199,13 @@ test("the route: Origin on the marks, session and company first, keys from what 
   const post = route.slice(route.indexOf("export async function POST"));
   assert.ok(post.indexOf("checkOrigin(request)") < post.indexOf("context()"));
   assert.match(post, /requireCloudStorage\(ctx\)/);
-  assert.match(post, /userId: ctx\.user\.id/);
-  assert.match(post, /organizationId: ctx\.organizationId/);
   assert.match(post, /keysToMarkRead\(rows/);
+  assert.match(post, /marksFor\(rows, input\.ids/);
+  // The marks are written by the person's own context, within the company, and never touch anything but NoticeDelivery.
+  const server = readFileSync("lib/workflow/task-notifications-server.ts", "utf8");
+  const write = server.slice(server.indexOf("export async function writeNoticeMarks"), server.indexOf("/** Leaves out the read notices the person removed"));
+  assert.match(write, /organizationId: ctx\.organizationId, userId: ctx\.user\.id/);
+  assert.doesNotMatch(write, /workflowTask|comment\.|machineAlarm/);
   assert.doesNotMatch(post, /input\.userId|input\.organizationId/);
   // A member's Teamet rows only with team:read, and an API key sees none.
   assert.match(route, /teamReader: !ctx\.integration && canViewTeam\(ctx\)/);
@@ -187,13 +213,22 @@ test("the route: Origin on the marks, session and company first, keys from what 
   assert.doesNotMatch(readFileSync("lib/workflow/notice-delivery.ts", "utf8"), /teamReader|includeRead/);
 });
 
-test("#66: marked rows are read or removed – only read rows can be removed, and a removed notice comes back when it changes", () => {
+test("#66 and som i e-posten (2026-12-22): marked rows are read, unread again or removed; what requires action is removed only once read", () => {
   const read = { ...mine, read: true };
   const rows = collapseRepeated([read, theirs, obstacle]);
-  // Ta bort takes only the read row among the marked; an unread or required row stays.
-  assert.deepEqual(keysForMarked(rows, [read.id, theirs.id, obstacle.id], "hide"), [noticeKey(read)]);
-  // Markera som lästa takes the unread rows, also one that requires action (marked by choice).
+  // Ta bort takes read rows and unread ones that do not require action; an unread obstacle is refused with its reason.
+  const hide = marksFor(rows, [read.id, theirs.id, obstacle.id, "not-there"], "hide");
+  assert.deepEqual(hide.keys.sort(), [noticeKey(read), noticeKey(theirs)].sort());
+  assert.deepEqual(hide.done.sort(), [read.id, theirs.id].sort());
+  assert.deepEqual(hide.refused, [obstacle.id]);
+  assert.deepEqual(hide.missing, ["not-there"]);
+  assert.equal(canHide(obstacle), false);
+  assert.equal(canHide({ ...obstacle, read: true }), true);
+  // Markera som läst takes the unread rows, also one that requires action (marked by choice); a read one is already done.
   assert.deepEqual(keysForMarked(rows, [read.id, theirs.id, obstacle.id], "read").sort(), [noticeKey(theirs), noticeKey(obstacle)].sort());
+  assert.deepEqual(marksFor(rows, [read.id, theirs.id], "read").done.sort(), [read.id, theirs.id].sort());
+  // Markera som oläst takes the read rows only.
+  assert.deepEqual(keysForMarked(rows, [read.id, theirs.id, obstacle.id], "unread"), [noticeKey(read)]);
   assert.deepEqual(keysForMarked(rows, ["not-there"], "hide"), []);
   // A hidden read notice is left out; unread ones always stay, and a more pressing stage has a new key, so it is back.
   const hidden = new Set([noticeKey(read)]);
@@ -201,4 +236,110 @@ test("#66: marked rows are read or removed – only read rows can be removed, an
   assert.deepEqual(withoutHidden([{ ...read, read: false }], hidden).map((item) => item.id), [read.id]);
   const later = { ...read, deadline: "OVERDUE" as const };
   assert.deepEqual(withoutHidden([later], hidden).map((item) => item.id), [read.id]);
+});
+
+test("Förhandsvisning: a notice's address holds its id, and what it is about is read from its own link", () => {
+  assert.equal(noticePreviewId(noticePreviewHref("REPEAT:ROUND|mine|2026-12-01")), "REPEAT:ROUND|mine|2026-12-01");
+  assert.deepEqual(noticeSubject("/?view=workflow_task&taskId=t1&taskType=WORK_ORDER"), { type: "work-order", id: "t1" });
+  assert.deepEqual(noticeSubject("/?view=workflow_task&taskId=t1&taskType=FORM&row=r"), { type: "task", id: "t1" });
+  assert.deepEqual(noticeSubject("/?view=quote&quoteId=q1"), { type: "quote", id: "q1" });
+  assert.deepEqual(noticeSubject("/?view=news&post=p1"), { type: "news", id: "p1" });
+  for (const href of ["/?view=workflow_task", "/?view=rounds", "/?tab=team#team-group-conflicts", "https://example.org/?view=quote&quoteId=q1"]) assert.equal(noticeSubject(href), null, href);
+});
+
+test("a row shown beside the list keeps its place when the server's list no longer has it", () => {
+  const row = (id: string) => ({ id });
+  const ids = (rows: readonly { id: string }[]) => rows.map((item) => item.id).join("");
+  assert.equal(ids(withHeldRows([row("a"), row("c")], [row("b")], ["a", "b", "c"])), "abc");
+  assert.equal(ids(withHeldRows([row("c")], [row("b"), row("a")], ["a", "b", "c"])), "abc", "several, whatever order they were opened in");
+  assert.equal(ids(withHeldRows([row("n"), row("a"), row("c")], [row("b")], ["a", "b", "c"])), "nabc", "a new notice comes in as usual");
+  assert.equal(ids(withHeldRows([row("a"), row("b")], [row("b")], ["a", "b"])), "ab", "never twice");
+  assert.equal(ids(withHeldRows([], [row("b")], [])), "b");
+});
+
+test("Påminn om 7 dagar: only what may wait can be put off, and nothing about safety, accounts, payment or an urgent alarm", () => {
+  const group = base("GROUP_UNTAKEN:t9", { needsAction: true, deadline: "OVERDUE" });
+  const form = base("FORM:f1", { kind: "FORM", needsAction: true });
+  const waits = [base("OBSTACLE:t1:1", { kind: "OBSTACLE", needsAction: true }), absence, needs, form, group,
+    base("self-inspection:card-suggestion:u1:x", { kind: "SELF_INSPECTION", needsAction: true }), base("self-inspection:card-level:u1:3", { kind: "SELF_INSPECTION", needsAction: true })];
+  for (const item of waits) assert.equal(canSnooze(item), true, item.id);
+  const never = [urgent, { ...needs, urgent: true }, alarm, fault, reportable, severe, mine, theirs,
+    base("RISK_ASSESSMENT:r1", { kind: "RISK_ASSESSMENT", needsAction: true }), base("self-inspection:read:4", { kind: "SELF_INSPECTION", needsAction: true }),
+    base("FOLLOW_UP:t1", { kind: "FOLLOW_UP", needsAction: true }), base("ROUND_FOLLOW_UP:URGENT:t1", { needsAction: true }), base("TEAM:x", { kind: "TEAM", needsAction: true }),
+    ...(["CLOSURE", "TRIAL_END", "BETA_END", "SERVER_UPDATES", "OPERATOR", "NEWSLETTER_DRAFT", "ISSUE_REPORT", "MACHINE_NOTE"] as const).map((kind) => base(`${kind}:1`, { kind, needsAction: true }))];
+  for (const item of never) assert.equal(canSnooze(item), false, item.id);
+  assert.equal(canSnooze({ ...needs, read: true }), false, "a read notice is already out of the way");
+});
+
+test("Påminn om 7 dagar: gone for seven days, back after that, and back at once when it is late or urgent", () => {
+  const now = new Date("2026-12-21T09:00:00Z");
+  assert.equal(SNOOZE_DAYS, 7);
+  assert.equal(snoozedUntil(now).toISOString(), "2026-12-28T09:00:00.000Z");
+  assert.equal(snoozeSince(snoozedUntil(now)).getTime(), now.getTime(), "a mark made then has run out when it says it comes back");
+  const marks = new Set([snoozeKey("org-1", needs)]);
+  assert.deepEqual(withoutSnoozed([needs, mine], marks, "org-1").map((item) => item.id), [mine.id]);
+  assert.deepEqual(withoutSnoozed([needs], marks, "org-2").map((item) => item.id), [needs.id], "another company's notice is untouched");
+  for (const changed of [{ ...needs, deadline: "OVERDUE" as const, dueDate: "2026-12-20" }, { ...needs, urgent: true }]) assert.equal(withoutSnoozed([changed], marks, "org-1").length, 1);
+  assert.equal(withoutSnoozed([severe], new Set([snoozeKey("org-1", severe)]), "org-1").length, 1, "a mark on a kind that may not wait hides nothing");
+  assert.equal(notificationCounts(collapseRepeated(withoutSnoozed([needs, mine], marks, "org-1")), true).bell, 1, "the bell counts without it");
+});
+
+test("Påminn om 7 dagar on the server: the kind and the notice are judged there, and Origin and session come first", () => {
+  const route = readFileSync(new URL("../app/api/task-notifications/route.ts", import.meta.url), "utf8");
+  const post = route.slice(route.indexOf("export async function POST"));
+  assert.ok(post.indexOf("checkOrigin(request)") < post.indexOf("context()") && post.indexOf("requireCloudStorage(ctx)") < post.indexOf("snoozeNotice("));
+  assert.match(post, /snoozeNotice\(ctx, await loadAll\(ctx, \{ includeSnoozed: true \}\), input\.id, input\.action\)/);
+  const server = readFileSync(new URL("../lib/workflow/task-notifications-server.ts", import.meta.url), "utf8");
+  assert.match(server, /if \(!canSnooze\(item\)\) throw new ApiError\(409/);
+});
+
+test("Alla: every unread notice is on the first page, in its ordinary place among the read ones", () => {
+  const rows = collapseRepeated(Array.from({ length: 6 }, (_, index) => base(`FORM:${index}`, { kind: "FORM", title: `N${index}`, ...(index < 4 ? { read: true } : {}) })));
+  const answer = notificationListAnswer(rows, { tab: "mine", state: "all", limit: 4, canTeam: false });
+  assert.deepEqual(answer.items.map((item) => item.title), ["N0", "N1", "N4", "N5"]);
+  assert.equal(answer.total, 6);
+});
+
+test("Markera som oläst: the person's unread mark wins over a read mark and over a notice read by the thing itself", () => {
+  const key = noticeKey(mine);
+  assert.equal(withReadMarks([mine], new Set([key]))[0].read, true);
+  assert.ok(!withReadMarks([mine], new Set([key]), new Set([key]))[0].read, "unread again although the read mark is there");
+  const seen = { ...mine, read: true }; // e.g. Tilldelad dig, read when the task was opened
+  assert.equal(withReadMarks([seen], new Set(), new Set([key]))[0].read, false);
+  assert.equal(withReadMarks([seen], new Set(), new Set())[0].read, true);
+});
+
+test("Oläst, Läst and Alla filter (2026-12-22): Oläst only unread, Läst only read, Alla both; what is put off stays with Ångra", () => {
+  const rows = [{ id: "a" }, { id: "b", read: true }, { id: "c", read: false }];
+  assert.deepEqual(inState(rows, "unread").map((row) => row.id), ["a", "c"]);
+  assert.deepEqual(inState(rows, "read").map((row) => row.id), ["b"]);
+  assert.deepEqual(inState(rows, "all").map((row) => row.id), ["a", "b", "c"]);
+  assert.deepEqual(inState([...rows, { id: "d", read: true }], "unread", (row) => row.id === "d").map((row) => row.id), ["a", "c", "d"]);
+});
+
+test("the figures follow a change at once, and never move twice once the server has answered", () => {
+  const states = { unread: 3, read: 5, all: 8 };
+  const shown = [{ id: "a" }, { id: "b", read: true }, { id: "c" }];
+  // Opened (read), marked as unread, and removed, before the server has answered.
+  assert.deepEqual(statesAfter(states, shown, { a: true }, []), { unread: 2, read: 6, all: 8 });
+  assert.deepEqual(statesAfter(states, shown, { b: false }, []), { unread: 4, read: 4, all: 8 });
+  assert.deepEqual(statesAfter(states, shown, {}, ["c", "b"]), { unread: 2, read: 4, all: 6 });
+  // The server's next answer already has it as read (Alla) or no longer lists it (Oläst): its figures stand as they are.
+  assert.deepEqual(statesAfter({ unread: 2, read: 6, all: 8 }, [{ id: "a", read: true }], { a: true }, []), { unread: 2, read: 6, all: 8 });
+  assert.deepEqual(statesAfter({ unread: 2, read: 6, all: 8 }, [{ id: "c" }], { a: true }, []), { unread: 2, read: 6, all: 8 });
+  assert.deepEqual(statesAfter({ unread: 0, read: 0, all: 0 }, shown, {}, ["a"]), { unread: 0, read: 0, all: 0 }, "never below zero");
+});
+
+test("the list's own page: Oläst and Läst filter what was read on the visit, the boxes and the head are the shared Markera flera, no envelope on the row", () => {
+  const page = readFileSync("features/workflow/task-notifications.tsx", "utf8");
+  assert.match(page, /inState\(shown, state/);
+  assert.match(page, /useListMarks\(\{ items: rows/);
+  assert.match(page, /listMarksHead\(/);
+  assert.match(page, />Markera som läst<\/MarkedButton>/);
+  assert.match(page, />Markera som oläst<\/MarkedButton>/);
+  assert.match(page, /<MarkedButton danger[^>]*>Ta bort<\/MarkedButton>/);
+  assert.doesNotMatch(page, /task-notification-read"|function Envelope/);
+  // Ta bort asks first and says that only the person's own list changes.
+  assert.match(page, /question: removable\.length === 1/);
+  assert.match(page, /försvinner bara ur din egen lista/);
 });

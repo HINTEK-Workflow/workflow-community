@@ -585,7 +585,7 @@ export function SiteMapView({ data }: { data: SitemapData }) {
     </div>
     {tip ? <div className="pointer-events-none absolute z-20 max-w-[320px] rounded-md border bg-card px-2.5 py-2 text-xs text-foreground shadow-lg" style={{ left: tip.x, top: tip.y }} role="tooltip">
       <b className="font-semibold">{tip.title}</b>
-      {tip.lines.map((line, index) => <div key={index} className={line.file ? "break-all font-mono text-[11px] text-muted-foreground" : undefined}>{line.text}</div>)}
+      {tip.lines.map((line, index) => <div key={index} className={line.file ? "break-all font-mono text-xs text-muted-foreground" : undefined}>{line.text}</div>)}
     </div> : null}
   </div>;
 }
@@ -597,16 +597,16 @@ function NodeLink({ id, byId, onNode }: { id: string; byId: Map<string, SitemapN
   </button>;
 }
 function Pill({ children, color, tone }: { children: ReactNode; color?: string; tone?: "cond" | "bad" }) {
-  return <span className={cn("ml-1 inline-block rounded-full border px-1.5 text-[10.5px] text-muted-foreground", tone === "cond" && "border-[var(--type-control)] text-[color-mix(in_srgb,var(--type-control)_70%,var(--foreground))]", tone === "bad" && "border-destructive text-destructive")}
+  return <span className={cn("ml-1 inline-block rounded-full border px-1.5 text-xs text-muted-foreground", tone === "cond" && "border-[var(--type-control)] text-[color-mix(in_srgb,var(--type-control)_70%,var(--foreground))]", tone === "bad" && "border-destructive text-destructive")}
     style={color ? { borderColor: color, color } : undefined}>{children}</span>;
 }
 const Files = ({ refs, max = 4, withText = false }: { refs?: SitemapRef[]; max?: number; withText?: boolean }) =>
-  <>{(refs ?? []).filter(Boolean).slice(0, max).map((ref, index) => <div key={index} className="break-all font-mono text-[11.5px] text-muted-foreground">{refText(ref)}{withText && ref.text ? `  ${ref.text}` : ""}</div>)}</>;
+  <>{(refs ?? []).filter(Boolean).slice(0, max).map((ref, index) => <div key={index} className="break-all font-mono text-xs text-muted-foreground">{refText(ref)}{withText && ref.text ? `  ${ref.text}` : ""}</div>)}</>;
 const DetailHeading = ({ children }: { children: ReactNode }) => <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>;
 
 /** An outside service: what it is for, which way it talks, whose key and where it is administered – never a key value. */
 function ServiceRows({ service }: { service: SitemapService }) {
-  const list = (items: string[], mono = false) => (items.length ? <ul>{items.map((item) => <li key={item} className={mono ? "break-all font-mono text-[11.5px]" : undefined}>{item}</li>)}</ul> : null);
+  const list = (items: string[], mono = false) => (items.length ? <ul>{items.map((item) => <li key={item} className={mono ? "break-all font-mono text-xs" : undefined}>{item}</li>)}</ul> : null);
   const rows: [string, ReactNode][] = [
     ["Används till", service.purpose],
     ["Riktning", service.directionLabel],
@@ -668,7 +668,7 @@ function DetailBody({ detail, data, byId, catOf, anomNodes, viaList, observation
               <div>{row.title}</div>
               {row.note ? <div className="text-xs text-muted-foreground">{row.note}</div> : null}
               {row.runs.length ? <div className="text-xs text-muted-foreground">{runsText(row.runs)}</div> : null}
-              {row.address ? <div className="break-all font-mono text-[11.5px] text-muted-foreground">{row.address}{row.also?.length ? ` och ${row.also.length - 1} adresser till` : ""}</div> : null}
+              {row.address ? <div className="break-all font-mono text-xs text-muted-foreground">{row.address}{row.also?.length ? ` och ${row.also.length - 1} adresser till` : ""}</div> : null}
             </li>;
           })}
         </ul>

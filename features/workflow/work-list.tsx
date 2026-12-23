@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useState, type ReactNode } from "react";
-import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, FolderKanban, MapPin, Plus, SlidersHorizontal, UserRound } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, FolderKanban, MapPin, Plus, ShieldAlert, SlidersHorizontal, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { AreaIcon } from "@/components/area-icon";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { workListStartScope, workViewStamp } from "@/lib/workflow/work-view";
 import { useWorkView } from "./use-work-view";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH_MD, type IndicatorTone } from "./indicator-tone";
 import { PageHeader } from "@/components/page-shell";
+import { listMarksHead, MarkBox, MarkRow, type ListMarks } from "@/components/list-marks";
 import { ActionHint, LIST_OPEN_COLUMN, ListFilterBar, ListTable, PriorityBadge, type ListExtraFilter } from "@/components/list-filter-bar";
 import { WorkProfileNextSteps } from "@/features/workflow/work-profile-hints";
 import { ListEmpty, ListGroup, ListRow, ListSkeleton, NativeLargeTitle, NativePage, NativePickerRow, NativeSearch, NativeSegmented, NativeSheet, useNativeTopBar } from "@/components/native";
@@ -144,7 +145,9 @@ const WORK_LIST_SORT_OPTIONS = WORK_LIST_SORTS.map((value) => ({ value, label: W
 const ICONS = { task: ClipboardCheck, "work-order": ClipboardList, project: FolderKanban } as const;
 /** The icon standard (2026-10-24): a list row's icon is the shared soft square in its function's colour. */
 function ItemIcon({ item }: { item: WorkListItem }) {
-  return <AreaIcon area={item.type ?? NATIVE_ROW_TYPE[item.icon]} icon={ICONS[item.icon]} tone="soft" />;
+  // Ikonernas färger (2026-12-18): a risk assessment shows Riskbedömning's shield, not the protocols' clipboard.
+  const area = item.type ?? NATIVE_ROW_TYPE[item.icon];
+  return <AreaIcon area={area} icon={area === "risk" ? ShieldAlert : ICONS[item.icon]} tone="soft" />;
 }
 
 /** `column`: the row's status column, where every pill has one width from md (PILL_FIXED_WIDTH_MD); a card's pill keeps its own. */
@@ -181,9 +184,9 @@ const CELLS = {
 /** The first column is named after what the list holds, as in every list (2026-12-14). */
 const FIRST_COLUMN = { work_orders: "Arbetsorder", tasks: "Uppgift", projects: "Projekt" } as const;
 /** The table's columns, the same wherever the rows are drawn; `fit` gives the classes of a list drawn beside an open order (rowClasses). */
-const workColumns = (first: string, priority: boolean, fit: (classes: string) => string = (classes) => classes) => [
+const workColumns = (first: string, priority: boolean, fit: (classes: string) => string = (classes) => classes, where = "Kund och plats") => [
   { label: first },
-  { label: "Kund och plats", className: fit("hidden xl:block") },
+  { label: where, className: fit("hidden xl:block") },
   { label: "Ansvarig", className: fit("hidden xl:block") },
   { label: "Datum", className: fit("hidden xl:block") },
   ...(priority ? [{ label: "Prioritet" }] : []),
@@ -236,11 +239,12 @@ function WorkRow({ item, priorityColumn = false }: { item: WorkListItem; priorit
 }
 
 /** A card: the whole card opens the item, with a chevron and the action at the bottom. */
-function WorkCard({ item }: { item: WorkListItem }) {
+function WorkCard({ item, marks }: { item: WorkListItem; marks?: ListMarks }) {
   const actionId = useId();
   const split = useListSplit();
   return <article data-work-key={item.key} data-urgent={item.urgent || undefined} data-open-beside={split.openHref === item.href || undefined} className={cn("workflow-card tap-card group flex min-w-0 flex-col gap-3 p-4", item.urgent && "bg-[color-mix(in_srgb,var(--destructive)_6%,transparent)]")}>
     <div className="flex min-w-0 items-start gap-3">
+      {marks ? <MarkBox card marks={marks} id={item.id ?? item.key} name={item.title} /> : null}
       <ItemIcon item={item} />
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold" data-card-title=""><Link href={item.href} title={item.title} aria-describedby={actionId} className="stretched-link group-hover:text-primary">{item.title}</Link></h2>
@@ -312,7 +316,17 @@ export type WorkListProps<F extends string, V extends WorkOrderView = WorkListVi
    * under the filter; a computer has the page's tab row instead.
    */
   nativeLinks?: ReactNode;
+  /**
+   * The list as a tab of a customer's page (2026-12-21): the page has the heading, so the list draws none, and every row is
+   * that customer's, so the column is Plats – the page puts the place where the customer's name otherwise stands (customerListItem).
+   */
+  embedded?: boolean;
+  /** Markera flera (0.99.27): the marks of the rows and the cards, by the items' `id`, and the head's buttons. Not on the board, the time line or level 1. */
+  marking?: { marks: ListMarks; actions: ReactNode };
 };
+
+/** A row of a list that stands on the customer's own page: the place instead of the name every row would repeat. */
+export const customerListItem = (item: WorkListItem): WorkListItem => ({ ...item, customer: item.place || "Ingen plats", place: "" });
 
 /** The shared list page: heading, the same filter bar, and rows or cards with "Visa fler". */
 export function WorkList<F extends string, V extends WorkOrderView = WorkListView>(props: WorkListProps<F, V>) {
@@ -425,12 +439,12 @@ function ClassicWorkList<F extends string, V extends WorkOrderView>(props: WorkL
   const { rows } = useListSplit();
   const fit = (classes: string) => rowClasses(classes, rows);
   return <div className="space-y-5" data-testid={`${props.testId}-list`} data-view={view} data-scope={props.scope}>
-    <PageHeader title={props.title} description={props.description}
-      actions={props.actions || props.create ? <>{props.actions}{props.create ? <Button asChild><Link href={props.create.href}><Plus />{props.create.label}</Link></Button> : null}</> : null} />
+    {props.embedded ? null : <PageHeader title={props.title} description={props.description}
+      actions={props.actions || props.create ? <>{props.actions}{props.create ? <Button asChild><Link href={props.create.href}><Plus />{props.create.label}</Link></Button> : null}</> : null} />}
     {props.error ? <p role="alert" className="notice text-destructive">{props.error}</p> : null}
     {/* The filter row and the rows keep the page's phone margin (12 px, 2026-10-17) like the lists of Kundregister and
         Mina offerter: they are not bleed boxes (app-bleed is for a Panel-like section such as Uppdraget). */}
-    <ListFilterBar testId={props.testId}
+    <ListFilterBar testId={props.testId} menus
       scope={{ value: props.scope, scopes: props.scopes, onChange: props.onScope }}
       chips={{ label: props.filterLabel, chips: props.filters, value: props.filter, onChange: props.onFilter }}
       search={{ label: props.searchLabel, placeholder: props.searchPlaceholder, value: props.query, onChange: props.onQuery }}
@@ -445,8 +459,8 @@ function ClassicWorkList<F extends string, V extends WorkOrderView>(props: WorkL
         {view === "board" ? <WorkBoard items={items} control={props.board} testId={props.testId} busy={props.busy} />
           : view === "timeline" ? <WorkTimeline items={items} testId={props.testId} busy={props.busy} />
           : view === "rows"
-          ? <ListTable label={props.title} busy={props.busy} testId={`${props.testId}-table`} grid={fit(HEAD_GRID[props.priorityColumn ? "priority" : "plain"])} columns={workColumns(FIRST_COLUMN[props.list], Boolean(props.priorityColumn), fit)}>{items.map((item) => <WorkRow key={item.key} item={item} priorityColumn={props.priorityColumn} />)}</ListTable>
-          : <div aria-busy={props.busy} data-list-cards="" data-testid={`${props.testId}-cards`} className={fit("grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4")}>{items.map((item) => <WorkCard key={item.key} item={item} />)}</div>}
+          ? <ListTable marks={props.marking ? listMarksHead({ ...props.marking, testId: props.testId }) : null} label={props.title} busy={props.busy} testId={`${props.testId}-table`} grid={fit(HEAD_GRID[props.priorityColumn ? "priority" : "plain"])} columns={workColumns(FIRST_COLUMN[props.list], Boolean(props.priorityColumn), fit, props.embedded ? "Plats" : undefined)}>{items.map((item) => <MarkRow key={item.key} marks={props.marking?.marks} id={item.id ?? item.key} name={item.title}><WorkRow item={item} priorityColumn={props.priorityColumn} /></MarkRow>)}</ListTable>
+          : <div aria-busy={props.busy} data-list-cards="" data-testid={`${props.testId}-cards`} className={fit("grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4")}>{props.marking ? listMarksHead({ ...props.marking, testId: props.testId, cards: true }) : null}{items.map((item) => <WorkCard key={item.key} item={item} marks={props.marking?.marks} />)}</div>}
         <ShowMore always shown={items.length} total={props.total} busy={props.busy} onMore={props.onMore} />
       </> : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>}
   </div>;

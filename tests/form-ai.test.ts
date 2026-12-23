@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { AliasMap } from "../lib/ai/alias";
+import { makeToolTurn, runToolLoop } from "../lib/agent-runs/turn";
 import { createAssistantToolRunner } from "../lib/ai/assistant-tools";
 import { getWorkflowAgent } from "../lib/ai/agent-registry";
 import {
-  executeFormAssistant, FORM_AI_DEFINITION, FORM_AI_MAX_OUTPUT_TOKENS, FORM_AI_MAX_TOOL_CALLS, FORM_AI_RULES, FORM_AI_TOOL, formAiInstructions, formAiSummary, formModeSchema,
+  executeFormAssistant, FORM_AI_DEFINITION, FORM_AI_KEPT_ANSWER, FORM_AI_MAX_OUTPUT_TOKENS, FORM_AI_MAX_TOOL_CALLS, FORM_AI_RULES, FORM_AI_TOOL, formAiInstructions, formAiSummary, formModeSchema, formProposalOutlives,
   formProposalFrom, prepareFormAssistantRequest, readFormAiForm, withoutFrontMatter, type FormAiSkill,
 } from "../lib/ai/form-ai";
 import { FORM_AI_KIND, FORM_AI_OWN_PROTOCOL_LABEL } from "../lib/ai/form-ai-text";
@@ -161,4 +162,44 @@ test("the chat's form mode: what it may send, and the box before a photo", () =>
   assert.deepEqual(formModeSchema.parse({}), {});
   assert.equal(formModeSchema.safeParse({ templateId: "tpl-1", organizationId: "annat" }).success, false, "nothing else goes with it");
   assert.equal(FORM_AI_OWN_PROTOCOL_LABEL, "Det här är vårt eget protokoll");
+});
+
+test("a valid form proposal outlives an error in the last attempt, but never an answer the person stopped", async () => {
+  // The provider as in production (the shared tool loop): it proposes a form, and then fails when it should write its answer.
+  const attempts = async (forms: string[]) => {
+    const created: { id: string; status: string }[] = [];
+    const runner = createAssistantToolRunner({ policy: on, alias: new AliasMap(), run: async () => ({}), maxCalls: FORM_AI_MAX_TOOL_CALLS, readTools: false,
+      proposer: { allowed: [FORM_AI_TOOL], handle: async (_name, raw) => {
+        const made = formProposalFrom(raw, { publisherName: "Elbolaget AB", draft: null });
+        if ("error" in made) return { error: made.error };
+        created.push({ id: `p${created.length + 1}`, status: "PENDING" });
+        return { proposal: { id: `p${created.length}` } };
+      } } });
+    let turn = 0;
+    const toolTurn = makeToolTurn({
+      firstInput: () => [],
+      async call() {
+        const form = forms[turn++];
+        if (form === undefined) throw new Error("503 the provider is down");
+        return { providerResponseId: `r${turn}`, usage: { inputTokens: 10, cachedInputTokens: 0, outputTokens: 10 }, carry: [], answer: () => ({}) as never, streamed: false,
+          calls: [{ name: FORM_AI_TOOL, callId: `c${turn}`, argumentsJson: JSON.stringify({ templateId: null, summary: "", form }) }] };
+      },
+      resultItem: (callId, output) => ({ callId, output }),
+    });
+    const provider: AssistantProviderAdapter = { id: "openai", generate: (request) => runToolLoop(toolTurn, { ...request, ...request.tools } as never) as never };
+    await assert.rejects(executeFormAssistant(provider, { skill, model: "m", reasoningEffort: "low", maxOutputTokens: 100, organizationId: "o", actorId: "u", history: [{ role: "USER", content: "Ett formulär" }],
+      tools: { definitions: [FORM_AI_DEFINITION], maxToolCalls: FORM_AI_MAX_TOOL_CALLS, callTool: runner.callTool } }), /503/);
+    return created;
+  };
+  const kept = await attempts([formText()]);
+  assert.equal(kept.length, 1);
+  assert.equal(formProposalOutlives({ form: true, aborted: false, created: kept }), true, "the form was read and approved by the server before the error");
+  assert.equal(formProposalOutlives({ form: true, aborted: false, created: await attempts(["{}", formText()]) }), true, "also when the first attempt was refused");
+  assert.equal(formProposalOutlives({ form: true, aborted: false, created: await attempts(["{}", "{}"]) }), false, "nothing valid: the error is told as before");
+  assert.equal(formProposalOutlives({ form: true, aborted: true, created: kept }), false, "Stoppa saves nothing");
+  assert.equal(formProposalOutlives({ form: false, aborted: false, created: kept }), false, "the chat's proposals still need their answer");
+  assert.match(FORM_AI_KEPT_ANSWER, /Inget drogs/);
+  // The route asks before it lets the proposals go, in both places where an answer can fail, and gives the credits back either way.
+  const route = readFileSync(path.join(process.cwd(), "lib/api-handlers/ai-chat.ts"), "utf8");
+  assert.equal(route.match(/await compensateFailedAiRun\(\{[\s\S]{0,220}?\}\);\s+if \(kept\) return keptFormAnswer\(\);/g)?.length, 2);
 });

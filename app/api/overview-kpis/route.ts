@@ -9,7 +9,7 @@ import { canReadPlannedActivity } from "@/lib/workflow/planned-activity-access";
 import { activitiesInUse, capacityWeek } from "@/lib/workflow/capacity-summary";
 import { summarizeOverviewKpis, type OverviewKpiProject, type OverviewKpiTask } from "@/lib/workflow/overview-kpis";
 import { isMineProject } from "@/lib/workflow/project-filters";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { expectedWeeklyWorkMinutes } from "@/lib/workflow/work-schedule";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +94,7 @@ export async function GET() {
     const reported = new Map(projectMinutes.map((row) => [row.projectId, Math.round(Number(row.seconds ?? 0) / 60)]));
     const projectRows: OverviewKpiProject[] = projects.map((project) => {
       return {
-        status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: project.plannedActivities }),
+        status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, ctx.organization) }),
         timeBudgetMinutes: project.timeBudgetMinutes,
         reportedMinutes: reported.get(project.id) ?? 0,
         // Mina projekt by the same rule as the project list (lib/workflow/project-filters.ts, dashboard etapp 3).

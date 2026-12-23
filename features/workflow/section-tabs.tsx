@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useSectionTabIntro } from "@/components/page-shell";
 import { TAB_ICON_CLASS, TAB_LIST_CLASS, TAB_ROW_CLASS, tabClass } from "@/features/workflow/in-page-tabs";
 import { TIME_TAB_LABEL, type TimeTab } from "@/lib/workflow/time-tabs";
-import { BadgeCheck, BookOpenCheck, CalendarCheck, GraduationCap, History, Network, ScrollText, ShieldAlert, UserRoundPlus } from "lucide-react";
+import { BadgeCheck, BookOpenCheck, CalendarCheck, GraduationCap, History, Network, ScrollText, ShieldAlert, Timer, UserRoundPlus } from "lucide-react";
 import { selfInspectionTabsFor, type SelfInspectionTab } from "@/lib/self-inspection/tabs";
 import { productPartHref, type ProductPart } from "@/lib/workflow/product-parts";
 import { activeTab, landingPart, productTabDefs, sectionHref, settingsPartAnchor, settingsTabDefs, type ProductTabOptions, type SettingsTabDef, type SettingsTabOptions } from "@/lib/workflow/settings-tabs";
@@ -94,10 +94,10 @@ export function maintenanceTabs(): Tab[] {
 /**
  * Intervall (ärende #25, 2026-12-04): the menu button Driftronder is called Intervall and holds Driftronder and
  * Underhållsplaner (lib/workflow/interval-tabs.ts). Underhållsplaner by Underhåll's own rule (Cloud, the module, the right to read
- * it); with Driftronder alone there is no row.
+ * it); with one of them alone there is no row.
  */
-export function intervalTabs(options: { plans: boolean }): Tab[] {
-  return [page("rounds", INTERVAL_TAB_LABEL.rounds, Repeat), ...(options.plans ? [page("plans", INTERVAL_TAB_LABEL.plans, CalendarCheck)] : [])];
+export function intervalTabs(options: { rounds: boolean; plans: boolean }): Tab[] {
+  return [...(options.rounds ? [page("rounds", INTERVAL_TAB_LABEL.rounds, Repeat)] : []), ...(options.plans ? [page("plans", INTERVAL_TAB_LABEL.plans, CalendarCheck)] : [])];
 }
 
 /** Tavlor (2026-11-18): Tavlor · Tabeller · Skärmar · Länkar, the views share view=boards (`hrefOf`: lib/boards/tabs.ts). */
@@ -148,13 +148,15 @@ export const useSettingsOpenPart = () => useContext(OpenPartContext);
  * A part of a tab's page that used to be a page of its own and is one card (Visa som, Administrationshistorik): only an
  * anchor, so an older address or ?section=<id> lands on it. The card's own title names it. `anchor={false}`: a second
  * piece of the same part further down the page (no second element with the same id).
+ * `wide` (2026-12-21, topp 10 punkt 9): a part with a table, a register, a log or cards two in breadth takes the whole pane beside the
+ * settings list. Every other part is a form or a few switches and is at most 48 rem wide there (app/globals.css, data-settings-pane).
  */
-export function SettingsPart({ id, anchor = true, link, children }: { id: string; anchor?: boolean; children: React.ReactNode;
+export function SettingsPart({ id, anchor = true, wide = false, link, children }: { id: string; anchor?: boolean; wide?: boolean; children: React.ReactNode;
   /** What stands in place of a large part (a register, a question bank) where the parts are drawn one after another, as at the phone's
       level 1: the card that leads to its page. The part itself is drawn only while it is open, so nothing unsaved hides (2026-12-14). */
   link?: React.ReactNode }) {
   const open = useSettingsOpenPart();
-  return <div id={anchor ? settingsPartAnchor(id) : undefined} className="scroll-mt-24" data-settings-part={id} hidden={open !== null && open !== id}>
+  return <div id={anchor ? settingsPartAnchor(id) : undefined} className="scroll-mt-24" data-settings-part={id} data-settings-wide={wide ? "" : undefined} hidden={open !== null && open !== id}>
     <SettingsOpenPart value={null}>{link === undefined || open === id ? children : open === null ? link : null}</SettingsOpenPart>
   </div>;
 }
@@ -163,10 +165,10 @@ export function SettingsPart({ id, anchor = true, link, children }: { id: string
  * A part of a tab's page made of several cards (Workflow AI under Arbetssätt, Utskick under E-post och utskick): a heading
  * of its own (h2, like the groups of Mina inställningar) with one sentence, and the anchor of `SettingsPart`.
  */
-export function SettingsGroup({ id, title, description, children }: { id: string; title: string; description?: React.ReactNode; children: React.ReactNode }) {
+export function SettingsGroup({ id, title, description, wide = false, children }: { id: string; title: string; description?: React.ReactNode; wide?: boolean; children: React.ReactNode }) {
   const anchor = settingsPartAnchor(id);
   const open = useSettingsOpenPart();
-  return <section id={anchor} aria-labelledby={`${anchor}-title`} className={cn("scroll-mt-24 space-y-4", open !== id && "pt-2")} data-settings-part={id} data-testid="settings-part-group" hidden={open !== null && open !== id}>
+  return <section id={anchor} aria-labelledby={`${anchor}-title`} className={cn("scroll-mt-24 space-y-4", open !== id && "pt-2")} data-settings-part={id} data-settings-wide={wide ? "" : undefined} data-testid="settings-part-group" hidden={open !== null && open !== id}>
     {/* Alone beside the settings list the part is named there, and its cards name themselves: the first card starts at the same height on every part (2026-12-14). */}
     <div className={open === id ? "sr-only" : undefined}>
       <h2 id={`${anchor}-title`} className="section-title">{title}</h2>
@@ -197,10 +199,10 @@ export function AdvancedFold({ openKey, ...props }: FoldProps & { openKey?: stri
  * konto): the fold on the long page, and – when the list shows one part at a time – the part itself, open, without the fold.
  * `anchor={false}` when a group inside carries the part's anchor.
  */
-export function SettingsFoldPart({ id, anchor = true, ...fold }: FoldProps & { id: string; anchor?: boolean; openKey?: string }) {
+export function SettingsFoldPart({ id, anchor = true, wide = false, ...fold }: FoldProps & { id: string; anchor?: boolean; wide?: boolean; openKey?: string }) {
   const open = useSettingsOpenPart();
   if (open === null) return <AdvancedFold {...fold} />;
-  return <SettingsPart id={id} anchor={anchor}><div className="space-y-6">{fold.children}</div></SettingsPart>;
+  return <SettingsPart id={id} anchor={anchor} wide={wide}><div className="space-y-6">{fold.children}</div></SettingsPart>;
 }
 
 function Fold({ title = "Avancerat", summary, open, testId = "settings-advanced", remember, children }: FoldProps) {
@@ -304,7 +306,7 @@ export function PagePartTabs({ page: view, label, parts, current }: { page: stri
 }
 const PART_ICON: Record<string, LucideIcon> = {
   summary: Gauge, versions: Tags, offers: Megaphone, stripe: CreditCard, ai: Sparkles,
-  status: Gauge, access: ShieldCheck, messages: BellRing, logs: ScrollText, sitemap: Network,
+  status: Gauge, jobs: Timer, access: ShieldCheck, messages: BellRing, logs: ScrollText, sitemap: Network,
 };
 
 /**

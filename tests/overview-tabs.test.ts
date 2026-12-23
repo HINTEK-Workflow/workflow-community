@@ -19,12 +19,12 @@ const viewer = (admin: boolean, grants: string[] = []) => ({ admin, workflowPerm
 // ---------- the permission matrix ----------
 
 test("the tab matrix: Jag for everyone, the rest only with their right", () => {
-  assert.deepEqual(overviewTabs(viewer(true)), { me: true, team: true, economy: true, customers: true }, "owner/admin sees every tab");
-  assert.deepEqual(overviewTabs(viewer(false)), { me: true, team: false, economy: false, customers: false }, "a plain member sees only Jag");
-  assert.deepEqual(overviewTabs(viewer(false, ["team:read"])), { me: true, team: true, economy: false, customers: false }, "team:read gives Teamet and Statistik");
-  assert.deepEqual(overviewTabs(viewer(false, ["economy:read"])), { me: true, team: false, economy: true, customers: false }, "economy:read gives Ekonomi only");
-  assert.deepEqual(overviewTabs(viewer(false, ["customers:read"])), { me: true, team: false, economy: false, customers: true }, "customers:read gives Kunder");
-  assert.deepEqual(overviewTabs(viewer(false, ["quotes:read", "projects:read", "work-order:read"])), { me: true, team: false, economy: false, customers: false }, "module rights never open the team or economy tabs");
+  assert.deepEqual(overviewTabs(viewer(true)), { me: true, team: true, economy: true, customers: true, statistics: true }, "owner/admin sees every tab");
+  assert.deepEqual(overviewTabs(viewer(false)), { me: true, team: false, economy: false, customers: false, statistics: true }, "a plain member sees only Jag");
+  assert.deepEqual(overviewTabs(viewer(false, ["team:read"])), { me: true, team: true, economy: false, customers: false, statistics: true }, "team:read gives Teamet and Statistik");
+  assert.deepEqual(overviewTabs(viewer(false, ["economy:read"])), { me: true, team: false, economy: true, customers: false, statistics: true }, "economy:read gives Ekonomi only");
+  assert.deepEqual(overviewTabs(viewer(false, ["customers:read"])), { me: true, team: false, economy: false, customers: true, statistics: true }, "customers:read gives Kunder");
+  assert.deepEqual(overviewTabs(viewer(false, ["quotes:read", "projects:read", "work-order:read"])), { me: true, team: false, economy: false, customers: false, statistics: true }, "module rights never open the team or economy tabs");
   assert.deepEqual(shownOverviewTabs(overviewTabs(viewer(true))), [...OVERVIEW_TABS], "the tabs keep one fixed order");
 });
 
@@ -157,10 +157,10 @@ test("Visa som Medarbetare shows what a real worker sees: Jag only, no Kunder; t
   assert.equal(member.admin, false);
   assert.ok(!member.workflowPermissions.grants.some((grant) => grant.startsWith("customers:")), "no Kunder in the menu");
   assert.ok(member.workflowPermissions.grants.includes("work-order:read"), "the worker still does the work");
-  assert.deepEqual(shownOverviewTabs(overviewTabs(member)), ["me"]);
+  assert.deepEqual(shownOverviewTabs(overviewTabs(member)), ["me", "statistics"]);
   const real = overviewTabs({ admin: true, workflowPermissions: { version: 1, grants: [] } });
-  assert.deepEqual(shownOverviewTabs(narrowedTabs(real, overviewTabs(member))), ["me"]);
-  assert.deepEqual(shownOverviewTabs(narrowedTabs(overviewTabs({ admin: false, workflowPermissions: { version: 1, grants: [] } }), overviewTabs(viewAsViewer("owner")))), ["me"], "never opens a tab");
+  assert.deepEqual(shownOverviewTabs(narrowedTabs(real, overviewTabs(member))), ["me", "statistics"]);
+  assert.deepEqual(shownOverviewTabs(narrowedTabs(overviewTabs({ admin: false, workflowPermissions: { version: 1, grants: [] } }), overviewTabs(viewAsViewer("owner")))), ["me", "statistics"], "never opens a tab");
 });
 
 test("Dagens tidslinje: the round's protocol and its work order never share the same words for different targets", () => {
@@ -179,9 +179,11 @@ test("Dagens tidslinje: the round's protocol and its work order never share the 
 
 test("#80: the tab row shows a chip's number only, in a slot of one width (2026-12-17)", () => {
   assert.equal(overviewChipFigure("3 att åtgärda"), "3");
-  assert.equal(overviewChipFigure(`${(1200).toLocaleString("sv-SE")} förfallna`), (1200).toLocaleString("sv-SE"));
+  assert.equal(overviewChipFigure("99 att åtgärda"), "99");
+  assert.equal(overviewChipFigure("128 att åtgärda"), "99+", "past 99 the slot keeps its width");
+  assert.equal(overviewChipFigure(`${(1200).toLocaleString("sv-SE")} förfallna`), "99+");
   assert.equal(overviewChipFigure("Sen"), "Sen", "a chip without a number is shown as it is");
   const page = readFileSync(join(process.cwd(), "features/overview/overview-page.tsx"), "utf8");
   assert.match(page, /data-overview-chip-slot=\{tab\}/, "every tab has its figure's slot from the first draw");
-  assert.match(page, /min-w-\[2rem\]/, "the slot has one width");
+  assert.match(page, /min-w-\[2.25rem\]/, "the slot has one width, room for 99+");
 });

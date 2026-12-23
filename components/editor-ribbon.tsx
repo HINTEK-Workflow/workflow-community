@@ -1,9 +1,10 @@
 "use client";
 
-import { forwardRef, Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from "react";
+import { createElement, forwardRef, Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { Dialog, DropdownMenu } from "radix-ui";
 import { MoreHorizontal, Plus, Redo2, Undo2, X, type LucideIcon } from "lucide-react";
 import { useDialogPage, useMobileDialogViewport } from "@/features/kfid/ui";
+import { TAB_LINE_CLASS, tabClass } from "@/features/workflow/in-page-tabs";
 import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/ui/icon-button";
 
@@ -39,13 +40,35 @@ export type EditorRibbonItem = {
 };
 export type EditorRibbonGroup = { label: string; items: EditorRibbonItem[] };
 
+/**
+ * Flikar som i Word (2026-12-18, the editors' toolbars): every editor with a ribbon of more than one kind of command puts its
+ * groups under the same tabs, with the same names in the same order – Start (the text), Infoga (what can be added), Markerat (what
+ * acts on the selected block; dimmed while nothing is selected), Sida (the page or document as a whole) and Visa (which page or part
+ * is shown). An editor leaves out the tabs it has nothing for; the others keep their order. Editors whose ribbon holds one kind of
+ * command (Skapa formulär's fields, Tavlor's cards, Bildkarta's drawing) keep the flat ribbon.
+ */
+export const EDITOR_RIBBON_TABS = [
+  { key: "start", label: "Start" },
+  { key: "insert", label: "Infoga" },
+  { key: "selected", label: "Markerat" },
+  { key: "page", label: "Sida" },
+  { key: "view", label: "Visa" },
+] as const;
+export type EditorRibbonTabKey = (typeof EDITOR_RIBBON_TABS)[number]["key"];
+export type EditorRibbonTabs = Partial<Record<EditorRibbonTabKey, EditorRibbonGroup[]>>;
+
+/** The tabs an editor has, in the shared order, each with its groups (empty groups and tabs left out). */
+export function ribbonTabsOf(tabs: EditorRibbonTabs) {
+  return EDITOR_RIBBON_TABS.map((tab) => ({ ...tab, groups: (tabs[tab.key] ?? []).filter((group) => group.items.length) })).filter((tab) => tab.groups.length);
+}
+
 type RibbonButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { icon: LucideIcon; label: string; labels?: string[]; pressed?: boolean; tone?: "danger" };
 
 /** One ribbon button: the icon resting in a light box (2026-09-29), a readable label of at least 11 px under it. */
 export const EditorRibbonButton = forwardRef<HTMLButtonElement, RibbonButtonProps>(function EditorRibbonButton({ icon: Icon, label, labels, pressed, tone, className, ...props }, ref) {
   const reserved = (labels ?? []).filter((text) => text !== label);
   return <button ref={ref} type="button" aria-pressed={pressed} {...props}
-    className={cn("group flex min-w-11 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-[11.5px] font-medium leading-none whitespace-nowrap text-foreground/80 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40",
+    className={cn("group flex min-w-11 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-xs font-medium leading-none whitespace-nowrap text-foreground/80 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40",
       tone === "danger" && "hover:text-destructive", className)}>
     <span className={cn("flex size-7 items-center justify-center rounded-md bg-secondary text-primary transition-colors group-hover:bg-primary/15",
       pressed && "bg-primary/20 ring-1 ring-primary/40", tone === "danger" && "text-destructive group-hover:bg-destructive/15")}><Icon className="size-5" /></span>
@@ -62,18 +85,10 @@ function DefaultItem({ item, testId }: { item: EditorRibbonItem; testId: string 
     onMouseDown={item.keepFocus ? (event) => event.preventDefault() : undefined} onClick={item.onSelect} data-testid={testId} data-ribbon-item={item.key} />;
 }
 
-/** The icon ribbon: groups of buttons with a thin divider between them, wrapping rather than scrolling. */
-export function EditorRibbon({ label, groups, testId = "editor-ribbon", itemTestId = "ribbon-item", Item, disabled }: {
-  label: string; groups: EditorRibbonGroup[]; testId?: string; itemTestId?: string;
-  /**
-   * The ribbon stays in place but every button is off, e.g. in Förhandsgranska or Läsläge: the bar keeps its height
-   * and the page under it does not jump when the mode changes (2026-10-07).
-   */
-  disabled?: boolean;
-  /** Draws an item another way (Skapa formulär makes its blocks draggable) – usually with EditorRibbonButton. */
-  Item?: ComponentType<{ item: EditorRibbonItem; testId: string }>;
-}) {
-  const Draw = Item ?? DefaultItem;
+type RibbonDraw = ComponentType<{ item: EditorRibbonItem; testId: string }>;
+
+/** One row of groups with a thin divider between them, wrapping rather than scrolling. */
+function RibbonToolbar({ label, groups, disabled, testId, itemTestId, Draw }: { label: string; groups: EditorRibbonGroup[]; disabled?: boolean; testId?: string; itemTestId: string; Draw: RibbonDraw }) {
   // Every group is always drawn; a command that does not apply to the selection is disabled, never removed, so the
   // ribbon never reflows when something is selected.
   const shown = disabled ? groups.map((group) => ({ ...group, items: group.items.map((item) => ({ ...item, disabled: true, pressed: false })) })) : groups;
@@ -84,6 +99,72 @@ export function EditorRibbon({ label, groups, testId = "editor-ribbon", itemTest
         {group.items.map((item) => <Draw key={item.key} item={item} testId={itemTestId} />)}
       </div>
     </Fragment>)}
+  </div>;
+}
+
+/**
+ * The icon ribbon. With `groups` (the flat variant): groups of buttons with a thin divider between them. With `tabs` (the tabbed
+ * variant, 2026-12-18): a row of tabs as in Word and, under it, the open tab's groups. Every tab's groups are laid out in the
+ * same place and only the open one is visible, so the ribbon is as high as its highest tab and nothing under it moves when the tab
+ * changes (2026-12-10). A tab whose every command is off (Markerat while nothing is selected) is dimmed, never removed.
+ * The open tab stays when something is selected; the arrow keys move between the tabs.
+ */
+export function EditorRibbon({ label, groups, tabs, testId = "editor-ribbon", itemTestId = "ribbon-item", Item, disabled }: {
+  label: string; testId?: string; itemTestId?: string;
+  /** The flat ribbon's groups. */
+  groups?: EditorRibbonGroup[];
+  /** The tabbed ribbon: the groups under the shared tabs (EDITOR_RIBBON_TABS). */
+  tabs?: EditorRibbonTabs;
+  /**
+   * The ribbon stays in place but every button is off, e.g. in Förhandsgranska or Läsläge: the bar keeps its height
+   * and the page under it does not jump when the mode changes (2026-10-07). The tabs can still be opened.
+   */
+  disabled?: boolean;
+  /** Draws an item another way (Skapa formulär makes its blocks draggable) – usually with EditorRibbonButton. */
+  Item?: RibbonDraw;
+}) {
+  const Draw = Item ?? DefaultItem;
+  if (!tabs) return <RibbonToolbar label={label} groups={groups ?? []} disabled={disabled} testId={testId} itemTestId={itemTestId} Draw={Draw} />;
+  return <RibbonTabs label={label} tabs={tabs} disabled={disabled} testId={testId} itemTestId={itemTestId} Draw={Draw} />;
+}
+
+function RibbonTabs({ label, tabs, disabled, testId, itemTestId, Draw }: { label: string; tabs: EditorRibbonTabs; disabled?: boolean; testId: string; itemTestId: string; Draw: RibbonDraw }) {
+  const base = useId();
+  const shown = ribbonTabsOf(tabs);
+  const [chosen, setChosen] = useState<EditorRibbonTabKey | null>(null);
+  // A tab that is gone (Sida without the site's SEO plugin) gives way to the first one.
+  const open = shown.find((tab) => tab.key === chosen)?.key ?? shown[0]?.key;
+  const buttons = useRef(new Map<EditorRibbonTabKey, HTMLButtonElement | null>());
+  const keys = (event: KeyboardEvent, index: number) => {
+    const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? shown.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    const tab = shown[(next + shown.length) % shown.length]!;
+    setChosen(tab.key);
+    buttons.current.get(tab.key)?.focus();
+  };
+  return <div data-testid={testId} data-ribbon-variant="tabs" aria-disabled={disabled || undefined}>
+    <div role="tablist" aria-label={`${label}, flikar`} className={cn("flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none]", TAB_LINE_CLASS)} data-testid={`${testId}-tabs`}>
+      {shown.map((tab, index) => {
+        const here = tab.key === open;
+        const idle = !disabled && tab.groups.every((group) => group.items.every((item) => item.disabled));
+        return <button key={tab.key} ref={(element) => { buttons.current.set(tab.key, element); }} type="button" role="tab" id={`${base}-tab-${tab.key}`} aria-controls={`${base}-panel-${tab.key}`}
+          aria-selected={here} tabIndex={here ? 0 : -1} onClick={() => setChosen(tab.key)} onKeyDown={(event) => keys(event, index)}
+          // A click on a tab leaves the cursor in the text being edited, so Start's commands still act on it.
+          onMouseDown={(event) => event.preventDefault()}
+          title={idle ? `${tab.label}: markera något på sidan först` : undefined}
+          className={cn(tabClass(here), "shrink-0", idle && !here && "opacity-60")} data-ribbon-tab={tab.key} data-idle={idle || undefined}>{tab.label}</button>;
+      })}
+    </div>
+    <div className="grid pt-1">
+      {shown.map((tab) => {
+        const here = tab.key === open;
+        return <div key={tab.key} role="tabpanel" id={`${base}-panel-${tab.key}`} aria-labelledby={`${base}-tab-${tab.key}`}
+          className={cn("col-start-1 row-start-1 min-w-0", !here && "invisible")} data-ribbon-panel={tab.key} data-open={here || undefined}>
+          <RibbonToolbar label={`${label}: ${tab.label}`} groups={tab.groups} disabled={disabled} itemTestId={itemTestId} Draw={Draw} />
+        </div>;
+      })}
+    </div>
   </div>;
 }
 
@@ -213,15 +294,21 @@ export const EDITOR_SIDE_PANEL_HEAD = "panel-header card-head flex min-h-[3.25re
  * On a phone (2026-09-27): one floating button above the bottom menu opens the ribbon's groups as a panel from
  * below. A tap runs the action and closes the panel, so the sheet keeps the whole screen.
  */
-export function EditorRibbonSheet({ groups, label = "Lägg till", description, testId = "editor-sheet", icon: Icon = Plus, always = false }: {
-  groups: EditorRibbonGroup[]; label?: string; description?: string; testId?: string; icon?: LucideIcon;
+export function EditorRibbonSheet({ groups, tabs, label = "Lägg till", description, testId = "editor-sheet", icon: Icon = Plus, always = false }: {
+  label?: string; description?: string; testId?: string; icon?: LucideIcon;
+  /** The flat ribbon's groups. */
+  groups?: EditorRibbonGroup[];
+  /** The tabbed ribbon's tabs: on a phone each tab is a part of the panel with its name over its groups (2026-12-18). */
+  tabs?: EditorRibbonTabs;
   /** At every width: the caller draws it only on a phone, also one on its side wider than 768 px (one point at a time, #76). */ always?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // A long list of commands becomes a page of its own on a phone instead of a panel that scrolls (2026-10-08).
   const { page, scrollRef, contentRef, mode } = useDialogPage(open);
   const viewportStyle = useMobileDialogViewport(open, "bottom", page);
-  const shown = groups.map((group) => ({ ...group, items: group.items.filter((item) => !item.desktopOnly) })).filter((group) => group.items.length);
+  const phoneGroups = (list: EditorRibbonGroup[]) => list.map((group) => ({ ...group, items: group.items.filter((item) => !item.desktopOnly) })).filter((group) => group.items.length);
+  const parts = tabs ? ribbonTabsOf(tabs).map((tab) => ({ key: tab.key, label: tab.label as string | null, groups: phoneGroups(tab.groups) })).filter((part) => part.groups.length)
+    : [{ key: "all", label: null, groups: phoneGroups(groups ?? []) }];
   return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Trigger asChild>
       <button type="button" className={cn("fixed right-4 z-30 flex h-12 items-center gap-2 rounded-full bg-primary pl-4 pr-5 text-sm font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-[var(--primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring bottom-[calc(5.5rem+env(safe-area-inset-bottom))]", !always && "md:hidden")}
@@ -237,9 +324,11 @@ export function EditorRibbonSheet({ groups, label = "Lägg till", description, t
           <Dialog.Close asChild><IconButton label="Stäng"><X /></IconButton></Dialog.Close>
         </div>
         <div ref={scrollRef} className="workspace-modal-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div ref={contentRef} className="workspace-modal-content space-y-4">
-          {shown.map((group) => <section key={group.label} aria-label={group.label}>
-            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>
+        <div ref={contentRef} className="workspace-modal-content space-y-5">
+          {parts.map((part) => <div key={part.key} className="space-y-4" data-ribbon-part={part.key}>
+          {part.label ? <h3 className="border-b pb-1 text-sm font-semibold text-foreground">{part.label}</h3> : null}
+          {part.groups.map((group) => <section key={group.label} aria-label={group.label}>
+            {createElement(part.label ? "h4" : "h3", { className: "mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground" }, group.label)}
             <div className="grid grid-cols-4 gap-1.5">
               {group.items.map((item) => {
                 const ItemIcon = item.icon;
@@ -250,6 +339,7 @@ export function EditorRibbonSheet({ groups, label = "Lägg till", description, t
               })}
             </div>
           </section>)}
+          </div>)}
         </div>
         </div>
       </Dialog.Content>

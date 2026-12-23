@@ -86,11 +86,13 @@ export function DialogPage(props: DialogPageProps) {
 function DialogPageBody(props: DialogPageProps) {
   const presentation = useFormPresentation(props.size ?? "page");
   useModalAddress(presentation !== "page" && props.open, props.pageKey, props.address);
+  // `untracked` holds in the popup and on the screen too (2026-12-22: Chrome filled in Lösenfras in Läs in nycklar, the box
+  // took it for a change and "Kasta ändringarna?" came over it).
   if (presentation === "popup") {
-    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size === "compact" ? "compact" : "form"} nativeScreen={props.nativeScreen} className={props.modalClassName}>{props.children}</Modal>;
+    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size === "compact" ? "compact" : "form"} nativeScreen={props.nativeScreen} className={props.modalClassName} autosaves={props.untracked}>{props.children}</Modal>;
   }
   if (presentation === "screen") {
-    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size} nativeScreen={props.nativeScreen} nativeBack={props.nativeBack} className={props.modalClassName}>{props.children}</Modal>;
+    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size} nativeScreen={props.nativeScreen} nativeBack={props.nativeBack} className={props.modalClassName} autosaves={props.untracked}>{props.children}</Modal>;
   }
   return <PageHost {...props} />;
 }

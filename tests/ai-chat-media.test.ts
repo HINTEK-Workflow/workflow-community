@@ -204,6 +204,24 @@ test("a refused or failed recording returns the reservation (or never makes one)
   assert.equal(quiet.calls.length, 0);
 });
 
+test("an answer that cannot be settled returns the reservation, and an estimate stays inside what was reserved", async () => {
+  const answering = (text: string, usage?: unknown) => ({ audio: { transcriptions: { async create() { return { text, usage }; } } } });
+  const { ledger, calls } = fakeLedger();
+  const broken: TranscriptionLedger = { ...ledger, async settle() { throw new Error("over the limit"); } };
+  await assert.rejects(transcribeSpeech({ audio: webm(), seconds: 5, deployment: "tal", client: answering("Hej"), ledger: broken, toFile: async () => ({}) }), /over the limit/);
+  assert.deepEqual(calls.map((call) => [call.kind, call.args[1]]), [["reserve", undefined], ["fail", "SETTLEMENT_FAILED"]], "nothing stays held when the person got no text");
+  // The reason the person gets is the first error, also when the reservation cannot be returned.
+  const mute = console.error; console.error = () => undefined;
+  try { await assert.rejects(transcribeSpeech({ audio: webm(), seconds: 5, deployment: "tal", client: answering("Hej"), ledger: { ...broken, async fail() { throw new Error("database"); } }, toFile: async () => ({}) }), /over the limit/); }
+  finally { console.error = mute; }
+  // A provider that reports seconds (or nothing): the longest transcript still fits the reservation.
+  const long = fakeLedger();
+  await transcribeSpeech({ audio: webm(), seconds: 60, deployment: "tal", client: answering("ord ".repeat(2_000), { type: "duration", seconds: 600 }), ledger: long.ledger, toFile: async () => ({}) });
+  const reserved = long.calls[0].args[0] as { inputTokenLimit: number; maxOutputTokens: number };
+  const usage = long.calls[1].args[1] as { inputTokens: number; outputTokens: number };
+  assert.ok(usage.inputTokens <= reserved.inputTokenLimit && usage.outputTokens <= reserved.maxOutputTokens, JSON.stringify({ reserved, usage }));
+});
+
 test("the browsers' recording formats are recognised by their bytes, and whisper's seconds become tokens", () => {
   assert.deepEqual(sniffAudioType(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0])), { mime: "audio/webm", extension: "webm" });
   assert.deepEqual(sniffAudioType(new TextEncoder().encode("OggS\0\0")), { mime: "audio/ogg", extension: "ogg" });

@@ -203,7 +203,7 @@ test("Mer › Dokument: the customers' and the machines' documents merged in the
   assert.equal(documentWhereLine(customers[0]!), "Elbolaget AB");
   const placeHref = (customerId: string, placeId: string) => `/c/${customerId}/${placeId}`;
   assert.equal(documentOwnerHref(machine, placeHref), "/?view=maintenance&part=p1");
-  assert.equal(documentOwnerHref(customers[0]!, placeHref), "/?view=customers&customerId=c1");
+  assert.equal(documentOwnerHref(customers[0]!, placeHref), "/?view=customers&customerId=c1&tab=dokument", "the customer's own document leads to its tab Dokument (2026-12-21)");
   assert.equal(machineDocumentOwnerName({ name: "Motor", parent: { name: "Press" } }), "Press › Motor");
   assert.deepEqual(documentListQuerySchema.parse({ source: "machines", machinePartId: "p1" }), { source: "machines", machinePartId: "p1", sort: "newest", filter: "all", page: 1, limit: 25 });
   assert.equal(documentListQuerySchema.safeParse({ source: "andra" }).success, false);

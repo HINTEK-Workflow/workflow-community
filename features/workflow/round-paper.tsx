@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardList, FileText } from "lucide-react";
+import { FileText, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DownloadButton } from "@/components/ui/download-button";
@@ -83,7 +83,7 @@ export function RoundPaper({ roundId }: { roundId: string }) {
   return <div className="space-y-6" data-testid="round-paper">
     <PageHeader title="Rondprotokoll på papper" description={data ? `${data.round.title}. En PDF att skriva ut och fylla i för hand om tjänsten inte går att nå. För in resultatet i Workflow efteråt.` : "Hämtar ronden…"}
       actions={<>{downloadButton}{openButton}</>} />
-    <Panel icon={ClipboardList} title="Punkter" description={data ? `${pointsLine} ${sheetsLine}` : "Hämtar punkter…"}>
+    <Panel icon={ListChecks} title="Punkter" description={data ? `${pointsLine} ${sheetsLine}` : "Hämtar punkter…"}>
       {data?.places.length ? <div className="grid gap-1">{pointRows("flex items-center gap-2 text-sm touch:min-h-11")}</div> : null}
       {empty ? <p className="text-sm text-muted-foreground">{empty}</p> : null}
     </Panel>

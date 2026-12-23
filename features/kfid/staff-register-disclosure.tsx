@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { FileDown, ClipboardList } from "lucide-react";
+import { FileDown, BookUser } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DISCLOSURE_REASON_MIN } from "@/lib/staff-register/model";
@@ -46,7 +46,7 @@ export function StaffRegisterDisclosure() {
     finally { setBusy(false); }
   }
 
-  return <Panel icon={ClipboardList} title="Personalliggare på begäran" description="Raderade eller avstängda företag kan inte logga in. Deras sparade personalliggare lämnas ut härifrån på begäran, med skäl som sparas i företagets historik.">
+  return <Panel icon={BookUser} title="Personalliggare på begäran" description="Raderade eller avstängda företag kan inte logga in. Deras sparade personalliggare lämnas ut härifrån på begäran, med skäl som sparas i företagets historik.">
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !companies ? <p role="status" className="text-sm text-muted-foreground">Hämtar…</p>
       : !companies.length ? <p className="text-sm text-muted-foreground">Inga raderade eller avstängda företag har sparade rader i personalliggaren.</p>
       : <ul className="divide-y rounded-xl border text-sm" data-testid="staff-register-disclosure">{companies.flatMap((company) => company.sites.map((site) =>

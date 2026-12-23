@@ -3,7 +3,7 @@ import { ArrowRight, ClipboardCheck, ClipboardList, Cog, FileText, FolderKanban,
 import { VIEW_ICON } from "@/lib/workflow/view-icons";
 import { panelAreaOfView, type PanelArea } from "@/lib/workflow/panel-area";
 import { typeOfTaskKind } from "@/lib/workflow/native-mode";
-import { MENU_ITEM_GROUPS, menuKeyOfView, TOOLS_GROUP_TITLE, TOOLS_LABEL } from "@/lib/workflow/menu-items";
+import { MENU_ITEM_GROUPS, menuKeyOfView } from "@/lib/workflow/menu-items";
 import { settingsPlace } from "@/lib/workflow/settings-tabs";
 import type { SearchHit, SearchType } from "./types";
 
@@ -40,9 +40,7 @@ function pagePlace(view: string, title: string): string {
   if (place) return place.area === "product" ? "Installation" : "Inställningar";
   const key = menuKeyOfView(view);
   const group = key ? MENU_ITEM_GROUPS.find((entry) => (entry.items as readonly { key: string }[]).some((item) => item.key === key))?.title : undefined;
-  // The supporting pages sit under the menu button Mer (förenkling 0.77.0): Sök says Mer too, not the group's inner name Verktyg.
-  const shown = group === TOOLS_GROUP_TITLE ? TOOLS_LABEL : group;
-  return shown && shown !== title ? shown : "";
+  return group && group !== title ? group : "";
 }
 
 export function hitLook(hit: Pick<SearchHit, "type" | "href" | "title">): HitLook {

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Contact, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, MessageSquareWarning, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, ScanLine, Scale, Send, Server, Settings2, ShieldAlert, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench } from "lucide-react";
+import { Archive, BadgeCheck, Bot, BarChart3, Bell, BellRing, Building2, Calculator, CalendarClock, ClipboardCheck, ClipboardList, Clock, Contact, Cpu, CreditCard, Eye, FilePenLine, Files, FileText, Film, FolderKanban, Gauge, Globe, HardHat, HelpCircle, History, KeyRound, LayoutDashboard, Mail, MapPinHouse, Megaphone, MessageSquareWarning, Newspaper, OctagonAlert, Package, PanelsTopLeft, PencilRuler, Plus, Presentation, Receipt, ReceiptText, Repeat, Rocket, ScanLine, Scale, Send, Server, Settings2, ShoppingCart, SlidersHorizontal, Sparkles, Upload, UserCog, Users, Wrench, MessageCircleQuestion, FileCog, Plug } from "lucide-react";
 
 /**
  * The icon of every page (?view=): one map for the shell (menu, top bar) and Sök, where a page in the result list carries
@@ -78,7 +78,7 @@ export const VIEW_ICON = {
   // The company's own limit values and their sources (2026-10-06): company admins, Cloud and Local.
   company_values: Scale,
   // Riskfrågor (2026-11-30): the questions of the short risk assessment, reached from Arbetssätt and the form editor.
-  risk_questions: ShieldAlert,
+  risk_questions: MessageCircleQuestion,
   // Notiser (2026-12-01): the company's notice rules and SMS, a tab under Inställningar.
   company_notices: BellRing,
   // How long the company's history is kept, and manual deletion (2026-09-30): company admins in Cloud.
@@ -103,7 +103,7 @@ export const VIEW_ICON = {
   // Priser och offert (2026-10-09 natt): the company's prices, quote terms and accounts; a tab under Inställningar.
   quote_settings: Calculator,
   // Tjänster (2026-10-09 natt): SCB, the map, the address lookup and the payment test; under Installation.
-  services: Wrench,
+  services: Plug,
   // Servernycklar (2026-10-03): the keys the server runs with, under Installation; the superadmin.
   server_keys: Server,
   // "Skapa formulär" (2026-09-26): Workflow's superadmin and, since 2026-09-27, company admins in Cloud; next to Workflow AI.
@@ -129,7 +129,7 @@ export const VIEW_ICON = {
   // Ärenden (2026-12-03): the person's own issues (fel och förslag) under Mer; the profile menu's Rapportera fel has the same symbol.
   issues: MessageSquareWarning,
   // PDF-mallar (2026-11-03): the documents' texts, visibility and order, under Installation; the superadmin.
-  pdf_templates: FileText,
+  pdf_templates: FileCog,
   // PLC-apparater (2026-11-06): the simulator's devices, under Installation; the superadmin.
   plc_devices: Cpu,
   customer_companies: Building2,

@@ -134,7 +134,8 @@ export function ReportView({ api, data, level, initialMachine, onReload, onLogge
     <PhotoPicker files={photos} onChange={(files) => setPhotos(files.slice(0, REPORT_PHOTO_LIMIT))} label="Foto (frivilligt)" limit={REPORT_PHOTO_LIMIT} />
     {data.account.shared ? <label className="grid gap-1.5 text-xs font-medium">Ditt namn (frivilligt)<Input className="font-normal" maxLength={REPORTER_NAME_MAX} value={reporter} onChange={(event) => setReporter(event.target.value)} placeholder="Så vet vi vem som anmälde" data-testid="op-reporter" /></label> : null}
   </div>;
-  const onCallNote = <p className={cn("min-h-10 px-1 pt-1 text-xs", onCall ? "font-medium text-destructive" : "text-muted-foreground")} data-testid="op-oncall-note">
+  // Jouren kontaktas: a notice, not an error (2026-12-20) – the warning colour, not red.
+  const onCallNote = <p className={cn("min-h-10 px-1 pt-1 text-xs", onCall ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")} data-testid="op-oncall-note">
     {onCall ? "Jouren kontaktas när du skickar." : ON_CALL_NOTE}
   </p>;
   // AI-felsökning: only when the company and Workflow have switched it on; otherwise nothing at all is drawn.
@@ -161,18 +162,20 @@ export function ReportView({ api, data, level, initialMachine, onReload, onLogge
     <CheckCircle2 className={cn("mx-auto size-12", indicatorText("success"))} aria-hidden="true" />
     <p className="mt-2 text-lg font-semibold">Felanmälan skickad</p>
     <p className="mt-1 text-sm font-medium">{receipt.status === "pending" ? "Väntar på godkännande" : `Arbetsorder ${receipt.workOrder}`}</p>
-    <p className={cn("mt-1 text-sm", receipt.onCall ? "font-medium text-destructive" : "text-muted-foreground")} data-testid="op-receipt-oncall">{receipt.onCall ? "Jouren kontaktas." : "Jouren kontaktas inte."}</p>
+    <p className={cn("mt-1 text-sm", receipt.onCall ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")} data-testid="op-receipt-oncall">{receipt.onCall ? "Jouren kontaktas." : "Jouren kontaktas inte."}</p>
     <Button type="button" size="xl" className="mt-4 w-full" onClick={newReport} data-testid="op-new-report"><Plus />Ny felanmälan</Button>
   </div> : null;
   const qrNote = qrOutside ? <p className="notice" role="status" data-testid="op-qr-outside">Den här maskinen ingår inte i ditt konto. Kontakta arbetsledaren.</p> : null;
 
+  // In the narrow column under the tree (a tablet on its side) the status stands under the text, so that the cause and the machine can be read.
+  const underTree = app ? undefined : "lg:max-xl:landscape:flex-wrap lg:max-xl:landscape:gap-y-1 lg:max-xl:landscape:[&>span:nth-child(2)]:basis-[calc(100%-2.75rem)] lg:max-xl:landscape:[&>span:nth-child(2)>span:first-child]:whitespace-normal lg:max-xl:landscape:[&>span:nth-child(3)]:ml-11";
   const onCallReports = data.reports.filter((report) => report.onCall.state !== "none").slice(0, 3);
   const onCallRows = onCallReports.length ? onCallReports.map((report) => report.onCall.state === "acknowledged"
-    ? <ListRow key={report.id} type="risk" icon={CheckCircle2} title={`Jouren har tagit emot · ${report.machine.split(" › ").pop()}`} subtitle={`Kvitterat ${formatSwedishTime(report.onCall.at)}`} pill={{ label: "Kvitterat", tone: "success" }} chevron={false} testId="op-acknowledged" />
-    : <ListRow key={report.id} type="risk" icon={AlertTriangle} title={`Jouren kontaktas · ${report.machine.split(" › ").pop()}`} subtitle="Väntar på kvittens" pill={{ label: "Väntar", tone: "warning" }} chevron={false} testId="op-waiting" />)
+    ? <ListRow key={report.id} type="risk" icon={CheckCircle2} title={`Jouren har tagit emot · ${report.machine.split(" › ").pop()}`} subtitle={`Kvitterat ${formatSwedishTime(report.onCall.at)}`} pill={{ label: "Kvitterat", tone: "success" }} chevron={false} className={underTree} testId="op-acknowledged" />
+    : <ListRow key={report.id} type="risk" icon={AlertTriangle} title={`Jouren kontaktas · ${report.machine.split(" › ").pop()}`} subtitle="Väntar på kvittens" pill={{ label: "Väntar", tone: "warning" }} chevron={false} className={underTree} testId="op-waiting" />)
     : <ListRow title="Ingen jour kontaktad" subtitle="Visas här när jouren kontaktas" chevron={false} />;
   const reportRows = data.reports.length ? data.reports.map((report) => <ListRow key={report.id} type="tools" icon={MessageSquareWarning} title={`${report.cause} · ${report.machine.split(" › ").pop()}`}
-    subtitle={[formatSwedishTime(report.at, { dateStyle: "short", timeStyle: "short" }), report.severityLabel, report.workOrder, report.by].filter(Boolean).join(" · ")} pill={{ label: report.status, tone: report.tone }} chevron={false} />)
+    subtitle={[formatSwedishTime(report.at, { dateStyle: "short", timeStyle: "short" }), report.severityLabel, report.workOrder, report.by].filter(Boolean).join(" · ")} pill={{ label: report.status, tone: report.tone }} chevron={false} className={underTree} />)
     : <ListRow title="Inga felanmälningar än" chevron={false} />;
   const statusRows = machines.filter((node) => node.reportable).length ? machines.filter((node) => node.reportable).map((node) => <ListRow key={node.id} title={node.name} subtitle={node.path} chevron={false} pill={{ label: node.status.label, tone: node.status.tone }} />)
     : <ListRow title="Inga maskiner" subtitle="Administratören väljer vilka du ser" chevron={false} />;
@@ -194,18 +197,21 @@ export function ReportView({ api, data, level, initialMachine, onReload, onLogge
   </div>;
 
   // Maskinträdet i en egen spalt till vänster (2026-10-31), som Underhåll: trädet vänster, anmälan i mitten och Jour,
-  // Mina felanmälningar och Mina maskiner till höger på en bred skärm (under anmälan på en platta).
-  return <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem] [&>*]:min-w-0" data-testid="op-report">
+  // Mina felanmälningar och Mina maskiner till höger på en bred skärm (under anmälan på en stående platta). A tablet on its side
+  // (2026-12-21) has no room for three columns, but an empty area under the tree: the three stand there, and the last row takes
+  // what is left over so that they follow right after the tree.
+  return <div className={cn("grid grid-cols-1 items-start gap-6 md:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_20rem] [&>*]:min-w-0",
+    qrNote ? "lg:max-xl:landscape:grid-rows-[auto_auto_1fr]" : "lg:max-xl:landscape:grid-rows-[auto_1fr]")} data-testid="op-report">
     {qrNote ? <div className="col-span-full">{qrNote}</div> : null}
-    <div className="md:sticky md:top-4 md:row-span-2 xl:row-span-1">{machineStep}</div>
-    {receiptStep ? <div>{receiptStep}</div> : <div className="space-y-6">
+    <div className="md:sticky md:top-4 md:row-span-2 lg:max-xl:landscape:static lg:max-xl:landscape:row-span-1 xl:row-span-1">{machineStep}</div>
+    {receiptStep ? <div className="lg:max-xl:landscape:row-span-2">{receiptStep}</div> : <div className="space-y-6 lg:max-xl:landscape:row-span-2">
       <Panel icon={ListChecks} title="2. Orsak"><div data-testid="op-cause">{causeStep}</div></Panel>
       <Panel icon={MessageSquareWarning} title="3. Vad hände?"><div data-testid="op-text">{textStep}</div></Panel>
       <Panel icon={AlertTriangle} title="4. Hur allvarligt?"><div data-testid="op-severity">{severityStep}</div>{onCallNote}</Panel>
       {aiStep}
       {sendStep}
     </div>}
-    <div className="space-y-6">
+    <div className="space-y-6 lg:max-xl:landscape:col-start-1">
       <Panel icon={AlertTriangle} title="Jour"><div className="native-group" data-testid="op-oncall">{onCallRows}</div></Panel>
       <Panel icon={MessageSquareWarning} title="Mina felanmälningar"><div className="native-group" data-testid="op-reports">{reportRows}</div></Panel>
       <Panel icon={Cog} title="Mina maskiner"><div className="native-group" data-testid="op-status">{statusRows}</div></Panel>

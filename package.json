@@ -1,6 +1,6 @@
 {
   "name": "workflow-community",
-  "version": "0.99.21",
+  "version": "0.99.28",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -105,7 +105,7 @@
       "effect": "^3.22.1"
     },
     "prisma": {
-      "mysql2": "^3.24.5"
+      "mysql2": "^3.25.0"
     },
     "eslint": {
       "minimatch": "^11.0.8"

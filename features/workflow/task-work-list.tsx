@@ -3,15 +3,13 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/features/kfid/api";
-import { keepLoadedPages, useWorkspaceData } from "@/features/kfid/use-workspace-data";
+import { keepLoadedPages, useWorkspaceData, withoutRows } from "@/features/kfid/use-workspace-data";
 import { swedishDayKey } from "@/lib/swedish-time";
 import { parseWorkItemType, parseWorkOrderOrigin, WORK_ITEM_FILTERS, WORK_ITEM_TYPE_LABEL, WORK_ITEM_TYPES, WORK_ORDER_ORIGIN_LABEL, WORK_ORDER_ORIGINS, workItemKindMatches, workItemTypeKind, workOrderOriginMatches, type WorkItemFilter, type WorkItemType, type WorkOrderOrigin } from "@/lib/workflow/work-items";
 import { completedFrom, listWork, WORK_FILTER_LABEL, workListPageSize, workListScopes, workListViews, workStateMatches, type WorkPhoneView, type WorkState } from "@/lib/workflow/work-list";
 import { useWorkOrderMoves } from "./work-board";
 import { ListSplit } from "@/components/list-split";
-import { workOrderIdOf } from "@/lib/workflow/work-split";
-import { TaskPane } from "./work-item-pane";
-import { WorkOrderPane } from "./work-order-pane";
+import { JobPane } from "./job-pane";
 import { WorkOrderSplit } from "./work-order-split";
 import { WorkList, useWorkListPrefs, type WorkListExtraFilter } from "./work-list";
 import { isUrgentOpen, MAINTENANCE_PRIORITIES, MAINTENANCE_PRIORITY_LABELS, MAINTENANCE_TYPES, MAINTENANCE_TYPE_LABELS, type MaintenanceListFilter } from "@/lib/workflow/maintenance";
@@ -21,6 +19,24 @@ import { useAddressEntryState } from "@/components/use-address-filter";
 import { useSearchText } from "@/components/use-search-text";
 import { allowedFilter, filterDay } from "@/lib/url-filters";
 import { useNativeMode } from "./use-detail-level";
+import { MarkedButton, markFirst } from "@/components/list-marks";
+import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { readEach, removeEach, type BulkOutcome } from "@/lib/kfid/bulk-selection";
+import { workOrdersRemovalQuestion, type WorkOrderRemovalCheck } from "@/lib/workflow/work-order-link";
+import { announce } from "@/lib/workflow/toast";
+import type { WorkListItem } from "./work-list";
+
+/** Ta bort arbetsorder from the list (0.99.27): what goes with each, and the removal itself – Cloud's calls below, or the open Local file's. */
+export type WorkOrderRemoval = { check: (id: string) => Promise<WorkOrderRemovalCheck>; remove: (ids: string[]) => Promise<BulkOutcome> };
+/** The same two calls as Ta bort on the order's own page, once per order. */
+export const cloudWorkOrderRemoval: WorkOrderRemoval = {
+  check: (id) => api<WorkOrderRemovalCheck>(`/api/workflow-tasks?removalFor=${encodeURIComponent(id)}`),
+  remove: (ids) => removeEach(ids, (id) => api(`/api/workflow-tasks?id=${encodeURIComponent(id)}`, { method: "DELETE" })),
+};
+/** A completed order is kept, as on its own page. */
+const removable = (item: WorkListItem) => Boolean(item.id) && item.rawStatus !== "COMPLETED";
+const NO_ITEMS: readonly WorkListItem[] = [];
 
 type Page = { items: TaskListSource[]; total: number; page: number; pages: number; counts: Record<WorkItemFilter, number> | null };
 
@@ -52,7 +68,7 @@ const COPY = {
  * orders' own Typ av underhåll and Prioritet. The old Mina arbetsordrar address opens it with Arbetsordrar chosen
  * (`?type=work_orders`). The computer's and the tablet's lists are unchanged.
  */
-export function TaskWorkList({ list, personId, canCreate, canReadArea, types = false, empty, local }: {
+export function TaskWorkList({ list, personId, canCreate, canReadArea, types = false, empty, local, removal }: {
   list: "tasks" | "work_orders";
   personId: string;
   canCreate: boolean;
@@ -63,6 +79,8 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   empty: ReactNode;
   /** Local: the open file's tasks; everything in a Local file is the owner's. */
   local?: { tasks: TaskListSource[] };
+  /** Arbetsordrar only: the marked orders can be removed from the list (only for someone who may). */
+  removal?: WorkOrderRemoval;
 }) {
   const copy = COPY[list];
   const native = useNativeMode();
@@ -157,6 +175,17 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   const shown = local ? localResult : remote;
   const today = swedishDayKey(new Date());
   const items = shown ? shown.items.map((task) => taskListItem(task, today)) : null;
+  const [confirm, confirmElement] = useConfirm();
+  const picked = useListMarks({ items: items ?? NO_ITEMS, idOf: (item) => item.id ?? "", nameOf: (item) => item.title, can: (item) => Boolean(removal) && removable(item) });
+  const removeMarked = async () => {
+    if (!removal) return;
+    let checks: WorkOrderRemovalCheck[];
+    try { checks = await readEach(picked.marks.selected, removal.check); } catch (cause) { announce((cause as Error).message, true); return; }
+    const { blocked, ...question } = workOrdersRemovalQuestion(checks);
+    if (blocked) { await confirm({ ...question, confirmLabel: "Stäng", notice: true }); return; }
+    await picked.run({ confirm, noun: ["arbetsorder", "arbetsordrar"], work: removal.remove, after: (removed) => { if (local) return; mutate(withoutRows(removed)); void reload(); },
+      question: { ...question, list: checks.length > 1 ? markedNames(picked.marked.filter((_, index) => !checks[index].refusal).map((item) => item.title)) : undefined, confirmLabel: "Ta bort", tone: "danger" } });
+  };
   const counts = shown?.counts ?? null;
   // Typ first, as the Jobb tab's own question; "" is Alla, like the other extra filters, so Rensa filter clears it too.
   const typeFilters: WorkListExtraFilter[] = withTypes ? [{ key: "type", label: "Typ", testId: "work-type", value: type === "all" ? "" : type,
@@ -181,10 +210,10 @@ export function TaskWorkList({ list, personId, canCreate, canReadArea, types = f
   const extraFilters = [...typeFilters, ...upkeepFilters, ...originFilters, ...fromFilters];
   // Lista med förhandsvisning (Arbetsordrar beslut 2026-12-11, Uppgifter 2026-12-13): on a computer or tablet with room for it, Cloud and the demo.
   const framed = (content: ReactNode) => list === "tasks" && !local
-    ? <ListSplit list="tasks" enabled={!native} personId={personId} pane={(open) => { const item = items?.find((row) => row.href === open.href) ?? null; const orderId = workOrderIdOf(open.href);
-      return orderId ? <WorkOrderPane id={orderId} href={open.href} item={item} control={moves.control} refreshKey={changes} focusKey={open.focusKey} onClose={open.onClose} /> : <TaskPane open={open} item={item} />; }}>{content}</ListSplit>
+    ? <ListSplit list="tasks" enabled={!native} personId={personId} pane={(open) => <JobPane open={open} item={items?.find((row) => row.href === open.href) ?? null} control={moves.control} refreshKey={changes} />}>{content}</ListSplit>
     : <WorkOrderSplit enabled={list === "work_orders" && !native && !local} personId={personId} items={items} control={moves.control} refreshKey={changes}>{content}</WorkOrderSplit>;
-  return <>{moves.element}{framed(<WorkList
+  return <>{moves.element}{confirmElement}{framed(<WorkList
+    marking={removal ? { marks: picked.marks, actions: <MarkedButton danger reason={picked.marked.length ? null : markFirst("arbetsordrar")} busy={picked.busy} onClick={() => void removeMarked()} testId="work-order-remove-marked">Ta bort</MarkedButton> } : undefined}
     list={list} testId={list === "tasks" ? "task" : "work-order"}
     title={copy.title} description={scope === "all" ? copy.all : copy.mine}
     create={canCreate ? copy.create : null}

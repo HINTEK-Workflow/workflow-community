@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudWriteAccess, requireModule, type Context } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import { ApiError } from "@/lib/kfid/errors";
 import { canSeePrices } from "@/lib/workflow/material-prices";
 import { changeQuoteStatus, createQuote, deleteQuote, getQuote, listQuotes, newQuoteVersion, readPriceSettings, requireQuotes, updateQuote, writePriceSettings, type QuoteCaller } from "@/lib/quotes/server";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  * price settings (company admin), or mails the customer a link to answer it (send_link, steg E, Offerter – redigera).
  * Session, company, the right, Cloud write access and Origin are checked on every call.
  */
-const caller = (ctx: Context): QuoteCaller => ({ organizationId: ctx.organizationId, userId: ctx.user.id, admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode });
+const caller = (ctx: Context): QuoteCaller => ({ organizationId: ctx.organizationId, userId: ctx.user.id, admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode, disabledModules: ctx.seesAll ? [] : ctx.organization.disabledModules });
 const noStore = { "Cache-Control": "private, no-store" };
 const id = z.string().trim().min(1).max(100);
 const revision = z.number().int().min(1);
@@ -94,7 +95,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ settings: await writePriceSettings(who, input.settings) });
     }
     // The price settings above serve material rows and invoice bases too, so they stay open with Offerter off.
-    requireModule(ctx, "quotes");
+    if (!finishesStartedWork("quotes", input)) requireModule(ctx, "quotes");
     // Accepterad offert → arbetsorder (steg C): Offerter – läsa and Arbetsorder – skapa, checked in the function.
     if (input.action === "work_order") {
       requireQuotes(who, "read");

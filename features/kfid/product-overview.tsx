@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Building2, CreditCard, FileText, KeyRound, PlayCircle, Server, WalletCards } from "lucide-react";
+import { AlertTriangle, Building2, CreditCard, KeyRound, PlayCircle, Server, WalletCards, FileCog } from "lucide-react";
 import { CardColumns } from "@/components/card-columns";
 import { PageHeader, PageSkeleton } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
@@ -100,7 +100,7 @@ export function ProductOverviewPage() {
           <InMenu place="Priser › AI-kostnad och användning" />
         </Panel> : null}
         {/* PDF-mallar (2026-11-03): an upgrade changed a default under the owner's own text; only shown while something waits. */}
-        {data.pdfTemplatesFlagged ? <Panel icon={FileText} title="PDF-mallar">
+        {data.pdfTemplatesFlagged ? <Panel icon={FileCog} title="PDF-mallar">
           <p className="flex items-center gap-2 text-sm" data-testid="overview-pdf-templates"><Badge variant="outline" className={indicatorBadge("warning")}>{data.pdfTemplatesFlagged}</Badge>block där förvalet ändrades efter en uppdatering.</p>
           <InMenu place="PDF-mallar" />
         </Panel> : null}

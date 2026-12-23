@@ -1,16 +1,18 @@
 "use client";
 
-import { showMoreCountText } from "@/lib/list-filter";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Pencil, RotateCcw, Upload, FileDown } from "lucide-react";
+import { FileText, Pencil, RotateCcw, Upload, FileDown, File } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
 import { Badge } from "@/components/ui/badge";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton, type ListMarks } from "@/components/list-marks";
 import { ListEmpty, ListGroup, ListRow } from "@/components/native";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
-import { DialogActions, Empty, Field, Modal, Panel, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { downloadEach } from "@/lib/download";
+import { removeEach } from "@/lib/kfid/bulk-selection";
+import { cn } from "@/lib/utils";
+import { DialogActions, Field, Modal, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { announce } from "@/lib/workflow/toast";
 import { DropHint, dropAreaClass, useFileDrop } from "@/components/file-drop";
@@ -19,14 +21,14 @@ import { useWorkspaceDataScope } from "@/features/kfid/use-workspace-data";
 import { readWorkspaceCache, workspaceCacheNeedsRead, writeWorkspaceCache } from "@/lib/workflow/workspace-cache";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import {
-  DOCUMENT_PREVIEW, DOCUMENT_SCAN_PILL, DOCUMENT_SCAN_TONE, documentAddresses, documentAddressOf, documentKindLabel, documentSizeLabel, isMachineOwner, type DocumentOwner, type DocumentView,
+  DOCUMENT_SCAN_PILL, DOCUMENT_SCAN_TONE, documentAddresses, documentAddressOf, documentKindLabel, documentSizeLabel, isMachineOwner, type DocumentOwner, type DocumentView,
 } from "@/lib/documents/model";
 
 /**
- * Dokument (0.87.0): the customer's and a place's documents, one component for every place they are shown – the customer's page
- * (`variant="panel"`, a card like Projekt and Uppgifter), the open place beside the tree (`"inline"`, a section of its card) and
- * level 1 on a phone (`"native"`, the app's rows). Ladda upp top right of the card, and per row Ladda ner, Byt namn and Ta bort
- * (to the papperskorg, with Ångra). A file is downloaded only once the virus scan says it is clean; until then its row says so.
+ * Dokument (0.87.0): the documents of a place, a machine or a machine's owner as a part of its card (`variant="inline"`) and on level 1
+ * on a phone (`"native"`, the app's rows; there also the customer's own). On a computer the customer's page has the whole list with
+ * search and sort in its tab Dokument (./documents-page.tsx, 2026-12-21). Ladda upp top right of the card; a box per row, and Ladda ner, Byt namn and
+ * Ta bort (to the papperskorg, with Ångra) once in the list's head. A file is downloaded only once the virus scan says it is clean; until then its row says so.
  * The server decides every call (lib/documents/server.ts); without the right to edit the buttons are simply not drawn.
  * Dokument på maskinen (0.98.0): with `machinePartId` the same list shows a machine's own documents (lib/documents/machine-server.ts);
  * there Ta bort removes the file for good after the question, since a machine's files have no papperskorg.
@@ -40,8 +42,8 @@ export type DocumentListing = {
 export const DOCUMENT_ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,.txt,.docx,.xlsx";
 const DAY = { dateStyle: "medium" } as const;
 /** How often a list with a waiting file is read again, and how many times. */
-const POLL_MS = 4000;
-const POLL_TIMES = 15;
+export const POLL_MS = 4000;
+export const POLL_TIMES = 15;
 
 export function documentMeta(item: DocumentView, options: { place?: boolean; customer?: boolean } = {}) {
   return [documentKindLabel(item.name), documentSizeLabel(item.size), options.customer ? item.customerName : "", options.place && item.placeName ? item.placeName : "", item.uploadedBy, formatSwedish(item.createdAt, DAY)].filter(Boolean).join(" · ");
@@ -66,6 +68,20 @@ export function downloadDocument(item: DocumentView) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+/** Why Ladda ner waits: nothing marked, or a marked file that cannot be downloaded (the scan). */
+export const downloadReason = (marked: readonly DocumentView[]) => !marked.length ? markFirst("dokument") : marked.every((item) => item.downloadable && item.href) ? null
+  : marked.length === 1 ? "Dokumentet kan inte laddas ner." : "Ett av de markerade dokumenten kan inte laddas ner. Avmarkera det först.";
+export const downloadMarked = (marked: readonly DocumentView[]) => downloadEach(marked.map((item) => ({ href: item.href!, name: item.name })));
+
+/** A document in the app's lists: its box before the row, and the row downloads the file. A list with nothing to mark has only the row. */
+export function NativeDocumentRow({ item, marks, subtitle, onClick }: { item: DocumentView; marks: ListMarks; subtitle: string; onClick?: () => void }) {
+  const boxes = marks.ids.length > 0;
+  const row = <ListRow type="customer" icon={File} title={item.name} twoLines subtitle={subtitle} testId={`document-row-${item.id}`} className={boxes ? "min-w-0 flex-1 !pl-1" : undefined}
+    pill={item.scanStatus === "clean" ? null : { label: DOCUMENT_SCAN_PILL[item.scanStatus], tone: DOCUMENT_SCAN_TONE[item.scanStatus] }} onClick={onClick} chevron={false} />;
+  if (!boxes) return row;
+  return <div className="flex items-center border-b last:border-b-0">{marks.ids.includes(item.id) ? <MarkBox marks={marks} id={item.id} name={item.name} /> : <span className="w-11 shrink-0" aria-hidden="true" />}{row}</div>;
 }
 
 /** Uploads the chosen files one at a time to a customer, a place or a machine, and says how it went. */
@@ -118,7 +134,7 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
   placeId?: string | null;
   /** Dokument på maskinen (0.98.0): a machine's own documents instead of a customer's. */
   machinePartId?: string | null;
-  variant: "panel" | "inline" | "native";
+  variant: "inline" | "native";
   /** The customer is in the papperskorg: the documents are read, nothing is added or changed. */
   readOnly?: boolean;
   title?: string;
@@ -135,8 +151,8 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
   const chooser = useRef<HTMLInputElement | null>(null);
   const canEdit = Boolean(listing?.canEdit) && !readOnly;
   const items = listing?.items ?? [];
-  const [all, setAll] = useState(false);
-  const shown = variant === "panel" && !all ? items.slice(0, DOCUMENT_PREVIEW) : items;
+  const list = useListMarks({ items, idOf: (item) => item.id, nameOf: (item) => item.name, can: (item) => item.downloadable || canEdit });
+  const { marked } = list;
 
   const upload = async (files: FileList | readonly File[] | null) => {
     if (!files?.length) return;
@@ -164,20 +180,26 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
     catch (cause) { announce((cause as Error).message, true); }
     finally { await load(); }
   };
+  // One alone keeps its own question and Ångra.
+  const removeMarked = () => marked.length === 1 ? remove(marked[0]!) : list.run({ confirm, noun: ["dokument", "dokument"], gender: "ett", word: machine ? "remove" : "delete", after: () => load(),
+    question: { ...(machine ? { title: `Ta bort ${marked.length} dokument?`, message: "Dokumenten tas bort från maskinen för gott. Det går inte att ångra.", confirmLabel: "Ta bort" }
+      : { title: `Flytta ${marked.length} dokument till papperskorgen?`, message: "De kan återställas från papperskorgen under Mer › Dokument.", confirmLabel: "Flytta till papperskorgen" }), list: markedNames(marked.map((item) => item.name)), tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => api(documentAddressOf(items.find((item) => item.id === id)!), { method: "DELETE" })) });
+  const waits = busy || list.busy;
+  const marksHead = listMarksHead({ marks: list.marks, testId: "documents-section", actions: <>
+    <MarkedButton icon={FileDown} reason={downloadReason(marked)} busy={waits} onClick={() => void downloadMarked(marked)} testId="documents-section-download-marked">Ladda ner</MarkedButton>
+    {canEdit ? <MarkedButton icon={Pencil} reason={markOne(marked.length, "ett dokument", "byta namn")} busy={waits} onClick={() => setRenaming(marked[0]!)} testId="documents-section-rename-marked">Byt namn</MarkedButton> : null}
+    {canEdit ? <MarkedButton danger reason={marked.length ? null : markFirst("dokument")} busy={waits} onClick={() => void removeMarked()} testId="documents-section-remove-marked">Ta bort</MarkedButton> : null}
+  </> });
 
   // Dra och släpp (2026-12-07): the same drop as the pictures' picker (components/file-drop.tsx), on a computer only.
   const { over, dropProps } = useFileDrop({ closed: !canEdit || busy, onDrop: (files) => { if (canEdit && !busy) void upload(files); } });
   const dropHint = canEdit && !busy ? <DropHint over={over} what="filer" testId="document-drop-hint" /> : null;
   const picker = <input ref={chooser} type="file" multiple accept={DOCUMENT_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Välj filer att ladda upp" data-testid="document-file-input"
     onChange={(event) => { const files = event.target.files; void upload(files).then(() => { if (chooser.current) chooser.current.value = ""; }); }} />;
-  const uploadButton = canEdit ? <Button type="button" variant="outline" size={variant === "inline" ? "sm" : "default"} disabled={busy} onClick={() => chooser.current?.click()} data-testid="document-upload"><Upload aria-hidden="true" />{busy ? "Laddar upp…" : "Ladda upp"}</Button> : null;
+  const uploadButton = canEdit ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => chooser.current?.click()} data-testid="document-upload"><Upload aria-hidden="true" />{busy ? "Laddar upp…" : "Ladda upp"}</Button> : null;
   const scanOff = listing?.scan === "off" ? <p className="text-xs text-muted-foreground" data-testid="document-scan-off">Virussökning är inte påslagen på den här installationen. Filerna märks Inte virussökt.</p> : null;
   const rename = renaming ? <RenameDialog item={renaming} onClose={() => setRenaming(null)} onSaved={() => { setRenaming(null); void load(); }} /> : null;
-  const actions = (item: DocumentView) => <>
-    <IconButton size="icon-sm" label={`Ladda ner ${item.name}`} title="Ladda ner" disabled={!item.downloadable} onClick={() => downloadDocument(item)} data-testid="document-download"><FileDown aria-hidden="true" /></IconButton>
-    {canEdit ? <IconButton size="icon-sm" label={`Byt namn på ${item.name}`} title="Byt namn" disabled={busy} onClick={() => setRenaming(item)} data-testid="document-rename"><Pencil aria-hidden="true" /></IconButton> : null}
-    {canEdit ? <RemoveButton size="icon-sm" label={`Ta bort ${item.name}`} disabled={busy} onClick={() => void remove(item)} data-testid="document-remove" /> : null}
-  </>;
 
   // On a phone a list with its own title (a machine's tab shows two lists) has it over its first group; the customer's page has none.
   const nativeTitle = title === "Dokument" ? undefined : title;
@@ -187,21 +209,17 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
     <ListGroup testId="documents-list" title={canEdit ? undefined : nativeTitle} footer={[description ?? "", listing?.scan === "off" ? "Virussökning är inte påslagen. Filerna märks Inte virussökt." : "En fil kan laddas ner när virussökningen är klar."].filter(Boolean).join(" ")}>
       {error && !listing ? <ListEmpty><span className="text-destructive" role="alert">{error}</span></ListEmpty>
         : !listing ? <ListEmpty>Hämtar dokumenten…</ListEmpty>
-        : items.length ? items.map((item) => <ListRow key={item.id} type="customer" icon={FileText} title={item.name} twoLines subtitle={documentMeta(item, { place: !placeId })} testId={`document-row-${item.id}`}
-          pill={item.scanStatus === "clean" ? null : { label: DOCUMENT_SCAN_PILL[item.scanStatus], tone: DOCUMENT_SCAN_TONE[item.scanStatus] }}
-          onClick={() => downloadDocument(item)} chevron={false} accessory={canEdit ? <>
-            <IconButton size="icon-sm" label={`Byt namn på ${item.name}`} title="Byt namn" onClick={() => setRenaming(item)} data-testid="document-rename"><Pencil aria-hidden="true" /></IconButton>
-            <RemoveButton size="icon-sm" label={`Ta bort ${item.name}`} onClick={() => void remove(item)} data-testid="document-remove" />
-          </> : undefined} />)
+        : items.length ? <>{marksHead}{items.map((item) => <NativeDocumentRow key={item.id} item={item} marks={list.marks} subtitle={documentMeta(item, { place: !placeId })} onClick={() => downloadDocument(item)} />)}</>
         : <ListEmpty>{empty ?? "Inga dokument ännu."}</ListEmpty>}
       {listing && items.length < listing.total ? <ListRow title={<span className="text-primary">Visa fler</span>} chevron={false} onClick={more} testId="documents-more" /> : null}
     </ListGroup>
   </div>;
 
-  const list = error && !listing ? <p role="alert" className="text-sm text-destructive">{error}</p>
+  const content = error && !listing ? <p role="alert" className="text-sm text-destructive">{error}</p>
     : !listing ? <RowsSkeleton rows={2} dense label="Hämtar dokumenten…" />
-    : items.length ? <ul className="divide-y" data-testid="documents-list">{shown.map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0" data-testid={`document-row-${item.id}`}>
-        <span className="flex min-w-0 flex-1 items-center gap-2">
+    : items.length ? <div className={cn(marksHead && "overflow-hidden rounded-lg border")}>{marksHead}<ul className="divide-y" data-testid="documents-list">{items.map((item) => <li key={item.id} className={cn("flex items-center", marksHead ? "pr-3" : "gap-x-3 py-2 first:pt-0 last:pb-0")} data-marked={list.marks.selected.includes(item.id) || undefined} data-testid={`document-row-${item.id}`}>
+        <MarkBox marks={list.marks} id={item.id} name={item.name} />
+        <span className={cn("flex min-w-0 flex-1 items-center gap-2", marksHead && "py-2 pl-1", marksHead && !list.marks.ids.includes(item.id) && "pl-12")}>
           <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
             {item.downloadable ? <button type="button" className="block max-w-full truncate text-left text-sm font-medium hover:text-primary hover:underline" onClick={() => downloadDocument(item)} data-testid="document-name">{item.name}</button>
@@ -209,29 +227,15 @@ export function DocumentsSection({ customerId = "", placeId = null, machinePartI
             <span className="block truncate text-xs text-muted-foreground">{documentMeta(item, { place: !placeId })}</span>
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1"><DocumentScanPill item={item} />{actions(item)}</span>
-      </li>)}</ul>
-    : variant === "inline" ? <p className="mt-1 text-sm text-muted-foreground">{empty ?? "Inga dokument här ännu."}</p>
-    : <Empty compact title="Inga dokument" description={machine
-      ? canEdit ? "Ladda upp manualer, ritningar, intyg och andra filer som hör till maskinen." : "Maskinen har inga dokument ännu."
-      : canEdit ? "Ladda upp ritningar, intyg, avtal och andra filer som hör till kunden." : "Kunden har inga dokument ännu."} />;
-  const footer = <>
-    {variant === "panel" && items.length > DOCUMENT_PREVIEW ? <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">{all ? null : <span>{showMoreCountText(shown.length, listing?.total ?? items.length, "dokument")}</span>}<Button type="button" size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)} data-testid="documents-all">{all ? "Visa färre" : `Visa alla (${listing?.total ?? items.length})`}</Button></div> : null}
-    {listing && (variant !== "panel" || all) ? <ShowMore shown={items.length} total={listing.total} onMore={more} testId="documents-more" /> : null}
-  </>;
-
-  if (variant === "inline") return <section aria-label={title} data-testid="documents-section" className={dropAreaClass(over, !canEdit || busy, "-m-1.5 space-y-1.5 p-1.5")} data-drag-over={over ? "" : undefined} {...(canEdit ? dropProps : {})}>
+        <span className="flex shrink-0"><DocumentScanPill item={item} /></span>
+      </li>)}</ul></div>
+    : <p className="mt-1 text-sm text-muted-foreground">{empty ?? "Inga dokument här ännu."}</p>;
+  return <section aria-label={title} data-testid="documents-section" className={dropAreaClass(over, !canEdit || busy, "-m-1.5 space-y-1.5 p-1.5")} data-drag-over={over ? "" : undefined} {...(canEdit ? dropProps : {})}>
     {confirmElement}{picker}{rename}
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-xs font-semibold text-muted-foreground">{title}{listing?.total ? ` (${listing.total})` : ""}</h4><span className="flex items-center gap-2">{dropHint}{uploadButton}</span></div>
     {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-    {list}{footer}{items.length ? scanOff : null}
+    {content}{listing ? <ShowMore shown={items.length} total={listing.total} onMore={more} testId="documents-more" /> : null}{items.length ? scanOff : null}
   </section>;
-  return <div data-testid="documents-section">
-    {confirmElement}{picker}{rename}
-    <Panel icon={FileText} title={title} collapsible foldKey="documents" description={description ?? "Ritningar, intyg, avtal och andra filer. En fil kan laddas ner när virussökningen är klar."} actions={uploadButton} count={listing?.total}>
-      <div className="space-y-2">{list}{footer}{scanOff}</div>
-    </Panel>
-  </div>;
 }
 
 /** Byt namn: a small dialog with the name; the extension stays (the server keeps it too). */

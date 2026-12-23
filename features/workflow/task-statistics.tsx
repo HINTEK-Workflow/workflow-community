@@ -45,7 +45,7 @@ const taskHref = (item: TaskStatisticsData["recent"]["items"][number]) => `/?vie
  * The shared Panel (2026-10-24): the whole header opens and folds it, only the arrow at the right; the numbers are
  * read when the person asks for them and the card opens in one sweep once they are here (useOpenWhenReady).
  */
-export function TaskStatistics({ projects = true, cards = false, mine = false }: {
+export function TaskStatistics({ projects = true, cards = false, mine = false, openFirst = false }: {
   projects?: boolean;
   /**
    * Översikten (2026-10-29: "separata kort"): the period is its own card and the figures, the chart and the lists are cards of
@@ -54,6 +54,8 @@ export function TaskStatistics({ projects = true, cards = false, mine = false }:
   cards?: boolean;
   /** Jag: only the viewer's own tasks (/api/task-statistics?mine=1) – no goal, no performers, no projects. */
   mine?: boolean;
+  /** Open from the start unless the person has folded it (Min statistik on Översiktens Statistik, 2026-12-20). */
+  openFirst?: boolean;
 } = {}) {
   const today = swedishDayKey(new Date());
   const [tab, setTab] = useState<"tasks" | "projects">("tasks");
@@ -63,7 +65,7 @@ export function TaskStatistics({ projects = true, cards = false, mine = false }:
   const [data, setData] = useState<TaskStatisticsData | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const fold = useOpenWhenReady(Boolean(data || error), cards ? (mine ? "overview-statistics-mine" : "overview-statistics") : undefined);
+  const fold = useOpenWhenReady(Boolean(data || error), cards ? (mine ? "overview-statistics-mine" : "overview-statistics") : undefined, openFirst);
   // Asked for once, the numbers follow the filters; folding and opening again shows them at once without a new read.
   const [started, setStarted] = useState(false);
   if (fold.asked && !started) setStarted(true);
@@ -94,7 +96,7 @@ export function TaskStatistics({ projects = true, cards = false, mine = false }:
             <Input type="date" aria-label="Statistik till datum" value={filters.to} onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value, page: 1 }))} />
           </label>
           {tab === "tasks" ? <label className="space-y-1 text-xs text-muted-foreground">Visa
-            <select className="form-select" aria-label="Statistik för uppgiftstyp" value={filters.type} onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TaskStatisticsType, page: 1 }))}>
+            <select className="form-select" aria-label={mine ? "Min statistik för uppgiftstyp" : "Statistik för uppgiftstyp"} value={filters.type} onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as TaskStatisticsType, page: 1 }))}>
               <option value="WORK_ORDER">Arbetsordrar</option>
               <option value="TASK">Uppgifter i arbetsordrar</option>
               <option value="ROUND">Rondtillfällen</option>
@@ -221,7 +223,7 @@ export function TaskStatistics({ projects = true, cards = false, mine = false }:
         ) : null}
   </>;
   if (cards) return (
-    <section id="task-statistics" className="space-y-5 [html[data-detail='2']_&]:space-y-3" data-testid="task-statistics" aria-label={mine ? "Min statistik" : "Statistik"}>
+    <section id={mine ? "my-statistics" : "task-statistics"} className="space-y-5 [html[data-detail='2']_&]:space-y-3" data-testid={mine ? "my-statistics" : "task-statistics"} aria-label={mine ? "Min statistik" : "Statistik"}>
       <Panel icon={BarChart3} title={mine ? "Min statistik" : "Statistik"} description={mine ? "Dina uppgifter per period: tilldelade och färdigställda." : "Uppgifter och projekt per period: skapat, färdigställt, i tid, mot mål och per person."}
         collapsible collapsed={fold.collapsed} onCollapsedChange={fold.onCollapsedChange} opening={fold.opening}>
         {controls}

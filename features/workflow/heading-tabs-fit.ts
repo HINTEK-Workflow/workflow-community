@@ -70,6 +70,31 @@ function tabWidths(root: Element, beside: boolean): { tabs: number[]; more: numb
   return { tabs, more, extra };
 }
 
+/** A tab's name without a count after it ("Uppgifter 3", "Öppna (3)"). */
+const tabName = (tab: Element) => (tab.textContent ?? "").replace(/\s+/g, " ").replace(/\s*\(?\d+\)?$/, "").trim();
+let measurer: CanvasRenderingContext2D | null = null;
+
+/**
+ * Flikarna står still (#80, 2026-12-17: "flikarna ca 29 px vid växling Arbetsordrar ↔ Uppgifter"): when the page's name is one of
+ * its tabs' names (sister pages, each named as its tab), the name's column is as wide as the widest of those names would be, so the
+ * tabs stand at the same place on each of the pages. 0 when the name is not one of the tabs (Inställningar's own tabs): as before.
+ */
+export function siblingTitleWidth(head: HTMLElement, tabs: Element | null): number {
+  const title = head.querySelector<HTMLElement>(".page-title");
+  if (!title || !tabs) return 0;
+  const own = (title.textContent ?? "").replace(/\s+/g, " ").trim();
+  const list = tabs.querySelector("[role='tablist'], nav");
+  const names = list ? [...list.children].map(tabName).filter(Boolean) : [];
+  if (!own || !names.includes(own)) return 0;
+  measurer ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  if (!measurer) return 0;
+  const style = getComputedStyle(title);
+  measurer.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const text = (value: string) => measurer!.measureText(value).width;
+  const widest = Math.max(...names.map(text));
+  return Math.ceil(contentWidth(title) + Math.max(0, widest - text(own))) + 1;
+}
+
 /** Whether `tabs` fit on the row of the heading `head`; `before` is where they stand now. */
 export function tabsFitHeading(head: HTMLElement, tabs: Element, before: boolean, beside = false): boolean {
   const style = getComputedStyle(head);
@@ -77,7 +102,7 @@ export function tabsFitHeading(head: HTMLElement, tabs: Element, before: boolean
   const { tabs: widths, more, extra } = tabWidths(tabs, beside);
   return tabsInHeading({
     width: inner,
-    title: contentWidth(head.querySelector(".page-title")),
+    title: Math.max(contentWidth(head.querySelector(".page-title")), siblingTitleWidth(head, tabs)),
     actions: controlsWidth(head.querySelector(":scope > .page-actions")),
     need: headingTabsNeed(widths, more, extra),
     before,
@@ -100,7 +125,16 @@ export function useTabsBelowHeading(ref: RefObject<HTMLElement | null>) {
       const title = Math.ceil(contentWidth(head.querySelector(".page-title"))) + 1;
       if (head.style.getPropertyValue("--page-title-w") !== `${title}px`) head.style.setProperty("--page-title-w", `${title}px`);
       const tabs = head.querySelector(":scope > [data-section-tabs-slot] > *");
-      const next = !tabs || getComputedStyle(head).display !== "grid" ? true : tabsFitHeading(head, tabs, inHead);
+      const span = siblingTitleWidth(head, tabs);
+      const spanValue = span ? `${span}px` : "";
+      if (head.style.getPropertyValue("--page-title-span") !== spanValue) {
+        if (spanValue) head.style.setProperty("--page-title-span", spanValue); else head.style.removeProperty("--page-title-span");
+      }
+      const grid = getComputedStyle(head).display === "grid";
+      const next = !tabs || !grid ? true : tabsFitHeading(head, tabs, inHead);
+      // The tabs on the title's row: the sentence is the one after the heading, which scrolls away with the page (PageHeader).
+      const onRow = Boolean(tabs) && grid && next;
+      if (head.hasAttribute("data-tabs-row") !== onRow) head.toggleAttribute("data-tabs-row", onRow);
       if (next === inHead && head.hasAttribute("data-tabs-below") === !next) return;
       inHead = next;
       head.toggleAttribute("data-tabs-below", !next);

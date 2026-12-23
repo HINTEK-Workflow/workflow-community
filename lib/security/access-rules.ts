@@ -12,6 +12,17 @@ export const isSupportAccessHours = (value: unknown): value is SupportAccessHour
 
 export const supportAccessExpiry = (hours: SupportAccessHours, now = new Date()) => new Date(now.getTime() + hours * 3_600_000);
 
+/**
+ * Begär support (2026-12-18/19): the company's admin asks for help, and for 24 hours the installation's support may open
+ * the company in Byt företag with the rights of a company admin, on top of its own. READ is the older read-only grant (K2.3).
+ */
+export const SUPPORT_SCOPES = ["READ", "ADMIN"] as const;
+export type SupportScope = (typeof SUPPORT_SCOPES)[number];
+export const SUPPORT_REQUEST_HOURS: SupportAccessHours = 24;
+export const supportScopeOf = (value: unknown): SupportScope => (value === "ADMIN" ? "ADMIN" : "READ");
+/** The methods that change something; every such request by support is written to the company's list, each time. */
+export const isChangingMethod = (method: string | null | undefined) => Boolean(method) && !["GET", "HEAD", "OPTIONS"].includes(String(method).toUpperCase());
+
 export type SupportGrantLike = { expiresAt: Date; revokedAt: Date | null };
 export type SupportGrantState = "active" | "expired" | "revoked";
 
@@ -32,13 +43,17 @@ export function openSupportGrant<T extends SupportGrantLike>(grants: readonly T[
  */
 export const SUPPORT_PARTS = ["overview", "members", "places", "machines", "work_orders", "forms"] as const;
 export type SupportPart = (typeof SUPPORT_PARTS)[number];
-export const SUPPORT_PART_LABEL: Record<SupportPart, string> = {
+/** What a line in the company's support list can be: a read-only part, or what support opened or changed as admin. */
+export type SupportLogPart = SupportPart | "admin_view" | "admin_change";
+export const SUPPORT_PART_LABEL: Record<SupportLogPart, string> = {
   overview: "Översikt och inställningar",
   members: "Användare och roller",
   places: "Platser",
   machines: "Maskiner",
   work_orders: "Arbetsorder",
   forms: "Formulär",
+  admin_view: "Öppnade som administratör",
+  admin_change: "Ändrade som administratör",
 };
 export const isSupportPart = (value: unknown): value is SupportPart => (SUPPORT_PARTS as readonly unknown[]).includes(value);
 

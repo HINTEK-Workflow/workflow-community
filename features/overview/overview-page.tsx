@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Plus, UserRound, Users, UsersRound, Wallet, type LucideIcon } from "lucide-react";
+import { BarChart3, Plus, UserRound, Users, UsersRound, Wallet, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { useRunningTimers } from "@/components/workspace-actions";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { TAB_ICON_CLASS, TAB_LIST_CLASS, TAB_ROW_CLASS, tabClass } from "@/features/workflow/in-page-tabs";
 import type { TaskNotification } from "@/lib/workflow/task-notifications";
 import type { MeTabData } from "@/lib/overview/me";
-import { OVERVIEW_TAB_LABEL, overviewChipFigure, overviewStartTab, shownOverviewTabs, type LoadedOverviewTab, type OverviewAnswer, type OverviewTab, type OverviewTabAccess } from "@/lib/overview/tabs";
+import { isLoadedOverviewTab, OVERVIEW_TAB_LABEL, overviewChipFigure, overviewStartTab, shownOverviewTabs, type LoadedOverviewTab, type OverviewAnswer, type OverviewTab, type OverviewTabAccess } from "@/lib/overview/tabs";
 import { MeTab } from "./me-tab";
 import { TeamTab } from "./team-tab";
 import { EconomyTab } from "./economy-tab";
@@ -38,17 +38,18 @@ const { DailyDigestCard } = clientExtensions;
  *   answer, which every read carries; the server checks every tab again.
  * - Which tab first: ?tab= when allowed, else the work view's (Arbetsledare → Teamet when allowed) – never a grant.
  * - Reads: one GET /api/overview?tab= per shown tab, kept per tab in the workspace's memory, so going back to a tab draws
- *   it at once while it is read again. Statistik (2026-10-29) is no tab: Teamet ends with the company's statistics and Jag
- *   with the person's own, as separate cards with their own read (/api/task-statistics).
+ *   it at once while it is read again. Statistik (a tab again since 2026-12-20) is no such read: its cards read
+ *   /api/task-statistics themselves, Min statistik for everyone and the company's under it for Teamet's right holders.
  * - Stable: the tab row has one height, each tab draws a skeleton of its own shape until its first answer, and a tab's
  *   figure (chip) has tabular digits.
  */
-const ICON: Record<OverviewTab, LucideIcon> = { me: UserRound, team: UsersRound, economy: Wallet, customers: Users };
+const ICON: Record<OverviewTab, LucideIcon> = { me: UserRound, team: UsersRound, economy: Wallet, customers: Users, statistics: BarChart3 };
 const DESCRIPTION: Record<OverviewTab, string> = {
   me: "Det du behöver göra, din tid och din plan.",
   team: "Vem gör vad, vad som behöver följas upp och teamets belastning.",
   economy: "Ofakturerad tid, fakturaunderlag, offerter och mål.",
   customers: "Kunder med öppet och förfallet arbete.",
+  statistics: "Dina uppgifter per period och, med rätt att se Teamet, hela företagets.",
 };
 
 type Answer = OverviewAnswer<unknown>;
@@ -175,14 +176,14 @@ export function OverviewPage({ access, level, notifications = [], canCreateWorkO
             {/* #80 (2026-12-17): on a computer the figure has a slot of one width from the start, hidden until it is known
                 and the number only (the whole chip as its label), so the tabs never move when the answers come in. The app keeps its dot. */}
             {native ? (chips[tab] ? <span className="overview-chip rounded-full bg-muted px-1.5 text-xs tabular-nums" data-testid={`overview-chip-${tab}`}>{chips[tab]}</span> : null)
-              : <span className={cn("overview-chip inline-block min-w-[2rem] rounded-full bg-muted px-1.5 text-center text-xs tabular-nums", !chips[tab] && "invisible")}
+              : <span className={cn("overview-chip inline-block min-w-[2.25rem] rounded-full bg-muted px-1.5 text-center text-xs tabular-nums", !chips[tab] && "invisible")}
                   data-testid={chips[tab] ? `overview-chip-${tab}` : undefined} data-overview-chip-slot={tab} title={chips[tab] || undefined} aria-label={chips[tab] || undefined} aria-hidden={chips[tab] ? undefined : true}>
                   {chips[tab] ? overviewChipFigure(chips[tab]) : "0"}
                 </span>}
           </button>;
         })}
       </div>
-      {answered && native ? tabs.filter((tab) => tab !== shown).map((tab) => <TabChipRead key={tab} tab={tab} onAnswer={onAnswer} />) : null}
+      {(answered || shown === "statistics") && native ? tabs.filter((tab): tab is LoadedOverviewTab => tab !== shown && isLoadedOverviewTab(tab)).map((tab) => <TabChipRead key={tab} tab={tab} onAnswer={onAnswer} />) : null}
     </div> : null;
   return <div data-testid="overview-page" data-level={level}>
     {/* The same two buttons on every tab, in the same place (användartest 2026-10-31, N10; sidans huvudåtgärder byter aldrig
@@ -196,11 +197,12 @@ export function OverviewPage({ access, level, notifications = [], canCreateWorkO
     {/* The settings pages' tab row (SectionTabs' look) as real tabs with arrow keys, each with its figure when it has one. */}
     {native ? tabRow : null}
     <div role="tabpanel" id="overview-tab-panel" aria-labelledby={`overview-tab-${shown}`}>
-      <LoadedTab key={shown} tab={shown} level={level} notifications={notifications} onAnswer={onAnswer} userName={userName} />
-      {/* Statistik as separate cards (2026-10-29): the company's on Teamet (team's right, as the server checks), your own on Jag. */}
-      {shown === "team" || shown === "me" ? <div key={`statistics-${shown}`} className={level === 2 ? "mt-3" : "mt-5"}>
-        <TaskStatistics cards mine={shown === "me"} projects={readsProjects} />
-      </div> : null}
+      {/* Statistik, its own tab after Kunder (2026-12-20): Min statistik open for everyone, the company's under it, folded,
+          for Teamet's right holders (the server checks /api/task-statistics again). No longer at the end of Jag and Teamet. */}
+      {shown === "statistics" ? <div className={cn("grid", level === 2 ? "gap-3" : "gap-5")} data-testid="overview-statistics">
+        <TaskStatistics cards mine openFirst projects={false} />
+        {tabsAllowed.team ? <TaskStatistics cards projects={readsProjects} /> : null}
+      </div> : <LoadedTab key={shown} tab={shown} level={level} notifications={notifications} onAnswer={onAnswer} userName={userName} />}
       <WorkProfileChangeLink className="mt-5" />
     </div>
   </div>;

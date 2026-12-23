@@ -1,5 +1,5 @@
 import type { OverviewTab } from "@/lib/overview/tabs";
-import { menuItemAllowed, type MenuAccess, type MenuHideable } from "./menu-items";
+import { menuItemAllowed, roundsAllowed, type MenuAccess, type MenuHideable } from "./menu-items";
 import type { NewChoice } from "./new-choices";
 import { defaultNativeLayout, normalizeNativeLayout, type HomeTileKey, type NativeLayout, type TabKey } from "./native-layout";
 import { workflowPermissionPresets, type WorkflowPermissionGrant, type WorkflowPermissionProfile } from "./permissions";
@@ -28,7 +28,7 @@ import { riskQuestionSettingsOf, storedRiskQuestionSettings, type StoredRiskQues
  */
 export const WORK_PROFILES = [
   // El och service
-  "electrician", "service_electrician", "lead_electrician",
+  "electrician", "service_electrician", "lead_electrician", "electrical_installer",
   // Elkraft och elnät
   "grid_fitter", "power_technician",
   // Automation
@@ -183,6 +183,12 @@ export const WORK_PROFILE: Record<WorkProfile, WorkProfileDefinition> = {
     alternativeNames: ["Ledande elektriker"],
     menuFirst: ["work_orders", "self_inspection", "time"], menuHidden: ["maintenance", "rounds"], home: HOME_LEAD_JOBS, tabs: TABS_JOBS,
     newFirst: ["work-order", "task", "deviation", "absence"], firstSteps: [STEP_JOBS, STEP_SELF_INSPECTION, STEP_DEVIATION] },
+  // Elinstallatör (2026-12-18: "rollen elinstallatör skall finnas med som ett val"): the authorised installer who answers for the
+  // work and the self-inspection. Display only, like every profile: what the person may do is the rights and the self-inspection roles.
+  electrical_installer: { ...FIELD_ROW, workView: "lead", label: "Elinstallatör", area: "electric", description: "Egenkontroll, jobb och avvikelser först.",
+    alternativeNames: ["Auktoriserad elinstallatör", "Elinstallatör för regelefterlevnad", "Behörig elinstallatör"],
+    menuFirst: ["self_inspection", "work_orders", "time"], menuHidden: ["maintenance", "rounds"], home: HOME_LEAD_JOBS, tabs: TABS_JOBS,
+    newFirst: ["work-order", "deviation", "task", "absence"], firstSteps: [STEP_SELF_INSPECTION, STEP_JOBS, STEP_DEVIATION] },
 
   // ----- Elkraft och elnät: building and running the grid -----
   grid_fitter: { ...FIELD_ROW, label: "Montör, elnät", area: "power", description: "Jobb, ronder och tid först.",
@@ -288,7 +294,7 @@ export function findWorkProfileTitles(query: string, limit = 6): WorkProfileTitl
 
 /** The first things to do for the person: only what the person may use. Empty without a profile, or before the admin has given any rights. */
 export function workProfileFirstSteps(profile: WorkProfile | null | undefined, access: MenuAccess | null | undefined): WorkProfileStep[] {
-  return profile ? WORK_PROFILE[profile].firstSteps.filter((step) => menuItemAllowed(step.menu, access)) : [];
+  return profile ? WORK_PROFILE[profile].firstSteps.filter((step) => step.menu === "rounds" ? roundsAllowed(access) : menuItemAllowed(step.menu, access)) : [];
 }
 
 /** What the profile tucks away and the person has not brought back: the rows of Fler in the menu. */
@@ -421,6 +427,14 @@ export function profileNativeLayout(profile: WorkProfile | null): NativeLayout {
 export function effectiveNativeLayout(effective: EffectiveWorkProfile, stored: Pick<StoredChoices, "nativeLayout" | "choiceBasis">): NativeLayout {
   if (effective.profile && stored.choiceBasis?.native !== effective.stamp) return profileNativeLayout(effective.profile);
   return normalizeNativeLayout(stored.nativeLayout);
+}
+
+/**
+ * The demo shows every button there is, so its tab bar is the standard one also for a person with a yrkesprofil (2026-11-13).
+ * Hem is edited from that same bar, or saving only the tiles changed the buttons at the bottom (found 2026-12-21).
+ */
+export function demoNativeLayout(effective: EffectiveWorkProfile, stored: Pick<StoredChoices, "nativeLayout" | "choiceBasis">): NativeLayout {
+  return { ...effectiveNativeLayout(effective, stored), tabs: normalizeNativeLayout(stored.nativeLayout).tabs };
 }
 
 export const workProfileMenuFirst = (profile: WorkProfile | null | undefined): readonly MenuHideable[] => profile ? WORK_PROFILE[profile].menuFirst : [];

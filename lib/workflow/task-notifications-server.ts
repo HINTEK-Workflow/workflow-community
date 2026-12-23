@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { ApiError } from "@/lib/kfid/errors";
 import type { Context } from "@/lib/kfid/server";
 import { loadScheduleViews } from "@/lib/kfid/rounds-server";
 import { cloudSelfInspectionReminders } from "@/lib/self-inspection/server";
@@ -20,7 +21,7 @@ import { parseRoundFollowUpNoticeKey, ROUND_FOLLOW_UP_CHANNEL, ROUND_FOLLOW_UP_N
 import { loadQuoteAnswerNotifications } from "@/lib/quotes/customer-link-server";
 import { loadCommentNotifications } from "@/lib/comments/server";
 import { loadTeamAbsence } from "@/lib/absence/server";
-import { ABSENCE_CONFLICT_PREFIX, NOTICE_HIDDEN_CHANNEL, NOTICE_READ_CHANNEL, withoutHidden, withReadMarks } from "@/lib/workflow/notification-list";
+import { canSnooze, NOTICE_SNOOZED_CHANNEL, SNOOZE_REFUSED, snoozedUntil, snoozeKey, snoozeSince, withoutSnoozed, ABSENCE_CONFLICT_PREFIX, NOTICE_HIDDEN_CHANNEL, NOTICE_READ_CHANNEL, NOTICE_UNREAD_CHANNEL, withoutHidden, withReadMarks, type NoticeMark } from "@/lib/workflow/notification-list";
 import { noticeKey } from "@/lib/workflow/notice-channels";
 import { organizationModuleOn, type ModuleKey } from "@/lib/workflow/modules";
 import { loadNewsNotifications } from "@/lib/news/server";
@@ -38,7 +39,7 @@ import { untakenGroupNotifications } from "@/lib/workflow/group-notices";
  * read. `includeRead` keeps the read ones, marked, for the list. `teamReader` is the list's own: a member with team:read also
  * gets the reminders of the team's tasks they may read, marked as Teamet; the mail stays with what the person chose.
  */
-export async function loadCloudNotifications(ctx: Context, now = new Date(), options: { includeRead?: boolean; teamReader?: boolean } = {}): Promise<TaskNotification[]> {
+export async function loadCloudNotifications(ctx: Context, now = new Date(), options: { includeRead?: boolean; teamReader?: boolean; /** Also what the person has put off (Ångra). */ includeSnoozed?: boolean } = {}): Promise<TaskNotification[]> {
   // Företagets moduler (0.39.0): a module that is off gives no reminders, in the bell, the mail, the push and the API alike.
   const on = (key: ModuleKey) => organizationModuleOn(ctx.organization, key);
   const can = (subject: WorkflowPermissionSubject) => ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, subject, "read");
@@ -142,7 +143,9 @@ export async function loadCloudNotifications(ctx: Context, now = new Date(), opt
   const teamOnly = selfInspection.map((item) => item.id.startsWith("self-inspection:reportable:") ? { ...item, audience: "team" as const } : item);
   const reminders = withoutAssignedDueSoon(items, assigned).map((item) => teamTaskIds.has(item.id) ? { ...item, audience: "team" as const } : item);
   const all = orderNotifications([...machineAlarms, ...machineNotes, ...assignedRows, ...obstacles, ...untaken, ...team, ...agents, ...agentRuns, ...comments, ...news, ...absenceConflicts, ...quoteAnswers, ...faultReports, ...operators, ...teamOnly, ...followUps, ...roundFollowUps, ...notDone, ...rounds, ...reminders]);
-  const marked = await applyReadMarks(ctx, all);
+  const read = await applyReadMarks(ctx, all);
+  // Påminn om 7 dagar (2026-12-21): left out for this person everywhere – the bell, the mail, the push and the API alike.
+  const marked = options.includeSnoozed ? read : await dropSnoozed(ctx, read, now);
   return options.includeRead ? marked : marked.filter((item) => !item.read);
 }
 
@@ -166,8 +169,23 @@ async function loadUntakenGroupJobs(ctx: Context, readable: NonNullable<ReturnTy
 /** The person's stored read marks on these notices (lib/workflow/notification-list.ts), within the company. */
 export async function applyReadMarks(ctx: Context, items: readonly TaskNotification[]) {
   if (!items.length) return [...items];
-  const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_READ_CHANNEL, key: { in: [...new Set(items.map((item) => noticeKey(item)))] } }, select: { key: true } });
-  return withReadMarks(items, new Set(marks.map((mark) => mark.key)));
+  const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: { in: [NOTICE_READ_CHANNEL, NOTICE_UNREAD_CHANNEL] }, key: { in: [...new Set(items.map((item) => noticeKey(item)))] } }, select: { key: true, channel: true } });
+  const of = (channel: string) => new Set(marks.filter((mark) => mark.channel === channel).map((mark) => mark.key));
+  return withReadMarks(items, of(NOTICE_READ_CHANNEL), of(NOTICE_UNREAD_CHANNEL));
+}
+
+/**
+ * The person's own marks for what they read, marked as unread again or removed (Markera som läst, Markera som oläst, Ta bort), within
+ * the company. `keys` come from what the server itself computed for this person (marksFor, keysToMarkRead), so nothing outside what
+ * they may read can be marked, and nothing but the person's own marks is ever written: never the work order, the comment or the alarm.
+ */
+export async function writeNoticeMarks(ctx: Context, keys: readonly string[], mark: NoticeMark) {
+  if (!keys.length) return;
+  const mine = { organizationId: ctx.organizationId, userId: ctx.user.id };
+  const add = (channel: string) => prisma.noticeDelivery.createMany({ data: keys.map((key) => ({ ...mine, key, channel })), skipDuplicates: true });
+  const drop = (channel: string) => prisma.noticeDelivery.deleteMany({ where: { ...mine, channel, key: { in: [...keys] } } });
+  await prisma.$transaction(mark === "unread" ? [drop(NOTICE_READ_CHANNEL), add(NOTICE_UNREAD_CHANNEL)]
+    : [drop(NOTICE_UNREAD_CHANNEL), add(NOTICE_READ_CHANNEL), ...(mark === "hide" ? [add(NOTICE_HIDDEN_CHANNEL)] : [])]);
 }
 
 /** Leaves out the read notices the person removed (#66), within the company. */
@@ -176,6 +194,32 @@ export async function dropHidden(ctx: Context, items: readonly TaskNotification[
   if (!read.length) return [...items];
   const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_HIDDEN_CHANNEL, key: { in: [...new Set(read.map((item) => noticeKey(item)))] } }, select: { key: true } });
   return withoutHidden(items, new Set(marks.map((mark) => mark.key)));
+}
+
+/** Leaves out what the person has put off for seven days (Påminn om 7 dagar), within the company. */
+export async function dropSnoozed(ctx: Context, items: readonly TaskNotification[], now = new Date()) {
+  const keys = [...new Set(items.filter(canSnooze).map((item) => snoozeKey(ctx.organizationId, item)))];
+  if (!keys.length) return [...items];
+  const marks = await prisma.noticeDelivery.findMany({ where: { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_SNOOZED_CHANNEL, key: { in: keys }, createdAt: { gt: snoozeSince(now) } }, select: { key: true } });
+  return withoutSnoozed(items, new Set(marks.map((mark) => mark.key)), ctx.organizationId);
+}
+
+/**
+ * Puts off one notice for the person, or takes it back (Ångra). `items` is what the server computed for this person, so nothing outside
+ * what they may read can be named, and the kind is judged here again. The person's own marks that have run out are removed at the same time.
+ */
+export async function snoozeNotice(ctx: Context, items: readonly TaskNotification[], id: string, action: "snooze" | "unsnooze", now = new Date()) {
+  const item = items.find((candidate) => candidate.id === id);
+  if (!item) throw new ApiError(404, "Notisen finns inte längre. Uppgiften kan redan vara åtgärdad.");
+  if (!canSnooze(item)) throw new ApiError(409, SNOOZE_REFUSED);
+  const mine = { organizationId: ctx.organizationId, userId: ctx.user.id, channel: NOTICE_SNOOZED_CHANNEL };
+  const key = snoozeKey(ctx.organizationId, item);
+  if (action === "unsnooze") { await prisma.noticeDelivery.deleteMany({ where: { ...mine, key } }); return { until: null }; }
+  await prisma.$transaction([
+    prisma.noticeDelivery.deleteMany({ where: { ...mine, createdAt: { lte: snoozeSince(now) } } }),
+    prisma.noticeDelivery.upsert({ where: { userId_channel_key: { userId: ctx.user.id, channel: NOTICE_SNOOZED_CHANNEL, key } }, create: { ...mine, key, createdAt: now }, update: { createdAt: now }, select: { id: true } }),
+  ]);
+  return { until: snoozedUntil(now).toISOString() };
 }
 
 /**

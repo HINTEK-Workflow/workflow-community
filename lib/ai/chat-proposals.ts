@@ -54,7 +54,7 @@ export function chatProposalToolNames(policy: AiSharingPolicy): ChatProposalTool
   return CHAT_PROPOSAL_TOOLS.filter((name) => name === "propose_risk_hazards" ? aiMay(policy, "riskTogether") : aiMay(policy, "chatProposals"));
 }
 
-const WORK_REQUEST = /(^|[\s,.!?])(skapa|gör (en|ett|om|klart)|lägg (till|in|upp)|lägg(er|a) upp|fyll i|fyll på|registrera|rapportera|skriv (in |upp )?tid|skriv in|planera|boka|ändra|uppdatera|flytta|ta fram|föreslå|offert|riskbedöm|faror|material(rader)?|skriv (ett|en) |varje (dag|vecka|månad|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)|inlägg|uppdrag)/;
+const WORK_REQUEST = /(^|[\s,.!?])(skapa|gör (en|ett|om|klart)|lägg (till|in|upp)|lägg(er|a) upp|fyll i|fyll på|registrera|rapportera|skriv (in |upp )?tid|skriv in|planera|boka|ändra|uppdatera|flytta|ta fram|föreslå|offert|riskbedöm|faror|material(rader)?|skriv (ett|en) |varje (dag|vecka|månad|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)|inlägg|uppdrag|bygg (en |ett )?(utkast|koppling|integration))/;
 /** Whether the question asks Workflow AI to do something (it then may use up to five tool calls and propose). */
 export function isWorkRequest(question: string) {
   return WORK_REQUEST.test(` ${question.toLocaleLowerCase("sv")}`);
@@ -77,7 +77,7 @@ export const CHAT_PROPOSAL_DEFINITIONS: Record<ChatProposalTool, ProviderTool> =
     description: "Föreslå en tidpost för personens egen tid på en arbetsorder (taskId: arbetsordern, eller en uppgift – tiden hamnar då på uppgiftens arbetsorder). startedAt och endedAt som ISO-tid med svensk tidszon (t.ex. 2026-10-09T07:00:00+02:00), räknat från today. Starta tid spärras som vanligt om riskbedömningen inte är gjord.",
     parameters: obj({ taskId: str, startedAt: str, endedAt: str, note: nullableStr }) },
   propose_planning: { name: "propose_planning",
-    description: "Föreslå när ett projekts oplanerade, öppna uppgifter ska göras: en rad per uppgift (taskId från get_project), day ÅÅÅÅ-MM-DD en vardag från i morgon, startHour 7–15, hours 1–8; inte två uppgifter samma tid samma dag. note: en mening eller tom. Ingen ansvarig sätts.",
+    description: "Föreslå när ett projekts oplanerade, öppna uppgifter ska göras: en rad per uppgift (taskId från get_project), day ÅÅÅÅ-MM-DD en vardag från i morgon, startHour 7–15, hours 1–8, och startHour + hours högst 17 (arbetsdagen är 07–17); inte två uppgifter samma tid samma dag. note: en mening eller tom. Ingen ansvarig sätts.",
     parameters: obj({ projectId: str, activities: { type: "array", items: obj({ taskId: str, day: str, startHour: { type: "integer" }, hours: { type: "integer" } }) }, note: str }) },
   propose_quote: { name: "propose_quote",
     description: "Föreslå ett offertutkast ur projektets material. Du skriver bara title och description (kort beskrivning av arbetet); raderna och beloppen tar Workflow själv ur projektets material och priser – ange aldrig belopp. Att skicka offerten till kund gör personen alltid själv.",

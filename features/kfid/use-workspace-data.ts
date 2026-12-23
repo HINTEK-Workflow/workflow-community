@@ -124,12 +124,17 @@ export function useWorkspaceData<T>(key: string | null, fetcher: (signal: AbortS
   return { data: shown.data, error: shown.error, loading: shown.data === undefined && !shown.error && key !== null, fetching: shown.fetching, reload, mutate };
 }
 
+/** The kept list without rows that were just removed (0.99.27), for `mutate` before the list is read again: also those on later pages go. */
+export const withoutRows = (ids: readonly string[]) => <P extends { items: readonly { id: string }[] }>(current: P | undefined): P =>
+  current ? { ...current, items: current.items.filter((item) => !ids.includes(item.id)) } : current as unknown as P;
+
 /**
  * A paged list read again from its first page (steg 7): the fresh first page, then the pages "Visa fler" had added that the
  * fresh page does not already hold, so the list keeps its length (and the scroll position its row) after Bakåt.
  */
-export function keepLoadedPages<P extends { items: I[]; page: number }, I extends { id: string }>(fresh: P, shown: P): P {
-  if (shown.items.length <= fresh.items.length) return fresh;
+export function keepLoadedPages<P extends { items: I[]; page: number; total?: number }, I extends { id: string }>(fresh: P, shown: P): P {
+  // The first page is the whole list: a row it does not have is gone, not on a later page.
+  if (shown.items.length <= fresh.items.length || (fresh.total !== undefined && fresh.total <= fresh.items.length)) return fresh;
   const seen = new Set(fresh.items.map((item) => item.id));
   return { ...fresh, items: [...fresh.items, ...shown.items.slice(fresh.items.length).filter((item) => !seen.has(item.id))], page: Math.max(fresh.page, shown.page) };
 }

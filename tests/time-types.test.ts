@@ -51,6 +51,9 @@ test("Tidstyper: removing, choosing and ordering", () => {
   assert.deepEqual(selectableTimeTypes(types, "old").map((type) => type.id), ["ord", "ot", "res", "old"]);
   assert.deepEqual(movedTimeTypeOrder(types, "res", -1).map((item) => item.id), ["ord", "res", "ot", "old"]);
   assert.deepEqual(movedTimeTypeOrder(types, "ord", -1).map((item) => item.sortOrder), [0, 1, 2, 3], "the first one stays");
+  // Dragged (#84): several places in one move, never past the end.
+  assert.deepEqual(movedTimeTypeOrder(types, "ord", 2).map((item) => item.id), ["ot", "res", "ord", "old"]);
+  assert.deepEqual(movedTimeTypeOrder(types, "ord", 9).map((item) => item.id).at(-1), "ord");
 });
 
 test("Tid i efterhand räknas bakåt: the end is now and a length moves the start (2026-10-29)", () => {

@@ -19,7 +19,8 @@ import { WorkflowTaskEditor } from "../workflow-task-editor";
  * with example answers and the requirements for completion. "Dator" draws the editor on this page; "Mobil" draws it in
  * a frame of a phone's width, since a phone's look depends on the real viewport. Nothing is stored.
  */
-export function ExecutionPreview({ document, meta, area, publisher, userName }: { document: EditorDocument; meta: FormMeta; area?: string; publisher?: string; userName?: string }) {
+export function ExecutionPreview({ document, meta, area, publisher, userName, phoneFrame = true }: { document: EditorDocument; meta: FormMeta; area?: string; publisher?: string; userName?: string;
+  /** The phone frame (/form-preview) is for signed-in users; the public template editor (2026-12-22) shows the computer view only. */ phoneFrame?: boolean }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [values, setValues] = useState<FormValues>(() => initialFormValues(document));
   // Choosing example answers starts the editor anew with them; typing in the editor only updates the requirements.
@@ -52,7 +53,7 @@ export function ExecutionPreview({ document, meta, area, publisher, userName }: 
   return <div className="space-y-4" data-testid="form-preview">
     <div className="flex flex-wrap items-center gap-2">
       {/* The shared segmented control and buttons of the standard height (ärende #8, 2026-11-26), not a 32 px row of their own. */}
-      <Segmented label="Skärm" value={device} onChange={chooseDevice} options={[{ value: "desktop", label: "Dator", icon: <Monitor /> }, { value: "mobile", label: "Mobil", icon: <Smartphone /> }]} />
+      {phoneFrame ? <Segmented label="Skärm" value={device} onChange={chooseDevice} options={[{ value: "desktop", label: "Dator", icon: <Monitor /> }, { value: "mobile", label: "Mobil", icon: <Smartphone /> }]} /> : null}
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document))}><Sparkles />Exempeldata</Button>
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document, { deviations: true }))}><CircleAlert />Med avvikelser</Button>
       <Button type="button" variant="ghost" onClick={() => load(initialFormValues(document))}><Eraser />Töm</Button>

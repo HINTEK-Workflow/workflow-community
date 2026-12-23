@@ -2,6 +2,8 @@
 // boundaries, headerless files, fixed width and Excel – with made-up files only (never a supplier's data).
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import ExcelJS from "exceljs";
 import { CsvStream, detectEncoding, isValidUtf8, sniffLayout } from "../lib/catalogue/file/text";
 import { cleanStarts, parseStarts, splitFixed, suggestFixedStarts } from "../lib/catalogue/file/fixed-width";
@@ -130,7 +132,10 @@ test("a large made-up list (300 000 rows) streams through the parser within seco
   for (let index = 0; index < 300_000; index++) parts.push(`P${String(index).padStart(7, "0")};Påhittad artikel nummer ${index};ST;${(index % 900) + 1},25\r\n`);
   const bytes = latin1(parts.join(""));
   parts.length = 0;
-  global.gc?.();
+  // Measure what is held, not garbage the collector has not reached yet (under a loaded full run it lags behind).
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  collect();
   const before = process.memoryUsage().heapUsed;
   const started = Date.now();
   const file = await openPriceFile(bytes, "stor.csv");
@@ -138,7 +143,7 @@ test("a large made-up list (300 000 rows) streams through the parser within seco
   let peak = 0;
   for await (const row of file.rows()) {
     parser.push(row.line, row.cells, row.width);
-    if (row.line % 50_000 === 0) peak = Math.max(peak, process.memoryUsage().heapUsed - before);
+    if (row.line % 50_000 === 0) { collect(); peak = Math.max(peak, process.memoryUsage().heapUsed - before); }
   }
   assert.equal(parser.accepted, 300_000);
   assert.equal(parser.errorCount, 0);

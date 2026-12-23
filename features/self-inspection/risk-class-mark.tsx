@@ -17,7 +17,7 @@ export function RiskClassMark({ value, suggested = false, className, onClick }: 
   onClick?: () => void }) {
   if (value === 0 && !onClick) return null;
   const title = `Krävd nivå: ${RISK_CLASS_TEXTS[value]}.${suggested ? " Förslag från Workflow tills företagets administratör sätter en egen nivå." : ""}${onClick ? " Välj för att ändra." : ""}`;
-  const classes = cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium", indicatorBadge("neutral"), onClick && "cursor-pointer hover:brightness-95", className);
+  const classes = cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge("neutral"), onClick && "cursor-pointer hover:brightness-95", className);
   const words = value === 0 ? "Ingen nivå" : `Kräver nivå ${value}`;
   const content = <><UserCheck className="size-3" aria-hidden="true" />{words}{suggested ? " · förslag" : ""}</>;
   return onClick

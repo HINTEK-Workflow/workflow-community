@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import type { Context } from "./server";
@@ -43,7 +44,6 @@ export async function customerInvoiceCounts(organizationId: string, ids: readonl
   const rows = await prisma.customerInvoice.groupBy({ by: ["customerId"], where: { organizationId, customerId: { in: wanted } }, _count: { _all: true } });
   return Object.fromEntries(wanted.map((id) => [id, rows.find((row) => row.customerId === id)?._count._all ?? 0]));
 }
-const pattern = (q: string) => `%${q.replace(/[\%_]/g, "\$&")}%`;
 export async function listRecords(ctx: Context, p: RecordQuery) {
   const parts: Prisma.Sql[] = [
     Prisma.sql`"organizationId"=${ctx.organizationId}`,
@@ -58,8 +58,8 @@ export async function listRecords(ctx: Context, p: RecordQuery) {
   // Without Kunder the search never looks in the register's own notes (2026-10-24), so they cannot be probed.
   if (p.q)
     parts.push(mayReadCustomerRegister(ctx)
-      ? Prisma.sql`concat_ws(' ',name,company,address,"postalCode",city,email,phone,mobile,notes,"specialRequirements") ILIKE ${pattern(p.q)}`
-      : Prisma.sql`concat_ws(' ',name,company,address,"postalCode",city,email,phone,mobile) ILIKE ${pattern(p.q)}`);
+      ? Prisma.sql`concat_ws(' ',name,company,address,"postalCode",city,email,phone,mobile,notes,"specialRequirements") ILIKE ${likeContains(p.q)}`
+      : Prisma.sql`concat_ws(' ',name,company,address,"postalCode",city,email,phone,mobile) ILIKE ${likeContains(p.q)}`);
   // The chips count every customer the search finds, in the same transaction as the list, never only the page.
   const everyType = Prisma.join(parts, " AND ");
   const where = p.type === "all" ? everyType : Prisma.join([...parts, Prisma.sql`"customerType"::text = ${p.type}`], " AND ");

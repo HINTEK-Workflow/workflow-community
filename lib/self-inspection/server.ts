@@ -1,3 +1,4 @@
+import { withElectrician, mayKeepProgram, isComplianceElectrician, hasCompanyProgram } from "@/lib/self-inspection/electrician";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { organizationModuleOn } from "@/lib/workflow/modules";
@@ -5,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import { formFamily } from "@/lib/kfid/form-server";
 import { canViewTeam, formPermissionArea, hasWorkflowPermission, normalizeWorkflowPermissionProfile, readableTaskScope, workflowSubjectForTask } from "@/lib/workflow/permissions";
-import { closedInvestigation, deviationCloseRefusal, deviationReadWhere, deviationSeverity, deviationType, deviationTypeLabel, incidentFields, incidentResponsibleRefusal, isIncidentType, mayHandleDeviation, mayReadDeviation, normalizeOwnTypes, reportToAuthorityRefusal, REPORTABLE_WHERE, resolvedDeviationType, storedDeviationType, type DeviationViewer } from "./incidents";
+import { closedInvestigation, deviationCloseRefusal, deviationReadWhere, deviationSeverity, deviationType, deviationTypeLabel, incidentFields, incidentResponsibleRefusal, isIncidentType, mayHandleDeviation, mayReadDeviation, normalizeOwnTypes, reportToAuthorityRefusal, REPORTABLE_WHERE, resolvedDeviationType, storedDeviationType, type DeviationViewer , electricalCloseRefusal } from "./incidents";
 import { readableTaskSql } from "@/lib/workflow/task-access";
 import { PLANNING_FORM_ID } from "@/lib/workflow/builtin-planning-form";
 import { swedishDayKey } from "@/lib/swedish-time";
@@ -297,7 +298,7 @@ export async function cloudSelfInspectionReminders(ctx: Context, today = swedish
     // Due soon (the person's own, or every one for admins), and – for admins and Teamet – what must be reported to the
     // authority and is not marked reported (användartest 2026-10-31, fel 3), whatever its date.
     prisma.selfInspectionDeviation.findMany({ where: { organizationId: ctx.organizationId, status: { not: "DONE" }, ...(ctx.admin ? { OR: [dueSoon, REPORTABLE_WHERE, severeOpen, myOpen] }
-      : { AND: [deviationReadWhere(deviationViewerOf(ctx)), { OR: [{ AND: [mineWhere, dueSoon] }, myOpen, mySevere, ...(canViewTeam(ctx) ? [REPORTABLE_WHERE, severeOpen] : [])] }] }) }, orderBy: { dueDate: "asc" }, take: 50 }),
+      : { AND: [deviationReadWhere(await withElectrician(deviationViewerOf(ctx), ctx.organizationId)), { OR: [{ AND: [mineWhere, dueSoon] }, myOpen, mySevere, ...(canViewTeam(ctx) ? [REPORTABLE_WHERE, severeOpen] : [])] }] }) }, orderBy: { dueDate: "asc" }, take: 50 }),
   ]);
   const confirmed = latest ? await prisma.selfInspectionReadConfirmation.findUnique({ where: { versionId_userId: { versionId: latest.id, userId: ctx.user.id } }, select: { confirmedAt: true } }) : null;
   const empty = parseContent(null);
@@ -331,13 +332,15 @@ async function formerPeople(doc: Pick<SelfInspectionDocument, "credentials" | "c
 
 /** The reader's view in Cloud. */
 export async function cloudSelfInspectionView(ctx: Context) {
-  const viewer = deviationViewerOf(ctx);
+  const viewer = await withElectrician(deviationViewerOf(ctx), ctx.organizationId);
+  // Rollen Elinstallatör (2026-12-19): the Elinstallatör för regelefterlevnad keeps the programme as an admin does.
+  const keeper = await mayKeepProgram(ctx);
   // Inhyrd personal (2026-11-24): Ingår i programmet is turned off once the period has ended.
   if (ctx.admin) await prisma.selfInspectionExternalPerson.updateMany({ where: { organizationId: ctx.organizationId, included: true, periodTo: { not: null, lt: swedishDayKey(new Date()) } }, data: { included: false } });
   const [doc, people] = await Promise.all([loadSelfInspectionDocument(ctx.organizationId, viewer), companyPeople(ctx.organizationId)]);
   const me = { id: ctx.user.id, name: ctx.user.name?.trim() || ctx.user.email };
   // Names for everyone a card mentions; only the active members can be chosen for a new line.
-  const built = await selfInspectionView(doc, { me, admin: ctx.admin, team: viewer.team, company: ctx.organization.name, people: [...people.all, ...(await formerPeople(doc, people.all))], activePeople: people.active,
+  const built = await selfInspectionView(doc, { me, admin: keeper, team: viewer.team, company: ctx.organization.name, people: [...people.all, ...(await formerPeople(doc, people.all))], activePeople: people.active,
     levels: await loadLevelDirectory(ctx.organizationId, prisma, new Map(people.all.map((person) => [person.id, person.name]))) });
   // Anställningsnumret is read from Användare (2026-11-24), for the cards the reader may read.
   const numbers = new Map((await prisma.organizationMember.findMany({ where: { organizationId: ctx.organizationId, userId: { in: built.competenceCards.map((card) => card.personId) }, employeeNumber: { not: null } },
@@ -517,8 +520,16 @@ function deviationActionId(input: ParsedSelfInspectionAction): string | null {
   return null;
 }
 
-export async function applyCloudSelfInspectionAction(ctx: Context, input: ParsedSelfInspectionAction): Promise<{ createdDeviationId?: string }> {
-  if (actionNeedsAdmin(input) && !ctx.admin) throw new SelfInspectionError(403, "Bara företagets administratör kan ändra egenkontrollprogrammet.");
+export async function applyCloudSelfInspectionAction(given: Context, input: ParsedSelfInspectionAction): Promise<{ createdDeviationId?: string }> {
+  let ctx = given;
+  if (actionNeedsAdmin(input) && !ctx.admin) {
+    // Rollen Elinstallatör (2026-12-19): the Elinstallatör för regelefterlevnad keeps the programme as an admin would;
+    // the log's entries follow their own rules below.
+    const onTheLog = input.action === "save_deviation" || deviationActionId(input) !== null;
+    if (onTheLog || ctx.integration || !(await isComplianceElectrician(prisma, ctx.organizationId, ctx.user.id)))
+      throw new SelfInspectionError(403, "Bara företagets administratör och elinstallatören för regelefterlevnad kan ändra egenkontrollprogrammet.");
+    ctx = { ...ctx, admin: true };
+  }
   const organizationId = ctx.organizationId;
   const actorId = ctx.user.id;
   const actor = { id: actorId, name: ctx.user.name?.trim() || ctx.user.email };
@@ -876,7 +887,7 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
     // Tillbud och olycksfall (2026-10-30): the handling of one entry by whoever may handle it (./incidents.ts mayHandleDeviation).
     if (input.action === "save_investigation" || input.action === "mark_deviation_done" || input.action === "reopen_deviation" || input.action === "mark_reported_to_authority" || input.action === "set_deviation_hold") {
       const current = await tx.selfInspectionDeviation.findFirst({ where: { id: input.id, organizationId } });
-      const viewer = deviationViewerOf(ctx);
+      const viewer = await withElectrician(deviationViewerOf(ctx), organizationId);
       const access = current ? { type: current.type, reportedById: current.reportedById, responsibleId: current.responsibleUserId } : null;
       // An entry the person may not read answers as one that does not exist.
       if (!current || !access || !mayReadDeviation(viewer, access)) throw new SelfInspectionError(404, "Avvikelsen hittades inte.");
@@ -902,6 +913,8 @@ export async function applyCloudSelfInspectionAction(ctx: Context, input: Parsed
       }
       if (input.action === "mark_deviation_done") {
         if (current.status === "DONE") throw new SelfInspectionError(409, "Avvikelsen är redan klar.");
+        const locked = electricalCloseRefusal(current.type, viewer, await hasCompanyProgram(tx, organizationId));
+        if (locked) throw new SelfInspectionError(403, locked);
         // What the dialog filled in is saved in the same write as the close (2026-11-02): both or neither.
         const merged = closedInvestigation(stored, input.investigation);
         const refusal = deviationCloseRefusal(merged);

@@ -191,10 +191,10 @@ export function ArticleHitCard({ hit, controls, actions, quantityKey = hit.id, q
           {pack ? <span className="block text-xs text-muted-foreground">{pack}</span> : null}
           {hitProductType(hit) ? <span className="block text-xs text-muted-foreground" data-testid="article-offer-type">{hitProductType(hit)}</span> : null}
           {/* The row's own warning: the price file's status, the wholesaler's status from the register (on its own row only), an uncertain link, a missing price file. */}
-          {offerWarning(offer) ? <span className={cn("mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px]", indicatorBadge(offer.notInLatest && !offer.status && !offer.catalog?.statusText && !offer.catalogCheck ? "neutral" : "warning"))} data-testid="article-offer-warning">{offerWarning(offer)}</span> : null}
+          {offerWarning(offer) ? <span className={cn("mt-1 inline-flex rounded-full border px-2 py-0.5 text-xs", indicatorBadge(offer.notInLatest && !offer.status && !offer.catalog?.statusText && !offer.catalogCheck ? "neutral" : "warning"))} data-testid="article-offer-warning">{offerWarning(offer)}</span> : null}
         </span>
         </span>
-        <span className="tabular-nums sm:text-right">{offer.price ? <><span className="font-semibold">{formatSek(offer.price.unitPrice)} kr</span><span className="block text-[11px] text-muted-foreground">{offer.price.priceKind === "BASE" ? "grundpris" : offer.price.priceKind === "NET" ? "nettopris" : "per enhet"}</span></> : <span className="text-xs text-muted-foreground">{hit.priceHidden ? "Pris dolt" : "Inget pris"}</span>}</span>
+        <span className="tabular-nums sm:text-right">{offer.price ? <><span className="font-semibold">{formatSek(offer.price.unitPrice)} kr</span><span className="block text-xs text-muted-foreground">{offer.price.priceKind === "BASE" ? "grundpris" : offer.price.priceKind === "NET" ? "nettopris" : "per enhet"}</span></> : <span className="text-xs text-muted-foreground">{hit.priceHidden ? "Pris dolt" : "Inget pris"}</span>}</span>
         <span className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:justify-end">{controls.quantityField(key, hit.name, quantityFallback, true, offer.unit)}{controls.stepper(offer.id, hit.name, offer.unit, (quantity) => { controls.addOffer(hit, offer, key, quantity); sync?.added(hit); })}</span>
       </li>;
     })}</ul>

@@ -82,7 +82,7 @@ export function AbsenceImportCard({ file, mapping, answer }: { file: ExtractedFi
         <thead><tr className="bg-[var(--panel-header)] text-left text-xs"><th className="border-b px-3 py-2 font-semibold">Rad</th><th className="border-b px-3 py-2 font-semibold">Person</th><th className="border-b px-3 py-2 font-semibold">Frånvaro</th><th className="border-b px-3 py-2 font-semibold">Läge</th></tr></thead>
         <tbody>{shown.map((row) => <tr key={`${row.index}-${row.key}`} className="border-b last:border-b-0" data-testid="absence-import-row">
           <td className="px-3 py-1.5 align-top text-xs text-muted-foreground">{row.index + 2}</td>
-          <td className="px-3 py-1.5 align-top"><span className="font-medium">{row.personName || "–"}</span>{row.employeeNumber ? <span className="block text-[11px] text-muted-foreground">Nr {row.employeeNumber}</span> : null}</td>
+          <td className="px-3 py-1.5 align-top"><span className="font-medium">{row.personName || "–"}</span>{row.employeeNumber ? <span className="block text-xs text-muted-foreground">Nr {row.employeeNumber}</span> : null}</td>
           <td className="px-3 py-1.5 align-top text-xs">{row.typeLabel || row.code}{row.from ? <span className="block text-muted-foreground">{range(row)}{row.statusLabel && row.statusLabel !== "Godkänd" ? ` · ${row.statusLabel}` : ""}</span> : null}</td>
           <td className="px-3 py-1.5 align-top text-xs">
             <span className={cn("rounded-full px-2 py-0.5", indicatorBadge(ACTION_TONE[row.action]))}>{ACTION_LABEL[row.action]}</span>

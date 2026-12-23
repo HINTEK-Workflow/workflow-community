@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, KeyRound, Link2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, KeyRound, Link2, LockOpen, Plus, RefreshCw } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { EditorMoreMenu } from "@/components/editor-ribbon";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
 import { PageHeader } from "@/components/page-shell";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,14 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
 import { CheckField, DialogActions, Empty, Field, Modal, NoPermission, RowsSkeleton } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
 import { useWorkspaceData } from "@/features/kfid/use-workspace-data";
 import { indicatorBadge, type IndicatorTone } from "@/features/workflow/indicator-tone";
 import { appAddress, type BoardsAccess } from "@/lib/boards/access";
 import { LINK_BASE_PATH } from "@/lib/boards/guard";
 import { LINK_STATE_LABEL } from "@/lib/boards/screens";
 import { LINKS_SENTENCE } from "@/lib/boards/tabs";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { formatSwedish } from "@/lib/swedish-time";
 import { announce, notice } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
@@ -39,6 +41,9 @@ export function LinksPage({ access }: { access: BoardsAccess }) {
   const [made, setMade] = useState<{ link: MadeLink; name: string } | null>(null);
   const [coding, setCoding] = useState<LinkItem | null>(null);
   const [confirm, confirmElement] = useConfirm();
+  const items = read.data?.items;
+  // Markera flera (2026-12-21: never a button on each row): the links' buttons once, in the list's head.
+  const list = useListMarks({ items: items ?? [], idOf: (item) => item.id, nameOf: (item) => item.name });
   if (!access.publish) return <NoPermission page />;
   const linkStart = appAddress(access, `${LINK_BASE_PATH}#k=`);
   if (access.demo) return <div className="space-y-5" data-testid="board-links">
@@ -46,11 +51,33 @@ export function LinksPage({ access }: { access: BoardsAccess }) {
     <WaysOutHelp />
     <p className="notice" role="status" data-testid="boards-demo-links">Delade länkar kan inte skapas i demot. I Workflow får varje länk en egen hemlig adress som börjar med {linkStart}</p>
   </div>;
-  const act = async (body: Record<string, unknown>, done: string) => {
-    try { await boardsPost(body); notice(done); void read.reload(); }
-    catch (error) { announce(error instanceof Error ? error.message : "Det gick inte.", true); }
+  const { marked } = list;
+  const one = marked[0]?.name;
+  const names = markedNames(marked.map((item) => item.name));
+  const renew = async (item: LinkItem) => {
+    if (!(await confirm({ title: "Ge länken en ny adress?", message: "Den gamla adressen slutar fungera direkt, också för den som har den öppen.", confirmLabel: "Ny adress" }))) return;
+    try { const link = await boardsPost<MadeLink>({ action: "renew_link", id: item.id }); setMade({ link, name: item.name }); void read.reload(); } catch (error) { announce(error instanceof Error ? error.message : "Det gick inte.", true); }
   };
-  const items = read.data?.items;
+  const removeCodes = () => list.run({ confirm, noun: ["kod", "koder"], done: ["borttagen", "borttagna"], after: () => read.reload(),
+    question: marked.length === 1 ? { title: `Ta bort koden för ${one}?`, message: "Länken öppnas då utan kod och visar inga namn.", confirmLabel: "Ta bort koden", tone: "danger" }
+      : { title: `Ta bort koden för ${marked.length} länkar?`, message: "Länkarna öppnas då utan kod och visar inga namn.", list: names, confirmLabel: "Ta bort koderna", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => boardsPost({ action: "link_code", id, code: null })) });
+  const revoke = () => list.run({ confirm, noun: ["länk", "länkar"], done: ["spärrad", "spärrade"], after: () => read.reload(),
+    question: marked.length === 1 ? { title: `Spärra ${one}?`, message: "Länken slutar fungera direkt.", confirmLabel: "Spärra", tone: "danger" }
+      : { title: `Spärra ${marked.length} länkar?`, message: "Länkarna slutar fungera direkt.", list: names, confirmLabel: "Spärra", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => boardsPost({ action: "revoke_link", id })) });
+  const remove = () => list.run({ confirm, noun: ["länk", "länkar"], after: () => read.reload(),
+    question: marked.length === 1 ? { title: `Ta bort ${one}?`, message: "Länken slutar fungera och försvinner ur listan.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} länkar?`, message: "Länkarna slutar fungera och försvinner ur listan.", list: names, confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => boardsPost({ action: "delete_link", id })) });
+  const none = marked.length ? null : markFirst("länkar");
+  const marksHead = listMarksHead({ marks: list.marks, testId: "links", actions: <>
+    <MarkedButton icon={RefreshCw} reason={markOne(marked.length, "en länk", "ge den en ny adress")} busy={list.busy} onClick={() => void renew(marked[0]!)} testId="links-renew-marked">Ny adress</MarkedButton>
+    <MarkedButton icon={KeyRound} reason={markOne(marked.length, "en länk", "välja kod")} busy={list.busy} onClick={() => setCoding(marked[0]!)} testId="links-code-marked">Välj kod</MarkedButton>
+    <MarkedButton icon={LockOpen} reason={none ?? (marked.every((item) => item.code) ? null : marked.length === 1 ? "Länken har ingen kod." : "Någon av de markerade länkarna har ingen kod.")} busy={list.busy} onClick={() => void removeCodes()} testId="links-remove-code-marked">Ta bort koden</MarkedButton>
+    <MarkedButton icon={Ban} reason={none ?? (marked.every((item) => item.state !== "revoked") ? null : marked.length === 1 ? "Länken är redan spärrad." : "Någon av de markerade länkarna är redan spärrad.")} busy={list.busy} onClick={() => void revoke()} testId="links-revoke-marked">Spärra</MarkedButton>
+    <MarkedButton danger reason={none} busy={list.busy} onClick={() => void remove()} testId="links-remove-marked">Ta bort</MarkedButton>
+  </> });
   return <div className="space-y-5" data-testid="board-links">
     {confirmElement}
     <PageHeader title="Tavlor" description={LINKS_SENTENCE}
@@ -61,24 +88,15 @@ export function LinksPage({ access }: { access: BoardsAccess }) {
       : !items.length ? <div className="rounded-xl border bg-card"><Empty title="Inga delade länkar än" description={`${LINKS_SENTENCE} Länken visar en publicerad tavla, med slutdatum och kod om du vill. Adressen börjar med ${linkStart}`}>
         <Button type="button" onClick={() => setCreating(true)}><Plus aria-hidden="true" />Ny delad länk</Button>
       </Empty></div>
-      : <div className="divide-y overflow-hidden rounded-xl border bg-card" role="list" aria-label="Delade länkar">{items.map((item) => <div key={item.id} role="listitem" className="flex flex-wrap items-center gap-3 px-3.5 py-3 text-sm" data-testid="link-row">
+      : <div className="overflow-hidden rounded-xl border bg-card">{marksHead}<div className="divide-y" role="list" aria-label="Delade länkar">{items.map((item) => <div key={item.id} role="listitem" className="flex items-center gap-3 py-2 pl-1 pr-3.5 text-sm" data-marked={list.marks.selected.includes(item.id) || undefined} data-testid="link-row">
+        <MarkBox marks={list.marks} id={item.id} name={item.name} />
         <AreaIcon area="project" icon={Link2} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2"><span className="truncate font-semibold">{item.name}</span>
             <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-medium", indicatorBadge(TONE[item.state]))}>{LINK_STATE_LABEL[item.state]}</span></span>
           <span className="block truncate text-xs text-muted-foreground">{[`Visar ${item.shows}`, item.expiresAt ? `gäller till ${day(item.expiresAt)}` : "gäller tills vidare", item.code ? "med kod" : "utan kod", item.names ? "namn kan synas" : "inga namn", item.lastUsedAt ? `använd ${day(item.lastUsedAt)}` : "inte använd än"].join(" · ")}</span>
         </span>
-        <EditorMoreMenu label={`Åtgärder för ${item.name}`} testId="link-menu" items={[
-          { label: "Ny adress", icon: RefreshCw, onSelect: async () => {
-            if (!(await confirm({ title: "Ge länken en ny adress?", message: "Den gamla adressen slutar fungera direkt, också för den som har den öppen.", confirmLabel: "Ny adress" }))) return;
-            try { const link = await boardsPost<MadeLink>({ action: "renew_link", id: item.id }); setMade({ link, name: item.name }); void read.reload(); } catch (error) { announce(error instanceof Error ? error.message : "Det gick inte.", true); }
-          } },
-          { label: item.code ? "Byt kod" : "Lägg till kod", icon: KeyRound, onSelect: () => setCoding(item) },
-          ...(item.code ? [{ label: "Ta bort koden", icon: KeyRound, onSelect: () => void act({ action: "link_code", id: item.id, code: null }, "Koden är borttagen. Länken visar inga namn.") }] : []),
-          ...(item.state !== "revoked" ? [{ label: "Spärra", icon: Ban, danger: true, onSelect: async () => { if (await confirm({ title: `Spärra ${item.name}?`, message: "Länken slutar fungera direkt.", confirmLabel: "Spärra", tone: "danger" })) void act({ action: "revoke_link", id: item.id }, "Länken är spärrad."); } }] : []),
-          { label: "Ta bort", icon: Trash2, danger: true, onSelect: async () => { if (await confirm({ title: `Ta bort ${item.name}?`, message: "Länken slutar fungera och försvinner ur listan.", confirmLabel: "Ta bort", tone: "danger" })) void act({ action: "delete_link", id: item.id }, "Länken är borttagen."); } },
-        ]} />
-      </div>)}</div>}
+      </div>)}</div></div>}
     {creating ? <NewLinkDialog defaultUntil={read.data?.defaultUntil ?? ""} onClose={() => setCreating(false)} onMade={(link, name) => { setCreating(false); setMade({ link, name }); void read.reload(); }} /> : null}
     {made ? <MadeLinkDialog made={made.link} name={made.name} address={made.link.address.startsWith("/") ? appAddress(access, made.link.address) : made.link.address} onClose={() => setMade(null)} /> : null}
     {coding ? <CodeDialog link={coding} onClose={() => setCoding(null)} onDone={() => { setCoding(null); void read.reload(); }} /> : null}

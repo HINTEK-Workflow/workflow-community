@@ -122,7 +122,10 @@ test("small rules of the page: the filter, what stops Publicera, the breadcrumbs
 test("the page follows the list template: the shared filter row, a post as its own page, Ny nyhet and Redigera as a form page", () => {
   // 2026-11-22: "sida nyheter skall följa övriga struktur som finns på liknande sidor" (Tavlor, Offerter, Avvikelser).
   const page = readFileSync("features/news/news-page.tsx", "utf8");
-  assert.equal(/SplitPane/.test(page), false, "no editor or post beside the list");
+  assert.equal(/\bSplitPane\b/.test(page), false, "no editor beside the list (the tablet's frame)");
+  // Förhandsvisning (2026-12-20, beslut 2026-12-13 "Övriga listsidor ska få samma val"): the post is shown beside the list
+  // only in the lists' shared frame, which shows and never edits.
+  assert.match(page, /<ListSplit list="news"[\s\S]*<ListPreviewPane kind="Nyhet"/, "the shared list with preview");
   assert.match(page, /<ListFilterBar[\s\S]*chips=\{chips\}[\s\S]*search=\{[\s\S]*view=\{\{ value: prefs\.view/, "Publicerade | Utkast, the search and Rader | Kort in the shared row");
   assert.match(page, /useListPrefs\("news", personId/, "Rader | Kort remembered per person, as the other lists");
   assert.match(page, /<ListCardGrid[\s\S]*<ListCard /, "Kort is the shared card");

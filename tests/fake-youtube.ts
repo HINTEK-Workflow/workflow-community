@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
  * on 127.0.0.1, with Google's error shapes. Nothing here talks to Google. What was uploaded is kept in memory and listed on the
  * stand-in's own page (/).
  */
-export type FakeVideo = { id: string; title: string; description: string; tags: string[]; categoryId: string; privacy: string; madeForKids: boolean; bytes: number; thumbnail: number; playlists: string[]; deleted: boolean };
+export type FakeVideo = { id: string; title: string; description: string; tags: string[]; categoryId: string; privacy: string; madeForKids: boolean; containsSyntheticMedia: boolean; bytes: number; thumbnail: number; playlists: string[]; deleted: boolean };
 export type FakeYouTube = {
   url: string;
   clientId: string; clientSecret: string;
@@ -77,7 +77,7 @@ export async function startFakeYouTube(options: Options = {}): Promise<FakeYouTu
     return out;
   };
   const videoJson = (video: FakeVideo) => ({ kind: "youtube#video", id: video.id, snippet: { title: video.title, description: video.description, tags: video.tags, categoryId: video.categoryId, channelId: channels[0].id },
-    status: { uploadStatus: "uploaded", privacyStatus: video.privacy, selfDeclaredMadeForKids: video.madeForKids } });
+    status: { uploadStatus: "uploaded", privacyStatus: video.privacy, selfDeclaredMadeForKids: video.madeForKids, containsSyntheticMedia: video.containsSyntheticMedia } });
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -165,7 +165,7 @@ export async function startFakeYouTube(options: Options = {}): Promise<FakeYouTu
             const state = (session.meta.status ?? {}) as Record<string, unknown>;
             const asked = String(state.privacyStatus ?? "private");
             const video: FakeVideo = { id: id(11), title: String(snippet.title ?? ""), description: String(snippet.description ?? ""), tags: Array.isArray(snippet.tags) ? snippet.tags.map(String) : [],
-              categoryId: String(snippet.categoryId ?? "22"), privacy: locked ? "private" : asked, madeForKids: state.selfDeclaredMadeForKids === true, bytes: session.total, thumbnail: 0, playlists: [], deleted: false };
+              categoryId: String(snippet.categoryId ?? "22"), privacy: locked ? "private" : asked, madeForKids: state.selfDeclaredMadeForKids === true, containsSyntheticMedia: state.containsSyntheticMedia === true, bytes: session.total, thumbnail: 0, playlists: [], deleted: false };
             videos.push(video);
             sessions.delete(url.searchParams.get("upload_id")!);
             return json(res, 201, videoJson(video));
@@ -209,6 +209,8 @@ export async function startFakeYouTube(options: Options = {}): Promise<FakeYouTu
         if (!body.snippet?.categoryId) return apiError(res, 400, "invalidCategoryId");
         video.title = String(body.snippet.title ?? video.title); video.description = String(body.snippet.description ?? ""); video.tags = Array.isArray(body.snippet.tags) ? body.snippet.tags.map(String) : [];
         video.categoryId = String(body.snippet.categoryId); video.madeForKids = body.status?.selfDeclaredMadeForKids === true;
+        // As YouTube: an update without containsSyntheticMedia leaves the label as it was.
+        if (typeof body.status?.containsSyntheticMedia === "boolean") video.containsSyntheticMedia = body.status.containsSyntheticMedia;
         video.privacy = locked ? "private" : String(body.status?.privacyStatus ?? video.privacy);
         return json(res, 200, videoJson(video));
       }

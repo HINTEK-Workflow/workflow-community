@@ -49,7 +49,7 @@ test("The parts follow the installation: Local has no Cloud parts, and a part th
   assert.equal(ids("company", { ...admin, credits: false }).includes("billing"), false, "no billing or credits, no Abonnemang");
   assert.equal(ids("company", { ...admin, has: { billing: false } } as typeof admin).includes("billing"), false, "the demo has no payment");
   assert.equal(ids("settings", { ...admin, has: { tips: false } } as typeof admin).includes("tips"), false, "with Workflow AI the tips are in the popup under Utseende");
-  assert.deepEqual(ids("advanced", { ...admin, has: { machines: false, web: false } } as typeof admin), ["accounting", "payroll", "api"], "an area of a module that is off is not listed");
+  assert.deepEqual(ids("advanced", { ...admin, has: { machines: false, web: false } } as typeof admin), ["accounting", "payroll", "api", "library"], "an area of a module that is off is not listed");
   assert.equal(ids("company_features", { ...admin, prices: false } as typeof admin).includes("prices"), false);
   const inDemo = settingsAreas({ ...admin, has: { company_notices: false } } as typeof admin);
   assert.equal(inDemo.some((area) => area.key === "company_notices"), false, "the demo has no page for the company's notices");
@@ -225,8 +225,8 @@ test("The list replaces the tab row of Inställningar and never moves the page: 
   assert.doesNotMatch(workspace, /<SectionTabs label="Inställningar"/, "no tab row of Inställningar");
   assert.match(workspace, /settingsNav \? <SettingsShell view=\{view\}/);
   // Riskfrågor and Gränsvärden stand in their parts; a card with Öppna is only for the phone's level 1, where the parts follow each other.
-  assert.match(workspace, /<SettingsPart id="risk" link=\{[\s\S]{0,700}<RiskQuestionsSettings embedded \/>/);
-  assert.match(workspace, /<SettingsPart id="values" link=\{[\s\S]{0,700}<CloudCompanyValues notify=\{notify\} embedded \/>/);
+  assert.match(workspace, /<SettingsPart id="risk" wide link=\{[\s\S]{0,700}<RiskQuestionsSettings embedded \/>/);
+  assert.match(workspace, /<SettingsPart id="values" wide link=\{[\s\S]{0,700}<CloudCompanyValues notify=\{notify\} embedded \/>/);
   assert.match(workspace, /const settingsNav = \(settingsOwnPage \|\| operatorsHere \|\| \(SETTINGS_VIEWS as readonly string\[\]\)\.includes\(view\)\) && !overview\?\.legalRequired && Boolean\(user\) && tabRow/, "by the rule the tab row had: not at the phone's level 1");
   // A form opened as a page from the list (Bjud in, ?page=…) keeps the list under it: without the list the whole page was drawn
   // again and the form that had just been opened was gone (0.99.13). Only a person's and an invitation's own page stand without it.
@@ -331,9 +331,13 @@ test("No double scroll: beside the list the window has nothing to scroll and no 
   // The top bar's buttons and the floating buttons stand where they do on every other page (the scrollbar's width is given back).
   assert.match(css, /html\[data-panes\] \.workspace-header \{ padding-right: calc\(2rem \+ var\(--page-scrollbar-w, 0px\)\); \}/);
   assert.match(css, /html\[data-panes\] \.floating-nav\[data-placement="right"\] \{ right: calc\(1\.5rem \+ var\(--page-scrollbar-w, 0px\)\); \}/);
-  // The band of the floating buttons starts where the list column ends, and the content ends above it: nothing lies under the column.
-  assert.match(css, /html\[data-panes\] \.floating-nav\[data-placement="right"\]:has\(button\)::before \{ left: var\(--panes-list-right, var\(--menu-w, 16rem\)\); \}/);
-  assert.match(css, /html\[data-panes\]:has\(\.floating-nav\[data-placement="right"\] button\) \.split-panes > \.split-pane-content \{ margin-bottom: 5\.25rem; \}/);
+  // The floating buttons float without a band (2026-12-19, ärende #85): both columns reach the window's foot, and the
+  // content keeps room of its own below them, so its last row can be scrolled clear of the buttons.
+  assert.doesNotMatch(css, /\.floating-nav\[data-placement="right"\]:has\(button\)::before/, "no band along the foot");
+  assert.doesNotMatch(css, /\.split-pane-content \{ margin-bottom: 5\.25rem; \}/);
+  // More air at the foot on every page (2026-12-19: "mer luft i botten så man kan scrolla förbi lite längre").
+  assert.match(css, /\.split-panes > \.split-pane-content \{ --pane-pad-r: [^;]+; --pane-pad-b: 11rem; padding: 0 var\(--pane-pad-r\) var\(--pane-pad-b\) 2rem;/);
+  assert.doesNotMatch(shell, /--panes-list-right/);
   // Narrower than the two panes there is one scroll only, the window's: the panes have no scroll of their own outside the wide rule.
   const outside = css.slice(0, css.indexOf("@container (min-width: 56rem) {", css.indexOf(".split-panes-wide, .split-panes-rail { display: none; }")));
   assert.doesNotMatch(outside, /\.split-pane-content \{[^}]*overflow-y: auto/);

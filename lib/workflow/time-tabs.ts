@@ -38,6 +38,20 @@ export const PAYROLL_PARTS = ["export", "typer", "mallar", "historik"] as const;
 export type PayrollPart = (typeof PAYROLL_PARTS)[number];
 export const PAYROLL_PART_LABEL: Record<PayrollPart, string> = { export: "Löneunderlag och export", typer: "Tidstyper och frånvaro", mallar: "Exportmallar", historik: "Historik" };
 export const payrollPartHref = (part: PayrollPart) => (part === "export" ? timeTabHref("payroll") : `${timeTabHref("payroll")}&part=${part}`);
+/**
+ * Förhandsvisning i Lön och export (2026-12-21): a person in Löneunderlag, a template and a run have no page of their own, so the
+ * part's own address with the row's id is what the list opens beside it (lib/workflow/app-feel.ts `payroll`). Ids only: never a name.
+ */
+export type PayrollOpened = { kind: "person" | "template" | "run"; id: string };
+const OPENED_PART: Record<PayrollOpened["kind"], PayrollPart> = { person: "export", template: "mallar", run: "historik" };
+export const payrollRowHref = (kind: PayrollOpened["kind"], id: string) => `${payrollPartHref(OPENED_PART[kind])}&${kind}=${encodeURIComponent(id)}`;
+export function payrollOpened(href: string): PayrollOpened | null {
+  const params = new URL(href, "http://local").searchParams;
+  for (const kind of ["person", "template", "run"] as const) { const id = params.get(kind); if (id) return { kind, id }; }
+  return null;
+}
+/** Whether a row's address belongs to the part that is open: a template chosen earlier is not kept beside Historik. */
+export const payrollRowInPart = (href: string, part: PayrollPart) => { const opened = payrollOpened(href); return opened !== null && OPENED_PART[opened.kind] === part; };
 export function payrollPartsFor({ admin, level }: { admin: boolean; level: number }): PayrollPart[] {
   return !admin ? ["export"] : level > 1 ? [...PAYROLL_PARTS] : ["export", "typer"];
 }

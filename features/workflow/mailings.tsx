@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
-import { CalendarClock, CircleCheck, ExternalLink, Eye, FilePen, Mail, Newspaper, Plus, Save, Send, SkipForward, Users } from "lucide-react";
+import { Ban, CalendarClock, CircleCheck, ExternalLink, Eye, FilePen, Mail, Newspaper, Plus, Save, Send, SkipForward, Mails } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CardColumns } from "@/components/card-columns";
 import { CheckField, Empty, Field, Panel, ShowMore } from "@/features/kfid/ui";
 import { useEntryState } from "@/components/history-nav";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
+import { listMarksHead, MarkBox, MarkedButton, markFirst } from "@/components/list-marks";
 import { AreaIcon } from "@/components/area-icon";
 import { listSearchMatches } from "@/lib/list-filter";
 import { api } from "@/features/kfid/api";
-import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
+import { DISCARD_QUESTION, useConfirm, type ConfirmOptions } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { formatSwedish, fromSwedishDateTimeInput, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { describeNextDraft, WEEKDAYS } from "@/lib/mail/release-newsletter";
 import { ChoiceCard } from "@/components/ui/choice-card";
@@ -21,7 +24,6 @@ import { mailingProblems, starterMailing, type MailingDocument } from "@/lib/mai
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { PageHeader } from "@/components/page-shell";
-import { RemoveButton } from "@/components/ui/remove-button";
 import { DownloadButton } from "@/components/ui/download-button";
 
 /** Mer › Webb och inlägg, where a post is also sent as a newsletter (its first tab, Inlägg). */
@@ -185,14 +187,6 @@ export function Mailings({ notify, embedded = false, header }: {
   };
   const minimumTime = toSwedishDateTimeInput(new Date().getTime() + 5 * 60_000);
   const ready = subject.trim().length >= 3 && !problems.length;
-  const removeMailing = async (row: Row) => {
-    const scheduled = row.status === "SCHEDULED";
-    if (!(await confirm(scheduled
-      ? { title: "Avbryta utskicket?", message: `”${row.subject}” skickas inte och tas bort.`, confirmLabel: "Avbryt utskicket", cancelLabel: "Behåll", tone: "danger" }
-      : { title: "Ta bort utskicket?", message: `”${row.subject}” och dess mottagarlista tas bort ur historiken. E-post som redan har skickats påverkas inte.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await api(`/api/superadmin/mailings?id=${encodeURIComponent(row.id)}`, { method: "DELETE" }); notify(scheduled ? "Utskicket är avbrutet." : "Utskicket är borttaget ur historiken."); await load(); }
-    catch (cause) { notify((cause as Error).message, true); }
-  };
   const editorTitle = draftId ? `Utkast: ${waiting.find((item) => item.id === draftId)?.subject ?? subject}` : "Nytt utskick";
   const statusText = (item: Row) => item.status === "SCHEDULED" ? `Schemalagt till ${item.scheduledAt ? formatSwedish(item.scheduledAt, DATE_TIME) : "–"}`
     : item.status === "DISMISSED" ? "Överhoppat – skickades inte"
@@ -282,7 +276,7 @@ export function Mailings({ notify, embedded = false, header }: {
       </div>
     </Panel>}
     </>} right={<>
-    <Panel icon={Users} title="Listan över nyhetsbrev" description="De som har sagt ja till e-post om ändringar och förbättringar, när kontot skapades eller under Mina inställningar.">
+    <Panel icon={Mails} title="Listan över nyhetsbrev" description="De som har sagt ja till e-post om ändringar och förbättringar, när kontot skapades eller under Mina inställningar.">
       <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="newsletter-recipients">
         <span>{data.audiences.NEWSLETTER === 1 ? "1 mottagare" : `${data.audiences.NEWSLETTER} mottagare`}</span>
         {data.subscribers !== undefined ? <span className="text-xs text-muted-foreground" data-testid="newsletter-subscribers">Bekräftade prenumeranter från webbplatsen: {data.subscribers}</span> : null}
@@ -290,7 +284,7 @@ export function Mailings({ notify, embedded = false, header }: {
       </div>
     </Panel>
     </>} />
-    <MailingHistory rows={data.mailings} keptMonths={data.keptMonths} statusText={statusText} onRemove={(item) => void removeMailing(item)} />
+    <MailingHistory rows={data.mailings} keptMonths={data.keptMonths} statusText={statusText} confirm={confirm} onChanged={load} />
   </div>;
 }
 
@@ -313,19 +307,32 @@ const historySorter: Record<HistorySort, (a: Row, b: Row) => number> = {
  * filter row (status, search, sort, Rader | Kort; 2026-12-16) and says "Visar N av M". A row has nothing more to show than
  * itself, so there is no preview beside it.
  */
-function MailingHistory({ rows, keptMonths, statusText, onRemove }: { rows: readonly Row[]; keptMonths: number; statusText: (item: Row) => string; onRemove: (item: Row) => void }) {
+function MailingHistory({ rows, keptMonths, statusText, confirm, onChanged }: { rows: readonly Row[]; keptMonths: number; statusText: (item: Row) => string; confirm: (next: ConfirmOptions) => Promise<boolean>; onChanged: () => Promise<unknown> }) {
   const [query, setQuery] = useEntryState("mailings-history.q", "");
   const [filter, setFilter] = useEntryState<HistoryFilter>("mailings-history.filter", "all");
   const prefs = useListPrefs("mailings_history", "", { sorts: HISTORY_SORTS });
   const counts = Object.fromEntries(HISTORY_FILTERS.map((value) => [value, rows.filter((item) => inFilter(item, value)).length])) as Record<HistoryFilter, number>;
   const shown = rows.filter((item) => inFilter(item, filter) && listSearchMatches(query, [item.subject, AUDIENCE[item.audience].label, item.releaseVersion])).sort(historySorter[prefs.sort]);
-  const actions = (item: Row) => <>
-    {/* Även som nyhetsbrev (2026-11-12): the post it was made from, under Inlägg. */}
-    {item.socialPostId ? <a href={`/?view=company_posts&post=${encodeURIComponent(item.socialPostId)}`} className="text-xs font-medium text-primary hover:underline" data-testid="mailing-post-link">Från inlägg</a> : null}
-    {item.status !== "DISMISSED" ? <Button asChild size="icon-sm" variant="ghost"><a href={item.webVersion} target="_blank" rel="noopener noreferrer" aria-label={`Visa ${item.subject} i webbläsaren`} title="Visa i webbläsaren"><ExternalLink /></a></Button> : null}
-    {item.status !== "QUEUED" && item.status !== "DISMISSED" ? <RemoveButton size="icon-sm" label={item.status === "SCHEDULED" ? `Avbryt ${item.subject}` : `Ta bort ${item.subject}`} onClick={() => onRemove(item)} /> : null}
-  </>;
-  return <Panel icon={CalendarClock} title="Schemalagda och skickade" collapsible foldKey="mailings-history" count={rows.length} description={`De tjugo senaste utskicken. Ett utskick och dess mottagarlista tas bort av sig självt efter ${keptMonths} månader.`}>
+  // One on its way out (QUEUED) or skipped (DISMISSED) has no box: nothing can be done with it.
+  const list = useListMarks({ items: shown, idOf: (item) => item.id, nameOf: (item) => item.subject, can: (item) => item.status === "SCHEDULED" || item.status === "SENT" });
+  const { marked } = list;
+  const scheduled = marked.filter((item) => item.status === "SCHEDULED").length;
+  const names = markedNames(marked.map((item) => item.subject));
+  const removal = { confirm, noun: ["utskick", "utskick"] as [string, string], gender: "ett" as const, after: onChanged,
+    work: (ids: string[]) => removeEach(ids, (id) => api(`/api/superadmin/mailings?id=${encodeURIComponent(id)}`, { method: "DELETE" })) };
+  const cancelMarked = () => list.run({ ...removal, done: ["avbrutet", "avbrutna"],
+    question: marked.length === 1 ? { title: "Avbryta utskicket?", message: `”${marked[0]!.subject}” skickas inte och tas bort.`, confirmLabel: "Avbryt utskicket", cancelLabel: "Behåll", tone: "danger" }
+      : { title: `Avbryta ${marked.length} utskick?`, message: "De skickas inte och tas bort.", list: names, confirmLabel: "Avbryt utskicken", cancelLabel: "Behåll", tone: "danger" } });
+  const removeMarked = () => list.run({ ...removal,
+    question: marked.length === 1 ? { title: "Ta bort utskicket?", message: `”${marked[0]!.subject}” och dess mottagarlista tas bort ur historiken. E-post som redan har skickats påverkas inte.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} utskick?`, message: "Utskicken och deras mottagarlistor tas bort ur historiken. E-post som redan har skickats påverkas inte.", list: names, confirmLabel: "Ta bort", tone: "danger" } });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "mailing-history", cards, actions: <>
+    <MarkedButton icon={Ban} reason={!marked.length ? markFirst("utskick") : scheduled < marked.length ? "Bara schemalagda utskick går att avbryta." : null} busy={list.busy} onClick={() => void cancelMarked()} testId="mailing-history-cancel-marked">Avbryt utskick</MarkedButton>
+    <MarkedButton danger reason={!marked.length ? markFirst("utskick") : scheduled ? "Ett schemalagt utskick tas bort med Avbryt utskick." : null} busy={list.busy} onClick={() => void removeMarked()} testId="mailing-history-remove-marked">Ta bort</MarkedButton>
+  </> });
+  // Även som nyhetsbrev (2026-11-12): the post it was made from, under Inlägg.
+  const postLink = (item: Row) => item.socialPostId ? <a href={`/?view=company_posts&post=${encodeURIComponent(item.socialPostId)}`} className="text-xs font-medium text-primary hover:underline" data-testid="mailing-post-link">Från inlägg</a> : null;
+  return <Panel icon={Send} title="Schemalagda och skickade" collapsible foldKey="mailings-history" count={rows.length} description={`De tjugo senaste utskicken. Ett utskick och dess mottagarlista tas bort av sig självt efter ${keptMonths} månader.`}>
       {rows.length ? <ListFilterBar testId="mailing-history-filter" label="Sök bland utskicken" className="mb-3"
         chips={{ label: "Status", value: filter, onChange: setFilter, testId: "mailing-history-status", chips: HISTORY_FILTERS.map((value) => ({ value, label: HISTORY_FILTER_LABEL[value], count: counts[value] })) }}
         search={{ label: "Sök utskick", placeholder: "Sök ämne eller mottagare", value: query, onChange: setQuery, testId: "mailing-history-search" }}
@@ -333,18 +340,23 @@ function MailingHistory({ rows, keptMonths, statusText, onRemove }: { rows: read
         view={{ value: prefs.view, onChange: prefs.setView }} /> : null}
       {!rows.length ? <Empty title="Inga utskick ännu" description="Det du skickar visas här med hur många som fick det." />
         : !shown.length ? <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>
-        : prefs.view === "cards" ? <ListCardGrid testId="mailing-history-cards">{shown.map((item) => <ListCard key={item.id} testId="mailing-history-card"
+        : prefs.view === "cards" ? <ListCardGrid testId="mailing-history-cards" marks={marksHead(true)}>{shown.map((item) => <ListCard key={item.id} testId="mailing-history-card"
+            mark={<MarkBox card marks={list.marks} id={item.id} name={item.subject} />} action="Visa i webbläsaren" onOpen={item.status === "DISMISSED" ? undefined : () => window.open(item.webVersion, "_blank", "noopener,noreferrer")}
             icon={<AreaIcon area="admin" icon={Mail} />} title={item.subject} subtitle={`${AUDIENCE[item.audience].label} · ${formatSwedish(item.createdAt, DATE_TIME)}`}
             facts={[{ icon: Send, label: "Status", value: <span data-testid="mailing-counts">{statusText(item)}{item.releaseVersion ? ` · version ${item.releaseVersion}` : ""}</span> }]}
-            footer={<div className="flex flex-wrap items-center justify-end gap-2">{actions(item)}</div>} />)}</ListCardGrid>
-        : <ul className="divide-y rounded-lg border text-sm" data-testid="mailing-history" data-list-body="">
-        {shown.map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
-          <span className="min-w-0 flex-1 font-medium">{item.subject}</span>
+            footer={postLink(item)} />)}</ListCardGrid>
+        : <div className="rounded-lg border text-sm">{marksHead(false)}<ul className="divide-y" data-testid="mailing-history" data-list-body="">
+        {shown.map((item) => <li key={item.id} className="flex items-center pr-3">
+          {list.marks.ids.includes(item.id) ? <MarkBox marks={list.marks} id={item.id} name={item.subject} /> : <span className={list.marks.ids.length ? "w-11 shrink-0" : "w-2"} aria-hidden="true" />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 pb-1 pl-1 sm:pb-0">
+          {item.status === "DISMISSED" ? <span className="flex min-h-11 min-w-0 flex-1 basis-56 items-center font-medium">{item.subject}</span>
+            : <a href={item.webVersion} target="_blank" rel="noopener noreferrer" aria-label={`Visa ${item.subject} i webbläsaren`} title="Visa i webbläsaren" className="flex min-h-11 min-w-0 flex-1 basis-56 items-center gap-1.5 font-medium hover:text-primary">{item.subject}<ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /></a>}
           <span className="text-xs text-muted-foreground">{AUDIENCE[item.audience].label} · {formatSwedish(item.createdAt, DATE_TIME)}</span>
           <span className="text-xs" data-testid="mailing-counts">{statusText(item)}{item.releaseVersion ? ` · version ${item.releaseVersion}` : ""}</span>
-          {actions(item)}
+          {postLink(item)}
+          </div>
         </li>)}
-      </ul>}
+      </ul></div>}
       {rows.length ? <ShowMore always shown={shown.length} total={rows.length} hasMore={false} noun="utskick" testId="mailing-history-more" /> : null}
     </Panel>;
 }

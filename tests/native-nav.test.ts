@@ -157,4 +157,7 @@ test("screen parent: item → its step, step or part → the page itself, a plai
   assert.equal(at("view=workflow_task&taskId=t1&step=formular&part=2"), "/?view=workflow_task&taskId=t1");
   assert.equal(at("view=calculators&tool=effekt&part=2"), "/?view=calculators&tool=effekt");
   assert.equal(at("view=projects"), null);
+  // A place in Underhåll is a screen of its own over the tree (2026-12-21); a place elsewhere is not.
+  assert.equal(at("view=maintenance&place=p1&flik=bildkarta"), "/?view=maintenance");
+  assert.equal(at("view=customers&place=p1"), null);
 });

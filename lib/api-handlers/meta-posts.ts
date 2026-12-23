@@ -11,7 +11,7 @@ import { BodyTooLarge, readLimited, readLimitedUpload } from "@/lib/security/lim
 import { videoAnswer } from "@/lib/meta/post-video";
 import { VIDEO_CHUNK_BYTES } from "@/lib/youtube/model";
 import { VideoStoreError } from "@/lib/youtube/storage";
-import { BODY_MAX, CAPTION_STORE_MAX, HASHTAG_STORE_MAX, HEADING_MAX, INSTAGRAM_TEXT_MAX, LINK_MAX } from "@/lib/meta/text";
+import { BODY_MAX, CAPTION_STORE_MAX, EXTRA_IMAGES_MAX, HASHTAG_STORE_MAX, HEADING_MAX, INSTAGRAM_TEXT_MAX, LINK_MAX } from "@/lib/meta/text";
 import { linkedInView } from "@/lib/linkedin/server";
 import { newsletterMailSchema } from "@/lib/mail/post-newsletter-mail";
 import { actorOf, metaAdmin, metaRate, noStore } from "./meta";
@@ -144,10 +144,11 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("publish"), id, mode: z.enum(["test", "live"]), confirm: z.literal(true), background: z.boolean().optional() }),
   // Avbryt (2026-11-16): stops the running run before its next step.
   z.object({ action: z.literal("cancel-publish"), id }),
-  // Fler bilder (2026-11-16): a picture of the site by its address, remove one, move one a step.
+  // Fler bilder (2026-11-16): a picture of the site by its address, remove one, move one; a picture dragged to another's place moves
+  // several steps at once (#84, 2026-12-20: no arrows).
   z.object({ action: z.literal("image-add"), id, url: z.string().trim().min(8).max(2000) }),
   z.object({ action: z.literal("image-remove"), id, imageId: id }),
-  z.object({ action: z.literal("image-move"), id, imageId: id, step: z.union([z.literal(-1), z.literal(1)]) }),
+  z.object({ action: z.literal("image-move"), id, imageId: id, step: z.number().int().min(-EXTRA_IMAGES_MAX).max(EXTRA_IMAGES_MAX).refine((value) => value !== 0) }),
   // Visa mejlet: the newsletter exactly as Publicera or the schedule would send it, and the recipients now.
   z.object({ action: z.literal("newsletter-preview"), id }),
   // Får publicera inlägg utan godkännande, on one key (Kopplingar → API och MCP, 2026-12-01); turning it on needs a fresh sign-in.

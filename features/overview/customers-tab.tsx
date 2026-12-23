@@ -52,7 +52,7 @@ function ActionRow({ row, today, prices }: { row: CustomerActionRow; today: stri
   if (row.reason === "quote") return <Row columns area="quote" icon={FileText}
     row={{ id: row.key, title: row.title, href: row.href, detail: [row.customerName, quoteDaysText(row.day, today), prices && typeof row.net === "number" ? quoteListAmount({ net: row.net }) : ""].filter(Boolean).join(" · ") }}
     pill={<Pill tone="warning" className="whitespace-nowrap">Går ut snart</Pill>} action={openButton(row.href, row.title, "Följ upp")} />;
-  if (row.reason === "deviation") return <Row columns area="tools" icon={OctagonAlert}
+  if (row.reason === "deviation") return <Row columns area="risk" icon={OctagonAlert}
     row={{ id: row.key, title: row.title, href: row.href, late: true, detail: [row.customerName, `Förfallen ${day(row.day)}`].join(" · ") }}
     meta={<Progression kind="DEVIATION" status={row.status} />} pill={<Pill tone="danger" className="whitespace-nowrap">Förfallen</Pill>}
     action={openButton(row.href, row.title, "Åtgärda")} />;
@@ -116,7 +116,7 @@ function CustomerProgression({ row }: { row: CustomerRow }) {
     {state ? <Pill tone={state.tone} className="min-w-[6.5rem] shrink-0 justify-center">{state.label}</Pill> : null}
     {progress ? <>
       <GrowBar value={progress.done} max={progress.total} className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 @[13rem]/meta:block" fill={progress.done >= progress.total ? "bg-[var(--type-round)]" : "bg-primary"} />
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground" title="Färdigställda arbetsordrar de senaste 30 dagarna, jämfört med de öppna">{progress.done} av {progress.total} klara</span>
+      <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground" title="Färdigställda arbetsordrar de senaste 30 dagarna, jämfört med de öppna">{progress.done} av {progress.total} klara</span>
     </> : null}
   </>;
 }

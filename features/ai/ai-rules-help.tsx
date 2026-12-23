@@ -33,7 +33,7 @@ export function AiRulesHelp() {
     <Panel icon={UserRoundX} title="Namn ersätts med alias" description="Namn ur registren, adresser, e-post och nummer byts mot platshållare. Namn du skriver i fri text kan följa med.">
       <p className="text-sm leading-6">Innan något lämnar Workflow byts namn på projekt, kunder, personer och anläggningar, adresser, postnummer, e-post, telefon- och personnummer mot platshållare. Svaret byts tillbaka innan det visas, så du läser de riktiga namnen.</p>
       <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-3" aria-label="Exempel">
-        {[["Strömgatan 5, 352 30 Växjö", "[Adress 1], [Postnummer 1]"], ["Elkraft i Småland AB", "[Kund 1]"], ["anna@exempel.invalid · 070-174 06 41", "[E-post 1] · [Telefon 1]"]].map(([real, alias]) => <div key={real} className="rounded-lg border bg-muted/30 p-2.5"><dt className="text-muted-foreground">{real}</dt><dd className="mt-1 font-mono text-[11px] font-medium">→ {alias}</dd></div>)}
+        {[["Strömgatan 5, 352 30 Växjö", "[Adress 1], [Postnummer 1]"], ["Elkraft i Småland AB", "[Kund 1]"], ["anna@exempel.invalid · 070-174 06 41", "[E-post 1] · [Telefon 1]"]].map(([real, alias]) => <div key={real} className="rounded-lg border bg-muted/30 p-2.5"><dt className="text-muted-foreground">{real}</dt><dd className="mt-1 font-mono text-xs font-medium">→ {alias}</dd></div>)}
       </dl>
     </Panel>
   </div>;

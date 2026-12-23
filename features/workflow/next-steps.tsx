@@ -3,7 +3,7 @@
 import { useSubPageHref } from "@/features/kfid/use-return-to";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Clock3, FolderKanban, Repeat, RotateCw, ClipboardList, ArrowRightCircle, ClipboardCheck, ArrowLeft } from "lucide-react";
+import { Clock, FolderKanban, Repeat, RotateCw, ClipboardList, ArrowRightCircle, ClipboardCheck, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { Panel } from "@/features/kfid/ui";
@@ -81,7 +81,7 @@ export function NextSteps({ task, projectName, source, localTasks, onCreateWorkO
       {projectHref ? <Button asChild variant="outline" className={fit}><Link href={projectHref} title={projectName || undefined} data-testid="next-step-project"><FolderKanban /><span className="truncate">Till projektet{projectName ? ` ${projectName}` : ""}</span></Link></Button>
         : task.kind === "WORK_ORDER" ? <Button asChild variant="outline"><Link href="/?view=work_orders" data-testid="next-step-list"><ClipboardList />Arbetsordrar</Link></Button>
         : <Button asChild variant="outline"><Link href="/?view=tasks" data-testid="next-step-list"><ClipboardCheck />Uppgifter</Link></Button>}
-      <Button asChild variant="outline"><Link href={subPage(`/?view=time&timeTaskId=${encodeURIComponent(task.id)}`)}><Clock3 />Se tiden</Link></Button>
+      <Button asChild variant="outline"><Link href={subPage(`/?view=time&timeTaskId=${encodeURIComponent(task.id)}`)}><Clock />Se tiden</Link></Button>
   </>;
   const projectDone = task.projectId && next && !next.next ? "Alla uppgifter i projektet är färdigställda. Projektet kan avslutas från projektsidan." : "";
   // Nivå 1 på mobil (2026-10-10): the same buttons as rows of one group under the job's title, not a desktop card.

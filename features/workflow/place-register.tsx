@@ -14,6 +14,7 @@ import { useAddressEntryState } from "@/components/use-address-filter";
 import { useSearchText } from "@/components/use-search-text";
 import { listSortOptions } from "@/lib/list-filter";
 import { allowedFilter } from "@/lib/url-filters";
+import { customerTabHref } from "@/lib/workflow/customer-tabs";
 import { useNativeMode } from "./use-detail-level";
 import { useListSplit } from "@/components/list-split-context";
 import { api } from "@/features/kfid/api";
@@ -149,7 +150,7 @@ export function ObjectRegister({ maintenance, local, personId = "" }: { maintena
   const total = memory?.total ?? remote?.total ?? 0;
   const objectTypes = memory?.objectTypes ?? remote?.objectTypes ?? [];
   const more = () => { if (local) setLocalPage({ key: localKey, page: pageNow + 1 }); else if (remote) void load(remote.page + 1); };
-  const hrefFor = (item: PlaceRegisterItem) => local ? `/?view=customers&customerId=${encodeURIComponent(item.place.customerId)}&tab=facilities` : `/?view=place&placeId=${encodeURIComponent(item.place.id)}`;
+  const hrefFor = (item: PlaceRegisterItem) => local ? customerTabHref(item.place.customerId, "anlaggningar") : `/?view=place&placeId=${encodeURIComponent(item.place.id)}`;
   // A maintenance filter on the top level would hide everything, so choosing one shows every level.
   const chooseState = (value: string) => { const next = value as PlaceStateFilter; setState(next); if (next !== "all") setLevel(placeStateLevel(level)); };
   const chooseType = (value: string) => { setObjectType(value); if (value) setLevel(placeStateLevel(level)); };

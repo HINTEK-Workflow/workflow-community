@@ -1,17 +1,27 @@
 "use client";
 
-import { showMoreCountText } from "@/lib/list-filter";
 import { mapSearchHref, type Destination } from "@/lib/workflow/contact-links";
 import { ReturnButton, useReturnTo, useSubPageHref } from "./use-return-to";
 import { PageActionsSlotProvider, PageHeader, usePageTrail } from "@/components/page-shell";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CardColumns } from "@/components/card-columns";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArchiveRestore, MapPin, Pencil, Plus, Trash2, Contact, ClipboardList, FileText, FolderKanban } from "lucide-react";
+import { Archive, ArchiveRestore, MapPin, Pencil, Plus, Trash2, Contact, ClipboardList, Files, FileText, FolderKanban, LayoutDashboard, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "./api";
-import { Empty, Panel, RowsSkeleton, ShowMore, SkeletonText } from "./ui";
+import { Empty, Panel, RowsSkeleton, SkeletonText } from "./ui";
+import { ListSplit } from "@/components/list-split";
+import { useWorkOrderMoves } from "@/features/workflow/work-board";
+import { LatestList, LatestRow } from "./customer-latest";
+import { CustomerWorkList, customerWorkKind } from "./customer-work";
+import type { WorkflowProject } from "./workflow-projects";
+import type { TaskListSource } from "@/features/workflow/work-list-items";
+import { InPageTabs } from "@/features/workflow/in-page-tabs";
+import { CUSTOMER_TAB_LABEL, customerTabAddress, customerTabOf, customerTabsFor, fromCustomerHref, type CustomerTab } from "@/lib/workflow/customer-tabs";
+import { usePageParts } from "@/lib/workflow/use-page-parts";
 import { PlaceBrowser, PlaceBrowserSkeleton, type PlaceDetailData } from "@/features/workflow/place-browser";
 import { rememberedCustomerName } from "./customer-register-layout";
 import { useConfirm } from "./confirm";
@@ -47,6 +57,9 @@ export type CustomerCardData = {
   customer: Omit<CustomerItem, "facilities">;
   facilities: CustomerCardFacility[];
   projects: { id: string; name: string; startDate: string; dueDate: string; facilityId: string | null; status: ProjectStatus }[];
+  /** All the customer's projects (the card reads the latest ones), and its documents – null without the right: the tabs' figures (2026-12-21). */
+  projectTotal?: number;
+  documentTotal?: number | null;
   canReadProjects: boolean;
   /** False for a member without Kunder: Anteckningar, Särskilda krav and the customer number are withheld, so not drawn (2026-10-24). */
   registerNotes?: boolean;
@@ -64,18 +77,29 @@ export type CustomerCardAdapter = {
   setFacilityActive: (id: string, isActive: boolean) => Promise<void>;
   /** Ta bort (2026-10-14): only a place nothing points to; the store refuses the others. */
   deleteFacility: (id: string) => Promise<void>;
+  /** Local: what the lists on Uppgifter and Projekt show; Cloud reads them a page at a time (2026-12-21). */
+  lists?: { tasks: readonly TaskListSource[]; projects: readonly WorkflowProject[] };
 };
+
+// The heavy lists come with the tab that shows them (2026-12-21): the project page's and the quotes' code is not read for Översikt.
+const listLoading = () => <ListTabSkeleton />;
+const CustomerProjects = dynamic(() => import("./customer-projects").then((module) => module.CustomerProjects), { loading: listLoading });
+const QuotesList = dynamic(() => import("@/features/quotes/quotes-list").then((module) => module.QuotesList), { loading: listLoading });
+const DocumentsPage = dynamic(() => import("@/features/documents/documents-page").then((module) => module.DocumentsPage), { loading: listLoading });
+// What a press on Översikt shows beside it: the lists' own panes, read when something is first opened.
+const CustomerLatestPane = dynamic(() => import("./customer-latest-pane").then((module) => module.CustomerLatestPane), { loading: () => null });
 
 /** Kontaktuppgifter's labels, in the order the card shows them (the page on its way draws the same). */
 const CONTACT_LABELS = ["Kundtyp", "Kontaktperson", "Företag", "Adress", "E-post", "Telefon", "Mobil", "Kundnummer i bokföringen", "Anteckningar", "Särskilda krav"] as const;
-/** Sections show this many rows before "Visa alla" (plan 1R). */
-const PREVIEW = 6;
-type Section = "contact" | "facilities" | "projects" | "tasks" | "quotes";
+/** Översikt shows this many of the latest jobs, projects and quotes; the tabs have the whole lists. */
+const PREVIEW = 3;
+const TAB_ICON: Record<CustomerTab, LucideIcon> = { oversikt: LayoutDashboard, uppgifter: ClipboardList, projekt: FolderKanban, offerter: FileText, dokument: Files, anlaggningar: MapPin };
 const kindLabels: Record<CustomerCardKind, string> = { all: "Alla", WORK_ORDER: "Arbetsorder", RISK_ASSESSMENT: "Riskbedömningar", FORM: "Formulär" };
 const typeLabel = (kind: string) => kind === "WORK_ORDER" ? "Arbetsorder" : kind === "RISK_ASSESSMENT" ? "Riskbedömning" : "Formulär";
 const statusLabel = (status: string) => ({ PLANNED: "Planerad", IN_PROGRESS: "Pågår", PAUSED: "Pausad", NEEDS_ACTION: "Behöver åtgärdas", COMPLETED: "Färdigställd", CANCELLED: "Utgått", DRAFT: "Utkast" } as Record<string, string>)[status] ?? status;
-// fromCustomer (N14, 2026-11-01): the job's trail and marked menu button lead back here, not through its project.
-const taskHref = (task: CustomerCardTask, customerId: string | null) => `/?view=workflow_task&taskId=${encodeURIComponent(task.id)}&taskType=${task.kind}${customerId ? `&fromCustomer=${encodeURIComponent(customerId)}` : ""}`;
+// fromCustomer (N14, 2026-11-01): the trail and the marked menu button lead back here, not through the job's project or the kind's own list.
+const taskHref = (task: CustomerCardTask, customerId: string | null) => fromCustomerHref(`/?view=workflow_task&taskId=${encodeURIComponent(task.id)}&taskType=${task.kind}`, customerId);
+const projectHref = (id: string, customerId: string) => fromCustomerHref(`/?view=project&projectId=${encodeURIComponent(id)}`, customerId);
 
 function cloudAdapter(customerId: string): CustomerCardAdapter {
   return {
@@ -86,11 +110,16 @@ function cloudAdapter(customerId: string): CustomerCardAdapter {
   };
 }
 
+/** The same list of parts as long as the rights are the same, so the row of tabs is not measured again at every drawing. */
+const useOfferedTabs = (own: boolean, projects: boolean, quotes: boolean, documents: boolean) => useMemo(() => customerTabsFor({ own, projects, quotes, documents }), [own, projects, quotes, documents]);
+
 /**
  * The customer card (2026-09-26, decision 12B/D10 B): the customer is the hub for its projects, all its tasks,
- * its facilities (decision 11) and its contact details. Tasks are loaded one bounded page at a time.
+ * its facilities (decision 11) and its contact details. In parts since 0.99.27 (2026-12-21):
+ * the page has the tabs of the heading's band (lib/workflow/customer-tabs.ts): Översikt with the contact details and the
+ * latest of each kind, and Uppgifter, Projekt, Offerter, Dokument and Anläggningar with the whole lists.
  */
-export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCreateProject = false, canDelete = false, customerEditor, onCustomerSaved, onDeleteCustomer: onDeleteProp, onName, embedded = false }: { customerId: string; local?: CustomerCardAdapter;
+export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit = true, canCreateProject = false, canDelete = false, customerEditor, onCustomerSaved, onDeleteCustomer: onDeleteProp, onName, embedded = false }: { customerId: string; /** Whose choices the lists remember (Rader | Kort and the sort, per person and device). */ personId?: string; local?: CustomerCardAdapter;
   /** Level 1's way to the customer's form screen; display 2 and 3 fold the form out on the card (plan 1Q, 2026-10-11). */
   onEdit?: (customer: CustomerItem) => void;
   /** How the folded-out form reads and saves the customer; the customer register's API by default (Local brings its own). */
@@ -115,7 +144,7 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
   const [adapter] = useState(() => local ?? cloudAdapter(customerId));
   const [data, setData] = useState<CustomerCardData | null>(null);
   const [tasks, setTasks] = useState<CustomerCardTask[]>([]);
-  // The register's counts link straight to a tab and task type (F15, 2026-09-29): ?tab=tasks&kind=WORK_ORDER.
+  // The register's counts link straight to a tab and task type (F15, 2026-09-29): ?tab=uppgifter&kind=WORK_ORDER.
   const params = useSearchParams();
   // Ett kundkort på nivå 1 (2026-10-09): a menu of rows; each tab's panel is a screen of its own (`&step=`).
   const { native, step } = useNativeScreen();
@@ -123,11 +152,9 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
   // The Platser screen's bar belongs to the places' folder view (its own title, back and Avbryt/Spara, 2026-10-14).
   useNativeTopBar(native && screen && screen !== "platser" ? { title: CUSTOMER_SCREEN_TITLE[screen] } : null);
   const [kind, setKind] = useState<CustomerCardKind>(() => (["WORK_ORDER", "RISK_ASSESSMENT", "FORM"].includes(params.get("kind") ?? "") ? params.get("kind") as CustomerCardKind : "all"));
-  const [allProjects, setAllProjects] = useState(false);
-  const [allTasks, setAllTasks] = useState(false);
-  // The register's old counts linked to a tab (?tab=tasks&kind=WORK_ORDER): the section is scrolled into view once the card is read.
-  const wantedSection = params.get("tab");
-  const scrolledToSection = useRef(false);
+  // Only the phone's screen Jobb chooses a kind here; the page's Översikt shows the latest of every kind (the tab has its own filter).
+  const cardKind = native ? kind : "all";
+
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Redigera kund folds the form out on the card (`&edit=1` in the address opens it at once).
@@ -162,7 +189,7 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
     try {
       await changeArchive(action, [customerId]);
       announce(action === "archive" ? "Kunden är arkiverad. Du hittar den under Arkiverade." : "Kunden är tillbaka i kundlistan.");
-      if (action === "archive") router.replace("/?view=customers"); else await load(kind);
+      if (action === "archive") router.replace("/?view=customers"); else await load(cardKind);
     } catch (cause) { announce((cause as Error).message, true); }
   })() : undefined;
   const [seenEdit, setSeenEdit] = useState(wantsEdit);
@@ -187,7 +214,8 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
     if (id) url.searchParams.set("place", id); else url.searchParams.delete("place");
     url.searchParams.delete("scan");
     if (native) router.push(`${url.pathname}${url.search}`, { scroll: false });
-    else router.replace(`${url.pathname}${url.search}`, { scroll: false });
+    // The tab stands in the address too, so closing a place that a link opened stays on Anläggningar.
+    else router.replace(customerTabAddress(url.search, "anlaggningar", offered), { scroll: false });
   };
   const startNewAddress = () => setNewAddress(true);
   const mapStatus = useMapStatus();
@@ -211,7 +239,27 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
   // The name the register's row showed is used until the card is read, so the trail does not change length under the eye.
   const moduleIsOn = useModules();
   usePageTrail({ customer: (data ? customerTitle(data.customer) : undefined) ?? rememberedCustomerName(customerId), ...(isOwnCompany(data?.customer) ? { ownCompany: true } : {}) }, { customerId, edit: null });
-  const jumpTo = (section: Section) => document.getElementById(`customer-section-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Undersidorna (2026-12-21): which parts this person has, and the one the address asks for. Until the card is read the rights
+  // are taken from where it is shown, so the tabs of the page on its way are the page's own in the ordinary case.
+  const own = data ? isOwnCompany(data.customer) : embedded;
+  const quotesOn = !local && moduleIsOn("quotes");
+  const mayQuotes = data ? Boolean(data.quotes) && quotesOn : quotesOn;
+  const mayProjects = data ? data.canReadProjects : true;
+  const mayDocuments = !local && (data ? data.registerNotes !== false : true);
+  const offered = useOfferedTabs(own, mayProjects, mayQuotes, mayDocuments);
+  const part = customerTabOf(params, offered);
+  const { panel, round, select, isOpened } = usePageParts<CustomerTab>({ current: part, hrefOf: useCallback((tab: CustomerTab) => customerTabAddress(window.location.search, tab, offered), [offered]) });
+  // Redigera from another part opens Översikt first, where the form is; leaving Översikt closes the form (after its own question).
+  const [editAfter, setEditAfter] = useState(false);
+  if (editAfter && part === "oversikt") { setEditAfter(false); setEditingCustomer(true); }
+  if (editingCustomer && !native && part !== "oversikt") setEditingCustomer(false);
+  const startEditing = () => { if (part === "oversikt") setEditingCustomer(true); else void select("oversikt").then((open) => { if (open) setEditAfter(true); }); };
+  const tabs = useMemo(() => {
+    const figure: Record<CustomerTab, number | null> = { oversikt: null, uppgifter: data?.tasks?.counts.all ?? null, projekt: data ? data.projectTotal ?? data.projects?.length ?? null : null,
+      offerter: data?.quotes?.total ?? null, dokument: data?.documentTotal ?? null, anlaggningar: data?.facilities?.length ?? null };
+    return offered.map((key) => ({ key, label: CUSTOMER_TAB_LABEL[key], icon: TAB_ICON[key], ...(key === "oversikt" ? {} : { count: figure[key] }) }));
+  }, [offered, data]);
+  const tabRow = <InPageTabs label="Kundens delar" tabs={tabs} current={part} onSelect={(tab) => void select(tab)} idBase="customer" testId="customer-tabs" tabTestId={(tab) => `customer-tab-${tab}`} />;
   const load = useCallback(async (nextKind: CustomerCardKind, page = 1) => {
     setBusy(true);
     try {
@@ -227,39 +275,36 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
     }
   }, [adapter, local]);
   // Started one microtask later, as useLoadEffect does, so the busy flag is not set inside the effect body.
-  useEffect(() => { queueMicrotask(() => void load(kind)); }, [kind, load]);
+  useEffect(() => { queueMicrotask(() => void load(cardKind)); }, [cardKind, load]);
+  // A work order's status can be changed in the pane beside the cards, as beside the lists: the cards and the figures are read again.
+  const [moved, setMoved] = useState(0);
+  const reread = useCallback(() => void load(cardKind), [load, cardKind]);
+  const moves = useWorkOrderMoves({ onChanged: useCallback(() => { setMoved((value) => value + 1); reread(); }, [reread]) });
   const loadedName = data?.customer.name;
   const nameRef = useRef(onName);
   useEffect(() => { nameRef.current = onName; });
   useEffect(() => { if (loadedName) nameRef.current?.(loadedName); }, [loadedName]);
-  const readyToScroll = Boolean(data) && !native;
-  useEffect(() => {
-    if (!readyToScroll || scrolledToSection.current || !wantedSection) return;
-    scrolledToSection.current = true;
-    requestAnimationFrame(() => document.getElementById(`customer-section-${wantedSection}`)?.scrollIntoView({ block: "start" }));
-  }, [readyToScroll, wantedSection]);
 
   if (error && !data) return <Panel title="Kundkortet kunde inte hämtas"><p role="alert" className="text-sm text-destructive">{error}</p></Panel>;
-  if (!data) return <CustomerCardSkeleton native={native} name={rememberedCustomerName(customerId)} placeOpen={Boolean(openPlace)} quotes={!local} />;
+  if (!data) return <CustomerCardSkeleton native={native} name={rememberedCustomerName(customerId)} placeOpen={Boolean(openPlace)} quotes={quotesOn} part={part} tabRow={tabRow} embedded={embedded} />;
   // Kunden via jobbet (beslut 10, 2026-11-01): without the right Kunder the server sends only the limited card.
   if ("limited" in data) return <JobCustomerCard data={data as unknown as JobCustomerCardData} />;
   const { customer } = data;
   // Eget företag (2026-10-24: "Bygg likadant"): the company's own places on the very same page – the tree, the action
   // card and the information card – without the customer's contact details, projects and quotes; changed by those who may
   // edit the company (the server decides). It is reached under Företaget and is no customer to edit or remove.
-  const own = isOwnCompany(customer);
   const placeEdit = own ? data.canManageFacilities === true : canEdit;
   // Företagets moduler (0.39.0): the customer's quotes go from the card while Offerter is off; they are read under Offerter by a direct link.
-  const quotes = !own && !local && data.quotes && moduleIsOn("quotes") ? data.quotes : null;
+  const quotes = !own && mayQuotes ? data.quotes ?? null : null;
   // Dokument (0.87.0): the customer's files on Workflow's server, for whoever reads the customer register (not the company's own places).
-  const documents = !own && !local && data.registerNotes !== false;
+  const documents = !own && mayDocuments;
   // Lists show the whole way below the customer (2026-10-04): "Torslandaverken › Måleriet › Elcentral E12".
   const facilityName = (id: string | null) => id && data.facilities.some((facility) => facility.id === id) ? placePath(data.facilities, id) : undefined;
   // The places' changes go through the card's store and read the card again; an error is shown in the list.
   const places = {
-    save: async (input: { id?: string; version?: number; facility: CustomerFacilityInput }) => { await (local ?? adapter).saveFacility(input); await load(kind); announce("Plats sparad."); },
-    status: async (place: CustomerCardFacility, isActive: boolean) => { await (local ?? adapter).setFacilityActive(place.id, isActive); await load(kind); },
-    remove: async (place: CustomerCardFacility) => { await (local ?? adapter).deleteFacility(place.id); await load(kind); announce(`${placeName(place)} är borttagen.`); },
+    save: async (input: { id?: string; version?: number; facility: CustomerFacilityInput }) => { await (local ?? adapter).saveFacility(input); await load(cardKind); announce("Plats sparad."); },
+    status: async (place: CustomerCardFacility, isActive: boolean) => { await (local ?? adapter).setFacilityActive(place.id, isActive); await load(cardKind); },
+    remove: async (place: CustomerCardFacility) => { await (local ?? adapter).deleteFacility(place.id); await load(cardKind); announce(`${placeName(place)} är borttagen.`); },
   };
   const placeList = (footer?: ReactNode, desk?: { map: { shown: boolean; onToggle: () => void } | null; above: ReactNode }) => <PlaceBrowser places={data.facilities} footer={footer} map={desk?.map} above={desk?.above}
     onNewAddress={placeEdit && !customer.deletedAt ? startNewAddress : undefined} current={openPlace && data.facilities.some((place) => place.id === openPlace) ? openPlace : null} onNavigate={navigatePlace} scanned={params.get("scan") === "1"} creating={newAddress} onCreatingDone={() => setNewAddress(false)} testId="customer-facilities"
@@ -273,12 +318,70 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
   const address = [customer.address, [customer.postalCode, customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   // Kundtyp (QA 2026-10-10: not shown on the card): Företag or Privatperson, read the way the customer form saves it.
   const customerTypeLabel = CUSTOMER_TYPE_LABELS[customerTypeOf(customer.customerType)];
-  // The row of facts under the name: how much there is in each section, and a way to it.
-  const counts: [Section, string][] = [
-    ...(data.canReadProjects && !own ? [["projects", `${data.projects.length} projekt`] as [Section, string]] : []),
-    ["tasks", `${data.tasks.counts.all} ${data.tasks.counts.all === 1 ? "uppgift" : "uppgifter"}`],
-    ...(quotes ? [["quotes", `${quotes.total} ${quotes.total === 1 ? "offert" : "offerter"}`] as [Section, string]] : []),
-  ];
+  const projectCount = data.projectTotal ?? data.projects.length;
+  // What each part shows, drawn when the part is first opened.
+  const parts: Record<CustomerTab, () => ReactNode> = {
+    oversikt: () => <>
+      {/* Everything on Översikt opens the same way (2026-12-21): a press shows the job, the project or the quote beside the cards,
+          and Öppna its page; without room for the pane the press opens the page. */}
+      <ListSplit list="customer_latest" onDemand enabled={!local && !native} listAway={part !== "oversikt"} personId={personId} testId="customer-latest"
+        pane={(open) => <CustomerLatestPane open={open} customerId={customer.id} control={moves.control} refreshKey={moved} />}><div className="space-y-6">
+      <CardColumns from="narrow-pane" testId="customer-sections"
+        left={<><div id="customer-section-contact" data-section="contact"><Panel icon={Contact} title="Kontaktuppgifter" description="Kontaktpersoner, adress, kundnummer, anteckningar och särskilda krav.">
+          {editingCustomer && onEdit && canEdit && !customer.deletedAt
+            ? <PageActionsSlotProvider slot={editActions}><CustomerInlineEdit customerId={customer.id} read={customerEditor?.read} save={customerEditor?.save} idPrefix={customerEditor?.idPrefix ?? "customer"} submitLabel={customerEditor?.submitLabel} message={customerEditor?.message} onClose={closeEditing} onSaved={() => { void load(cardKind); onCustomerSaved?.(); }} /></PageActionsSlotProvider>
+            : <dl data-testid="customer-contact" className="grid gap-3 text-sm sm:grid-cols-2">
+              {([["Kundtyp", customerTypeLabel], ["Kontaktperson", customer.name], ["Företag", customer.company], ["Adress", address], ["E-post", customer.email], ["Telefon", customer.phone], ["Mobil", customer.mobile], ["Kundnummer i bokföringen", customer.accountingCustomerNumber], ["Anteckningar", customer.notes]] as const).filter(([label]) => data.registerNotes !== false || (label !== "Kundnummer i bokföringen" && label !== "Anteckningar")).map(([label, value]) => <div key={label} className={label === "Anteckningar" ? "sm:col-span-2" : undefined}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{value ? label === "E-post" ? <a className="hover:text-primary" href={`mailto:${value}`}>{value}</a> : label === "Telefon" || label === "Mobil" ? <a className="hover:text-primary" href={`tel:${value}`}>{value}</a> : value : "–"}</dd></div>)}
+              {data.registerNotes === false ? null : <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Särskilda krav</dt><dd data-testid="customer-special-requirements" className="mt-0.5 whitespace-pre-wrap break-words">{customer.specialRequirements?.trim() || "–"}</dd></div>}
+            </dl>}
+        </Panel></div>
+        {quotes ? <div data-section="quotes"><CustomerQuotes customerId={customer.id} summary={{ ...quotes, canCreate: false }} limit={PREVIEW} onShowAll={() => void select("offerter")} /></div> : null}</>}
+        // No Nytt projekt and no Ny offert here (2026-10-14): projects and quotes are started from their own pages; the customer's
+        // are history to open.
+        right={<>
+          <div data-section="tasks"><Panel icon={ClipboardList} area="work-order" title="Uppgifter" description="De senast ändrade uppgifterna.">
+            {tasks.length ? <LatestList testId="customer-tasks">{tasks.slice(0, PREVIEW).map((task) => <LatestRow key={`${task.kind}-${task.id}`} href={taskHref(task, data.customer.id)} title={task.title || "Utan rubrik"}
+              detail={[typeLabel(task.kind), task.projectName || "Utan projekt", facilityName(task.facilityId)].filter(Boolean).join(" · ")}>
+              <span className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums">{task.progress}%</span><Badge variant="outline" className={indicatorBadge(task.status === "NEEDS_ACTION" ? "danger" : statusTone(task.status))}>{statusLabel(task.status)}</Badge></span>
+            </LatestRow>)}</LatestList> : <Empty compact title="Inga uppgifter" description="Kunden har inga uppgifter ännu." />}
+            <ShowAll total={data.tasks.counts.all} onOpen={() => void select("uppgifter")} testId="customer-tasks-all" />
+          </Panel></div>
+          {data.canReadProjects ? <div data-section="projects"><Panel icon={FolderKanban} area="project" title="Projekt" description="De senast ändrade projekten.">
+            {data.projects.length ? <LatestList testId="customer-projects">{data.projects.slice(0, PREVIEW).map((project) => <LatestRow key={project.id} href={projectHref(project.id, data.customer.id)} title={project.name}
+              detail={[project.startDate && project.dueDate ? `${listDate(project.startDate)} – ${listDate(project.dueDate)}` : project.dueDate ? `Slutdatum ${listDate(project.dueDate)}` : "", facilityName(project.facilityId)].filter(Boolean).join(" · ") || "Ingen tidsram"}>
+              <Badge variant="outline" className={indicatorBadge(project.status.overdue ? "danger" : project.status.state === "IN_PROGRESS" ? "warning" : project.status.state === "READY_TO_CLOSE" || project.status.state === "CLOSED" ? "success" : "neutral")}>{project.status.label}</Badge>
+            </LatestRow>)}</LatestList> : <Empty compact title="Inga projekt" description="Kunden har inga projekt ännu." />}
+            <ShowAll total={projectCount} onOpen={() => void select("projekt")} testId="customer-projects-all" />
+          </Panel></div> : null}
+        </>} />
+      {/* The plan's N18 (2026-11-01): at the foot of the part, not beside Redigera; the phone has it on its menu. */}
+      {/* Arkivera kund (ärende #37) beside it: the way to put away a customer that has invoices, quotes or projects. */}
+      {onDeleteCustomer && !customer.deletedAt && !editingCustomer ? <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+        {onArchiveCustomer && !customer.archivedAt ? <Button variant="ghost" onClick={() => onArchiveCustomer("archive")} data-testid="customer-archive"><Archive />Arkivera kund</Button> : null}
+        <Button variant="ghost" className="text-destructive" onClick={onDeleteCustomer} data-testid="customer-delete"><Trash2 />Ta bort kund</Button>
+      </div> : null}
+      </div></ListSplit>
+    </>,
+    uppgifter: () => <CustomerWorkList customerId={customer.id} personId={personId} own={own} kind={customerWorkKind(params.get("kind"))} local={local?.lists?.tasks} away={part !== "uppgifter"} onChanged={reread} />,
+    projekt: () => <CustomerProjects customerId={customer.id} personId={personId} local={local?.lists?.projects} away={part !== "projekt"} />,
+    offerter: () => <QuotesList personId={personId} canEditHint={false} customerId={customer.id} away={part !== "offerter"} onChanged={reread} />,
+    dokument: () => <DocumentsPage personId={personId} customer={{ id: customer.id, readOnly: Boolean(customer.deletedAt), away: part !== "dokument", onChanged: reread }} />,
+    // Anläggningar (2026-10-15 night): two panels side by side – the tree and the open place – drawn by PlaceBrowser. Since
+    // 2026-10-24 (the prototype) the heading stands across the page and every action – Ny adress, Nytt objekt, Redigera, Ta bort, the
+    // map and Fäll ut/ihop alla – is in the compact action card above the two panels (no ⋯, and no QR labels: they belong to the
+    // round, 2026-10-22); the map, when shown, lies over both panels.
+    anlaggningar: () => <section id="customer-section-facilities" aria-labelledby="customer-facilities-heading" className="customer-facilities">
+      <FacilitiesHeading own={own} />
+      {(() => {
+        // Kundens platser på karta (2026-10-04): the places with a position of their own.
+        const map = mapStatus && showMap ? <div ref={mapBox}><PlaceMap status={mapStatus} label={`Karta över ${customerTitle(customer)}s platser`} focus={focus}
+          points={data.facilities.filter((place) => place.latitude != null && place.longitude != null && place.isActive).map((place) => ({ id: place.id, latitude: place.latitude!, longitude: place.longitude!, label: placePath(data.facilities, place.id) }))} /></div> : null;
+        // Hantera anläggningar (2026-10-24): Ny adress and the map are in the action card above the tree.
+        const mapToggle = mapStatus && data.facilities.some((place) => place.latitude != null) ? { shown: showMap, onToggle: () => setShowMap((current) => !current) } : null;
+        return placeList(undefined, { map: mapToggle, above: map });
+      })()}
+    </section>,
+  };
   // Nytt projekt from the card comes back to the card (samband, 2026-10-26).
   const newProjectHref = canCreateProject && moduleIsOn("projects") && !customer.deletedAt ? subPage(`/?view=new_project&customerId=${encodeURIComponent(customer.id)}`) : null;
   return <div className="space-y-6">
@@ -291,22 +394,15 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
         actions, top right as on every other page (actions-top-right); while the form is open its Avbryt and Spara kund stand
         there instead. Ta bort kund stands at the foot of the page (the plan's N18, 2026-11-01): visible, but not with the same
         weight as Redigera. */}
-    {confirmDeleteElement}
-    {embedded ? null : <NativeScreen show={[]}><PageHeader title={own ? OWN_COMPANY_PLACES_TITLE : customerTitle(customer)} actionsSlotRef={editingCustomer ? setEditActions : undefined}
+    {confirmDeleteElement}{moves.element}
+    {embedded ? null : <NativeScreen show={[]}><PageHeader title={own ? OWN_COMPANY_PLACES_TITLE : customerTitle(customer)} tabRow={tabRow} actionsSlotRef={editingCustomer ? setEditActions : undefined}
       actions={editingCustomer ? undefined : own ? (way ? <ReturnButton /> : undefined) : <>
         <ContactActions name={customerTitle(customer)} phone={customer.phone} mobile={customer.mobile} destination={{ address }} testId="customer-contact-actions" />
-        {onEdit && canEdit && !customer.deletedAt ? <Button variant="outline" aria-expanded={false} onClick={() => { setEditingCustomer(true); jumpTo("contact"); }} data-testid="customer-edit-button"><Pencil />Redigera</Button> : null}
+        {onEdit && canEdit && !customer.deletedAt ? <Button variant="outline" aria-expanded={false} onClick={startEditing} data-testid="customer-edit-button"><Pencil />Redigera</Button> : null}
         <ReturnButton />
       </>}>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground" data-testid="customer-facts">
-        {own ? <span>{customer.name}</span> : null}
-        {/* The kind of customer leads the facts (it was the eyebrow until 2026-10-30, Fasta platser). */}
-        {!own ? <span data-testid="customer-type-fact">{customerTypeLabel}</span> : null}
-        {!own && customerContact(customer) ? <span data-testid="customer-contact-fact">{customerContact(customer)}</span> : null}
-        {!own && address ? <span>{address}</span> : null}
-        {!own && customer.accountingCustomerNumber ? <span>Kundnr {customer.accountingCustomerNumber}</span> : null}
-        {counts.map(([section, text]) => <button key={section} type="button" className="font-medium text-primary hover:underline" onClick={() => jumpTo(section)}>{text}</button>)}
-      </div>
+      {/* No row of facts for a customer (2026-12-21: "vad skall dessa länkar göra?"): the tabs say how much there is, Kontaktuppgifter the rest. */}
+      {own ? <p className="mt-3 text-sm text-muted-foreground">{customer.name}</p> : null}
     </PageHeader></NativeScreen>}
     {customer.deletedAt && <div className="notice">Kunden ligger i papperskorgen. Återställ den i kundregistret för att lägga till arbete.</div>}
     {/* Arkiverad (ärende #37): said at the top, with the way back for whoever may do it. */}
@@ -315,6 +411,8 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
       {onArchiveCustomer ? <Button type="button" variant="outline" size="sm" onClick={() => onArchiveCustomer("unarchive")} data-testid="customer-unarchive"><ArchiveRestore />Ta tillbaka</Button> : null}
     </div> : null}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {/* Företag › Platser has the page's heading, so the tabs stand first in the part. */}
+    {embedded && !native ? tabRow : null}
     {/* Särskilda krav (2026-10-07): in view above the tabs, since the work is done after them; changed by whoever may edit customers. */}
     {native && screen === "krav" ? <NativePage testId="native-customer-krav"><ListGroup footer="Kraven visas också i kundens projekt och uppgifter.">
       <ListRow type="risk" title={customer.specialRequirements?.trim() || "Inga särskilda krav. Lägg till dem under Redigera kund."} wrap testId="customer-special-requirements" />
@@ -325,7 +423,7 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
     {native && screen && screen !== "krav" ? <NativePage testId={`native-customer-${screen}`}>
       {screen === "projekt" ? <ListGroup testId="customer-projects" alignPills>
         {!data.canReadProjects ? <ListEmpty>Du saknar behörighet att läsa projekt.</ListEmpty>
-          : data.projects.length ? data.projects.map((project) => <ListRow key={project.id} type="project" title={project.name} twoLines href={`/?view=project&projectId=${encodeURIComponent(project.id)}`}
+          : data.projects.length ? data.projects.map((project) => <ListRow key={project.id} type="project" title={project.name} twoLines href={projectHref(project.id, data.customer.id)}
             subtitle={[project.startDate && project.dueDate ? `${listDate(project.startDate)} – ${listDate(project.dueDate)}` : project.dueDate ? `Slutdatum ${listDate(project.dueDate)}` : "", facilityName(project.facilityId)].filter(Boolean).join(" · ") || "Ingen tidsram"}
             pill={{ label: project.status.label, tone: project.status.overdue ? "danger" : project.status.state === "IN_PROGRESS" ? "warning" : project.status.state === "READY_TO_CLOSE" || project.status.state === "CLOSED" ? "success" : "neutral" }} />)
           : <ListEmpty>Kunden har inga projekt ännu.</ListEmpty>}
@@ -363,77 +461,11 @@ export function CustomerCard({ customerId, local, onEdit, canEdit = true, canCre
         })()}
       </> : null}
     </NativePage> : null}
-    {/* The sections, always open (2026-10-22: the customer page's cards are always folded out, no fold icon – an
-        exception to the rule that history lists start folded). Kundsidans rutnät (2026-10-24, his prototype; replaces
-        the two stacks of 2026-10-23): Kontaktuppgifter wide on the left, Projekt and Offerter side by side on the right with
-        Uppgifter under them, no lone half cards and no holes (cards beside each other share their row's height); narrower
-        Kontaktuppgifter across, Projekt | Offerter, Uppgifter across; narrowest one column. The DOM is the reading and tab
-        order: Kontaktuppgifter, Projekt, Offerter, Uppgifter (the places in app/globals.css, .customer-sections). */}
-    {!native && <div className="customer-sections-wrap"><div className="customer-sections" data-testid="customer-sections" data-quotes={quotes ? "1" : "0"} data-own={own ? "1" : undefined}>
-    {own ? null : <><div id="customer-section-contact" data-section="contact" className="scroll-mt-24"><Panel icon={Contact} title="Kontaktuppgifter" description="Kontaktpersoner, adress, kundnummer, anteckningar och särskilda krav.">
-      {editingCustomer && onEdit && canEdit && !customer.deletedAt
-        ? <PageActionsSlotProvider slot={editActions}><CustomerInlineEdit customerId={customer.id} read={customerEditor?.read} save={customerEditor?.save} idPrefix={customerEditor?.idPrefix ?? "customer"} submitLabel={customerEditor?.submitLabel} message={customerEditor?.message} onClose={closeEditing} onSaved={() => { void load(kind); onCustomerSaved?.(); }} /></PageActionsSlotProvider>
-        : <dl data-testid="customer-contact" className="grid gap-3 text-sm sm:grid-cols-2">
-          {([["Kundtyp", customerTypeLabel], ["Kontaktperson", customer.name], ["Företag", customer.company], ["Adress", address], ["E-post", customer.email], ["Telefon", customer.phone], ["Mobil", customer.mobile], ["Kundnummer i bokföringen", customer.accountingCustomerNumber], ["Anteckningar", customer.notes]] as const).filter(([label]) => data.registerNotes !== false || (label !== "Kundnummer i bokföringen" && label !== "Anteckningar")).map(([label, value]) => <div key={label} className={label === "Anteckningar" ? "sm:col-span-2" : undefined}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{value ? label === "E-post" ? <a className="hover:text-primary" href={`mailto:${value}`}>{value}</a> : label === "Telefon" || label === "Mobil" ? <a className="hover:text-primary" href={`tel:${value}`}>{value}</a> : value : "–"}</dd></div>)}
-          {data.registerNotes === false ? null : <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Särskilda krav</dt><dd data-testid="customer-special-requirements" className="mt-0.5 whitespace-pre-wrap break-words">{customer.specialRequirements?.trim() || "–"}</dd></div>}
-        </dl>}
-    </Panel></div>
-
-    {/* No Nytt projekt here (2026-10-14): projects are started from Projekt; the card shows the customer's as history to open. */}
-    <div id="customer-section-projects" data-section="projects" className="scroll-mt-24"><Panel icon={FolderKanban} title="Projekt" description="Kundens projekt, senast ändrade först.">
-      {!data.canReadProjects ? <p className="text-sm text-muted-foreground">Du saknar behörighet att läsa projekt.</p>
-        : data.projects.length ? <>
-          <ul data-testid="customer-projects" className="divide-y">{(allProjects ? data.projects : data.projects.slice(0, PREVIEW)).map((project) => <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-            <div className="min-w-0"><Link className="font-medium hover:text-primary" href={`/?view=project&projectId=${encodeURIComponent(project.id)}`}>{project.name}</Link><p className="text-xs text-muted-foreground">{[project.startDate && project.dueDate ? `${listDate(project.startDate)} – ${listDate(project.dueDate)}` : project.dueDate ? `Slutdatum ${listDate(project.dueDate)}` : "", facilityName(project.facilityId)].filter(Boolean).join(" · ") || "Ingen tidsram"}</p></div>
-            <Badge variant="outline" className={indicatorBadge(project.status.overdue ? "danger" : project.status.state === "IN_PROGRESS" ? "warning" : project.status.state === "READY_TO_CLOSE" || project.status.state === "CLOSED" ? "success" : "neutral")}>{project.status.label}</Badge>
-          </li>)}</ul>
-          <ShowAllToggle shown={Math.min(PREVIEW, data.projects.length)} total={data.projects.length} expanded={allProjects} onChange={setAllProjects} testId="customer-projects-all" />
-        </> : <Empty compact title="Inga projekt" description="Kunden har inga projekt ännu." />}
-    </Panel></div>
-
-    {/* No Ny offert here either (2026-10-14); the phone keeps its rows. */}
-    {quotes ? <div id="customer-section-quotes" data-section="quotes" className="scroll-mt-24"><CustomerQuotes customerId={customer.id} summary={{ ...quotes, canCreate: false }} limit={PREVIEW} /></div> : null}
-    </>}
-
-    <div id="customer-section-tasks" data-section="tasks" className="scroll-mt-24"><Panel icon={ClipboardList} title="Uppgifter" description={own ? "Arbetsordrar, riskbedömningar och kontroller på företagets platser, senast ändrade först." : "Kundens arbetsordrar, riskbedömningar och kontroller, senast ändrade först."}>
-      {/* Wraps instead of scrolling sideways on a phone (2026-10-13: the last choice was cut off). */}
-      <div className="mb-3 flex max-w-full flex-wrap gap-1" role="group" aria-label="Uppgiftstyp">
-        {(Object.keys(kindLabels) as CustomerCardKind[]).filter((value) => value !== "FORM" || (data.tasks.counts.FORM ?? 0) > 0).map((value) => <Button key={value} size="sm" variant={kind === value ? "secondary" : "ghost"} aria-pressed={kind === value} onClick={() => setKind(value)}>{kindLabels[value]} ({data.tasks.counts[value]})</Button>)}
-      </div>
-      {tasks.length ? <ul data-testid="customer-tasks" className="divide-y">{(allTasks ? tasks : tasks.slice(0, PREVIEW)).map((task) => <li key={`${task.kind}-${task.id}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-        <div className="min-w-0"><Link className="font-medium hover:text-primary" href={taskHref(task, own ? null : data.customer.id)}>{task.title || "Utan rubrik"}</Link><p className="text-xs text-muted-foreground">{[typeLabel(task.kind), task.projectName || "Utan projekt", facilityName(task.facilityId)].filter(Boolean).join(" · ")}</p></div>
-        <div className="flex items-center gap-2"><span className="text-xs font-semibold tabular-nums">{task.progress}%</span><Badge variant="outline" className={indicatorBadge(task.status === "NEEDS_ACTION" ? "danger" : statusTone(task.status))}>{statusLabel(task.status)}</Badge></div>
-      </li>)}</ul> : <Empty compact title="Inga uppgifter" description={own ? "Inga uppgifter av den här typen på företagets platser att visa." : "Kunden har inga uppgifter av den här typen att visa."} />}
-      <ShowAllToggle shown={Math.min(PREVIEW, tasks.length)} total={data.tasks.total} expanded={allTasks} onChange={setAllTasks} testId="customer-tasks-all" />
-      {allTasks ? <ShowMore shown={tasks.length} total={data.tasks.total} busy={busy} onMore={() => void load(kind, data.tasks.page + 1)} /> : null}
-    </Panel></div>
-    </div></div>}
-
-    {/* Dokument (0.87.0): across the page under the sections and above Anläggningar; the open place has its own documents beside the tree. */}
-    {!native && documents ? <div id="customer-section-documents" data-section="documents" className="scroll-mt-24"><DocumentsSection variant="panel" customerId={customer.id} readOnly={Boolean(customer.deletedAt)}
-      description="Kundens ritningar, intyg, avtal och andra filer, också de som hör till en plats. En fil kan laddas ner när virussökningen är klar." /></div> : null}
-
-    {/* Anläggningar last on the page (2026-10-16), always open like the other panels (2026-10-22), with room below it
-        before the page's foot. Anläggningar (2026-10-15 night): two panels side by side – the tree and the open place –
-        drawn by PlaceBrowser. Since 2026-10-24 (the prototype) the heading stands across the page and every action
-        – Ny adress, Nytt objekt, Redigera, Ta bort, the map and Fäll ut/ihop alla – is in the compact action card above the
-        two panels (no ⋯, and no QR labels: they belong to the round, 2026-10-22); the map, when shown, lies over both panels. */}
-    {!native && <section id="customer-section-facilities" aria-labelledby="customer-facilities-heading" className="customer-facilities scroll-mt-24">
-      <FacilitiesHeading own={own} />
-      {(() => {
-      // Kundens platser på karta (2026-10-04): the places with a position of their own.
-      const map = mapStatus && showMap ? <div ref={mapBox}><PlaceMap status={mapStatus} label={`Karta över ${customerTitle(customer)}s platser`} focus={focus}
-        points={data.facilities.filter((place) => place.latitude != null && place.longitude != null && place.isActive).map((place) => ({ id: place.id, latitude: place.latitude!, longitude: place.longitude!, label: placePath(data.facilities, place.id) }))} /></div> : null;
-      // Hantera anläggningar (2026-10-24): Ny adress and the map are in the action card above the tree.
-      const mapToggle = mapStatus && data.facilities.some((place) => place.latitude != null) ? { shown: showMap, onToggle: () => setShowMap((current) => !current) } : null;
-      return placeList(undefined, { map: mapToggle, above: map });
-    })()}</section>}
-
-    {/* The plan's N18 (2026-11-01): at the foot of the page, not beside Redigera; the phone has it on its menu. */}
-    {/* Arkivera kund (ärende #37) beside it: the way to put away a customer that has invoices, quotes or projects. */}
-    {!native && !own && onDeleteCustomer && !customer.deletedAt && !editingCustomer ? <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-      {onArchiveCustomer && !customer.archivedAt ? <Button variant="ghost" onClick={() => onArchiveCustomer("archive")} data-testid="customer-archive"><Archive />Arkivera kund</Button> : null}
-      <Button variant="ghost" className="text-destructive" onClick={onDeleteCustomer} data-testid="customer-delete"><Trash2 />Ta bort kund</Button>
+    {/* Undersidorna (2026-12-21): one part at a time under the band's tabs. A part that was opened stays, hidden, so a search
+        or a form in it is still there (usePageParts). Översikt has the page's cards in two columns (2026-12-21): Kontaktuppgifter
+        and the latest quotes to the left, the latest work to the right; the lists that can grow have the shared filter bar, rows or cards and Visa fler. */}
+    {!native ? <div ref={panel} role="tabpanel" id="customer-panel" aria-label={CUSTOMER_TAB_LABEL[part]} data-testid="customer-part" data-part={part}>
+      <Fragment key={round}>{offered.map((tab) => isOpened(tab) ? <div key={tab} hidden={tab !== part} className="space-y-6" data-customer-part={tab}>{parts[tab]()}</div> : null)}</Fragment>
     </div> : null}
   </div>;
 }
@@ -446,55 +478,55 @@ function FacilitiesHeading({ own = false }: { own?: boolean }) {
   </div>;
 }
 
+/** A tab with a list on its way: the filter bar's two rows and the grey rows in the list's frame, as the list draws them itself. */
+function ListTabSkeleton() {
+  const bar = (width: string) => <span className={`native-skeleton h-[var(--control-h)] max-w-full rounded-md ${width}`} />;
+  return <div className="space-y-5" data-testid="customer-list-loading">
+    <div className="space-y-2" aria-hidden="true">
+      <div className="flex flex-wrap gap-2">{bar("w-96")}</div>
+      <div className="flex flex-wrap gap-2">{bar("w-80 flex-1")}{bar("w-40")}{bar("w-36")}</div>
+    </div>
+    <div className="rounded-lg border bg-card px-4 py-3"><RowsSkeleton rows={7} label="Hämtar…" /></div>
+  </div>;
+}
+
 /**
- * The customer's page on its way (2026-10-16: "sidan hoppar när den bygger och laddar innehåll"): the same header
- * and the same panels in the same order as the read card – the name (the register row's, when it was opened from there)
- * or a grey bar, a grey row of facts, the header's buttons top right, Kontaktuppgifter, Projekt and Uppgifter open with grey
- * rows, Anläggningar as its two panels with their least height – so nothing is pushed down or up when the card comes. Level 1
- * shows the menu's grey rows (`ListSkeleton`).
+ * The customer's page on its way (2026-10-16: "sidan hoppar när den bygger och laddar innehåll"): the same header with the same tabs,
+ * and the part the address asks for in its own shape – the name (the register row's, when it was opened from there) or a grey bar, the
+ * header's buttons top right, and under them Översikt's cards, a list's filter bar and rows, or Anläggningar's
+ * two panels with their least height – so nothing is pushed down or up when the card comes. Level 1 shows the menu's grey rows
+ * (`ListSkeleton`).
  */
-function CustomerCardSkeleton({ native, name, placeOpen, quotes }: { native: boolean; name?: string; placeOpen: boolean; quotes: boolean }) {
+function CustomerCardSkeleton({ native, name, placeOpen, quotes, part, tabRow, embedded }: { native: boolean; name?: string; placeOpen: boolean; quotes: boolean; part: CustomerTab; tabRow: ReactNode; embedded: boolean }) {
   if (native) return <ListSkeleton rows={6} label="Läser kunden…" testId="native-customer-loading" />;
   const button = <span className="native-skeleton h-[var(--control-h)] w-28 rounded-md" aria-hidden="true" />;
   return <div className="space-y-6" aria-busy="true" data-testid="customer-card-loading">
     <span role="status" className="sr-only">Läser kunden och dess arbete…</span>
-    {/* Ring <namn>, Navigera, Redigera and Ta bort kund top right: the first as wide as a call button with a name usually is. */}
-    <PageHeader title={name ?? <SkeletonText className="w-72" />}
-      actions={<span className="contents" aria-hidden="true"><span className="native-skeleton h-[var(--control-h)] w-48 max-w-full rounded-md" />{button}{button}{button}</span>}>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm" aria-hidden="true">
-        <SkeletonText className="w-52" /><SkeletonText className="w-20" /><SkeletonText className="w-16" /><SkeletonText className="w-20" /><SkeletonText className="w-20" />
-      </div>
-    </PageHeader>
-    {/* Open like the page's panels (2026-10-22), in the same grid and order (2026-10-24): Anläggningar last, with its
-        heading, its action card and its two panels. Offerter has its place unless the card is Local's (no quotes there). */}
-    <div className="customer-sections-wrap"><div className="customer-sections" data-quotes={quotes ? "1" : "0"}>
-    <div data-section="contact"><Panel icon={Contact} title="Kontaktuppgifter" description="Kontaktpersoner, adress, kundnummer, anteckningar och särskilda krav.">
-      {/* The read card's labels with grey values, so the panel has its own height from the first drawing. */}
-      <dl className="grid gap-3 text-sm sm:grid-cols-2" aria-hidden="true">
-        {CONTACT_LABELS.map((label) => <div key={label} className={label === "Anteckningar" || label === "Särskilda krav" ? "sm:col-span-2" : undefined}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5"><SkeletonText className="w-2/5" /></dd></div>)}
-      </dl>
-    </Panel></div>
-    <div data-section="projects"><Panel icon={FolderKanban} title="Projekt" description="Kundens projekt, senast ändrade först."><RowsSkeleton rows={2} dense /></Panel></div>
-    {quotes ? <div data-section="quotes"><Panel icon={FileText} title="Offerter" description="Kundens offerter, senast ändrade först. Belopp exklusive moms."><RowsSkeleton rows={2} dense /></Panel></div> : null}
-    <div data-section="tasks"><Panel icon={ClipboardList} title="Uppgifter" description="Kundens arbetsordrar, riskbedömningar och kontroller, senast ändrade först.">
-      {/* The row of task types above the list, so Projekt below it on a narrow screen keeps its place. */}
-      <div className="mb-3 flex flex-wrap gap-1" aria-hidden="true">{["w-16", "w-28", "w-32"].map((width) => <span key={width} className={`native-skeleton h-7 rounded-md ${width}`} />)}</div>
-      <RowsSkeleton rows={2} dense />
-    </Panel></div>
-    </div></div>
-    <div className="customer-facilities"><FacilitiesHeading /><PlaceBrowserSkeleton placeOpen={placeOpen} /></div>
+    {/* Ring <namn>, Navigera and Redigera top right: the first as wide as a call button with a name usually is. */}
+    {embedded ? tabRow : <PageHeader title={name ?? <SkeletonText className="w-72" />} tabRow={tabRow}
+      actions={<span className="contents" aria-hidden="true"><span className="native-skeleton h-[var(--control-h)] w-48 max-w-full rounded-md" />{button}{button}</span>} />}
+    {part === "oversikt" ? <CardColumns from="narrow-pane"
+      left={<><div data-section="contact"><Panel icon={Contact} title="Kontaktuppgifter" description="Kontaktpersoner, adress, kundnummer, anteckningar och särskilda krav.">
+        {/* The read card's labels with grey values, so the panel has its own height from the first drawing. */}
+        <dl className="grid gap-3 text-sm sm:grid-cols-2" aria-hidden="true">
+          {CONTACT_LABELS.map((label) => <div key={label} className={label === "Anteckningar" || label === "Särskilda krav" ? "sm:col-span-2" : undefined}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-0.5"><SkeletonText className="w-2/5" /></dd></div>)}
+        </dl>
+      </Panel></div>
+      {quotes ? <div data-section="quotes"><Panel icon={FileText} area="quote" title="Offerter" description="Kundens offerter, senast ändrade först. Belopp exklusive moms."><RowsSkeleton rows={2} dense /></Panel></div> : null}</>}
+      right={<>
+        <div data-section="tasks"><Panel icon={ClipboardList} area="work-order" title="Uppgifter" description="De senast ändrade uppgifterna."><RowsSkeleton rows={2} dense /></Panel></div>
+        <div data-section="projects"><Panel icon={FolderKanban} area="project" title="Projekt" description="De senast ändrade projekten."><RowsSkeleton rows={2} dense /></Panel></div>
+      </>} />
+      : part === "anlaggningar" ? <div className="customer-facilities"><FacilitiesHeading own={embedded} /><PlaceBrowserSkeleton placeOpen={placeOpen} /></div>
+      : <ListTabSkeleton />}
   </div>;
 }
 
-/** "Visa alla (N)" under a section's list that shows the latest few (plan 1R): unfolds the whole list in place, and folds it in again. */
-function ShowAllToggle({ shown, total, expanded, onChange, testId }: { shown: number; total: number; expanded: boolean; onChange: (expanded: boolean) => void; testId: string }) {
+/** "Visa alla (N)" under the latest few on Översikt: opens the tab with the whole list. */
+function ShowAll({ total, onOpen, testId }: { total: number; onOpen: () => void; testId: string }) {
   if (total <= PREVIEW) return null;
-  return <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
-    {expanded ? null : <span>{showMoreCountText(shown, total)}</span>}
-    <Button type="button" size="sm" variant="outline" aria-expanded={expanded} onClick={() => onChange(!expanded)} data-testid={testId}>{expanded ? "Visa färre" : `Visa alla (${total})`}</Button>
-  </div>;
+  return <div className="mt-3 flex justify-center"><Button type="button" size="sm" variant="outline" onClick={onOpen} data-testid={testId}>{`Visa alla (${total})`}</Button></div>;
 }
-
 
 /** The register's link to a customer's card. */
 export function CustomerCardLink({ customer }: { customer: Pick<CustomerItem, "id" | "name"> }) {

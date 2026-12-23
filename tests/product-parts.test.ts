@@ -8,7 +8,7 @@ import { AI_COST_PART_LABEL, aiCostPartHref, aiCostPartOf, aiCostPartsFor, cardT
 test("every older address of Drift och säkerhet and Priser opens the part its card is in", () => {
   const operations = productParts("login_settings");
   const expected: Record<string, [part: string, roll: string | null]> = {
-    "": ["status", null], servers: ["status", null], jobs: ["status", "jobs"], "view-as": ["access", "view-as"], operator: ["access", "operator"], icon: ["access", "icon"],
+    "": ["status", null], servers: ["status", null], jobs: ["jobs", null], "view-as": ["access", "view-as"], operator: ["access", "operator"], icon: ["access", "icon"],
     mail: ["messages", null], push: ["messages", "push"], log: ["logs", null], "log-chain": ["logs", "log-chain"], sitemap: ["sitemap", null],
     access: ["access", null], messages: ["messages", null], logs: ["logs", null], okänt: ["status", null],
   };
@@ -32,6 +32,7 @@ test("every older address of Tjänster och nycklar opens its service, and only o
   const expected: Record<string, string> = {
     "keys-payment": "stripe", payments: "stripe", "keys-ai": "openai", "ai-azure": "azure", ai: "azure", "azure-cost": "azure_cost", "keys-login": "google", microsoft: "microsoft",
     "keys-wholesale": "solar", "keys-email": "smtp", github: "github", "keys-support": "github", "keys-security": "security", scb: "scb", "keys-lookup": "scb", map: "map", address: "map",
+    connectors: "connectors", "keys-connectors": "connectors",
   };
   for (const [section, service] of Object.entries(expected)) assert.equal(openService(section, all)?.id, service, section);
   assert.equal(openService(null, all), null, "no section is the list");

@@ -55,7 +55,7 @@ export async function ensureOperatorSettings(organizationId: string) {
 export async function settingsByPageKey(pageKey: string) {
   const row = await prisma.operatorSettings.findUnique({
     where: { pageKey },
-    include: { organization: { select: { id: true, name: true, isActive: true, storageMode: true, workdayStartMinutes: true, workdayEndMinutes: true } } },
+    include: { organization: { select: { id: true, name: true, isActive: true, storageMode: true, workdayStartMinutes: true, workdayEndMinutes: true, disabledModules: true } } },
   });
   if (!row || !row.organization.isActive || row.organization.storageMode !== "HINTEK_CLOUD") return null;
   return row;

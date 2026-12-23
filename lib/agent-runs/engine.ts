@@ -19,6 +19,7 @@ import { AliasMap } from "@/lib/ai/alias";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 import { configuredStructuredProvider, euRefusal } from "@/lib/ai/assistant-provider";
 import { assistantToolDefinitions, TOOL_OUTPUT_MAX_CHARS } from "@/lib/ai/assistant-tools";
+import { assistantConnectorTools, connectorToolDefinitions } from "@/lib/ai/connector-tools";
 import { CHAT_PROPOSAL_DEFINITIONS, chatProposalToolNames, type ChatProposalTool } from "@/lib/ai/chat-proposals";
 import { createChatProposer } from "@/lib/ai/chat-proposals-server";
 import { allowCompanyAiCall } from "@/lib/ai/company-limit";
@@ -409,7 +410,10 @@ class RoundWork {
     // The tools: what the company allows, chosen for the goal as the chat chooses for a question, and the run's own two.
     const proposalNames = allowedProposalTools(chatProposalToolNames(policy), (agentId) => agents.get(agentId) ?? null) as ChatProposalTool[];
     const userTexts = earlier.filter((item) => item.role === "USER").map((item) => item.content);
-    const selection = selectAssistantTools({ read: [...assistantToolDefinitions(policy), ...conversationSearchDefinitions(policy)], proposals: proposalNames.map((name) => CHAT_PROPOSAL_DEFINITIONS[name]), question: run.goal, recentUser: userTexts.slice(-2), workRequest: true, image: Boolean(this.loop.photo), assignment: assignment?.texts });
+    // Kopplingarnas läsverktyg (HINTEGO ai Del 1): the same per-person rule as in the chat. Nobody watches a run, so nothing can be
+    // shown beside its answer: a connection whose answers may not be sent to the AI provider is refused before anything is fetched.
+    const connectorNames = await assistantConnectorTools(ctx);
+    const selection = selectAssistantTools({ read: [...assistantToolDefinitions(policy), ...conversationSearchDefinitions(policy), ...connectorToolDefinitions(connectorNames)], proposals: proposalNames.map((name) => CHAT_PROPOSAL_DEFINITIONS[name]), question: run.goal, recentUser: userTexts.slice(-2), workRequest: true, image: Boolean(this.loop.photo), assignment: assignment?.texts });
     // In a run a card names the card it replaces (replacesProposalId); a new card replaces nothing else.
     const definitions = [...selection.definitions.map(runProposalDefinition), ...RUN_TOOL_DEFINITIONS];
     const toolLimit = round?.toolLimit ?? Math.max(0, Math.min(ROUND_TOOL_CALLS, RUN_TOOL_CALLS - this.toolCalls));
@@ -421,6 +425,7 @@ class RoundWork {
       access: () => personHasAccess(this.person),
       ...(proposer ? { proposer: { allowed: proposalNames, handle: proposer.handle } } : {}),
       deferred: selection.deferred.map(runProposalDefinition),
+      connectors: connectorNames,
       // Sök i egna äldre samtal (steg 5): the call runs as the person (the run's tools wrap it), who is read from that session.
       ...(conversationSearchAllowed(policy) ? { conversations: (query: string) => searchMyConversations({ query, exceptConversationId: run.conversationId }) } : {}),
       // A round taken up again goes on with its own state; a new round starts with the ids the run already knows.

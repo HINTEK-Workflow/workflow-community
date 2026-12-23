@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { todayInSweden } from "@/lib/catalogue/snapshot";
 import { hasWorkflowPermission, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
+import { moduleOffText, refusesNewLink } from "@/lib/workflow/modules";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
 import { timeTypeRules } from "@/lib/workflow/time-types-server";
 import { QUOTE_VAT_PERCENT, parseShare, quoteReverseVatOf, readLineCatalogue, type QuoteCustomerType } from "@/lib/quotes/model";
@@ -397,6 +398,7 @@ async function basisLinks(db: Db, caller: InvoiceBasisCaller, row: BasisRow, inp
   let projectId = row.projectId;
   if (input.projectId !== undefined && input.projectId !== row.projectId) {
     if (projectLockedOf(row)) throw new ApiError(409, "Projektet följer arbetet i underlaget och ändras inte här.");
+    if (refusesNewLink(caller.disabledModules, "projects", input.projectId, [row.projectId])) throw new ApiError(409, moduleOffText("projects"));
     if (input.projectId) {
       if (!canRead(caller, "projects")) throw new ApiError(403, "Du saknar behörighet att läsa projekt.");
       const project = await db.project.findFirst({ where: { id: input.projectId, organizationId: caller.organizationId }, select: { id: true } });

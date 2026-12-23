@@ -13,12 +13,13 @@ import {
   requireModule,
   requireWorkflowPermission,
 } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import { requireCustomersOrOwn } from "@/lib/kfid/own-company-server";
 import { hasWorkflowPermission, readableTaskScope, workflowSubjectForTask, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
 import { workflowTaskDataSchema, workflowTaskProgress } from "@/lib/workflow/task-model";
 import { timeBudgetMinutesSchema } from "@/lib/workflow/planned-activity";
-import { canArchiveProject, canManageProjectLifecycle, PROJECT_CLOSE_REASON_MAX, projectClosedSummary, summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { canArchiveProject, canManageProjectLifecycle, PROJECT_CLOSE_REASON_MAX, projectClosedSummary, planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { projectDecisionInputSchema, projectFrameError, taskDueDateError } from "@/lib/workflow/project-frame";
 import { addSwedishDays, swedishDayKey } from "@/lib/swedish-time";
 import { assertFacilityLink, facilitySummarySelect, loadPlaceSummaries, placeSourceText } from "@/lib/kfid/facility-server";
@@ -233,8 +234,10 @@ export async function GET(request: Request) {
     // Status (dashboard etapp 3, 2026-10-28): within Pågående, the projects that are late, over budget or ready to
     // close by the key figure's rule (projectAttention), worked out before the page is read.
     const attention = listTab === "ongoing" && can("projects", "read") ? allowedFilter(params.get("status"), PROJECT_ATTENTION) : null;
-    const attentionIds = attention ? await projectIdsNeedingAttention(ctx.organizationId, { AND: [searchWhere, mineWhere] }, attention) : null;
-    const listWhere = (tab: keyof typeof tabWhere): Prisma.ProjectWhereInput => ({ AND: [tabWhere[tab], searchWhere, mineWhere, ...(tab === "ongoing" && attentionIds ? [{ id: { in: attentionIds } }] : [])] });
+    // Kundens projekt (2026-12-21, the customer page's Projekt): the same list for one customer; it only narrows it.
+    const customerWhere: Prisma.ProjectWhereInput = listTab && params.get("customerId") ? { customerId: id.parse(params.get("customerId")) } : {};
+    const attentionIds = attention ? await projectIdsNeedingAttention(ctx.organization, { AND: [searchWhere, mineWhere, customerWhere] }, attention) : null;
+    const listWhere = (tab: keyof typeof tabWhere): Prisma.ProjectWhereInput => ({ AND: [tabWhere[tab], searchWhere, mineWhere, customerWhere, ...(tab === "ongoing" && attentionIds ? [{ id: { in: attentionIds } }] : [])] });
     const projectWhere: Prisma.ProjectWhereInput = { organizationId: ctx.organizationId, ...(onlyId ? { id: onlyId } : {}), ...(listTab ? listWhere(listTab) : {}) };
     // Tab counts are aggregates: in "Alla" only for a company admin (an ordinary member never gets team aggregates).
     const withCounts = workListCountsAllowed(listScope, ctx.admin);
@@ -374,7 +377,7 @@ export async function GET(request: Request) {
         ...project,
         staffRegister: staffRegisterOf(project.staffRegister),
         facility: project.facilityId ? places.get(project.facilityId) ?? project.facility : null,
-        status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: plannedActivities }),
+        status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks: project.workflowTasks, activities: planningThatHolds(plannedActivities, ctx.organization) }),
         eventCount: _count.events,
         decisionCount: _count.decisions,
         outsideFrameMinutes: outsideMinutes.get(project.id) ?? 0,
@@ -413,7 +416,6 @@ export async function POST(request: Request) {
     const ctx = await context();
     requireCloudStorage(ctx);
     await requireCloudWriteAccess(ctx);
-    requireModule(ctx, "projects");
     const input = z.discriminatedUnion("action", [
       z.object({ action: z.literal("save"), project: projectInput }),
       z.object({ action: z.literal("link"), projectId: id, taskId: id, taskKind: z.enum(["WORK_ORDER", "RISK_ASSESSMENT", "FORM"]),
@@ -428,6 +430,7 @@ export async function POST(request: Request) {
       // Ställföreträdare (2026-10-09): hand over the right to change others' bookings, or take it back (null).
       z.object({ action: z.literal("planning_delegate"), id, userId: id.nullable() }),
     ]).parse(await body(request));
+    if (!finishesStartedWork("projects", input)) requireModule(ctx, "projects");
     if (input.action === "planning_delegate") {
       requireWorkflowPermission(ctx, "projects", "read");
       const project = await prisma.project.findFirst({
@@ -480,7 +483,7 @@ export async function POST(request: Request) {
         throw new ApiError(403, "Bara projektansvarig eller en företagsadministratör kan avsluta eller återöppna projektet.");
       if (project.archivedAt) throw new ApiError(409, "Återställ projektet från arkivet först.");
       if (close && !project.closedAt) {
-        const status = summarizeProjectStatus({ ...project, tasks: project.workflowTasks, activities: project.plannedActivities });
+        const status = summarizeProjectStatus({ ...project, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, ctx.organization) });
         if (status.state !== "READY_TO_CLOSE") throw new ApiError(409, "Projektet kan avslutas först när alla uppgifter är slutförda och ingen planering är aktiv.");
       }
       if (Boolean(project.closedAt) !== close) await prisma.$transaction([

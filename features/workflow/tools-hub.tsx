@@ -3,16 +3,16 @@
 import { HubCards, PageHeader } from "@/components/page-shell";
 import { NativeMenuPage, ShowMoreMarker } from "@/components/native";
 import { menuItemAllowed, type MenuAccess } from "@/lib/workflow/menu-items";
-import { SUPPORT_DESCRIPTION, SUPPORT_VIEWS, VIEW_LABEL, type SupportView } from "@/lib/workflow/navigation";
+import { groupSupportViews, SUPPORT_DESCRIPTION, SUPPORT_VIEWS, VIEW_LABEL, type SupportView } from "@/lib/workflow/navigation";
 import { nativeHidesView, NATIVE_MORE_HIDDEN, type TypeKey } from "@/lib/workflow/native-mode";
 import { SUPPORT_ICON as ICON } from "@/features/workflow/support-pages";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 
-// Verktyg: one shared colour for all its pages (2026-10-24, answer 7).
+// Mer: one shared colour for all its pages (2026-10-24, answer 7).
 const TYPE: Record<SupportView, TypeKey> = { report_archive: "tools", self_inspection: "tools", instruments: "tools", calculators: "tools", import: "tools", forms: "tools", web_posts: "tools", agents: "tools", news: "tools", documents: "tools", issues: "tools" };
 
 /**
- * Verktyg (2026-10-09; Register for a while in point 5, Verktyg again 2026-10-23; Kunder is a menu button of its
+ * Mer (2026-10-09; Verktyg and Register before 2026-11-13; its pages under three headings since 2026-12-21; Kunder is a menu button of its
  * own since B2, Skapa formulär is here since 2026-10-23 and Kalkylator since 2026-11-01): the supporting pages gathered under one menu choice. On a
  * computer and a tablet they stand in the sub-menu beside the open page since 2026-12-13 (features/workflow/page-menu.tsx); this page is
  * the phone's, and what is drawn when the person may use none of them. The hub lists the sub-pages the person may use (the menu's own rule, display only;
@@ -28,7 +28,8 @@ export function ToolsHub({ access }: { access: MenuAccess | null }) {
   // M2 (2026-10-12): the first two pages as tiles, the rest as rows; the title is the top bar's.
   if (native) {
     const open = (view: SupportView) => ({ title: VIEW_LABEL[view], subtitle: SUPPORT_DESCRIPTION[view], type: TYPE[view], icon: ICON[view], href: `/?view=${view}`, testId: `hub-${view}` });
-    return <><ShowMoreMarker when={more} /><NativeMenuPage testId="tools-hub" tiles={allowed.slice(0, 2).map((view) => ({ ...open(view), subtitle: undefined }))} groups={[{ rows: allowed.slice(2).map((view) => ({ key: view, ...open(view) })) }]} /></>;
+    return <><ShowMoreMarker when={more} /><NativeMenuPage testId="tools-hub" tiles={allowed.slice(0, 2).map((view) => ({ ...open(view), subtitle: undefined }))}
+      groups={groupSupportViews(allowed.slice(2)).map((group) => ({ title: group.title, rows: group.views.map((view) => ({ key: view, ...open(view) })) }))} /></>;
   }
   const items = allowed.map((view) => ({ href: `/?view=${view}`, title: VIEW_LABEL[view], description: SUPPORT_DESCRIPTION[view], icon: ICON[view], testId: `hub-${view}` }));
   return <div data-testid="tools-hub">

@@ -24,6 +24,19 @@ type Row = Record<string, unknown>;
 export const PLAN_TOOL = "plan";
 export const ASK_TOOL = "ask_person";
 
+/**
+ * What the run is doing right now, in the panel's words: the calls the model has made and the server is running, as they are saved
+ * before they run (engine.ts). Only the tool's own title – never its input. The run's own tools (the plan, a question, finding
+ * tools) are over at once and say nothing to the person. Null when no tool is running.
+ */
+export function runningToolText(loopState: unknown): string | null {
+  const pending = (loopState as { round?: { turn?: { pending?: unknown } | null } | null } | null)?.round?.turn?.pending;
+  const names = (Array.isArray(pending) ? pending : []).map((call) => (call as { name?: unknown } | null)?.name)
+    .filter((name): name is string => typeof name === "string" && name !== PLAN_TOOL && name !== ASK_TOOL && name !== FIND_TOOLS);
+  const texts = [...new Set(names.map(toolStepText))];
+  return texts.length > 1 ? `${texts[0]} och ${texts.length - 1} till` : texts[0] ?? null;
+}
+
 /** The two tools of a run, with their descriptions word for word from docs/agent-design.md avsnitt 8. */
 export const PLAN_DEFINITION: ProviderTool = {
   name: PLAN_TOOL,
@@ -126,6 +139,8 @@ export function createRunTools(options: {
   conversations?: (query: string) => Promise<{ hits: ConversationHit[] }>;
   /** The state to go on from: a round taken up again, or a new round's start (the run's known ids and loaded tools). */
   state?: unknown;
+  /** Kopplingarnas läsverktyg (HINTEGO ai Del 1): the ones the server allowed this person (lib/ai/connector-tools.ts); a run from the chat only. */
+  connectors?: readonly ToolName[];
   /**
    * A scheduled run (lib/agent-runs/start-from-schedule.ts, steg 4): the mission's own contract with its owner. Asked first for every
    * tool of the catalog – after the access check, the round's limit and the deny list, and with the step's key around it. A text is
@@ -156,6 +171,7 @@ export function createRunTools(options: {
     ...(options.proposer ? { proposer: options.proposer } : {}),
     ...(options.deferred ? { deferred: options.deferred } : {}),
     ...(options.conversations ? { conversations: options.conversations } : {}),
+    ...(options.connectors?.length ? { connectors: options.connectors } : {}),
     state: saved.runner,
   });
 

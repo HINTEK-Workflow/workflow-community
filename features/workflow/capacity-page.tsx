@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CalendarX, CheckCircle2, Gauge } from "lucide-react";
+import { AlertTriangle, CalendarX, CheckCircle2, Gauge, Activity } from "lucide-react";
 import { PageHeader } from "@/components/page-shell";
 import { RowsSkeleton } from "@/components/skeleton";
 import { PERIOD_TODAY_LABEL, PeriodStepper } from "@/components/ui/period-stepper";
@@ -159,7 +159,7 @@ export function CapacityPage() {
     ...(data?.canViewTeam ? [count(rows.length, "person", "personer"), `${formatCapacityHours(planned)} planerat`, ...(overbooked ? [`${overbooked} överbokad${overbooked === 1 ? "" : "e"}`] : [])] : [])].join(" · ");
   return <div className="space-y-6" data-testid="capacity-page">
     <PageHeader title="Planering" description="Bokad tid jämförd med arbetstiden, där helgdagar och frånvaro är borträknade. Arbetsordrar utan bokning räknas inte." />
-    <Panel icon={Gauge} title={`Vecka ${isoWeek(from)}`} description={description} actions={<WeekStepper state={state} />}>
+    <Panel icon={Activity} title={`Vecka ${isoWeek(from)}`} description={description} actions={<WeekStepper state={state} />}>
       <CapacityList state={state} />
     </Panel>
     {data && !error ? <Panel icon={conflicts.length ? CalendarX : CheckCircle2} title="Tidskrockar" description={conflicts.length ? clashDescription(state) : undefined}>

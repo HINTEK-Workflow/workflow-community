@@ -20,7 +20,7 @@ import { isLateTask } from "@/lib/workflow/late-tasks";
 import { isDormant } from "@/lib/maintenance/plan-model";
 import { formatDurationSeconds } from "@/lib/workflow/duration";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Ban, Clock3, Hammer, Link2, Pause, Play, OctagonAlert, Camera, CalendarClock, LoaderCircle, Car, Receipt, CheckCircle2, ClipboardCheck, MapPin, PenLine, Copy, FileText, FolderKanban, History, Package, Paperclip, Plus, RotateCcw, Save, Search, Send, ShieldAlert, Siren, ShieldCheck, Trash2, Undo2, Upload, UserCheck, UserRound, Users, Wrench, Zap, Images, Info, ListChecks, Lightbulb, ClipboardList, MessageSquare, ShoppingCart, ArrowLeft } from "lucide-react";
+import { Ban, Clock, Hammer, Link2, Pause, Play, OctagonAlert, Camera, CalendarClock, LoaderCircle, Car, Receipt, CheckCircle2, ClipboardCheck, MapPin, PenLine, Copy, FileText, FolderKanban, History, Package, Paperclip, Plus, RotateCcw, Save, Search, Send, ShieldAlert, Siren, ShieldCheck, Trash2, Undo2, Upload, UserCheck, UserRound, Users, Wrench, Zap, Images, Info, ListChecks, Lightbulb, ClipboardList, MessageSquare, ShoppingCart, ArrowLeft, FileOutput, NotebookText } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -32,7 +32,8 @@ import { ChangeHistoryPanel } from "@/features/traceability/change-history";
 import { panelAreaOfTask } from "@/lib/workflow/panel-area";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { DISCARD_QUESTION, useConfirm, type ConfirmOptions } from "@/features/kfid/confirm";
-import { TaskPageFold, useDetailLevel, useNativeMode } from "./use-detail-level";
+import { TaskPageFold, TaskPanelSteps, useDetailLevel, useNativeMode } from "./use-detail-level";
+import { workOrderPanelSteps } from "@/lib/workflow/job-panels";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativeLargeTitle, NativeLead, NativePage, NativeFlowBar, StepBar, Tile, TileGrid, useNativeTopBar } from "@/components/native";
 import { InvoiceBasisNativeRow, useTaskInvoiceBasis } from "@/features/invoice-basis/invoice-basis-panel";
 import { useModules } from "./use-modules";
@@ -152,6 +153,11 @@ import { riskCheckOf, riskStepRefusal, withCurrentRiskCheck, withRiskCheck, empt
 import { createExtendedAssessment, RISK_STEP_TARGET, RiskStepPanel, useRiskStep } from "./risk-step-panel";
 import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { Switch } from "@/components/ui/switch";
+import { listMarksHead, MarkBox, markFirst, MarkedButton } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { useLocalChanges } from "@/features/kfid/use-local-changes";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { saveResponse } from "@/lib/download";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { ChatOfferSlot } from "@/features/ai/chat-offer-slot";
@@ -1340,7 +1346,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     // The name from the members when the order has only the id (kundresan 2026-11-07, L26: "Ingen ansvarig" beside a chosen one).
     { icon: UserRound, label: task.assignedToName || (task.assignedToUserId ? members.find((member) => member.id === task.assignedToUserId)?.name : "") || "Ingen ansvarig", iconClassName: "text-muted-foreground" },
     // The reported time (the timer itself is in the work order's Utförande, 2026-10-30).
-    ...(task.id && !preview ? [{ icon: Clock3, label: `${formatTimerDuration(task.totalDurationSec)} rapporterad${inOrder ? " på arbetsordern" : ""}`, iconClassName: "text-muted-foreground" }] : []),
+    ...(task.id && !preview ? [{ icon: Clock, label: `${formatTimerDuration(task.totalDurationSec)} rapporterad${inOrder ? " på arbetsordern" : ""}`, iconClassName: "text-muted-foreground" }] : []),
     // The same date format as the lists and the page's history ("3 dec. 2026", betatestrapporten #23: both formats on one page).
     ...(task.dueDate ? [{ icon: CalendarClock, label: `${overdue ? "Förfallen" : "Klart senast"} ${listDate(task.dueDate)}`, keep: true, tone: overdue ? "danger" as const : undefined, iconClassName: overdue ? "text-current" : "text-muted-foreground" }] : []),
   ];
@@ -1796,12 +1802,23 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     try { if (local?.setReceipt) await local.setReceipt(task.id, attachmentId, receipt); else await api(`/api/workflow-task-files/${encodeURIComponent(attachmentId)}`, { method: "PATCH", body: JSON.stringify({ receipt }) }); if (!local) await load(); }
     catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
   }
-  async function removeAllAttachments() {
-    const items = task.attachments ?? [];
-    if (!task.id || !items.length || !(await confirm({ title: "Ta bort alla bilagor?", message: `${items.length} ${items.length === 1 ? "bilaga" : "bilagor"} tas bort från uppgiften. Bilder som valts i formuläret försvinner därifrån.`, confirmLabel: "Ta bort alla", tone: "danger" }))) return;
-    setBusy(true); setError("");
-    try { for (const item of items) { if (local?.removeAttachment) await local.removeAttachment(task.id, item.id); else await api(`/api/workflow-task-files/${encodeURIComponent(item.id)}`, { method: "DELETE" }); } if (!local) await load(); }
-    catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
+  // Bilagor (2026-12-21): a box on each file and one Ta bort in the head; a completed task keeps its files. Before the early returns below.
+  const changeLocal = useLocalChanges(local);
+  const attachmentList = useListMarks({ items: task.attachments ?? [], idOf: (item) => item.id, nameOf: (item) => item.filename, can: () => !preview && task.status !== "COMPLETED" });
+  async function removeMarkedAttachments() {
+    const { marked, run } = attachmentList;
+    const inForm = "Bilder som valts i formuläret försvinner därifrån.";
+    await run({
+      confirm, noun: ["bilaga", "bilagor"],
+      question: marked.length === 1 ? { title: "Ta bort bilagan?", message: `${marked[0]!.filename} tas bort från uppgiften. ${inForm}`, confirmLabel: "Ta bort", tone: "danger" }
+        : { title: `Ta bort ${marked.length} bilagor?`, message: `De tas bort från uppgiften. ${inForm}`, list: markedNames(marked.map((item) => item.filename)), confirmLabel: "Ta bort", tone: "danger" },
+      work: async (ids) => {
+        setBusy(true); setError("");
+        try { return await removeEach(ids, (id) => local?.removeAttachment ? changeLocal(async (file) => file.removeAttachment?.(task.id, id)) : api(`/api/workflow-task-files/${encodeURIComponent(id)}`, { method: "DELETE" })); }
+        finally { setBusy(false); }
+      },
+      after: () => local ? undefined : load(),
+    });
   }
   // A picture taken inside the form (2026-09-26): the protocol is saved first, so a new protocol gets its id
   // and nothing typed is lost, then the file becomes an attachment and its id is placed in the form.
@@ -1820,12 +1837,6 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       return created.id;
     },
   };
-  async function removeAttachment(id: string) {
-    if (preview) return;
-    setBusy(true); setError("");
-    try { if (local?.removeAttachment) await local.removeAttachment(task.id, id); else await api(`/api/workflow-task-files/${encodeURIComponent(id)}`, { method: "DELETE" }); if (!local) await load(); }
-    catch (issue) { setError((issue as Error).message); } finally { setBusy(false); }
-  }
   async function exportReport(options: WorkflowReportOptions, _selected?: unknown, variant: ReportVariant = "pdf", show = false, keep = false) {
     // The builder's preview draws the PDF from the answers on screen; Excel needs a saved protocol.
     if (preview) {
@@ -2246,20 +2257,22 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {preview ? null : <DisabledReason id="task-attach-reason" reason={attachReason} className="mb-3" />}
     <input ref={receiptInput} type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-label="Ladda upp kvitto" data-testid="task-receipt-input" disabled={busy || task.status === "COMPLETED" || !task.id} onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) void upload(files, true); }} />
     <input ref={attachmentInput} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.docx,.xlsx" className="sr-only" aria-label="Ladda upp bilaga" disabled={busy || task.status === "COMPLETED" || !task.id} onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) void upload(files); }} />
-    {attachments.length ? <Button type="button" variant="ghost" className="mb-4 text-destructive" disabled={busy || task.status === "COMPLETED"} onClick={() => void removeAllAttachments()}><Trash2 />Ta bort alla bilagor</Button> : null}
-    {!attachments.length ? <p className="text-sm text-muted-foreground">Inga bilagor tillagda.</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{attachments.map((attachment) => {
+    {!attachments.length ? <p className="text-sm text-muted-foreground">Inga bilagor tillagda.</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {listMarksHead({ marks: attachmentList.marks, testId: "attachments", cards: true, actions: <MarkedButton danger busy={busy || attachmentList.busy} reason={attachmentList.marked.length ? null : markFirst("bilagor")} onClick={() => void removeMarkedAttachments()} testId="attachments-remove-marked">Ta bort</MarkedButton> })}
+      {attachments.map((attachment) => {
       const url = local ? null : `/api/workflow-task-files/${encodeURIComponent(attachment.id)}`;
-      return <div key={attachment.id} className="overflow-hidden rounded-lg border">
+      return <div key={attachment.id} className="overflow-hidden rounded-lg border" data-testid="attachment-card">
         {/* eslint-disable-next-line @next/next/no-img-element -- a private attachment behind the session, not a static asset */}
         {url && attachment.mimeType.startsWith("image/") ? <a href={url} target="_blank" rel="noreferrer" className="block w-full" aria-label={`Visa ${attachment.filename}`}><img src={url} alt={attachment.filename} className="h-36 w-full object-cover" /></a> : null}
-        <div className="flex items-start justify-between gap-2 p-3">
-          <div className="min-w-0">
+        <div className="flex items-start p-3">
+          <MarkBox marks={attachmentList.marks} id={attachment.id} name={attachment.filename} />
+          <div className="min-w-0 flex-1">
             {local?.openAttachment || !url ? <button type="button" className="block max-w-full truncate text-sm font-medium hover:underline" aria-label={`Öppna ${attachment.filename}`} onClick={() => void local?.openAttachment?.(attachment.id)}>{attachment.filename}</button>
               : <a href={url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium hover:underline" aria-label={`Öppna ${attachment.filename}`}>{attachment.filename}</a>}
             <p className="mt-1 text-xs text-muted-foreground">{Math.ceil(attachment.size / 1024)} kB · {formatSwedish(attachment.createdAt, { dateStyle: "medium" })}</p>
-            {attachment.mimeType.startsWith("image/") ? <CheckboxRow className="mt-2 min-h-10" checked={attachment.receipt === true} disabled={busy || Boolean(preview)} onCheckedChange={(checked) => void markReceipt(attachment.id, checked === true)} aria-label={`Kvitto: ${attachment.filename}`} data-testid="attachment-receipt" label="Kvitto" /> : null}
+            {/* Kvitto is a setting of the picture, saved at once: a switch, so it is never taken for the box that marks (2026-12-21). */}
+            {attachment.mimeType.startsWith("image/") ? <label className="mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm"><Switch checked={attachment.receipt === true} disabled={busy || Boolean(preview)} onCheckedChange={(checked) => void markReceipt(attachment.id, checked)} aria-label={`Kvitto: ${attachment.filename}`} data-testid="attachment-receipt" />Kvitto</label> : null}
           </div>
-          <RemoveButton size="icon-sm" label={`Ta bort ${attachment.filename}`} disabled={busy || task.status === "COMPLETED"} onClick={() => void removeAttachment(attachment.id)} />
         </div>
       </div>;
     })}</div>}
@@ -2451,7 +2464,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       <DisabledReason id="task-send-reason" reason={sendReason} className="w-full" />
     </>;
   const reportNote = local ? "Rapporter skapas på den här datorn. Ett osparat protokoll sparas när rapporten skapas. Tomma mallar kan tas ut när som helst." : "Tomma mallar kan tas ut när som helst.";
-  const reportPanel = controlFoot ? <Panel icon={FileText} key="report" title="Rapport och hantering" description={`Här skapar du rapporten, exporterar${isForm ? ", tar ut tomma mallar" : ""} och skickar ${docWord.toLowerCase()}.`} className="report-panel" collapsible defaultCollapsed
+  const reportPanel = controlFoot ? <Panel icon={FileOutput} key="report" title="Rapport och hantering" description={`Här skapar du rapporten, exporterar${isForm ? ", tar ut tomma mallar" : ""} och skickar ${docWord.toLowerCase()}.`} className="report-panel" collapsible defaultCollapsed
     persistentContent={<div className="flex flex-wrap items-center gap-2">{reportButtons}</div>}>
     <p className="text-xs leading-5 text-muted-foreground">{reportNote}</p>
   </Panel> : null;
@@ -2770,7 +2783,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     <SharedBasicsFields value={task} customers={customers} projects={projects} members={members} hideTitle={inlineTask} disabled={task.status === "COMPLETED" || frozen} {...ownBasicsHandlers} afterGrid={tempPlaceField} />
   </SharedBasicsPanel> : null;
   const taskSharedPanel = holderBasicsPanel ?? draftBasicsPanel;
-  const basicsPanel = inlineTask && nativeNew ? null : inOrder ? taskSharedPanel : nativeNew ? <Panel icon={FileText} title="Grunduppgifter">
+  const basicsPanel = inlineTask && nativeNew ? null : inOrder ? taskSharedPanel : nativeNew ? <Panel icon={NotebookText} title="Grunduppgifter">
       {/* Ny arbetsorder on the phone (2026-10-14): only what creating it needs – Rubrik, Kund, Plats and Beskrivning (
           2026-10-15: visible at once, what is to be done is usually written there); Projekt, Ansvarig, the dates, Uppskattad
           tid and Status under a folded "Fler uppgifter" (level 1 is for the work out there). */}
@@ -3005,8 +3018,9 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     // it is saved (2026-10-12: the create screen ran to 3 200 px with the summary, Historik and the attachments).
     part={nativeNew ? { keys: newFormKeys, first: true, last: false } : screen === "formular" && paged ? { keys: parts[part - 1].keys, first: part === 1, last: part === parts.length } : undefined} readOnly={task.status === "COMPLETED" || contentLocked || safetyLocksFill}
     onChange={(values) => { preview?.onValuesChange?.(values); const before = latestTask.current.data; if (before.kind === "FORM" && !preview) withdrawRowDeviations(before, { ...before, details: { ...before.details, values } }); setTask((current) => current.data.kind === "FORM" ? titled({ ...current, data: { ...current.data, details: { ...current.data.details, values } } }) : current); }} /> : null;
-  // Från ronden (2026-11-27): the round's work order lists the work orders made from its brister. Cloud only.
-  const roundFollowUpPanel = task.data.kind === "WORK_ORDER" && task.id && task.roundScheduleId && !task.roundOccurrence && !preview && !local && moduleIsOn("rounds") ? <RoundFollowUpPanel workOrderId={task.id} refreshKey={task.version} /> : null;
+  // Från ronden (2026-11-27): the round's work order lists the work orders made from its brister. Cloud only. It is history,
+  // so it is read with Driftronder off too; nothing is drawn when there is nothing to list.
+  const roundFollowUpPanel = task.data.kind === "WORK_ORDER" && task.id && task.roundScheduleId && !task.roundOccurrence && !preview && !local ? <RoundFollowUpPanel workOrderId={task.id} refreshKey={task.version} /> : null;
   const linkedTasksPanel = task.data.kind === "WORK_ORDER" && task.id && !preview ? <LinkedTasksPanel workOrder={{ id: task.id, title: task.title, status: task.status, projectId: task.projectId, customerId: task.customerId, facilityId: task.facilityId ?? null, roundScheduleId: task.roundScheduleId || null, roundOccurrence: task.roundOccurrence ?? null, plannedStartDate: task.plannedStartDate ?? "", dueDate: task.dueDate }} refreshKey={task.version} localRounds={local?.rounds}
     onTasks={(rows) => setOrderTaskForms(rows.map((row) => ({ kind: row.kind, status: row.status, usedAs: row.usedAs ?? null })))}
     local={local ? local.tasks.filter((item) => item.workOrderId === task.id).map((item) => ({ id: item.id, kind: item.kind, title: item.title, status: item.status, progress: workflowTaskProgress(item), dueDate: item.dueDate, assignedToName: item.assignedToName, ...(roundOfProtocolValues(item.data) ? { occurrence: roundOfProtocolValues(item.data)!.occurrence } : {}), ...(linkedTaskFormName(item.data) ? { formName: linkedTaskFormName(item.data) } : {}) })) : undefined} /> : null;
@@ -3041,12 +3055,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       </div>
     </div></PanelAreaProvider>;
   }
+  // The steps with their state: the rows of the phone's job menu, and on a computer what a folded step's card says.
+  const steps = jobStepRows({ kind: task.data.kind, flow,
+    materials: task.data.kind === "WORK_ORDER" ? task.data.details.materials.filter((row) => !isExpenseRow(row)).length : 0,
+    risks: task.data.kind === "RISK_ASSESSMENT" ? task.data.details.risks.length : 0,
+    riskLevel: riskApplies && riskStep.state.done ? (riskStep.state.exception ? "exception" : riskStep.state.via === "extended" ? "extended" : "simplified") : null });
   // ---- Nivå 1 på mobil (2026-10-09): the job as a menu of rows, and each row's screen ----
   if (nativeJob) {
-    const steps = jobStepRows({ kind: task.data.kind, flow,
-      materials: task.data.kind === "WORK_ORDER" ? task.data.details.materials.filter((row) => !isExpenseRow(row)).length : 0,
-      risks: task.data.kind === "RISK_ASSESSMENT" ? task.data.details.risks.length : 0,
-      riskLevel: riskApplies && riskStep.state.done ? (riskStep.state.exception ? "exception" : riskStep.state.via === "extended" ? "extended" : "simplified") : null });
     const placeText = placeLabel(customerPlaces, task.facilityId ?? null) || (tempPlace ? `Tillfällig: ${tempPlaceLabel(tempPlace)}` : "");
     const statusText = taskStatusText;
     const briefLine = task.description.trim().split("\n")[0] || itemFault || placeText || "Beskrivning, plats och kundens krav";
@@ -3231,14 +3246,18 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
           {summaryFoot ? null : <ListRow type="neutral" icon={Paperclip} title="Bilder och dokument" value={String(attachments)} onClick={() => openScreen("bilagor")} testId="native-row-bilagor" />}
           {linkedTasksPanel ? <ListRow type="control" icon={Link2} title="Kopplade uppgifter" onClick={() => openScreen("kopplade")} testId="native-row-kopplade" /> : null}
           {commentPanel ? <ListRow type="neutral" icon={MessageSquare} title="Kommentarer" onClick={() => openScreen("kommentarer")} testId="native-row-kommentarer" /> : null}
-          <ListRow type="neutral" icon={FileText} title="Rapport och hantering" subtitle="PDF, e-post och fler åtgärder" onClick={() => openScreen("rapport")} testId="native-row-rapport" />
+          <ListRow type="neutral" icon={FileOutput} title="Rapport och hantering" subtitle="PDF, e-post och fler åtgärder" onClick={() => openScreen("rapport")} testId="native-row-rapport" />
           {/* Fakturaunderlag (2026-10-10): features/invoice-basis; the server decides who sees it. */}
           {invoiceRowShown && task.status !== "COMPLETED" ? <InvoiceBasisNativeRow taskId={task.id} completed={false} onSummary={(summary) => setInvoiced(summary.marked.invoiced.length > 0)} /> : null}
         </ListGroup>
       </NativePage>}
     </div></PanelAreaProvider>;
   }
-  return <PanelAreaProvider area={taskArea}><div className={cn("space-y-6", STANDARD_PAGE_WIDTH)} data-standard-page="" onBlur={saveOnLeave}>
+  // Arbetsordern på dator (2026-12-21): the current step open, the other steps folded with their state, as on the phone.
+  // A finished or cancelled order has no step to lead to and is shown whole, to be read.
+  const panelSteps = task.data.kind === "WORK_ORDER" && !native && !preview && !cancelled
+    ? workOrderPanelSteps({ flow, rows: steps.rows, remaining: stepRemaining(flow, completion.issues), unsaved: dirty }) : null;
+  return <PanelAreaProvider area={taskArea}><TaskPanelSteps.Provider value={panelSteps}><div className={cn("space-y-6", STANDARD_PAGE_WIDTH)} data-standard-page="" onBlur={saveOnLeave}>
     {confirmCard}{startTimerGuard}{shortStopGuard}
     {customerPickerDialog}
     <EditorHeader
@@ -3336,7 +3355,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {reportPanel}
     </EditorAsideLayout>
     {footModals}
-  </div></PanelAreaProvider>;
+  </div></TaskPanelSteps.Provider></PanelAreaProvider>;
 }
 
 /**
@@ -3359,7 +3378,7 @@ function FormHistory({ taskId, templateId, customerId, facilityId, local }: { ta
       <a className="min-w-0 flex-1 truncate font-medium text-primary hover:underline" href={`/?view=workflow_task&taskId=${encodeURIComponent(item.id)}&taskType=FORM`}>{item.title}</a>
       <span className="text-xs text-muted-foreground">{item.date ? `${formatSwedish(item.date, { dateStyle: "medium" })} · ` : ""}{statusLabels[item.status as WorkflowTaskStatus] ?? item.status}</span>
       {/* The same result as the protocol's summary and PDF; nothing filled in is "Ej ifyllt" in grey (kundresa 2026-11-07, M15). */}
-      <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${indicatorBadge(item.deviations ? "danger" : item.filled === false ? "neutral" : "success")}`} data-testid="form-history-result">{formResultText({ deviations: item.deviations, filled: item.filled !== false })}</span>
+      <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${indicatorBadge(item.deviations ? "danger" : item.filled === false ? "neutral" : "success")}`} data-testid="form-history-result">{formResultText({ deviations: item.deviations, filled: item.filled !== false })}</span>
       {item.nextDate ? <span className="text-xs text-muted-foreground">Nästa: {item.nextDate}</span> : null}
     </li>)}</ol>
   </Panel>;
@@ -3432,7 +3451,7 @@ function formHeaderFacts(document: FormDocument, values: FormValues, publisher: 
 function NotesLength({ value, testId }: { value: string; testId: string }) {
   if (value.length < WORK_ORDER_NOTES_MAX * 0.9) return null;
   const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return <span className="block text-[11px] font-normal tabular-nums" aria-live="polite" data-testid={testId}>{group(value.length)}/{group(WORK_ORDER_NOTES_MAX)} tecken{value.length >= WORK_ORDER_NOTES_MAX ? ". Längre text får inte plats." : ""}</span>;
+  return <span className="block text-xs font-normal tabular-nums" aria-live="polite" data-testid={testId}>{group(value.length)}/{group(WORK_ORDER_NOTES_MAX)} tecken{value.length >= WORK_ORDER_NOTES_MAX ? ". Längre text får inte plats." : ""}</span>;
 }
 
 function HistoryText({ label, value }: { label: string; value: string }) {
@@ -3643,7 +3662,7 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
         </div>;
   }
   const signingPanel = <Panel icon={PenLine} keepOpen title="Signering och avslut" description="Signeringen ingår i arbetsorderns slutdokumentation."><div className="grid gap-4 lg:grid-cols-2"><label className="space-y-2 text-xs font-medium text-muted-foreground">Namn på den som signerar<Input id="task-signature-name" value={shownSignerName} onChange={(e) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: e.target.value } } })} /></label><CheckboxRow className="h-10 self-end" id="task-signature-confirmed" disabled={Boolean(signBlock) && !details.signature.confirmed} aria-describedby={signBlock ? "task-signature-reason" : undefined} checked={details.signature.confirmed} onCheckedChange={(checked) => onChange({ ...data, details: { ...details, signature: { ...details.signature, name: details.signature.name || (checked === true ? shownSignerName : ""), confirmed: checked === true } } })} label="Jag intygar att dokumentationen är granskad" /></div><DisabledReason id="task-signature-reason" reason={details.signature.confirmed ? "" : signBlock} className="mt-1" /><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Avslutande kommentar<textarea aria-label="Avslutande kommentar" className="form-textarea" value={details.closeNotes} onChange={(e) => onChange({ ...data, details: { ...details, closeNotes: e.target.value } })} /></label><label className="mt-4 block space-y-2 text-xs font-medium text-muted-foreground">Kundens kvittens, namn<Input id="task-customer-receipt" maxLength={160} value={details.customerReceipt?.name ?? ""} onChange={(e) => onChange({ ...data, details: { ...details, customerReceipt: { name: e.target.value, at: null } } })} data-testid="task-customer-receipt" /><span className="block font-normal">{details.customerReceipt?.at ? `Kvitterat ${formatSwedish(details.customerReceipt.at, { dateStyle: "short", timeStyle: "short" })}` : "Kunden skriver sitt namn. Tiden sätts när du sparar."}</span></label></Panel>;
-  if (part === "execution") return <Panel icon={Wrench} title="Utförande" description="Dokumentera utfört arbete och avvikelser.">{workButtons}{executionFields}</Panel>;
+  if (part === "execution") return <Panel icon={Hammer} title="Utförande" description="Dokumentera utfört arbete och avvikelser.">{workButtons}{executionFields}</Panel>;
   if (nativeRows) {
     const open = rows.find((item) => item.id === params.get("item"));
     const unitList = <datalist id={unitListId}>{MATERIAL_UNIT_SUGGESTIONS.map((unit) => <option key={unit} value={unit} />)}</datalist>;
@@ -3686,7 +3705,7 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
   if (part === "signing") return signingShown;
   // The work buttons stay outside the content's lock, so a blocked Starta tid or Färdigställ still says why (never a dead button).
   const locked = (children: React.ReactNode) => contentDisabled === undefined ? children : <fieldset disabled={contentDisabled} className="min-w-0" data-testid="task-content"><div className="min-w-0 space-y-6">{children}</div></fieldset>;
-  return <><Panel icon={Wrench} title="Utförande" description="Dokumentera utfört arbete, material, utgifter, anteckningar och avvikelser.">
+  return <><Panel icon={Hammer} title="Utförande" description="Dokumentera utfört arbete, material, utgifter, anteckningar och avvikelser.">
     {workButtons}
     {locked(<>{executionFields}{materialSection}</>)}
   </Panel>{signHidden ? signingShown : locked(signingPanel)}</>;
@@ -3797,7 +3816,7 @@ function ScaleHelp({ title, items }: { title: string; items: string[] }) {
 }
 
 function RiskMatrix() {
-  return <div className="rounded-xl border bg-card p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">Riskmatris 5 × 5</h3><p className="mt-1 text-[11px] text-muted-foreground">Konsekvens lodrätt · sannolikhet vågrätt</p></div><ShieldAlert className="size-4 text-primary" /></div><div className="mt-3 grid w-fit grid-cols-[1.25rem_repeat(5,2.15rem)] gap-1 text-center text-[11px]" role="img" aria-label="Riskmatris med risknivå från 1 till 25"><span />{[1,2,3,4,5].map((value) => <span key={`top-${value}`} className="py-0.5">{value}</span>)}{[5,4,3,2,1].flatMap((consequence) => [<span key={`label-${consequence}`} className="flex items-center justify-center font-medium">{consequence}</span>, ...[1,2,3,4,5].map((likelihood) => { const level = riskAssessment(likelihood * consequence); return <span key={`${consequence}-${likelihood}`} className={`flex size-[2.15rem] items-center justify-center rounded border font-semibold ${level.className}`} title={`${level.label}: ${likelihood * consequence}`}>{likelihood * consequence}</span>; })])}</div><div className="mt-3 flex flex-wrap gap-1.5">{[1,5,10,17].map((score) => { const level = riskAssessment(score); return <span key={score} className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${level.className}`}>{level.label}</span>; })}</div></div>;
+  return <div className="rounded-xl border bg-card p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">Riskmatris 5 × 5</h3><p className="mt-1 text-xs text-muted-foreground">Konsekvens lodrätt · sannolikhet vågrätt</p></div><ShieldAlert className="size-4 text-primary" /></div><div className="mt-3 grid w-fit grid-cols-[1.25rem_repeat(5,2.15rem)] gap-1 text-center text-[11px]" role="img" aria-label="Riskmatris med risknivå från 1 till 25"><span />{[1,2,3,4,5].map((value) => <span key={`top-${value}`} className="py-0.5">{value}</span>)}{[5,4,3,2,1].flatMap((consequence) => [<span key={`label-${consequence}`} className="flex items-center justify-center font-medium">{consequence}</span>, ...[1,2,3,4,5].map((likelihood) => { const level = riskAssessment(likelihood * consequence); return <span key={`${consequence}-${likelihood}`} className={`flex size-[2.15rem] items-center justify-center rounded border font-semibold ${level.className}`} title={`${level.label}: ${likelihood * consequence}`}>{likelihood * consequence}</span>; })])}</div><div className="mt-3 flex flex-wrap gap-1.5">{[1,5,10,17].map((score) => { const level = riskAssessment(score); return <span key={score} className={`rounded-full border px-2 py-0.5 text-xs font-medium ${level.className}`}>{level.label}</span>; })}</div></div>;
 }
 
 function RiskBadge({ label, score }: { label: string; score: number }) {
@@ -3808,7 +3827,7 @@ function RiskBadge({ label, score }: { label: string; score: number }) {
 function RiskRating({ id, title, likelihood, consequence, onLikelihood, onConsequence }: { id: string; title: string; likelihood: number; consequence: number; onLikelihood: (value: number) => void; onConsequence: (value: number) => void }) {
   const level = riskAssessment(likelihood * consequence);
   // The level is shown once in the card header badges (2026-09-25), so the rating itself keeps a neutral frame.
-  return <fieldset id={id} tabIndex={-1} className="field-group min-w-0 rounded-lg border px-3 pb-3 pt-1"><legend className="px-1 text-xs font-semibold text-foreground">{title}</legend><div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-[11px] font-medium text-muted-foreground">Sannolikhet<select className="form-select" value={likelihood} onChange={(event) => onLikelihood(Number(event.target.value))}>{likelihoodOptions.map((label, index) => <option key={label} value={index + 1}>{index + 1} · {label}</option>)}</select></label><label className="space-y-1 text-[11px] font-medium text-muted-foreground">Konsekvens<select className="form-select" value={consequence} onChange={(event) => onConsequence(Number(event.target.value))}>{consequenceOptions.map((label, index) => <option key={label} value={index + 1}>{index + 1} · {label}</option>)}</select></label></div><p className="sr-only">Risknivå {level.score}, {level.label} ({likelihood} × {consequence})</p></fieldset>;
+  return <fieldset id={id} tabIndex={-1} className="field-group min-w-0 rounded-lg border px-3 pb-3 pt-1"><legend className="px-1 text-xs font-semibold text-foreground">{title}</legend><div className="grid grid-cols-2 gap-2"><label className="space-y-1 text-xs font-medium text-muted-foreground">Sannolikhet<select className="form-select" value={likelihood} onChange={(event) => onLikelihood(Number(event.target.value))}>{likelihoodOptions.map((label, index) => <option key={label} value={index + 1}>{index + 1} · {label}</option>)}</select></label><label className="space-y-1 text-xs font-medium text-muted-foreground">Konsekvens<select className="form-select" value={consequence} onChange={(event) => onConsequence(Number(event.target.value))}>{consequenceOptions.map((label, index) => <option key={label} value={index + 1}>{index + 1} · {label}</option>)}</select></label></div><p className="sr-only">Risknivå {level.score}, {level.label} ({likelihood} × {consequence})</p></fieldset>;
 }
 
 /** The moments a form asks the person to pick (the control's Isolation, Kontinuitet …), as a step on the progress line. */

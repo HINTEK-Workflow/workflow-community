@@ -19,14 +19,14 @@ export function calcHref(entryId?: string | null, partId?: string | null): strin
 
 export type CalcSelection = { entry: CalcEntry | null; part: CalcPart | null };
 /** The open calculator from the address: none (the list) when `tool` is missing or unknown. */
-export function readSelection(params: { get(name: string): string | null }): CalcSelection {
-  const entry = entryById(params.get("tool")) ?? null;
+export function readSelection(params: { get(name: string): string | null }, entries: readonly CalcEntry[] = CALC_ENTRIES): CalcSelection {
+  const entry = entryById(params.get("tool"), entries) ?? null;
   return { entry, part: entry ? partOf(entry, params.get("part")) : null };
 }
 /** On a computer the list is the row of tabs, so there is always one open calculator. */
-export function readSelectionOrDefault(params: { get(name: string): string | null }): { entry: CalcEntry; part: CalcPart } {
-  const { entry, part } = readSelection(params);
-  const chosen = entry ?? entryById(DEFAULT_ENTRY) ?? CALC_ENTRIES[0]!;
+export function readSelectionOrDefault(params: { get(name: string): string | null }, entries: readonly CalcEntry[] = CALC_ENTRIES): { entry: CalcEntry; part: CalcPart } {
+  const { entry, part } = readSelection(params, entries);
+  const chosen = entry ?? entryById(DEFAULT_ENTRY, entries) ?? entries[0]!;
   return { entry: chosen, part: part ?? partOf(chosen, null) };
 }
 

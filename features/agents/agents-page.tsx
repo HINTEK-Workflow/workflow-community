@@ -50,7 +50,7 @@ import { SYSTEM_AGENTS_HREF, SystemAgentEditor, type SystemAgentView } from "./s
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
 /** The table's columns from md (ListTable), as Arbetsordrar: Agent, Status, Nästa körning, Ändrad, Öppna. */
-const AGENT_GRID = "md:grid-cols-[minmax(0,1fr)_8rem_13rem_6rem_2.5rem]";
+const AGENT_GRID = "@2xl:grid-cols-[minmax(0,1fr)_8rem_13rem_6rem_2.5rem]";
 
 /** Every catalog tool that changes something, except the deny-list (2026-11-21: "så flexibelt och mycket som möjligt"). */
 const ACTION_TOOLS = WRITE_TOOLS.map((name) => ({ name, title: toolTitle(name) }));
@@ -159,7 +159,7 @@ function AgentsList({ overview }: { overview: Overview }) {
           icon={<AreaIcon area="tools" icon={Bot} />} title={item.name} subtitle={item.description || undefined} badges={badges(item)}
           facts={[{ icon: CalendarClock, label: "Nästa körning", value: item.when }, item.updatedAt ? { icon: History, label: "Ändrad", value: `Ändrad ${changed(item)}` } : null]} />)}</ListCardGrid>
       // The shared table (ärende #51): the heading row in the lists' grey, as Arbetsordrar.
-      : <ListTable label="Agenter" testId="agents-table" rowsTestId="agents-rows" grid={AGENT_GRID} columns={[{ label: "Agent" }, { label: "Status" }, { label: "Nästa körning" }, { label: "Ändrad" }, LIST_OPEN_COLUMN]}>
+      : <ListTable fluid label="Agenter" testId="agents-table" rowsTestId="agents-rows" grid={AGENT_GRID} columns={[{ label: "Agent" }, { label: "Status" }, { label: "Nästa körning" }, { label: "Ändrad" }, LIST_OPEN_COLUMN]}>
         {items.map((item) => <AgentRow key={item.key} href={item.href} status={item.status}>
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="tools" icon={Bot} />
@@ -167,9 +167,9 @@ function AgentsList({ overview }: { overview: Overview }) {
               <span className="block truncate text-xs text-muted-foreground">{item.description}</span></span>
           </span>
           <span role="cell" className="flex min-w-0 items-center">{badges(item)}</span>
-          <span role="cell" className="truncate text-xs text-muted-foreground max-md:hidden">{item.when}</span>
-          <span role="cell" className="text-xs text-muted-foreground max-md:hidden">{changed(item)}</span>
-          <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
+          <span role="cell" className="truncate text-xs text-muted-foreground @max-2xl:hidden">{item.when}</span>
+          <span role="cell" className="text-xs text-muted-foreground @max-2xl:hidden">{changed(item)}</span>
+          <span role="cell" className="hidden justify-end @2xl:flex"><RowChevron /></span>
         </AgentRow>)}
       </ListTable>}
     {/* Visar X av Y under the list as in every list (ärende #61, 2026-12-09); every agent is read at once, so there is never a Visa fler. */}

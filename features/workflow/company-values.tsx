@@ -180,7 +180,7 @@ export function CompanyValues({ backend, notify, embedded = false }: { backend: 
     {/* Kalkylatorns values (2026-10-12) live inside Kalkylatorn since UX-granskningen C5 (2026-10-22). */}
     <p className="text-xs text-muted-foreground" data-testid="company-values-calc-link">Kalkylatorns värden – kabel, belastbarhet och Mina skyddsapparater – finns i Kalkylatorn under Företagets värden.</p>
     {/* One save for every changed row, kept in sight while the page is scrolled (above the phone's bottom menu). */}
-    {data.canEdit && changed.length ? <div className="sticky bottom-24 z-10 flex justify-end lg:bottom-4"><Button type="button" className="shadow-md" disabled={busy} onClick={save} data-testid="company-values-save"><Save />Spara {changed.length === 1 ? "ändringen" : `${changed.length} ändringar`}</Button></div> : null}
+    {data.canEdit && changed.length ? <div className="sticky bottom-24 z-10 flex lg:bottom-4"><Button type="button" className="shadow-md" disabled={busy} onClick={save} data-testid="company-values-save"><Save />Spara {changed.length === 1 ? "ändringen" : `${changed.length} ändringar`}</Button></div> : null}
   </div>;
 }
 

@@ -208,6 +208,7 @@ export async function eraseCompany(organizationId: string, actorId: string) {
       UNION ALL SELECT "storagePath" FROM "MaintenanceMapImage" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "MachineDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL
       UNION ALL SELECT "storagePath" FROM "ReportArchiveEntry" WHERE "organizationId" = ${organizationId}
+      UNION ALL SELECT "storagePath" FROM "FrozenProtocolReport" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "OperatorFaultPhoto" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "BoardImage" WHERE "organizationId" = ${organizationId}
       UNION ALL SELECT "storagePath" FROM "CustomerDocument" WHERE "organizationId" = ${organizationId} AND "storagePath" IS NOT NULL
@@ -234,6 +235,9 @@ export async function eraseCompany(organizationId: string, actorId: string) {
       await tx.$executeRaw`SELECT set_config('hintek.allow_form_delete', 'on', true)`;
       await tx.formTemplateVersion.deleteMany({ where: { templateId: { in: ownForms } } });
     }
+    // Fryst protokoll (#83 B6): the database keeps a completed protocol's frozen PDF for its time; erasing the whole company is
+    // the one exception, allowed for this transaction only (migration 20261219100000_protocol_evidence).
+    await tx.$executeRaw`SELECT set_config('hintek.allow_frozen_report_delete', 'on', true)`;
     // Every table with the company's id, in passes until nothing more can go (some rows wait for their children).
     let remaining = Prisma.dmmf.datamodel.models.filter((model) => !KEEP.has(model.name) && model.fields.some((field) => field.name === "organizationId")).map((model) => model.name);
     const removed: Record<string, number> = {};

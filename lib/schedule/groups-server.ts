@@ -5,7 +5,7 @@ import {
   appendPositions, cleanGroupSettings, groupChannels, groupNameProblem, groupPostDefaults, groupSettingsProblem, groupState, GROUP_POSTS_MAX, inheritedChanges, inOrder,
   mergePlan, reorderTimes, respreadByRhythm, splitPlan, type GroupSettings, type GroupShared, type GroupState, type OrderedPost,
 } from "./groups";
-import { confirmQueue, normalizeRhythm, rhythmProblem, rhythmText, type Rhythm } from "./rhythm";
+import { confirmQueue, rhythmColumns, rhythmFrom, rhythmProblem, rhythmText, sameRhythm, withStartDay, type Rhythm } from "./rhythm";
 import { takenPostTimes } from "./rhythm-server";
 import { cancelItem, postOf, postScheduleProblem, schedulePost, type Actor } from "./server";
 
@@ -20,16 +20,18 @@ async function audit(actor: Actor, action: string, detail: string) {
 }
 
 const groupSelect = {
-  id: true, name: true, weekdays: true, time: true, toFacebook: true, toInstagram: true, toLinkedIn: true, hashtags: true, link: true, campaignLinks: true, aiGenerated: true,
+  id: true, name: true, weekdays: true, time: true, everyDays: true, startDay: true, toFacebook: true, toInstagram: true, toLinkedIn: true, hashtags: true, link: true, campaignLinks: true, aiGenerated: true,
   template: true, logoVariant: true, logoSize: true, logoPlate: true, createdAt: true,
 } as const;
-type GroupRow = { id: string; name: string; weekdays: number[]; time: string; createdAt: Date } & GroupShared & { template: string | null; logoVariant: string | null; logoSize: string | null; logoPlate: string | null };
+type GroupRow = { id: string; name: string; weekdays: number[]; time: string; everyDays: number | null; startDay: string | null; createdAt: Date } & GroupShared & { template: string | null; logoVariant: string | null; logoSize: string | null; logoPlate: string | null };
 const sharedOf = (row: GroupShared): GroupShared => ({ toFacebook: row.toFacebook, toInstagram: row.toInstagram, toLinkedIn: row.toLinkedIn, hashtags: row.hashtags, link: row.link, campaignLinks: row.campaignLinks, aiGenerated: row.aiGenerated });
-const rhythmOf = (row: { weekdays: number[]; time: string }): Rhythm => normalizeRhythm({ weekdays: row.weekdays, time: row.time });
 
 /** One group as the page shows it. */
 export type GroupView = {
-  id: string; name: string; weekdays: number[]; time: string; channels: string[]; postIds: string[]; count: number;
+  id: string; name: string; weekdays: number[]; time: string;
+  /** Var N:e dag (2026-12-20): every N:th day from startDay, or null (the weekdays). */
+  everyDays: number | null; startDay: string | null;
+  channels: string[]; postIds: string[]; count: number;
   /** The first planned time of the group's posts, or null. */
   next: string | null; planned: number; state: GroupState;
 } & GroupShared & { template: string | null; logoVariant: string | null; logoSize: string | null; logoPlate: string | null };
@@ -96,6 +98,8 @@ export type GroupScheduleInput = {
   /** An existing group, or a new one by its name. */
   groupId?: string | null; name?: string | null;
   weekdays: number[]; time: string; fromDay?: string | null;
+  /** Var N:e dag (2026-12-20); a missing start is the first day (fromDay). */
+  everyDays?: number | null; startDay?: string | null;
   /** The ticked posts in their order, each with the time the admin saw. */
   items: { postId: string; at: string }[];
 };
@@ -107,9 +111,10 @@ export type GroupScheduleInput = {
  */
 export async function scheduleGroup(actor: Actor, input: GroupScheduleInput) {
   const { organizationId } = actor;
-  const rhythm: Rhythm = { weekdays: input.weekdays, time: input.time };
-  const rhythmIssue = rhythmProblem(rhythm);
+  const chosenRhythm: Rhythm = { weekdays: input.weekdays, time: input.time, everyDays: input.everyDays ?? null, startDay: input.startDay ?? null };
+  const rhythmIssue = rhythmProblem(chosenRhythm);
   if (rhythmIssue) throw new ApiError(400, rhythmIssue);
+  const rhythm = withStartDay(chosenRhythm, { fromDay: input.fromDay ?? null });
   const postIds = input.items.map((item) => item.postId);
   if (!postIds.length) throw new ApiError(400, "Markera minst ett inlägg.");
   const existing = input.groupId ? await groupOf(organizationId, input.groupId) : null;
@@ -128,7 +133,7 @@ export async function scheduleGroup(actor: Actor, input: GroupScheduleInput) {
   if (members.length + joining.length > GROUP_POSTS_MAX) throw new ApiError(409, `En grupp kan ha högst ${GROUP_POSTS_MAX} inlägg.`);
   const plan = confirmQueue(input.items, rhythm, { taken: await takenPostTimes(organizationId, postIds), fromDay: input.fromDay ?? null });
   if ("error" in plan) throw new ApiError(409, plan.error);
-  const normalized = normalizeRhythm(rhythm);
+  const normalized = rhythmColumns(rhythm);
   const group = existing
     ? await prisma.postGroup.update({ where: { id: existing.id, organizationId }, data: normalized, select: { id: true, name: true } })
     : await prisma.postGroup.create({ data: {
@@ -146,7 +151,7 @@ export async function scheduleGroup(actor: Actor, input: GroupScheduleInput) {
     catch (error) { skipped.push(`${headings.get(entry.postId)}: ${error instanceof Error ? error.message : "kunde inte schemaläggas"}`); }
   }
   await dropEmptyGroups(organizationId);
-  await audit(actor, "group_schedule", `Schemalade ${scheduled} inlägg i gruppen ${group.name} (${rhythmText(normalized)})${skipped.length ? `, ${skipped.length} inte` : ""}.`);
+  await audit(actor, "group_schedule", `Schemalade ${scheduled} inlägg i gruppen ${group.name} (${rhythmText(rhythm)})${skipped.length ? `, ${skipped.length} inte` : ""}.`);
   return { groupId: group.id, scheduled, skipped };
 }
 
@@ -171,20 +176,24 @@ export async function updateGroup(actor: Actor, id: string, input: GroupSettings
     if (!Object.keys(changes).length) continue;
     try { await updatePost(actor, post.id, changes); changed += 1; } catch { /* a post being published keeps its value */ }
   }
-  const oldRhythm = rhythmOf(group);
-  const newRhythm = rhythmOf(settings);
+  const oldRhythm = rhythmFrom(group);
+  const ordered = await orderedPosts(organizationId, group.id);
+  const planned = ordered.filter((post) => post.at).map((post) => post.id);
+  const plannedAt = new Map(ordered.flatMap((post) => (post.at ? [[post.id, post.at] as const] : [])));
+  const firstPlanned = [...plannedAt.values()].sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+  // Var N:e dag (2026-12-20): a start kept from before, else the group's first planned day ahead, else today.
+  const newRhythm = withStartDay(rhythmFrom(settings), { previous: oldRhythm, firstPlanned });
   let moved = 0;
-  if (rhythmText(oldRhythm) !== rhythmText(newRhythm)) {
-    const ordered = await orderedPosts(organizationId, group.id);
-    const planned = ordered.filter((post) => post.at).map((post) => post.id);
+  if (!sameRhythm(oldRhythm, newRhythm)) {
     const spread = respreadByRhythm(planned, newRhythm, { taken: await takenPostTimes(organizationId, planned) });
     if ("error" in spread) throw new ApiError(409, spread.error);
-    for (const entry of spread) {
+    // Only a post whose time changes is moved: a rhythm that gives the same times moves nothing.
+    for (const entry of spread.filter((one) => plannedAt.get(one.id)?.getTime() !== one.at.getTime())) {
       const done = await prisma.scheduledPublish.updateMany({ where: { organizationId, kind: "post", targetId: entry.id, status: { in: ["scheduled", "needs_approval"] } }, data: { runAt: entry.at, nextAttemptAt: entry.at, attempts: 0 } });
       moved += done.count;
     }
   }
-  await prisma.postGroup.update({ where: { id: group.id, organizationId }, data: { name: settings.name, ...newRhythm, ...after } });
+  await prisma.postGroup.update({ where: { id: group.id, organizationId }, data: { name: settings.name, ...rhythmColumns(newRhythm), ...after } });
   await audit(actor, "group_settings", `Ändrade gruppen ${settings.name} (${rhythmText(newRhythm)}): ${changed} inlägg följde de nya inställningarna, ${moved} fick nya tider.`);
   return { changed, moved };
 }

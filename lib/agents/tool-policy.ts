@@ -33,6 +33,14 @@ export const DENIED_TOOLS: Partial<Record<ToolName, string>> = {
   list_films: EXTERNAL_ONLY,
 };
 
+/**
+ * Kopplingarnas verktyg (HINTEGO ai Del 1, 2026-12-20; lib/tools/catalog-connectors.ts): used in the chat – read directly, and a
+ * change as a proposal with Godkänn like every other – but never by a mission that runs on its own (a schedule or an event), and
+ * with no row of their own under Tillåt alltid, Fråga, Blockera: they always ask. So they are allowed (`agentToolAllowed`) and
+ * left out of the lists the missions and that setting are built from.
+ */
+export const CHAT_ONLY_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>(["list_connector_library", "save_connector_draft", "test_connector_draft", "list_connector_functions", "run_connector_read", "run_connector_change"]);
+
 /** What the words of a request may ask for that no agent ever does: refused in Kontrollera and in the chat, with the reason. */
 export const DENIED_ACTIONS: readonly { key: string; label: string; pattern: RegExp; reason: string }[] = [
   { key: "sign", label: "Signera", pattern: /\bsignera\w*|\bsignatur\w*|\bintyga\w*/i, reason: "Agenter signerar aldrig. Det gör en person i jobbet." },
@@ -58,7 +66,7 @@ export function agentToolAllowed(name: string): { ok: true } | { ok: false; reas
 }
 
 /** Every catalog tool an agent may use: everything but the denied ones. */
-export const AGENT_TOOLS: readonly ToolName[] = TOOL_NAMES.filter((name) => !DENIED_TOOLS[name]);
+export const AGENT_TOOLS: readonly ToolName[] = TOOL_NAMES.filter((name) => !DENIED_TOOLS[name] && !CHAT_ONLY_TOOLS.has(name));
 export const READ_TOOLS: readonly ToolName[] = AGENT_TOOLS.filter((name) => TOOL_CATALOG[name].effect === "read");
 export const WRITE_TOOLS: readonly ToolName[] = AGENT_TOOLS.filter((name) => TOOL_CATALOG[name].effect !== "read");
 export const toolTitle = (name: string) => (TOOL_CATALOG as Record<string, { title: string }>)[name]?.title ?? name;

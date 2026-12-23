@@ -12,7 +12,7 @@ import { MODULE_PACKAGES } from "../lib/workflow/modules";
 import { setupStartLinks, setupStepsFor } from "../lib/setup-guide";
 import { readWorkView, WORK_VIEW_LABEL, withWorkView } from "../lib/workflow/work-view";
 import {
-  currentWorkProfile, effectiveMenuChoices, electricalWorkChosen, effectiveNativeLayout, effectiveWorkProfile, effectiveWorkView, findWorkProfileTitles, isWorkProfile, keepWorkAreas, NO_ADMIN_WORK_CHOICES, nextWorkProfileSetting, normalizeWorkAreas, ownWorkProfileChoice, ownWorkProfileShown,
+  currentWorkProfile, demoNativeLayout, effectiveMenuChoices, electricalWorkChosen, effectiveNativeLayout, effectiveWorkProfile, effectiveWorkView, findWorkProfileTitles, isWorkProfile, keepWorkAreas, NO_ADMIN_WORK_CHOICES, nextWorkProfileSetting, normalizeWorkAreas, ownWorkProfileChoice, ownWorkProfileShown,
   profileNativeLayout, profileRightsStep, readWorkProfile, RESET_CHOICE_BASIS, RETIRED_WORK_PROFILE, FIELD_GRANTS, READ_GRANTS, OFFICE_GRANTS, MAINTENANCE_GRANTS, suggestedRights, WORK_AREAS, WORK_PROFILE, WORK_PROFILES, workProfileFirstSteps, workProfileGroups, workProfileMenuFirst, workProfileNewFirst, workProfileStartTab, workProfileTucked, withWorkProfile,
   type AdminWorkChoices,
 } from "../lib/workflow/work-profile";
@@ -25,7 +25,8 @@ const member = (grants: string[] = []): MenuAccess => ({ memberRole: "MEMBER", w
 const owner: MenuAccess = { memberRole: "OWNER", workflowPermissions: noWorkflowPermissionProfile() };
 
 test("the table: one row per kind of work under eight groups, neutral work views, and no admin among them", () => {
-  assert.equal(WORK_PROFILES.length, 20);
+  assert.equal(WORK_PROFILES.length, 21);
+  assert.equal(WORK_PROFILE.electrical_installer.label, "Elinstallatör", "2026-12-18");
   assert.equal(new Set(WORK_PROFILES).size, WORK_PROFILES.length, "every key once");
   const groups = workProfileGroups();
   assert.deepEqual(groups.map((group) => group.label), ["El och service", "Elkraft och elnät", "Automation", "Industri och underhåll", "Fastighet och drift", "Kommunal teknisk verksamhet", "Projekt och arbetsledning", "Kontor och administration"]);
@@ -488,4 +489,14 @@ test("a profile never changes what the API allows", () => {
   assert.doesNotMatch(readFileSync("app/api/workspace/route.ts", "utf8"), /(suggestedRights|readWorkProfile|WORK_PROFILE\b)/);
   assert.doesNotMatch(readFileSync("app/api/superadmin/customer-companies/route.ts", "utf8"), /(suggestedRights|readWorkProfile|WORK_PROFILE\b)/);
   assert.doesNotMatch(readFileSync("app/api/administration/route.ts", "utf8"), /suggestedRights/);
+});
+
+test("the demo edits Hem from the standard tab bar it shows, so saving the tiles changes no button (2026-12-21)", () => {
+  const profile = effectiveWorkProfile(adminChose("administrator"), null);
+  const first = demoNativeLayout(profile, { nativeLayout: undefined, choiceBasis: undefined });
+  assert.deepEqual(first.home, profileNativeLayout("administrator").home, "the tiles are still those of the yrkesprofil");
+  assert.deepEqual(first.tabs, normalizeNativeLayout(undefined).tabs, "the bar is the one the shell draws without a choice");
+  // Only the tiles are dragged and saved, as Klart does it.
+  const saved = { nativeLayout: { ...first, home: [...first.home].reverse() }, choiceBasis: { native: profile.stamp } };
+  assert.deepEqual(demoNativeLayout(profile, saved), saved.nativeLayout);
 });

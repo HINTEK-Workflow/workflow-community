@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { escapeLike as likeEscape } from "@/lib/security/sql";
 import { articleNoCore, digitsOf, gtinOf, normalizeArticleNo } from "@/lib/catalogue/normalize";
 import { foldText } from "@/lib/search/normalize";
 import { trigramSql } from "@/lib/search/trgm-sql";
@@ -23,7 +24,6 @@ export const ARTICLE_SEARCH_MAX_LIMIT = 50;
 /** A query word must be this similar to a word of the article (typing errors); higher than Sök's, the register is large. */
 export const ARTICLE_TYPO_SIMILARITY = 0.5;
 
-const likeEscape = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 const TRUE = Prisma.sql`TRUE`;
 const and = (parts: Prisma.Sql[]) => (parts.length ? Prisma.sql`(${Prisma.join(parts, " AND ")})` : TRUE);
 const or = (parts: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(parts, " OR ")})`;

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getWorkflowAgent } from "../lib/ai/agent-registry";
 import {
-  applyWorkOrderEdits, parseProposalRequest, planningLastDay, planningMaterial, planningPayload, riskMaterial, riskMeasuresPayload, taskDeviations, unplannedTasks, workOrderEditsSchema,
+  applyWorkOrderEdits, parseProposalRequest, planningLastDay, planningMaterial, planningProposal, riskMaterial, riskMeasuresPayload, taskDeviations, unplannedTasks, workOrderEditsSchema,
   workOrderMaterial, workOrderPayload, writerInstructions,
 } from "../lib/ai/proposals";
+import { CHAT_PROPOSAL_DEFINITIONS } from "../lib/ai/chat-proposals";
 
 const today = new Date("2026-10-05T08:00:00Z"); // a Monday
 
@@ -84,7 +85,7 @@ test("proposed planning: only unplanned open tasks, inside the frame, on working
   const material = planningMaterial(project, tasks, today);
   assert.deepEqual(material.tasks.map((task) => task.key), ["t1", "t2"]);
   assert.equal(JSON.stringify(material).includes("proj-1"), false, "ids are not sent");
-  const activities = planningPayload("proj-1", tasks, { note: "", activities: [
+  const { activities } = planningProposal("proj-1", tasks, { note: "", activities: [
     { key: "t1", day: "2026-10-06", startHour: 7, hours: 4 },
     { key: "t1", day: "2026-10-07", startHour: 7, hours: 4 },   // the same task twice
     { key: "t2", day: "2026-10-10", startHour: 8, hours: 2 },   // a Saturday
@@ -98,6 +99,27 @@ test("proposed planning: only unplanned open tasks, inside the frame, on working
   assert.deepEqual(activities, [
     { title: "Dra matarkabel", startsAt: "2026-10-06T05:00:00.000Z", endsAt: "2026-10-06T09:00:00.000Z", kind: "TASK", projectId: "proj-1", taskId: "a" },
     { title: "Isolationsmätning", startsAt: "2026-10-27T12:00:00.000Z", endsAt: "2026-10-27T15:00:00.000Z", kind: "TASK", projectId: "proj-1", taskId: "c" },
+  ]);
+});
+
+test("a proposed time after 17 is never lost in silence: the frame is told to the writer, and a task left out is named with its reason", () => {
+  // The prompt used to allow 7–15 plus 1–8 hours, so an answer that followed it could still end at 23 and vanish.
+  assert.match(writerInstructions("PROJECT_PLANNING"), /startHour \+ hours[^.]*17/);
+  assert.match(CHAT_PROPOSAL_DEFINITIONS.propose_planning.description, /startHour \+ hours[^.]*17/);
+  const tasks = ["Dra matarkabel", "Montera central", "Isolationsmätning", "Märkning", "Städning"].map((title, index) => ({ id: `task-${index + 1}`, title, kind: "WORK_ORDER", status: "PLANNED", dueDate: null }));
+  const { activities, leftOut } = planningProposal("proj-1", tasks, { note: "", activities: [
+    { key: "t1", day: "2026-10-06", startHour: 9, hours: 8 },   // exactly to 17: kept
+    { key: "t2", day: "2026-10-07", startHour: 13, hours: 8 },  // to 21
+    { key: "t3", day: "2026-10-10", startHour: 8, hours: 2 },   // a Saturday
+    { key: "t4", day: "2026-12-24", startHour: 8, hours: 2 },   // after the last day
+    { key: "t5", day: "2026-10-08", startHour: 16, hours: 4 },  // refused first, right the second time
+    { key: "t5", day: "2026-10-08", startHour: 8, hours: 4 },
+  ] }, "2026-10-30", today);
+  assert.deepEqual(activities.map((item) => item.taskId), ["task-1", "task-5"]);
+  assert.deepEqual(leftOut, [
+    "Montera central: kl. 13–21 ryms inte i arbetsdagen (kl. 07–17)",
+    "Isolationsmätning: 2026-10-10 är en lördag eller söndag",
+    "Märkning: 2026-12-24 ligger utanför 2026-10-06 till 2026-10-30",
   ]);
 });
 

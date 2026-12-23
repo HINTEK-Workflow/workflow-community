@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeCheck, CheckCircle2, FileDown, FilePlus2, FileText, History, ListOrdered, RotateCcw, Send, Sigma, Undo2 } from "lucide-react";
+import { BadgeCheck, CheckCircle2, FileDown, FilePlus2, History, ListOrdered, RotateCcw, Send, Sigma, Undo2, NotebookText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
 import { api } from "@/features/kfid/api";
@@ -141,7 +141,7 @@ export function InvoiceViewPage({ id, address, startSend = false, onClose, onCha
     {/* While a dialog is open its own answer stands in the dialog; the page behind it says nothing then. */}
     {error && !dialog ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {/* The payment status stands in the header on a computer (as the fakturaunderlag's status), in the card's head in the app. */}
-    <Panel icon={FileText} title="Uppgifter" description="Fakturan är låst. Ett fel rättar du med en kreditfaktura." actions={native ? <PaymentPill state={invoice.state} /> : undefined}>
+    <Panel icon={NotebookText} title="Uppgifter" description="Fakturan är låst. Ett fel rättar du med en kreditfaktura." actions={native ? <PaymentPill state={invoice.state} /> : undefined}>
       <dl className="grid gap-x-5 gap-y-1.5 text-sm sm:grid-cols-2" data-testid="invoice-facts">
         {facts.map(([label, value]) => <div key={label} className="flex min-w-0 flex-wrap gap-x-1.5"><dt className="text-muted-foreground">{label}:</dt><dd className="min-w-0 font-medium break-words">{value}</dd></div>)}
       </dl>

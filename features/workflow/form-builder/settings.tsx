@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Plus, Trash2 } from "lucide-react";
+import { DragHandle, SortableItem, SortableList, type SortableHandle } from "@/components/sortable-list";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,6 @@ import { indicatorBadge } from "../indicator-tone";
 import { FormulaEditor } from "./formula-editor";
 import { INPUT_LABEL } from "./labels";
 import { ConditionSetting, LimitChoice, LimitDefaultChoice } from "./rounds-settings";
-import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 
 type Patch = Partial<FormLeafBlock> | Partial<FormSection>;
@@ -89,9 +89,9 @@ function focusNew(selector: string) {
  * The building blocks added backwards from the control and the risk assessment (2026-09-27) have their settings
  * in the same groups: moments, PDF style, measurement rows, Godkänd, scales, levels and prefill.
  */
-export function BlockSettings({ document, block, issues, onPatch, onMove, onDuplicate, onRemove, onMoveToSection }: {
+export function BlockSettings({ document, block, issues, onPatch, onDuplicate, onRemove, onMoveToSection }: {
   document: EditorDocument; block: FormLeafBlock | FormSection; issues: FormIssue[];
-  onPatch: (patch: Patch, group: string) => void; onMove: (delta: -1 | 1) => void; onDuplicate: () => void; onRemove: () => void; onMoveToSection: (sectionId: string) => void;
+  onPatch: (patch: Patch, group: string) => void; onDuplicate: () => void; onRemove: () => void; onMoveToSection: (sectionId: string) => void;
 }) {
   const set = (key: string) => (value: unknown) => onPatch({ [key]: value } as Patch, `${block.id}:${key}`);
   const sectionOf = document.blocks.find((section) => section.id === block.id || section.blocks.some((item) => item.id === block.id));
@@ -119,8 +119,6 @@ export function BlockSettings({ document, block, issues, onPatch, onMove, onDupl
     </> : <LeafSettings document={document} block={block} set={set} onPatch={onPatch} />}
 
     <div className="flex flex-wrap gap-1.5 border-t pt-3">
-      <Button type="button" size="sm" variant="outline" onClick={() => onMove(-1)}><ArrowUp />Flytta upp</Button>
-      <Button type="button" size="sm" variant="outline" onClick={() => onMove(1)}><ArrowDown />Flytta ned</Button>
       <Button type="button" size="sm" variant="outline" onClick={onDuplicate}><Copy />Duplicera</Button>
       <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={onRemove}><Trash2 />Ta bort</Button>
     </div>
@@ -161,8 +159,8 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
       </> : null}
       {block.type === "field" ? <DefaultValue block={block} onChange={set("defaultValue")} /> : null}
       {block.type === "field" && block.input !== "yesno" ? <Select label="Fylls i från uppgiften" value={block.prefill} onChange={set("prefill")}>{FIELD_PREFILLS.map((item) => <option key={item} value={item}>{PREFILL_LABEL[item]}</option>)}</Select> : null}
-      {block.type === "field" && block.prefill === "previous" ? <p className="text-[11px] text-muted-foreground">Fältet får svaret från det senaste färdigställda protokollet med samma formulär på samma plats. Det går att ändra, och finns inget tidigare protokoll är fältet tomt.</p> : null}
-      {block.type === "field" && block.prefill === "machine" ? <p className="text-[11px] text-muted-foreground">Görs arbetsordern vid en maskin i Underhåll får fältet maskinens namn och märkning, till exempel Truck 2 (T2). Annars får det anläggningen. Det går att ändra.</p> : null}
+      {block.type === "field" && block.prefill === "previous" ? <p className="text-xs text-muted-foreground">Fältet får svaret från det senaste färdigställda protokollet med samma formulär på samma plats. Det går att ändra, och finns inget tidigare protokoll är fältet tomt.</p> : null}
+      {block.type === "field" && block.prefill === "machine" ? <p className="text-xs text-muted-foreground">Görs arbetsordern vid en maskin i Underhåll får fältet maskinens namn och märkning, till exempel Truck 2 (T2). Annars får det anläggningen. Det går att ändra.</p> : null}
       {block.type === "field" && block.input === "yesno" ? <Check label="Visa som växel bland momenten (som Autobedömning)" checked={block.momentSwitch} onChange={set("momentSwitch")} /> : null}
       {block.type === "field" && block.input === "number" ? <TextSetting label="Enhet" value={block.unit} max={20} placeholder="t.ex. V, A, MΩ" onChange={set("unit")} /> : null}
       {block.type === "field" ? <Check label="Kommentar och egen avvikelse på punkten" checked={block.remarks} onChange={set("remarks")} /> : null}
@@ -177,7 +175,7 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
     </Group> : null}
 
     {block.type === "field" && (block.input === "number" || block.input === "text" || block.input === "textarea") ? <Group title="Validering" open={false}>
-      <p className="text-[11px] text-muted-foreground">Värden utanför gränserna stoppar slutförandet.</p>
+      <p className="text-xs text-muted-foreground">Värden utanför gränserna stoppar slutförandet.</p>
       {block.input === "number" ? <>
         <div className="grid grid-cols-2 gap-2">
           <TextSetting label="Lägsta tillåtna" value={numberText(block.allowedMin)} onChange={(value) => set("allowedMin")(numberOrNull(value))} />
@@ -188,7 +186,7 @@ function LeafSettings({ document, block, set, onPatch }: { document: EditorDocum
     </Group> : null}
 
     {block.type === "field" && (block.input === "number" || block.input === "yesno" || block.input === "choice") || block.type === "computed" ? <Group title="Avvikelse" open={false}>
-      <p className="text-[11px] text-muted-foreground">En avvikelse markeras och kräver en kommentar, men stoppar inte slutförandet.</p>
+      <p className="text-xs text-muted-foreground">En avvikelse markeras och kräver en kommentar, men stoppar inte slutförandet.</p>
       {block.type === "field" && block.input === "number" ? <div className="grid grid-cols-2 gap-2">
         <TextSetting label="Avvikelse under" value={numberText(block.min)} onChange={(value) => set("min")(numberOrNull(value))} />
         <TextSetting label="Avvikelse över" value={numberText(block.max)} onChange={(value) => set("max")(numberOrNull(value))} />
@@ -272,8 +270,8 @@ function ColumnValue({ label, column, value, onChange }: { label: string; column
 }
 
 /** One column's settings: the kind of answer first, the rest folded under "Mer" so a simple table stays simple. */
-function ColumnSettings({ document, block, column, index, update, move, remove }: {
-  document: EditorDocument; block: FormTableBlock; column: FormColumn; index: number; update: (patch: Partial<FormColumn>) => void; move: (delta: -1 | 1) => void; remove: () => void;
+function ColumnSettings({ document, block, column, index, update, handle, remove }: {
+  document: EditorDocument; block: FormTableBlock; column: FormColumn; index: number; update: (patch: Partial<FormColumn>) => void; handle: SortableHandle; remove: () => void;
 }) {
   const switches = yesNoFields(document);
   const valued = column.input !== "formula" && column.input !== "images";
@@ -293,19 +291,19 @@ function ColumnSettings({ document, block, column, index, update, move, remove }
     {column.input === "assessment" ? <div className="grid gap-2 rounded-md border p-2">
       <Select label="Godkänd bestäms" value={column.mode} onChange={(mode) => update({ mode: mode as FormColumn["mode"] })}><option value="auto">Automatiskt av villkoret</option><option value="manual">För hand – den som fyller i bockar i</option><option value="switch">Av villkoret när ett Ja/nej-fält är Ja, annars för hand</option></Select>
       {column.mode === "switch" ? <Select label="Ja/nej-fältet (t.ex. Autobedömning)" value={column.switchKey} onChange={(switchKey) => update({ switchKey })}><option value="">Välj fält</option>{switches.map((field) => <option key={field.id} value={field.key}>{field.label}</option>)}</Select> : null}
-      {column.mode !== "manual" ? <><p className="text-[11px] text-muted-foreground">Villkor för godkänt, t.ex. [uppmatt] &gt;= [grans].</p>
+      {column.mode !== "manual" ? <><p className="text-xs text-muted-foreground">Villkor för godkänt, t.ex. [uppmatt] &gt;= [grans].</p>
         <FormulaEditor id={`formula-${column.id}`} value={column.formula} document={document} rowColumns={block.columns.filter((item) => item.key !== column.key)} onChange={(formula) => update({ formula })} /></> : null}
     </div> : null}
     {column.input === "number" ? <div className="grid grid-cols-3 gap-2"><Input aria-label="Avvikelse under" placeholder="Avv. under" value={numberText(column.min)} onChange={(event) => update({ min: numberOrNull(event.target.value) })} /><Input aria-label="Avvikelse över" placeholder="Avv. över" value={numberText(column.max)} onChange={(event) => update({ max: numberOrNull(event.target.value) })} /><select aria-label="Summering" className="form-select" value={column.total} onChange={(event) => update({ total: event.target.value as FormColumn["total"] })}><option value="none">Ingen summa</option><option value="sum">Summa</option><option value="min">Lägsta</option><option value="max">Högsta</option><option value="avg">Medel</option></select></div> : null}
     {column.input === "choice" ? <textarea aria-label="Alternativ" className="form-textarea" placeholder="Ett alternativ per rad" value={column.options.join("\n")} onChange={(event) => update({ options: lines(event.target.value) })} /> : null}
     {column.input === "scale" ? <textarea aria-label="Skalans steg" className="form-textarea" placeholder="Ett steg per rad, det första är 1" value={column.options.join("\n")} onChange={(event) => update({ options: lines(event.target.value) })} /> : null}
-    {column.input === "choice" && column.options.length ? <fieldset className="grid gap-1"><legend className="mb-1 text-[11px] text-muted-foreground">Avvikelse när man väljer</legend>{column.options.map((option) => <Check key={option} label={option} checked={column.deviationOptions.includes(option)} onChange={(checked) => update({ deviationOptions: checked ? [...column.deviationOptions, option] : column.deviationOptions.filter((item) => item !== option) })} />)}</fieldset> : null}
+    {column.input === "choice" && column.options.length ? <fieldset className="grid gap-1"><legend className="mb-1 text-xs text-muted-foreground">Avvikelse när man väljer</legend>{column.options.map((option) => <Check key={option} label={option} checked={column.deviationOptions.includes(option)} onChange={(checked) => update({ deviationOptions: checked ? [...column.deviationOptions, option] : column.deviationOptions.filter((item) => item !== option) })} />)}</fieldset> : null}
     <Input aria-label="Kolumnens hjälptext" placeholder="Hjälptext (valfritt)" value={column.help} maxLength={300} onChange={(event) => update({ help: event.target.value })} />
     <details className="group/column">
       <summary className="cursor-pointer list-none text-xs font-medium text-primary marker:hidden [&::-webkit-details-marker]:hidden">Mer för kolumnen</summary>
       <div className="mt-2 grid gap-2">
         {valued ? <div className="grid grid-cols-2 gap-2"><ColumnValue label="Värde på nya rader" column={column} value={column.defaultValue} onChange={(defaultValue) => update({ defaultValue })} /><ColumnValue label="Värde på exempelraden" column={column} value={column.exampleValue} onChange={(exampleValue) => update({ exampleValue })} /></div> : null}
-        {column.input === "choice" && column.options.length ? <fieldset className="grid gap-1"><legend className="mb-1 text-[11px] text-muted-foreground">Räknas som ej ifyllt (t.ex. Ej mätt)</legend>{column.options.map((option) => <Check key={option} label={option} checked={column.notFilledOptions.includes(option)} onChange={(checked) => update({ notFilledOptions: checked ? [...column.notFilledOptions, option] : column.notFilledOptions.filter((item) => item !== option) })} />)}</fieldset> : null}
+        {column.input === "choice" && column.options.length ? <fieldset className="grid gap-1"><legend className="mb-1 text-xs text-muted-foreground">Räknas som ej ifyllt (t.ex. Ej mätt)</legend>{column.options.map((option) => <Check key={option} label={option} checked={column.notFilledOptions.includes(option)} onChange={(checked) => update({ notFilledOptions: checked ? [...column.notFilledOptions, option] : column.notFilledOptions.filter((item) => item !== option) })} />)}</fieldset> : null}
         {column.input === "text" || column.input === "textarea" || column.input === "number" ? <TextSetting label="Förslag (ett per rad)" area value={column.suggestions.join("\n")} onChange={(value) => update({ suggestions: lines(value) })} /> : null}
         {column.required && valued ? <Select label="Obligatorisk" value={column.requiredIf} onChange={(requiredIf) => update({ requiredIf })}><option value="">Alltid</option>{switches.map((field) => <option key={field.id} value={field.key}>Bara när {field.label} är Ja</option>)}</Select> : null}
         {column.input === "formula" ? <BandsEditor bands={column.bands} onChange={(bands) => update({ bands })} /> : null}
@@ -316,7 +314,7 @@ function ColumnSettings({ document, block, column, index, update, move, remove }
         </div> : null}
         {column.input === "number" ? <LimitDefaultChoice document={document} limitDefault={column.limitDefault} onChange={(limitDefault) => update({ limitDefault })} /> : null}
         {column.input === "number" || column.input === "formula" ? <LimitChoice document={document} limitKey={column.limitKey} trend={column.trend} onChange={(patch) => update(patch)} /> : null}
-        {column.trend && block.rowMode !== "fixed" ? <p className="text-[11px] text-muted-foreground">Trend följs per fast rad – välj Fasta rader för tabellen.</p> : null}
+        {column.trend && block.rowMode !== "fixed" ? <p className="text-xs text-muted-foreground">Trend följs per fast rad – välj Fasta rader för tabellen.</p> : null}
         {column.input === "text" || column.input === "textarea" || column.input === "number" ? <TextSetting label="Platshållare i fältet" value={column.placeholder} max={200} onChange={(placeholder) => update({ placeholder })} /> : null}
         {block.layout === "cards" || block.taskLayout === "cards" ? <>
           <p className="text-xs font-medium text-muted-foreground">I kortet</p>
@@ -344,9 +342,9 @@ function ColumnSettings({ document, block, column, index, update, move, remove }
     </details>
     <div className="flex flex-wrap items-center gap-1">
       {column.input !== "formula" && column.input !== "assessment" ? <Check label="Obligatorisk" checked={column.required} onChange={(required) => update({ required })} /> : null}
+      {/* The column is moved by its grip, dragged or with the keyboard (#84; no arrows since 2026-12-20). */}
       <span className="ml-auto flex gap-0.5">
-        <IconButton label={`Flytta kolumn ${index + 1} vänster`} disabled={!index} onClick={() => move(-1)}><ArrowUp className="-rotate-90" /></IconButton>
-        <IconButton label={`Flytta kolumn ${index + 1} höger`} disabled={index === block.columns.length - 1} onClick={() => move(1)}><ArrowDown className="-rotate-90" /></IconButton>
+        <DragHandle handle={handle} label={`Flytta kolumn ${index + 1}`} testId="form-column-drag" />
         <RemoveButton label={`Ta bort kolumn ${index + 1}`} disabled={block.columns.length === 1} onClick={remove} />
       </span>
     </div>
@@ -359,7 +357,6 @@ const tableLayoutOf = (block: FormTableBlock) => block.taskLayout === "same" ? b
 function TableSettings({ document, block, onPatch }: { document: EditorDocument; block: FormTableBlock; onPatch: (patch: Partial<FormTableBlock>) => void }) {
   const setColumns = (columns: FormColumn[]) => onPatch({ columns });
   const updateColumn = (id: string, patch: Partial<FormColumn>) => setColumns(block.columns.map((column) => column.id === id ? { ...column, ...patch } : column));
-  const moveColumn = (index: number, delta: -1 | 1) => { const next = [...block.columns]; const target = index + delta; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target], next[index]]; setColumns(next); };
   const cells = block.columns.map((column) => column.key);
   const hasAssessment = block.columns.some((column) => column.input === "assessment");
   // A new column lands under the add buttons, last in the list, with the focus in its label (2026-10-07).
@@ -396,7 +393,10 @@ function TableSettings({ document, block, onPatch }: { document: EditorDocument;
       <Button type="button" size="sm" variant="outline" onClick={() => add({ ...newColumn("Resultat", "formula", cells), formula: cells.length >= 2 ? `[${cells[cells.length - 2]}] * [${cells[cells.length - 1]}]` : "1" })}><Plus />Formelkolumn</Button>
       <Button type="button" size="sm" variant="outline" disabled={hasAssessment} title={hasAssessment ? "Tabellen har redan en Godkänd-kolumn" : undefined} onClick={() => add({ ...newColumn("Godkänd", "assessment", cells), formula: cells.length >= 2 ? `[${cells[cells.length - 2]}] >= [${cells[cells.length - 1]}]` : "" })}><Plus />Godkänd</Button>
     </div>
-    {block.columns.map((column, index) => <ColumnSettings key={column.id} document={document} block={block} column={column} index={index} update={(patch) => updateColumn(column.id, patch)} move={(delta) => moveColumn(index, delta)} remove={() => setColumns(block.columns.filter((item) => item.id !== column.id))} />)}
-    <p className="text-[11px] text-muted-foreground">I andra formler används kolumnerna som {block.key}.kod, till exempel Summa av {block.label} · {block.columns[0]?.label}.</p>
+    <SortableList id={`form-columns-${block.id}`} items={block.columns.map((column) => column.id)} name={(id) => { const at = block.columns.findIndex((column) => column.id === id); return `Kolumn ${at + 1}${block.columns[at]?.label ? ` ${block.columns[at]!.label}` : ""}`; }}
+      onMove={(order) => setColumns(order.map((id) => block.columns.find((column) => column.id === id)!))}>
+    {block.columns.map((column, index) => <SortableItem as="div" key={column.id} id={column.id} className="bg-card">{(handle) => <ColumnSettings document={document} block={block} column={column} index={index} update={(patch) => updateColumn(column.id, patch)} handle={handle} remove={() => setColumns(block.columns.filter((item) => item.id !== column.id))} />}</SortableItem>)}
+    </SortableList>
+    <p className="text-xs text-muted-foreground">I andra formler används kolumnerna som {block.key}.kod, till exempel Summa av {block.label} · {block.columns[0]?.label}.</p>
   </Group>;
 }

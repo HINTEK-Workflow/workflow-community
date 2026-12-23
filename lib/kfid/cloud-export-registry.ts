@@ -60,6 +60,15 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   CompanyInvitation: excluded("The product administration's invitation of a customer company (Cloud only); not the company's own business data."),
   OAuthClient: excluded(secrets), OAuthAuthorizationCode: excluded(secrets), OAuthGrant: excluded(secrets), OAuthToken: excluded(secrets),
   IntegrationKey: excluded(secrets), OrganizationDataKey: excluded(secrets),
+  // Integrationsmotorn (#77, 2026-12-19): the library is the installation's own, global and without company data; a company's use of a
+  // connection holds its sealed keys and is made again with new keys, never exported.
+  ConnectorTemplate: excluded("The installation's own library of connections, built by its superadmin; global, no company data."),
+  LandingCustomer: excluded("A customer company on the installation's own public start page, kept by its superadmin; not a company's own records."),
+  LandingCustomerConsent: excluded("The consent behind a customer company on the installation's public start page, kept by its superadmin."),
+  ConnectorTemplateVersion: excluded("A version of a connection in the installation's library; global, no company data."),
+  ConnectorActivation: excluded("A company's use of a connection from the library holds its sealed keys; it is made again with new keys, never exported."),
+  // Integrationsmotorn Del 2 (2026-12-20): the run log of a company's connections – time, call, status and duration, never content.
+  ConnectorRun: excluded("Technical log of calls a company's connections made (time, call, status, duration; never content), kept for a limited time; not the company's business data."),
   // Supportåtkomst (K2.3, 2026-11-28): who let support read, when, and what was read; access control, not business data.
   SupportAccessGrant: excluded("Access-control record of a time-limited support consent; it ends with the company."),
   SupportAccessRead: excluded("Log of what support read during a consent: the part and a count, never the content."),
@@ -96,12 +105,14 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   ContentSeries: excluded("A content series is a planning aid that produces ordinary posts; the posts are exported."),
   ContentSeriesItem: excluded("The slots of a content series point to ordinary posts, which are exported."),
   // Grupper av inlägg (2026-12-01): the company's own grouping of its posts, with the group's rhythm and default sending settings.
-  PostGroup: archive("inlaggsgrupper", "The company's groups of posts: name, rhythm (weekdays and a clock time) and the default channels, hashtags and link; the posts name their group (inlagg)."),
+  PostGroup: archive("inlaggsgrupper", "The company's groups of posts: name, rhythm (weekdays, or every N:th day from a start day, and a clock time) and the default channels, hashtags and link; the posts name their group (inlagg)."),
+  // Grupper av filmer (2026-12-20): the company's own grouping of its films, with the group's rhythm.
+  YouTubeVideoGroup: archive("filmgrupper", "The company's groups of films: name and rhythm (weekdays, or every N:th day from a start day, and a clock time); the films name their group (filmer)."),
   // Innehållsuppdrag (2026-11-25): an external system's instruction kept beside the draft it produced.
   ContentAssignment: excluded("An external system's instruction behind an API draft is working input; the post itself is exported (inlagg)."),
   AutoPublishSetting: excluded("The company's switch for approving API assignments automatically: a setting (channels, key ids, caps), no business content."),
   // Återkommande (2026-11-12): the company's own setting, weekdays and a clock time.
-  PostingRhythm: archive("publiceringsrytm", "The company's publishing rhythm for posts (weekdays and a clock time)."),
+  PostingRhythm: archive("publiceringsrytm", "The company's publishing rhythm for posts (weekdays, or every N:th day from a start day, and a clock time)."),
   Mailing: excluded("Workflow's own mailings."), MailingRecipient: excluded("Workflow's own mailings."),
   // Följ nyhetsbrevet (2026-11-12): addresses from Workflow's own landing page, not any company's data.
   NewsletterSubscriber: excluded("Workflow's own newsletter subscribers from the landing page."),
@@ -134,7 +145,8 @@ export const EXPORT_REGISTER: Record<string, ExportEntry> = {
   WorkflowTask: hwf("uppgifter"), WorkflowTaskRevision: hwf("with the task"), WorkflowTimeEntry: hwf("with the task or project"), WorkflowTimeEntryEvent: hwf("tidhistorik"),
   PlannedActivity: hwf("planering"), PlannedActivityAssignment: hwf("with the activity"), PlannedActivityEvent: hwf("with the activity"),
   WorkflowTaskAttachment: hwf("bilagor, the files too"), Comment: hwf("kommentarer"),
-  FormLimitProfile: hwf("gränsprofiler"), FormSchedule: hwf("driftronder"), CompanyReferenceValue: hwf("companyValues"),
+  FormLimitProfile: hwf("gränsprofiler"), FormLimitProfileRevision: excluded("Every earlier version of a limit profile, kept as evidence on the server (#83 B5); the profile itself is exported."),
+  FrozenProtocolReport: excluded("The frozen PDF of a completed protocol and its checksum, kept as evidence on the server (#83 B6); the protocol itself is exported."), FormSchedule: hwf("driftronder"), CompanyReferenceValue: hwf("companyValues"),
   TimeType: archive("tidtyper", "Time types and payroll codes."),
   RoundOccurrenceOutcome: archive("rondutfall", "Done, skipped or moved round occurrences."),
 

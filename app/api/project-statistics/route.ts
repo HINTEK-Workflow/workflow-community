@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { ApiError, context, failure, requireCloudStorage } from "@/lib/kfid/server";
 import { canViewTeam, hasWorkflowPermission } from "@/lib/workflow/permissions";
 import { projectCompletion } from "@/lib/workflow/project-progress";
-import { summarizeProjectStatus } from "@/lib/workflow/project-status";
+import { planningThatHolds, summarizeProjectStatus } from "@/lib/workflow/project-status";
 import { PROJECT_STATISTICS_LIST_FILTERS, summarizeProjectStatistics } from "@/lib/workflow/project-statistics";
 import { taskStatisticsBucket } from "@/lib/workflow/task-statistics";
 import { swedishDayKey } from "@/lib/swedish-time";
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
           id: project.id, name: project.name, responsibleName: project.responsibleName, startDate: project.startDate, dueDate: project.dueDate,
           createdDay: swedishDayKey(project.createdAt), closedDay: project.closedAt ? swedishDayKey(project.closedAt) : null,
           archivedDay: project.archivedAt ? swedishDayKey(project.archivedAt) : null,
-          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks, activities: project.plannedActivities }),
+          status: summarizeProjectStatus({ archivedAt: project.archivedAt, closedAt: project.closedAt, startDate: project.startDate, dueDate: project.dueDate, tasks, activities: planningThatHolds(project.plannedActivities, ctx.organization) }),
           // Utgått jobs (2026-10-09) are neither done nor remaining.
           tasksTotal: tasks.filter((task) => task.status !== "CANCELLED").length, tasksDone: tasks.filter((task) => task.status === "COMPLETED").length,
         };

@@ -189,8 +189,8 @@ export function FormTrendPanel({ document, values, templateId, templateVersion, 
             </LineChart>
           </ResponsiveContainer> : null}
         </div>}
-      {item.limit ? <p className={cn("mt-1 text-[11px] text-muted-foreground")}>Larm {formLimitText(item.limit.low, item.limit.high, item.unit)} · varning {formLimitText(item.limit.warnLow, item.limit.warnHigh, item.unit)}</p> : null}
-      {item.points.length >= 2 ? <p className="text-[11px] text-muted-foreground">Senast {numberText(item.points.at(-1)!.value)} {item.unit} ({item.points.at(-1)!.value >= item.points.at(-2)!.value ? "+" : "−"}{numberText(Math.abs(Math.round((item.points.at(-1)!.value - item.points.at(-2)!.value) * 100) / 100))} mot föregående)</p> : null}
+      {item.limit ? <p className={cn("mt-1 text-xs text-muted-foreground")}>Larm {formLimitText(item.limit.low, item.limit.high, item.unit)} · varning {formLimitText(item.limit.warnLow, item.limit.warnHigh, item.unit)}</p> : null}
+      {item.points.length >= 2 ? <p className="text-xs text-muted-foreground">Senast {numberText(item.points.at(-1)!.value)} {item.unit} ({item.points.at(-1)!.value >= item.points.at(-2)!.value ? "+" : "−"}{numberText(Math.abs(Math.round((item.points.at(-1)!.value - item.points.at(-2)!.value) * 100) / 100))} mot föregående)</p> : null}
     </figure>)}</div>
   </Panel>;
 }

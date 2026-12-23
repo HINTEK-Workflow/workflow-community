@@ -49,7 +49,7 @@ export function CalculatorScreen({ entry, part, onPart, ctx, admin, notify, nati
       {parts}
       {native
         ? <div className="native-group px-4 pb-4" data-testid="calc-quick"><ThreePhaseBody /></div>
-        : <Panel icon={Zap} title="Trefaseffekt" description={compact ? undefined : "P = √3 × U × I × cos φ. Fyll i två av P, U och I."}><div className="max-w-md" data-testid="calc-quick"><ThreePhaseBody /></div></Panel>}
+        : <Panel icon={Zap} title="Effekt och ström" description={compact ? undefined : "Aktiv effekt eller ström för en 3-fas- eller 1-faslast."}><div className="max-w-md" data-testid="calc-quick"><ThreePhaseBody /></div></Panel>}
     </div>;
   }
   return <ModuleScreen key={part.module.id} tool={part.module} entryName={entry.name} parts={parts} ctx={ctx} admin={admin} notify={notify} native={native} states={states} setStates={setStates} compact={compact} />;

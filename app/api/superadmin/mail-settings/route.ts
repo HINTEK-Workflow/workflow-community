@@ -2,11 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
-import { deliverSystemEmail } from "@/lib/mail/mailer";
+import { deliverSystemEmail, SmtpAddressError, smtpHostProblem, smtpTransporter } from "@/lib/mail/mailer";
 import { mailConfig, saveMailSettings } from "@/lib/mail/settings-server";
 import { publicMailSettings, testMailTarget } from "@/lib/mail/settings";
 import { publicInstance } from "@/lib/instance";
-import nodemailer from "nodemailer";
 import { requireCentralKeyChange, requireCentralKeyViewer } from "@/lib/secrets/central-access";
 import { CentralStoreError } from "@/lib/secrets/central-store";
 
@@ -39,6 +38,11 @@ export async function PUT(request: Request) {
     // The SMTP server decides where "Glömt lösenord" goes: every save is a change of a central key's use (M1).
     const actor = await requireCentralKeyChange(ctx);
     const parsed = await body(request);
+    // Flytt M2 (2026-12-20): a typed mail server goes through the engine's address check before it is saved – the name resolved,
+    // every address checked. The local network is allowed for the installation's own relay; link-local and metadata addresses never.
+    const typedHost = parsed && typeof parsed === "object" && typeof (parsed as { host?: unknown }).host === "string" ? (parsed as { host: string }).host : "";
+    const hostProblem = typedHost ? await smtpHostProblem(typedHost, { fresh: true }) : null;
+    if (hostProblem) throw new ApiError(400, hostProblem);
     try {
       await saveMailSettings(parsed, actor);
     } catch (error) {
@@ -67,11 +71,12 @@ export async function POST(request: Request) {
     const target = testMailTarget(await body(request), config, ctx.user.email);
     if ("error" in target) throw new ApiError(400, target.error);
     const { name } = publicInstance();
-    const transporter = nodemailer.createTransport({
-      host: config.transport.host, port: config.transport.port, secure: config.transport.secure,
-      auth: config.transport.user ? { user: config.transport.user, pass: config.transport.password } : undefined,
-      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
-    });
+    // The transporter is made where the mail server's address is checked (lib/mail/mailer.ts, flytt M2).
+    let transporter;
+    try { transporter = await smtpTransporter(config.transport); } catch (error) {
+      if (error instanceof SmtpAddressError) throw new ApiError(400, error.message);
+      throw error;
+    }
     const alarm = target.kind === "alerts";
     try {
       await deliverSystemEmail(transporter, config.from, alarm ? {

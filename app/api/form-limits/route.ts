@@ -29,6 +29,12 @@ export async function GET(request: Request) {
     const facilityParam = url.searchParams.get("facilityId");
     const { family, permissionArea } = await formFamily(ctx.organizationId, templateId);
     requireWorkflowPermission(ctx, formPermissionArea(permissionArea), "read");
+    // Ändringshistorik (#83 B5, 2026-12-19): every version of one of the company's profiles for the form, newest first.
+    const historyOf = url.searchParams.get("history");
+    if (historyOf) {
+      const revisions = await prisma.formLimitProfileRevision.findMany({ where: { organizationId: ctx.organizationId, templateId: family, profileId: identifier.parse(historyOf) }, orderBy: { createdAt: "desc" }, take: 200 });
+      return NextResponse.json({ revisions: revisions.map((row) => ({ id: row.id, version: row.version, facilityId: row.facilityId, objectName: row.objectName, changedByName: row.changedByName, createdAt: row.createdAt.toISOString(), values: z.record(z.string(), limitProfileValueSchema).catch({}).parse(row.values) })) }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const rows = await prisma.formLimitProfile.findMany({
       where: { organizationId: ctx.organizationId, templateId: family, ...(facilityParam ? { facilityId: identifier.parse(facilityParam) } : {}) },
       orderBy: [{ facilityId: "asc" }, { objectName: "asc" }], take: 500,

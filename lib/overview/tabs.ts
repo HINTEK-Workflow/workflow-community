@@ -4,27 +4,28 @@ import { organizationModuleOn } from "@/lib/workflow/modules";
 import { teamGroupCounts } from "./team-headline";
 
 /**
- * Översiktens flikar (dashboard etapp 6–7, 2026-10-28): Jag | Teamet | Ekonomi | Kunder – Statistik is no tab of its
- * own since 2026-10-29: the company's statistics are cards on Teamet, your own on Jag. Pure, so the
+ * Översiktens flikar (dashboard etapp 6–7, 2026-10-28): Jag | Teamet | Ekonomi | Kunder | Statistik. Statistik is a tab
+ * again (2026-12-20: "Hela avsnittet min statistik bör ligga i en egen länk efter kunder i topp menyn"): Min
+ * statistik for everyone and, under it, the company's for Teamet's right holders – no longer at the end of Jag and Teamet. Pure, so the
  * route (app/api/overview), the page (features/overview/overview-page.tsx) and the tests read the same rule.
  *
  * Who sees which tab is decided here from the person's role and permissions only – the server checks it again on every
  * read (each tab's loader throws 403 itself). The work view (Arbetsvy) may choose the tab the page opens on, never what
  * is shown: "Arbetsvy … styr bara vad som visas först och är ingen behörighet".
  */
-export const OVERVIEW_TABS = ["me", "team", "economy", "customers"] as const;
+export const OVERVIEW_TABS = ["me", "team", "economy", "customers", "statistics"] as const;
 export type OverviewTab = (typeof OVERVIEW_TABS)[number];
-/** The tabs read through GET /api/overview?tab=. Statistik is no tab since 2026-10-29: Teamet and Jag carry its cards. */
+/** The tabs read through GET /api/overview?tab=. Statistik is not among them: its cards read /api/task-statistics themselves. */
 export const LOADED_OVERVIEW_TABS = ["me", "team", "economy", "customers"] as const;
 export type LoadedOverviewTab = (typeof LOADED_OVERVIEW_TABS)[number];
 export type OverviewTabAccess = Record<OverviewTab, boolean>;
 
-export const OVERVIEW_TAB_LABEL: Record<OverviewTab, string> = { me: "Jag", team: "Teamet", economy: "Ekonomi", customers: "Kunder" };
+export const OVERVIEW_TAB_LABEL: Record<OverviewTab, string> = { me: "Jag", team: "Teamet", economy: "Ekonomi", customers: "Kunder", statistics: "Statistik" };
 
 type Viewer = { admin: boolean; workflowPermissions: WorkflowPermissionProfile; organization?: { disabledModules?: readonly string[] | null } | null };
 
 /**
- * The permission matrix: Jag for everyone; Teamet (with the company's statistics) for admins or team:read; Ekonomi for admins or economy:read; Kunder for admins or customers:read.
+ * The permission matrix: Jag and Statistik (your own; the company's only with Teamet) for everyone; Teamet for admins or team:read; Ekonomi for admins or economy:read; Kunder for admins or customers:read.
  * Företagets moduler (0.39.0): Ekonomi needs Offerter or Fakturaunderlag, and Kunder needs Kunder. A permission never opens a module that is off.
  */
 export function overviewTabs(viewer: Viewer): OverviewTabAccess {
@@ -35,6 +36,7 @@ export function overviewTabs(viewer: Viewer): OverviewTabAccess {
     team,
     economy: canViewEconomy(viewer) && (on("quotes") || on("invoicing")),
     customers: on("customers") && (viewer.admin || hasWorkflowPermission(viewer.workflowPermissions, "customers", "read")),
+    statistics: true,
   };
 }
 
@@ -55,8 +57,6 @@ export const shownOverviewTabs = (access: OverviewTabAccess) => OVERVIEW_TABS.fi
  */
 export function overviewStartTab(access: OverviewTabAccess, view: WorkView | null | undefined, asked?: string | null, profileTab?: OverviewTab | null): OverviewTab {
   if (isOverviewTab(asked) && access[asked]) return asked;
-  // An old link to Statistik opens Teamet, where its cards are now.
-  if (asked === "statistics" && access.team) return "team";
   if (profileTab && access[profileTab]) return profileTab;
   if (view === "supervisor" && access.team) return "team";
   return "me";
@@ -79,6 +79,9 @@ export function overviewChip(data: unknown): string | null {
  */
 export function overviewChipFigure(chip: string): string {
   const figure = /^\d[\d\s  ]*/.exec(chip.trim())?.[0].trim();
+  // Past 99 the tab says 99+ (N3 2026-12-21: Teamet's 128 was wider than its slot and moved the tabs after it 3 px); the whole
+  // chip stays its label and title.
+  if (figure && Number(figure.replace(/\D/g, "")) > 99) return "99+";
   return figure || chip;
 }
 

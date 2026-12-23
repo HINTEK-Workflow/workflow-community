@@ -248,7 +248,7 @@ export function usePlaceLocationFields<T extends PlaceLocation>({ value, onChang
         {!proposal.proposal.exact || !proposalApplied ? <p className="text-xs text-muted-foreground">{!proposal.proposal.exact ? `Adresspunkten ligger ${distance(proposal.proposal.distanceM)} från kartnålen.` : ""}{!proposalApplied ? `${proposal.proposal.exact ? "" : " "}Fälten har en egen adress.` : ""}</p> : null}
         {!proposalApplied ? <Button type="button" variant="outline" onClick={useProposal} data-testid="address-use-proposal">Använd förslaget</Button> : null}
       </> : null}
-      <p className="text-[11px] leading-4 text-muted-foreground" data-testid="address-attribution">{ADDRESS_ATTRIBUTION_TEXT.replace(/\.$/, "")} (<a className="underline" href={MAP_LICENSE_URL} target="_blank" rel="noopener noreferrer">licens</a>).</p>
+      <p className="text-xs leading-4 text-muted-foreground" data-testid="address-attribution">{ADDRESS_ATTRIBUTION_TEXT.replace(/\.$/, "")} (<a className="underline" href={MAP_LICENSE_URL} target="_blank" rel="noopener noreferrer">licens</a>).</p>
     </div> : null}
   </>;
 

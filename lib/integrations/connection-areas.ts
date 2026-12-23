@@ -16,7 +16,7 @@ import { isOtherKeyProvider, keyState } from "@/lib/integrations/key-catalog";
  *
  * Pure: the statuses are counted from what the existing endpoints answer, so the overview and the tests read the same rules.
  */
-export const CONNECTION_AREA_KEYS = ["accounting", "payroll", "machines", "api", "web"] as const;
+export const CONNECTION_AREA_KEYS = ["accounting", "payroll", "machines", "api", "web", "library"] as const;
 export type ConnectionAreaKey = (typeof CONNECTION_AREA_KEYS)[number];
 
 export type ConnectionArea = { key: ConnectionAreaKey; title: string; description: string };
@@ -28,6 +28,9 @@ export const CONNECTION_AREAS: readonly ConnectionArea[] = [
   // Webb och sociala medier (2026-11-10): the WordPress site of Min webbsida and Facebook och Instagram for Inlägg,
   // each with its keys and status on its own card.
   { key: "web", title: "Webb och sociala medier", description: "WordPress-webbplatsen, Facebook, Instagram, LinkedIn och YouTube." },
+  // Integrationsmotorn (#77, 2026-12-19): the connections the superadmin has built and published; the company's admin switches one
+  // on and fills in the company's own keys.
+  { key: "library", title: "Fler kopplingar", description: "Färdiga kopplingar till andra system. Slå på och fyll i era nycklar." },
 ];
 
 /** The area an address names (?section=), or null for the overview. */
@@ -78,6 +81,22 @@ export function machinesAreaStatus(sources: readonly SourceLike[], waiting: numb
   if (waiting) return { state: "action", detail: `${count(waiting, "larmförslag väntar", "larmförslag väntar")} på beslut` };
   const active = sources.filter((source) => source.status === "active").length;
   return active ? { state: "on", detail: count(active, "aktiv källa", "aktiva källor") } : { state: "off", detail: "Inga aktiva källor" };
+}
+
+type LibraryLike = { name: string; retired?: boolean; activation: { enabled: boolean; missing: readonly string[]; newerVersion: number | null; lastTest: { ok: boolean } | null } | null };
+/**
+ * Fler kopplingar: on when a connection is switched on; a switched-on one whose last check failed, or a pulled-back one that still
+ * holds keys, needs someone. A newer version is news, not a fault.
+ */
+export function libraryAreaStatus(connectors: readonly LibraryLike[]): AreaStatus {
+  const used = connectors.filter((item) => item.activation);
+  const failing = used.filter((item) => item.activation!.enabled && item.activation!.lastTest && !item.activation!.lastTest.ok);
+  if (failing.length) return { state: "action", detail: `Kontrollen misslyckades: ${listed(failing.map((item) => item.name))}` };
+  const retired = used.filter((item) => item.retired);
+  if (retired.length) return { state: "action", detail: `Tillbakadragen, ta bort nycklarna: ${listed(retired.map((item) => item.name))}` };
+  const on = used.filter((item) => item.activation!.enabled).length;
+  if (on) return { state: "on", detail: count(on, "koppling påslagen", "kopplingar påslagna") };
+  return { state: "off", detail: connectors.length ? count(connectors.length, "koppling finns", "kopplingar finns") : "Inga kopplingar finns än" };
 }
 
 /** The accounts a SIE file or a Fortnox invoice always needs (the ROT claim only when a quote has ROT). */

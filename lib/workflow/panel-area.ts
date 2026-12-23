@@ -35,8 +35,9 @@ const VIEW_AREA: Record<string, PanelArea> = {
   maintenance: "maintenance",
   // Tavlor (2026-11-18): the company's figures, in Översiktens blue.
   boards: "project",
-  projects: "project", project: "project", new_project: "project", project_planning: "project", project_summary: "project",
-  planning: "calendar", capacity: "calendar", time: "time",
+  projects: "project", project: "project", new_project: "project", project_summary: "project",
+  // Tidplan is one of Planering's views (its menu button is planning, view-icons.ts): Planering's plum, as its symbol (2026-12-18).
+  planning: "calendar", capacity: "calendar", project_planning: "calendar", time: "time",
   customers: "customer", place: "customer", place_labels: "customer", facilities: "customer",
   quotes: "quote", quote: "quote", invoice_bases: "quote", customer_invoices: "quote",
   purchases: "purchase", purchase: "purchase", articles: "purchase",

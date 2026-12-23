@@ -6,16 +6,7 @@ import Link from "next/link";
 import { AI_AGENT_LABELS, AI_SURFACE_LABELS } from "@/lib/ai/surface-labels";
 import { AI_PROVIDER_LABEL } from "@/lib/ai/credit-settings";
 import { formatSwedish, SWEDISH_TIME_ZONE } from "@/lib/swedish-time";
-import {
-  Activity,
-  BarChart3,
-  Building2,
-  CircleCheck,
-  Gauge,
-  LoaderCircle,
-  RefreshCw,
-  WalletCards,
-} from "lucide-react";
+import { Activity, BarChart3, Building2, CircleCheck, LoaderCircle, RefreshCw, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FoldRow, Panel } from "@/features/kfid/ui";
 import { useLoadEffect } from "@/lib/use-load-effect";
@@ -91,7 +82,7 @@ export function AiUsageAdministration({ month = null, attention = [] }: { month?
   const maxRuns = Math.max(1, ...(data?.series.map((item) => item.runs) ?? []));
   const used = month?.budgetKr ? Math.round(month.costOre / month.budgetKr) : null;
   return <>
-  <Panel icon={Gauge} title="Läget just nu" description={month ? "Kostnaden gäller den här månaden. Resten gäller perioden du väljer." : "Siffrorna gäller perioden du väljer."}
+  <Panel icon={Activity} title="Läget just nu" description={month ? "Kostnaden gäller den här månaden. Resten gäller perioden du väljer." : "Siffrorna gäller perioden du väljer."}
     actions={<>
       <select id="ai-usage-window" aria-label="Period" className="form-select h-7 w-auto touch:h-11" value={days} onChange={(event) => setDays(Number(event.target.value))}>
         <option value={7}>7 dagar</option><option value={30}>30 dagar</option><option value={90}>90 dagar</option><option value={365}>12 månader</option>
@@ -134,7 +125,7 @@ export function AiUsageAdministration({ month = null, attention = [] }: { month?
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="bg-muted/50 text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Företag</th><th className="px-3 py-2 font-medium">Körningar</th><th className="px-3 py-2 font-medium">Användare</th><th className="px-3 py-2 font-medium">Krediter</th><th className="px-3 py-2 font-medium">Kostnad</th><th className="px-3 py-2 font-medium">Lyckade</th><th className="px-3 py-2 font-medium">Senast</th></tr></thead>
               <tbody>{data.companies.map((company) => <tr key={company.organizationId} className="border-t">
-                <td className="px-3 py-3"><span className="font-medium">{company.name}</span><span className="mt-0.5 block text-[0.6875rem] text-muted-foreground">{company.isInternal ? "Internt" : "Kund"} · AI {company.aiEnabled ? "på" : "av"} · saldo {integer.format(company.creditBalance)}</span>{company.models?.length ? <span className="mt-0.5 block text-[0.6875rem] text-muted-foreground" data-testid="ai-usage-company-models">{company.models.map((item) => `${modelLabel(item)} ${integer.format(item.runs)} · ${integer.format(item.chargedCredits)} krediter · ${sek.format(item.providerCostOre / 100)}`).join(" | ")}</span> : null}</td>
+                <td className="px-3 py-3"><span className="font-medium">{company.name}</span><span className="mt-0.5 block text-xs text-muted-foreground">{company.isInternal ? "Internt" : "Kund"} · AI {company.aiEnabled ? "på" : "av"} · saldo {integer.format(company.creditBalance)}</span>{company.models?.length ? <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="ai-usage-company-models">{company.models.map((item) => `${modelLabel(item)} ${integer.format(item.runs)} · ${integer.format(item.chargedCredits)} krediter · ${sek.format(item.providerCostOre / 100)}`).join(" | ")}</span> : null}</td>
                 <td className="px-3 py-3">{integer.format(company.runs)}</td><td className="px-3 py-3">{integer.format(company.activeUsers)}</td><td className="px-3 py-3">{integer.format(company.chargedCredits)}</td><td className="px-3 py-3">{sek.format(company.providerCostOre / 100)}</td><td className="px-3 py-3">{percent(company.completed, company.failed)} %</td><td className="whitespace-nowrap px-3 py-3">{date.format(new Date(company.latestRunAt))}</td>
               </tr>)}</tbody>
             </table>

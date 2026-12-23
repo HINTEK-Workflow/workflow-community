@@ -6,10 +6,16 @@ import { breadcrumbTrail } from "../lib/workflow/navigation";
 const text = (file: string) => readFileSync(file, "utf8");
 
 // Kundregistret (2026-10-14, replaces plan 1R's list beside the card): a list page, and each customer its own page.
-test("the card is sections, not tabs; its header has Ring, Navigera and Redigera, Ta bort kund stands at its foot, and there are no new project's or quote's buttons", () => {
+// In parts under the tabs of the heading's band (2026-12-21, replaces 2026-10-22's sections that were all open on one page).
+test("the customer's page is in parts under the band's tabs; its header has Ring, Navigera and Redigera, Ta bort kund stands at Översikt's foot, and there are no new project's or quote's buttons", () => {
   const card = text("features/kfid/customer-card.tsx");
-  assert.doesNotMatch(card, /Kundkortets flikar/, "no tab bar");
-  for (const section of ["contact", "facilities", "projects", "tasks", "quotes"]) assert.match(card, new RegExp(`id="customer-section-${section}"`));
+  assert.match(card, /<PageHeader title=\{own \? OWN_COMPANY_PLACES_TITLE : customerTitle\(customer\)\} tabRow=\{tabRow\}/, "the tabs in the heading's band");
+  assert.match(card, /const tabRow = <InPageTabs label="Kundens delar"/, "the shared tab row");
+  assert.match(card, /usePageParts<CustomerTab>\(\{ current: part, hrefOf:/, "each part has an address of its own");
+  for (const section of ["contact", "facilities"]) assert.match(card, new RegExp(`id="customer-section-${section}"`));
+  // The lists that can grow are the shared ones, with search, sort and Rader | Kort.
+  for (const list of ["CustomerWorkList customerId", "CustomerProjects customerId", "QuotesList personId", "DocumentsPage personId"]) assert.ok(card.includes(`<${list}=`), list);
+  for (const file of ["features/kfid/customer-work.tsx", "features/kfid/customer-projects.tsx"]) assert.match(text(file), /<WorkList embedded /, `${file}: the shared work list`);
   const start = card.indexOf("<NativeScreen show={[]}><PageHeader title=");
   assert.ok(start > 0, "the customer's page header");
   // Registrets knappar (2026-10-22, punkt 5): Ring, Navigera and Redigera together in the header's actions, top right as
@@ -19,7 +25,7 @@ test("the card is sections, not tabs; its header has Ring, Navigera and Redigera
   // has its way back last.
   assert.match(header, /actions=\{editingCustomer \? undefined : own \? \(way \? <ReturnButton \/> : undefined\) : <>[\s\S]*?<ContactActions[\s\S]*?customer-edit-button[\s\S]*?<ReturnButton \/>/, "Ring, Navigera, Redigera and Ta bort kund in the header");
   assert.doesNotMatch(card, /RegisterHeader/);
-  assert.doesNotMatch(card.slice(card.search(/<Panel (?:icon=\{\w+\} )?title="Kontaktuppgifter"/)), /customer-edit-button/, "Redigera is no longer in Kontaktuppgifter");
+  assert.doesNotMatch(card.slice(card.search(/<Panel (?:icon=\{\w+\} )?title="Kontaktuppgifter"/), card.indexOf('return <div className="space-y-6">')), /customer-edit-button/, "Redigera is no longer in Kontaktuppgifter");
   // Anläggningar as two panels (2026-10-15 night): PlaceBrowser draws the tree panel and the place panel. Since
   // 2026-10-24 (Hantera anläggningar) Ny adress and the map are in the action card above them – no ⋯ and no QR labels.
   // placeEdit (2026-10-24): the company's own places follow the right to edit the company, a customer's canEdit.
@@ -33,10 +39,9 @@ test("the card is sections, not tabs; its header has Ring, Navigera and Redigera
   assert.match(browser, /<IconActionBar title="Hantera anläggningar"/, "the shared light icon menu");
   assert.match(browser, /place-new-top[\s\S]*?place-add-child[\s\S]*?place-edit[\s\S]*?place-show-on-map[\s\S]*?place-status[\s\S]*?place-delete[\s\S]*?places-show-map[\s\S]*?place-tree-open-all[\s\S]*?place-tree-fold-all/, "Ny adress, Nytt objekt | Redigera, Visa på karta, Pausa, Ta bort | the map and Fäll ut/ihop alla last");
   // Every section always open, no fold icon (2026-10-22, an exception to the folded history lists); Anläggningar last.
-  for (const title of ["Kontaktuppgifter", "Projekt", "Uppgifter"]) assert.match(card, new RegExp(`<Panel (?:icon=\\{\\w+\\} )?title="${title}" description=`)); // the card's icon (UX-punkt 6) may stand first
+  for (const title of ["Kontaktuppgifter", "Projekt", "Uppgifter"]) assert.match(card, new RegExp(`<Panel (?:icon=\\{\\w+\\} )?(?:area="[\\w-]+" )?title="${title}" description=`)); // the card's icon (UX-punkt 6) may stand first
   assert.doesNotMatch(card, /collapsible|defaultCollapsed/, "nothing on the customer page folds");
   assert.doesNotMatch(browser, /collapsible/, "Anläggningar does not fold either");
-  assert.ok(card.indexOf(`id="customer-section-facilities"`) > card.indexOf(`id="customer-section-quotes"`), "Anläggningar is the last section");
   assert.match(card, /placeList\(undefined, \{ map: mapToggle, above: map \}\)/, "Anläggningar always open");
   // Registret skapar inga jobb (2026-10-22): no Ny arbetsorder här, no QR label and no ⋯ at a place.
   assert.doesNotMatch(browser, /place-new-work-order|taskType=WORK_ORDER|QrCode|qrHref|EditorMoreMenu/, "the place starts nothing and has no ⋯");
@@ -57,10 +62,13 @@ test("the card is sections, not tabs; its header has Ring, Navigera and Redigera
   assert.ok(card.includes("usePageTrail({ customer: (data ? customerTitle(data.customer) : undefined) ?? rememberedCustomerName(customerId), ...(isOwnCompany(data?.customer) ? { ownCompany: true } : {}) }, { customerId, edit: null })"));
   // The page on its way has the read page's shape (2026-10-16, "sidan hoppar när den bygger och laddar innehåll").
   assert.match(card, /if \(!data\) return <CustomerCardSkeleton /, "a skeleton of the page while the card is read");
-  assert.match(card, /<FacilitiesHeading \/><PlaceBrowserSkeleton /, "Anläggningar's heading, action card and two panels from the first drawing");
-  // Kundsidans rutnät (2026-10-24): one grid in reading order – Kontaktuppgifter, Projekt, Offerter, Uppgifter.
-  const order = ["contact", "projects", "quotes", "tasks"].map((name) => card.indexOf(`id="customer-section-${name}" data-section="${name}"`));
-  assert.ok(order.every((index, at) => index > 0 && (at === 0 || index > order[at - 1])), `the sections in reading order: ${order}`);
+  assert.match(card, /<FacilitiesHeading own=\{embedded\} \/><PlaceBrowserSkeleton /, "Anläggningar's heading, action card and two panels from the first drawing");
+  assert.match(card, /<PageHeader title=\{name \?\? <SkeletonText className="w-72" \/>\} tabRow=\{tabRow\}/, "with the same tabs");
+  // Översikt i två kolumner (2026-12-21): Kontaktuppgifter and the latest quotes, then the latest jobs and projects.
+  const overview = card.slice(card.indexOf('testId="customer-sections"'));
+  const order = ["contact", "quotes", "tasks", "projects"].map((name) => overview.indexOf(`data-section="${name}"`));
+  assert.match(card, /<CardColumns from="narrow-pane" testId="customer-sections"/, "the shared columns, no grid of its own");
+  assert.ok(order.every((index, at) => index > 0 && (at === 0 || index > order[at - 1])), `the cards in reading order: ${order}`);
 });
 
 test("the register is a list page and a customer opens on its own page, on every display", () => {
@@ -84,7 +92,7 @@ test("the papperskorg follows the address, never the saved filter, and says wher
   assert.match(archive, /data-testid="customer-trash-back"><ArrowLeft \/>Tillbaka till kunderna/);
   assert.match(archive, /Papperskorgen är tom/);
   const local = text("features/kfid/local-records.tsx");
-  assert.match(local, /trash \? "Papperskorg – Kunder" : "Kunder"/, "the local register names it too");
+  assert.match(local, /title="Papperskorg – Kunder"/, "the local register names it too");
 });
 
 test("breadcrumbs end with the customer's name; the old edit address has no step of its own on the card", () => {

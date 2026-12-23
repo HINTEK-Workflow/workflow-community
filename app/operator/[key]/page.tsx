@@ -6,7 +6,7 @@ import { currentOperator } from "@/lib/operator/session";
 import { settingsByPageKey } from "@/lib/operator/settings-server";
 import { operatorPageData } from "@/lib/operator/reports-server";
 import { groupSignInReady, isOperatorMsError, OPERATOR_MS_ERRORS } from "@/lib/operator/microsoft-group";
-import { isPageKey, OPERATOR_DEMO_KEY } from "@/lib/operator/rules";
+import { isPageKey, OPERATOR_DEMO_KEY, operatorPageOff } from "@/lib/operator/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +27,9 @@ export default async function OperatorRoute({ params, searchParams }: { params: 
   if (key === OPERATOR_DEMO_KEY) return <DemoOperatorApp machine={machine} niva={niva} connected={search.demokoppling === "1"} />;
   const settings = isPageKey(key) ? await settingsByPageKey(key) : null;
   if (!settings) notFound();
+  // Underhåll off: the notice alone, before anything of the operator's is read.
+  const off = operatorPageOff(settings.organization);
+  if (off) return <OperatorApp pageKey={key} company={settings.organization.name} initial={null} microsoft={false} error="" machine={null} niva={niva} off={off} />;
   const operator = await currentOperator();
   // A session of another company's page on this device does not count here: this page asks for its own sign-in.
   const initial = operator && operator.organizationId === settings.organizationId ? await operatorPageData(operator) : null;

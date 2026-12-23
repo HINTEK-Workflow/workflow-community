@@ -10,6 +10,7 @@ import { QUOTE_TOOL_CATALOG } from "@/lib/tools/catalog-quotes";
 import { WORK_TOOL_CATALOG } from "@/lib/tools/catalog-work";
 import { INSIGHT_TOOL_CATALOG } from "@/lib/tools/catalog-insights";
 import { AGGREGATE_TOOL_CATALOG } from "@/lib/tools/catalog-aggregate";
+import { CONNECTOR_TOOL_CATALOG } from "@/lib/tools/catalog-connectors";
 
 // The tool catalogue (2026-09-30): names, descriptions, what kind of change each tool makes, which key scope it
 // needs and its input. No database or route code here, so the page, the tests and the MCP listing can use it.
@@ -229,6 +230,8 @@ export const TOOL_CATALOG = define({
   ...INSIGHT_TOOL_CATALOG,
   // ---------- Räkneverktygen: antal och summor över alla rader personen får läsa (#62 etapp 4, 2026-12-09) ----------
   ...AGGREGATE_TOOL_CATALOG,
+  // ---------- HINTEGO ai och kopplingarna (Del 1, 2026-12-20): utkast i Kopplingsbiblioteket och kunskapsregistrets tre allmänna verktyg ----------
+  ...CONNECTOR_TOOL_CATALOG,
 });
 
 export type ToolName = keyof typeof TOOL_CATALOG;

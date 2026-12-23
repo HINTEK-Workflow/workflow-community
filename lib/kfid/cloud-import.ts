@@ -18,7 +18,8 @@ import { catalogueTransferRows, importCatalogueTransfer, parseCatalogueTransfer,
 import type { LocalWorkspaceBundleImport } from "@/features/kfid/local-workspace-bundle";
 import type { LocalAttachment, LocalCustomer, LocalPlannedActivity, LocalWorkflowTask } from "@/features/kfid/local-workspace-store";
 import { roundPeriodError } from "@/lib/workflow/round-work-orders";
-import { isDraftStatus } from "@/lib/workflow/work-order-link";
+import { isDraftStatus, taskIsSigned } from "@/lib/workflow/work-order-link";
+import { workflowTaskCompletion } from "@/lib/workflow/task-model";
 import { assertReplacedTimeOpen } from "@/lib/workflow/time-period-lock";
 import { keepStoreRows } from "@/lib/workflow/store-rows";
 import type { MaterialRow } from "@/lib/workflow/expenses";
@@ -429,6 +430,17 @@ export async function executeCloudWorkspaceImport(input: {
             data = { kind: "FORM", details: { ...details, templateName: kept.templateName, document: formDocumentSchema.parse(kept.document) } };
           }
         }
+        // Inläst från fil (#83 B4, 2026-12-19): a protocol completed in the file must pass the same completion check as in Cloud,
+        // the account on a signature is never the file's, and a completed or signed task is marked as read from a file.
+        if (data.kind === "FORM") {
+          const values = { ...data.details.values, signatures: Object.fromEntries(Object.entries(data.details.values.signatures).map(([key, signature]) => [key, { name: signature.name, confirmed: signature.confirmed, signedAt: signature.signedAt }])) };
+          data = { ...data, details: { ...data.details, values } };
+          if (local.status === "COMPLETED") {
+            const completion = workflowTaskCompletion({ title: local.title, status: "COMPLETED", data: { kind: "FORM", details: { document: data.details.document, values } } });
+            if (!completion.ready) throw new ApiError(422, `Protokollet ${local.title} är färdigställt i filen men uppfyller inte kraven för att färdigställas: ${completion.issues.map((issue) => issue.message).join(" ")} Återimporten avbröts.`);
+          }
+        }
+        const fromFile = local.status === "COMPLETED" || taskIsSigned(data) ? { importedFromFileAt: new Date(), importedFromFileBy: input.userId } : {};
         // Uttag ur förrådet (2026-10-30): the store's rows are the store's – an update keeps Cloud's, a copy gets none.
         if (local.data.kind === "WORK_ORDER") {
           const stored = item.action === "UPDATE" && current ? (current.data as { details?: { materials?: unknown } } | null)?.details?.materials : undefined;
@@ -456,6 +468,7 @@ export async function executeCloudWorkspaceImport(input: {
           ...(local.kind !== "WORK_ORDER" ? { workOrderId: local.workOrderId ? workflowTaskIds.get(local.workOrderId) ?? null : null } : {}),
           ...(await roundKeyFor(local, item.action === "UPDATE" && current ? current.id : null)),
           ...(await machineFor(local)),
+          ...fromFile,
           updatedBy: input.userId,
         };
         // Uppgifter får skapas först (2026-10-27): a draft may come without a work order; a started task may not.

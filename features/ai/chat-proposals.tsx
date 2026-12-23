@@ -62,7 +62,10 @@ function lines(kind: string, payload: Row): string[] {
     ...((payload.materials as Row[] | undefined) ?? []).slice(0, 12).map((row) => `• ${String(row.name)}${row.quantity ? ` – ${String(row.quantity)}${row.unit ? ` ${String(row.unit)}` : ""}` : ""}`),
   ];
   if (kind === "TIME_ENTRY") return [String(payload.title ?? ""), when(payload.startedAt, payload.endedAt), ...(payload.note ? [String(payload.note)] : [])];
-  if (kind === "PROJECT_PLANNING") return ((payload.activities as Row[] | undefined) ?? []).slice(0, 10).map((item) => `• ${String(item.title)} – ${when(item.startsAt, item.endsAt)}`);
+  if (kind === "PROJECT_PLANNING") return [
+    ...((payload.activities as Row[] | undefined) ?? []).map((item) => `• ${String(item.title)} – ${when(item.startsAt, item.endsAt)}`),
+    ...((payload.leftOut as string[] | undefined) ?? []).map((text) => `Inte med – ${text}`),
+  ];
   if (kind === "QUOTE") {
     const quote = (payload.quote as Row | undefined) ?? {};
     const rows = (quote.lines as Row[] | undefined) ?? [];

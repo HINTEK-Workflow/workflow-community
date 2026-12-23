@@ -1,3 +1,5 @@
+import { assistantConnectorTools, connectorToolDefinitions } from "@/lib/ai/connector-tools";
+import { openShown } from "@/lib/integrations/engine/shown";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -72,7 +74,8 @@ import { CHAT_IMAGE_MAX_BYTES, CHAT_REQUEST_MAX_BYTES, IMAGE_TOO_LARGE, IMAGE_WR
 import { IMAGES_OFF } from "@/lib/ai/azure-settings";
 import { prepareChatImage } from "@/lib/ai/chat-image";
 import { attachmentImage, chatMediaStatus } from "@/lib/ai/chat-media-server";
-import { executeFormAssistant, FORM_AI_DEFINITION, FORM_AI_MAX_OUTPUT_TOKENS, FORM_AI_MAX_TOOL_CALLS, FORM_AI_OWN_PROTOCOL_REQUIRED, FORM_AI_SURFACE, FORM_AI_TOOL, formAiInstructions, formModeSchema } from "@/lib/ai/form-ai";
+import { executeFormAssistant, FORM_AI_DEFINITION, FORM_AI_KEPT_ANSWER, FORM_AI_MAX_OUTPUT_TOKENS, FORM_AI_MAX_TOOL_CALLS, FORM_AI_OWN_PROTOCOL_REQUIRED, FORM_AI_SURFACE, FORM_AI_TOOL, formAiInstructions, formModeSchema, formProposalOutlives } from "@/lib/ai/form-ai";
+import { answerStream } from "@/lib/ai/answer-stream";
 import { createFormProposer, formAiDraftFor, readFormAiSkill } from "@/lib/ai/form-ai-server";
 import { requireFormAdmin } from "@/lib/kfid/form-server";
 import { conversationState, followUpToAi } from "@/lib/ai/follow-up";
@@ -213,13 +216,14 @@ async function answer(request: Request, live?: AssistantLive) {
     const userMessage = { id: message.id, role: "USER" as const, content: message.content, citations: [], model: null, createdAt: message.createdAt };
 
     /** An answer without the model: saved as it is, no credits. `open`: the page the app opens for the person (#71). */
-    const saveDirect = async (content: string, citations: unknown[], open?: OpenTarget) => {
+    const saveDirect = async (content: string, citations: unknown[], open?: OpenTarget, proposals: { id: string }[] = []) => {
       const saved = await prisma.$transaction(async (tx) => {
         const created = await tx.aiMessage.create({ data: { conversationId: message.conversationId, organizationId: ctx.organizationId, role: "ASSISTANT", content: content.slice(0, 12_000), citations: citations as never, model: RULES_MODEL } });
+        if (proposals.length) await tx.aiProposal.updateMany({ where: { id: { in: proposals.map((item) => item.id) }, organizationId: ctx.organizationId }, data: { proposedByMessageId: created.id } });
         await tx.aiConversation.update({ where: { id: message.conversationId }, data: { lastMessageAt: created.createdAt } });
         return created;
       });
-      return NextResponse.json({ conversation, userMessage, message: saved, chargedCredits: 0, mode: "RULES", reused: false, ...(open ? { open } : {}) });
+      return NextResponse.json({ conversation, userMessage, message: proposals.length ? { ...saved, proposals } : saved, chargedCredits: 0, mode: "RULES", reused: false, ...(open ? { open } : {}) });
     };
 
     const requestKey = `assistant:${message.id}`;
@@ -406,7 +410,11 @@ async function answer(request: Request, live?: AssistantLive) {
     // Färre verktyg per fråga (#62 etapp 4): what the company allows is decided as before; a question is SENT only the core, the open
     // page's and the words' tools, the proposal tools for a work request, and find_tools for the rest (lib/ai/tool-selection.ts).
     // Sök i egna äldre samtal (steg 5, 2026-12-13): last among the read tools, and only when the company shares earlier questions.
-    const allowedRead = isSummary || fromTip || form ? [] : [...assistantToolDefinitions(sharingPolicy), ...conversationSearchDefinitions(sharingPolicy)];
+    // Kopplingarnas läsverktyg (HINTEGO ai Del 1): only the ones this person and this company may use, decided here for every answer;
+    // what they show the person beside the answer is collected in `shown` and handed to the page with it, never stored.
+    const connectorNames = isSummary || fromTip || form ? [] : await assistantConnectorTools(ctx);
+    const shown = openShown();
+    const allowedRead = isSummary || fromTip || form ? [] : [...assistantToolDefinitions(sharingPolicy), ...conversationSearchDefinitions(sharingPolicy), ...connectorToolDefinitions(connectorNames)];
     const allowedProposalDefinitions = proposalNames.map((name) => CHAT_PROPOSAL_DEFINITIONS[name]);
     const selection = allowedRead.length || allowedProposalDefinitions.length ? selectAssistantTools({
       read: allowedRead, proposals: allowedProposalDefinitions, question: message.content,
@@ -451,7 +459,7 @@ async function answer(request: Request, live?: AssistantLive) {
     const formOptions = { ctx, conversationId: message.conversationId, runId: null as string | null, draft: formDraft ? { templateId: formDraft.templateId, draftRevision: formDraft.draftRevision } : null };
     const proposer = form ? createFormProposer(formOptions) : proposalNames.length ? createChatProposer(proposerOptions) : null;
     const allowedProposals: readonly string[] = form ? [FORM_AI_TOOL] : proposalNames;
-    const toolRunner = toolDefinitions.length ? createAssistantToolRunner({ policy: sharingPolicy, alias, run: (name, input) => runAsAi(aiPerson, () => runTool(name, input)), onStep: live?.onStep, maxCalls: form ? FORM_AI_MAX_TOOL_CALLS : maxCalls, maxCorrections: corrections,
+    const toolRunner = toolDefinitions.length ? createAssistantToolRunner({ policy: sharingPolicy, alias, run: (name, input) => shown.run(() => runAsAi(aiPerson, () => runTool(name, input))), connectors: connectorNames, onStep: live?.onStep, maxCalls: form ? FORM_AI_MAX_TOOL_CALLS : maxCalls, maxCorrections: corrections,
       ...(web ? { web: (query: string, turn: number) => searchWebForChat({ organizationId: ctx.organizationId, actorId: ctx.user.id, conversationId: message.conversationId, messageId: message.id, turn, query, signal: live?.signal }) } : {}), ...(form ? { readTools: false } : {}), ...(proposer ? { proposer: { allowed: allowedProposals, handle: proposer.handle } } : {}), ...(selection ? { deferred: selection.deferred } : {}),
       // The person's own earlier conversations: who is asking is read from the session inside (never an argument from the model).
       ...(allowedRead.length && conversationSearchAllowed(sharingPolicy) ? { conversations: (query: string) => runAsAi(aiPerson, () => searchMyConversations({ query, exceptConversationId: message.conversationId })) } : {}) }) : null;
@@ -572,6 +580,8 @@ async function answer(request: Request, live?: AssistantLive) {
     formOptions.runId = reserved.run.id;
     // Proposals made before an answer failed are never offered: the person sees no answer to apply them from.
     const expireProposals = async () => { if (proposer?.created.length) await prisma.aiProposal.updateMany({ where: { id: { in: proposer.created.map((item) => item.id) }, organizationId: ctx.organizationId, status: "PENDING" }, data: { status: "EXPIRED" } }); };
+    // The exception: a form the server has already read and approved (lib/ai/form-ai.ts formProposalOutlives). Nothing is charged for it.
+    const keptFormAnswer = () => saveDirect(FORM_AI_KEPT_ANSWER, [], undefined, proposer?.created ?? []);
 
     let providerResult;
     // Mätning (#62 etapp 4): when the answer started and when its first text reached the person.
@@ -627,16 +637,18 @@ async function answer(request: Request, live?: AssistantLive) {
     } catch (error) {
       // Why it failed, without any content: the error kind and our own short reason (2026-10-02: the cause was invisible).
       console.error(`${AI_NAME} provider failed`, error instanceof Error ? `${error.name}: ${error.message.slice(0, 160)}` : "Unknown");
-      await expireProposals();
       // Avbrott (2026-10-24): the person stopped the answer or closed the chat. Nothing is settled – the reservation is
       // returned like after any provider error, and nothing of the half answer is saved.
       const aborted = Boolean(live?.signal?.aborted) || (error instanceof Error && /Abort/.test(error.name));
+      const kept = formProposalOutlives({ form: Boolean(form), aborted, created: proposer?.created ?? [] });
+      if (!kept) await expireProposals();
       await compensateFailedAiRun({
         organizationId: ctx.organizationId,
         runId: reserved.run.id,
         actorId: ctx.user.id,
         failureCode: aborted ? "CLIENT_ABORTED" : "PROVIDER_FAILED",
       });
+      if (kept) return keptFormAnswer();
       if (aborted) throw new ApiError(409, "Svaret avbröts. Inget drogs för svaret.");
       // The company's own AI key said no (2026-11-27): its own reason, never a quiet move to Workflow's key.
       const ownKey = companyKeyErrorReason(error);
@@ -665,13 +677,15 @@ async function answer(request: Request, live?: AssistantLive) {
         },
       });
     } catch {
-      await expireProposals();
+      const kept = formProposalOutlives({ form: Boolean(form), aborted: false, created: proposer?.created ?? [] });
+      if (!kept) await expireProposals();
       await compensateFailedAiRun({
         organizationId: ctx.organizationId,
         runId: reserved.run.id,
         actorId: ctx.user.id,
         failureCode: "SETTLEMENT_FAILED",
       });
+      if (kept) return keptFormAnswer();
       throw new ApiError(502, "AI-svaret kunde inte sparas säkert. Inget drogs för svaret.");
     }
 
@@ -686,7 +700,9 @@ async function answer(request: Request, live?: AssistantLive) {
       runId: settled.run.id,
       conversation,
       userMessage,
-      message: { ...(assistantMessage ?? { id: settled.run.id, role: "ASSISTANT", content: providerResult.answer, model: pricing.model, createdAt: new Date() }), citations, proposals },
+      // `shown`: what the connections' tools showed the person beside the answer (a table from another system, a try). Only in this
+      // response: it is not part of the saved message, so it is gone when the conversation is opened again.
+      message: { ...(assistantMessage ?? { id: settled.run.id, role: "ASSISTANT", content: providerResult.answer, model: pricing.model, createdAt: new Date() }), citations, proposals, ...(shown.shown.length ? { shown: shown.shown } : {}) },
       chargedCredits: settled.run.chargedCredits,
       // What is left, shown in the panel instead of only what the answer cost (2026-10-01).
       balance: (await prisma.creditWallet.findUnique({ where: { organizationId: ctx.organizationId }, select: { balance: true } }))?.balance ?? null,
@@ -701,26 +717,18 @@ async function answer(request: Request, live?: AssistantLive) {
 /**
  * Strömning till chatten (2026-10-24, svar 6): with ?stream=1 the answer is sent as it is written, as lines of JSON
  * (application/x-ndjson): {"type":"delta","text"} for each piece of the answer (real names already restored), {"type":"reset"} when
- * the model turned to a tool after all, and last {"type":"done","status","body"} with exactly what the plain call answers. The
+ * the model turned to a tool after all, {"type":"step","text"} when a tool starts, an empty line when it has been quiet for a while
+ * (lib/ai/answer-stream.ts), and last {"type":"done","status","body"} with exactly what the plain call answers. The
  * checks, the reservation, the tool calls (run by the server) and the settlement are the same code as without streaming. When the
  * person closes the chat or presses Stoppa, the request's signal stops the provider and the reservation is returned.
  */
 export async function POST(request: Request) {
   if (new URL(request.url).searchParams.get("stream") !== "1") return answer(request);
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let open = true;
-      const send = (event: Record<string, unknown>) => {
-        if (!open) return;
-        try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { open = false; }
-      };
-      const response = await answer(request, { onText: (text) => send({ type: "delta", text }), onReset: () => send({ type: "reset" }), onStep: (text) => send({ type: "step", text }), signal: request.signal });
-      let body: unknown;
-      try { body = await response.json(); } catch { body = { error: "Svaret kunde inte läsas." }; }
-      send({ type: "done", status: response.status, body });
-      if (open) { open = false; try { controller.close(); } catch { /* the person already left */ } }
-    },
+  const stream = answerStream(async (send) => {
+    const response = await answer(request, { onText: (text) => send({ type: "delta", text }), onReset: () => send({ type: "reset" }), onStep: (text) => send({ type: "step", text }), signal: request.signal });
+    let body: unknown;
+    try { body = await response.json(); } catch { body = { error: "Svaret kunde inte läsas." }; }
+    send({ type: "done", status: response.status, body });
   });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }

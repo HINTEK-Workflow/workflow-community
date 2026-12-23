@@ -8,6 +8,7 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { useConfirm } from "@/features/kfid/confirm";
+import { CardColumns } from "@/components/card-columns";
 import { Panel } from "@/features/kfid/ui";
 import { useInstance } from "@/components/instance-provider";
 import { formatSwedish } from "@/lib/swedish-time";
@@ -97,6 +98,8 @@ export function HistoryRetention({ notify, embedded = false }: { notify: (text: 
   return <div className="space-y-6" data-testid="history-retention">
     {confirmElement}
     {heading}
+    {/* Two in breadth beside the settings list (2026-12-21): what is kept to the left, deletion by hand and the log to the right. */}
+    <CardColumns left={<>
     <Panel icon={Info} title="Vad som räknas som historik" description="Bara arbetshistorik kan raderas." collapsible={embedded} defaultCollapsed={embedded}>
       <ul className="grid gap-2 text-sm sm:grid-cols-2">{categories.map((category) => <li key={category.key} className="rounded-lg border bg-muted/20 p-3"><p className="font-medium">{category.label}</p><p className="mt-1 text-xs text-muted-foreground">{category.note}</p></li>)}</ul>
       <p className="mt-3 flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-primary" />{features.billing || features.credits
@@ -115,6 +118,7 @@ export function HistoryRetention({ notify, embedded = false }: { notify: (text: 
       {state.months && state.pending ? <p className="mt-3 text-sm text-muted-foreground" data-testid="retention-pending">{countTotal(state.pending) ? `${plural(countTotal(state.pending), "post", "poster")} är äldre än lagringstiden och raderas i natt.` : "Ingen historik är äldre än lagringstiden."}</p> : null}
     </Panel>
     {state.logs ? <LogRetention logs={state.logs} busy={busy} setBusy={setBusy} confirm={confirmCard} notify={notify} onSaved={load} /> : null}
+    </>} right={<>
     <Panel icon={Trash2} title="Radera historik för hand" description="Välj datum och vad som ska raderas. Du ser antalet innan något raderas.">
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <label className="grid content-start gap-1.5 text-xs font-medium text-muted-foreground">Radera historik äldre än<Input type="date" value={before} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setBefore(event.target.value)} data-testid="purge-before" /></label>
@@ -132,6 +136,7 @@ export function HistoryRetention({ notify, embedded = false }: { notify: (text: 
       {state.recent.length ? <ul className="divide-y rounded-lg border text-sm">{state.recent.map((event) => <li key={event.id} className="flex flex-wrap justify-between gap-2 p-3"><span className="flex gap-2"><History className="mt-0.5 size-4 shrink-0 text-muted-foreground" />{event.detail}</span><time className="text-xs text-muted-foreground" dateTime={event.createdAt}>{formatSwedish(event.createdAt, { dateStyle: "medium", timeStyle: "short" })}</time></li>)}</ul>
         : <p className="text-sm text-muted-foreground">Inga ändringar ännu.</p>}
     </Panel>
+    </>} />
   </div>;
 }
 

@@ -1,5 +1,5 @@
 import { normalizeHashtags, safeLink, LINK_MAX } from "@/lib/meta/text";
-import { normalizeRhythm, rhythmProblem, rhythmSlots, type Rhythm } from "./rhythm";
+import { normalizeRhythm, rhythmProblem, rhythmSlots, tooFewTimes, type Rhythm } from "./rhythm";
 
 /**
  * Grupper av inlägg (2026-12-01), pure – shared by the page, the server and the tests.
@@ -141,7 +141,7 @@ export function appendPositions(existing: readonly { id: string; position: numbe
 export function respreadByRhythm(planned: readonly string[], rhythm: Rhythm, options: { taken?: readonly Date[]; now?: Date } = {}): { id: string; at: Date }[] | { error: string } {
   if (!planned.length) return [];
   const slots = rhythmSlots(rhythm, { count: planned.length, ...options });
-  if (slots.length < planned.length) return { error: "Det finns inte tillräckligt många tider inom ett år. Välj fler veckodagar." };
+  if (slots.length < planned.length) return { error: tooFewTimes(rhythm) };
   return planned.map((id, index) => ({ id, at: slots[index] }));
 }
 

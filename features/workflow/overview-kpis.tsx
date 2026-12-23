@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, CircleAlert, Clock3, FolderKanban, Gauge, ClipboardCheck, type LucideIcon } from "lucide-react";
+import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, CircleAlert, Clock, FolderKanban, Gauge, ClipboardCheck, type LucideIcon } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { panelAreaColor, type PanelArea } from "@/lib/workflow/panel-area";
 import { Segmented } from "@/components/list-filter-bar";
@@ -29,7 +29,7 @@ function tiles(kpis: OverviewKpis, scope: "team" | "mine"): Tile[] {
     { label: "Behöver åtgärdas", value: String(kpis.needsActionTasks), detail: kpis.needsActionTasks ? "Kräver uppföljning" : "Inget blockerat", tone: kpis.needsActionTasks ? "danger" : "success", icon: CircleAlert, area: "control", status: kpis.needsActionTasks ? "bg-red-50 text-red-600 dark:bg-red-950 dark:text-red-300" : undefined, href: overviewKpiHref("needsActionTasks", scope) },
     { label: "Förfallna", value: String(kpis.overdueTasks), detail: overdueDetail(kpis).text, detailTone: overdueDetail(kpis).tone, tone: kpis.overdueTasks ? "danger" : kpis.dueSoonTasks ? "warning" : "success", icon: AlarmClock, area: "control", status: kpis.overdueTasks || kpis.dueSoonTasks ? "bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-300" : undefined, href: overviewKpiHref("overdueTasks", scope) },
     { label: "Klara, 30 dagar", value: String(kpis.completedLast30Days), detail: "Uppgifter och kontroller", tone: "success", icon: CheckCircle2, area: "control", status: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-300", href: overviewKpiHref("completedLast30Days", scope) },
-    { label: "Rapporterad tid", value: hours(kpis.reportedMinutes), detail: `av ${hours(kpis.weeklyTargetMinutes)} veckomål`, tone: reportedPercent >= 100 ? "success" : "info", icon: Clock3, area: "time", href: "/?view=time", meter: { percent: reportedPercent, tone: reportedPercent >= 100 ? "success" : "info" } },
+    { label: "Rapporterad tid", value: hours(kpis.reportedMinutes), detail: `av ${hours(kpis.weeklyTargetMinutes)} veckomål`, tone: reportedPercent >= 100 ? "success" : "info", icon: Clock, area: "time", href: "/?view=time", meter: { percent: reportedPercent, tone: reportedPercent >= 100 ? "success" : "info" } },
     { label: "Planerad tid", value: hours(kpis.plannedMinutes), detail: free >= 0 ? `${hours(free)} ledig kapacitet` : `${hours(-free)} överbokat`, tone: free < 0 ? "warning" : "info", icon: CalendarClock, area: "calendar", href: "/?view=planning", meter: { percent: plannedPercent, tone: free < 0 ? "warning" : "info" } },
     { label: "Pågående projekt", value: String(kpis.ongoingProjects), detail: projectDetail(kpis).text, detailTone: projectDetail(kpis).tone, tone: kpis.overdueProjects || kpis.overBudgetProjects ? "danger" : "success", icon: FolderKanban, area: "project", href: overviewKpiHref("ongoingProjects", scope) },
     { label: "Beläggning", value: `${plannedPercent}%`, detail: scope === "team" ? `${kpis.people} ${kpis.people === 1 ? "person" : "personer"} i teamet` : "Planerat av din tillgängliga tid", tone: plannedPercent > 100 ? "warning" : plannedPercent >= 70 ? "success" : "info", icon: Gauge, area: "calendar", href: "/?view=planning" },

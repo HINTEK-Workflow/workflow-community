@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   authorizationUrl, createPost, exchangeCode, fetchTransport, LINKEDIN_VERSION, LinkedInError, linkedInErrorOf, linkedInUrl, littleText, organizationName, PERSONAL_SCOPES,
-  postingOrganizations, refreshAccessToken, scopesFor, statusFromToken, uploadImage, userInfo, type LinkedInRequest, type LinkedInTransport,
+  postingOrganizations, refreshAccessToken, scopesFor, statusFromToken, transportWith, uploadImage, userInfo, type LinkedInRequest, type LinkedInTransport,
 } from "../lib/linkedin/api";
+import type { SiteRequest } from "../lib/website/net";
 import { linkedInAlertAction, linkedInAlertState, linkedInAlertText } from "../lib/linkedin/alerts";
 import { captionLimit, LINKEDIN_COMMENTARY_MAX, linkedInCommentary, postProblem } from "../lib/meta/text";
 
@@ -127,29 +128,45 @@ test("the hosts: only LinkedIn's own over https", () => {
 });
 
 test("the real transport: the versioned headers, the bearer token, no redirects, and nothing outside LinkedIn", async () => {
-  const seen: { url: string; init: RequestInit }[] = [];
+  // Flytt M1 (2026-12-20): the transport sends through the engine's shared way out. The sender is a stand-in here – nothing in
+  // this test reaches a network – and the global fetch is watched, because the transport must no longer use it.
+  const seen: { url: string; options: SiteRequest }[] = [];
+  let answerStatus = 201;
+  const transport = transportWith(async (target, options) => {
+    seen.push({ url: target.toString(), options });
+    return { status: answerStatus, headers: { "x-restli-id": "urn:li:share:1", "content-type": "application/json", location: "https://evil.example/" }, body: Buffer.from(JSON.stringify({ ok: true })) };
+  });
   const original = globalThis.fetch;
-  globalThis.fetch = (async (url: URL | string, init: RequestInit) => {
-    seen.push({ url: String(url), init });
-    return new Response(JSON.stringify({ ok: true }), { status: 201, headers: { "x-restli-id": "urn:li:share:1", "content-type": "application/json" } });
-  }) as typeof fetch;
+  let fetched = 0;
+  globalThis.fetch = (async () => { fetched += 1; throw new Error("fetch is not used"); }) as typeof fetch;
   try {
-    const answer = await fetchTransport({ method: "POST", url: "https://api.linkedin.com/rest/posts", token: "secret-token", rest: true, json: { a: 1 } });
+    const answer = await transport({ method: "POST", url: "https://api.linkedin.com/rest/posts", token: "secret-token", rest: true, json: { a: 1 } });
     assert.equal(answer.status, 201);
     assert.equal(answer.headers["x-restli-id"], "urn:li:share:1");
-    const headers = seen[0].init.headers as Record<string, string>;
+    assert.deepEqual(answer.body, { ok: true });
+    const headers = seen[0].options.headers as Record<string, string>;
     assert.equal(headers["linkedin-version"], LINKEDIN_VERSION);
     assert.match(LINKEDIN_VERSION, /^20\d{4}$/, "YYYYMM");
     assert.equal(headers["x-restli-protocol-version"], "2.0.0");
     assert.equal(headers.authorization, "Bearer secret-token");
     assert.equal(headers["content-type"], "application/json");
-    assert.equal(seen[0].init.redirect, "manual");
+    assert.equal(seen[0].options.body, JSON.stringify({ a: 1 }));
+    assert.deepEqual(seen[0].options.policy, { allowLocal: false }, "the engine's network rule: never the local network, the address checked at the connection");
+    assert.equal(seen[0].options.timeoutMs, 30_000);
+    assert.equal(seen[0].options.maxBytes, 2 * 1024 * 1024);
     assert.ok(!seen[0].url.includes("secret-token"), "the token never goes in the address");
-    await fetchTransport({ method: "POST", url: "https://www.linkedin.com/oauth/v2/accessToken", form: { grant_type: "authorization_code" } });
-    assert.equal((seen[1].init.headers as Record<string, string>)["content-type"], "application/x-www-form-urlencoded");
-    assert.equal((seen[1].init.headers as Record<string, string>)["linkedin-version"], undefined, "OAuth has no API version");
-    await assert.rejects(fetchTransport({ method: "GET", url: "https://evil.example/x", token: "secret-token" }), LinkedInError);
+    await transport({ method: "POST", url: "https://www.linkedin.com/oauth/v2/accessToken", form: { grant_type: "authorization_code" } });
+    assert.equal((seen[1].options.headers as Record<string, string>)["content-type"], "application/x-www-form-urlencoded");
+    assert.equal(seen[1].options.body, "grant_type=authorization_code");
+    assert.equal((seen[1].options.headers as Record<string, string>)["linkedin-version"], undefined, "OAuth has no API version");
+    await assert.rejects(transport({ method: "GET", url: "https://evil.example/x", token: "secret-token" }), LinkedInError);
     assert.equal(seen.length, 2, "never sent");
+    // A redirect is an answer that is never followed: nothing is sent to where it points.
+    answerStatus = 302;
+    await assert.rejects(transport({ method: "GET", url: "https://api.linkedin.com/v2/userinfo", token: "secret-token" }), (error: unknown) => error instanceof LinkedInError && /omdirigering/.test(error.message));
+    assert.equal(seen.length, 3);
+    assert.equal(fetched, 0);
+    assert.equal(typeof fetchTransport, "function");
   } finally { globalThis.fetch = original; }
 });
 

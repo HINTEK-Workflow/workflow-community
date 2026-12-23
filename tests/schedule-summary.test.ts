@@ -74,7 +74,7 @@ test("when the schedule was last checked, as it really stands", () => {
   assert.match(checkText({ at: minutesAgo(3), ok: true, paused: true }, NOW).text, /pausad/);
   assert.match(checkText({ at: null, ok: true, paused: false }, NOW).text, /inte kontrollerats än/);
   assert.match(checkText(null, NOW).text, /inte kontrollerats än/);
-  assert.equal(UPDATE_SAFE_TEXT, "Schemalagda inlägg publiceras som de godkändes, även om Workflow uppdateras.");
+  assert.equal(UPDATE_SAFE_TEXT, "Det schemalagda publiceras som det godkändes, även om Workflow uppdateras.");
 });
 
 /**

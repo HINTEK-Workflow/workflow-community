@@ -16,7 +16,7 @@ import { ListSearch } from "@/components/list-search";
 import { PageBackButton, PageHeader, PageSkeleton } from "@/components/page-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
 import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components/native/list";
 import { DialogActions, Empty, Field, FormPage, FormPanel, Modal, PanelAreaProvider, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { DocumentsSection } from "@/features/documents/documents-panel";
@@ -24,6 +24,8 @@ import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
 import { countedTabLabel, countedTabMeasure } from "@/lib/workflow/tabs-in-row";
 import { SubMenu } from "@/components/sub-menu";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { PartMachineEvents, PartMachineKeyFigures } from "@/features/integrations/machine-status";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { placeIcon, placeParentIds, PlaceTreeView, typeIcon, type PlaceTreeDrag, type PlaceTreeLevel } from "@/features/workflow/place-tree";
@@ -94,8 +96,10 @@ const TABS = ["Översikt", "Arbetsordrar", "Ronder", "Underhållsplaner", "Dokum
 type Tab = (typeof TABS)[number];
 const TAB_ICONS: Record<Tab, LucideIcon> = { Översikt: Gauge, Arbetsordrar: ClipboardCheck, Ronder: Repeat, Underhållsplaner: CalendarClock, Dokument: FileText, Bildkarta: IMAGE_MAP_ICON, Delar: ListTree, Historik: History, Händelser: Activity, Reservdelar: Boxes, Underhållsposter: ClipboardList, Kostnad: Wallet };
 // Bildkarta on a place and on Alla platser (the main map, 2026-12-05): the place's card gets the same tab row, Översikt and Bildkarta.
-type PlaceTab = "Översikt" | "Bildkarta";
+// On a phone Kostnad is a choice of its own too (2026-12-21, the page was too long); its sum stays on Översikt.
+type PlaceTab = "Översikt" | "Kostnad" | "Bildkarta";
 const PLACE_TABS: readonly InPageTab<PlaceTab>[] = [{ key: "Översikt", label: "Översikt", icon: Gauge }, { key: "Bildkarta", label: "Bildkarta", icon: IMAGE_MAP_ICON }];
+const NATIVE_PLACE_TABS: readonly PlaceTab[] = ["Översikt", "Kostnad", "Bildkarta"];
 /**
  * The tab in the address (Bildkarta, 2026-12-05: Bakåt must work): `&flik=bildkarta` opens a node on its Bildkarta, and the
  * address follows when the tab is changed (the entry is replaced, as a choice in the tree). Another tab is only kept on the page, as
@@ -155,7 +159,7 @@ const wholePlaceRow = (place: PlaceTreeItem): WholeRow => ({ ...place, treeKind:
 const wholePartRow = (part: TreeItem, placeIds: ReadonlySet<string>): WholeRow => part.parentId ? { ...part, treeKind: "part" } : { ...part, parentId: wholeTreeParent(part, placeIds), treeKind: "machine" };
 const wholeIcon = (row: WholeRow, level: PlaceTreeLevel): LucideIcon => row.treeKind === "machine" ? machineIcon(row as TreeItem) : row.treeKind === "part" ? partIcon(row as TreeItem, level) : placeTreeIcon(row as PlaceTreeItem);
 
-export function MaintenancePage() {
+export function MaintenancePage({ personId = "" }: { /** Whose list choices these are (Förrådets Förhandsvisning, PROV 2026-12-20). */ personId?: string }) {
   const search = useSearchParams();
   const itemId = search.get("item");
   const view: MaintenanceView = search.get("tab") === "store" ? "store" : "machines";
@@ -170,7 +174,7 @@ export function MaintenancePage() {
     : [treeRead, ...nodeReads(part ? partKey(part) : placeKey(search.get("place") ?? PLACE_ALL), onMap)] });
   if (itemId) return <MaintenanceItemEditor key={itemId} itemId={itemId} onClose={(partId) => { setQuery({ item: null, part: partId ?? search.get("part") }); }} />;
   return <PanelAreaProvider area="maintenance"><div data-testid="maintenance-page">
-    {held.shown === "store" ? <StoreView leaving={held.waiting} /> : <MachinesView partId={part} placeParam={search.get("place")} onMap={onMap} form={machineFormOf(search.get("machine"))} leaving={held.waiting} />}
+    {held.shown === "store" ? <StoreView leaving={held.waiting} personId={personId} /> : <MachinesView partId={part} placeParam={search.get("place")} onMap={onMap} form={machineFormOf(search.get("machine"))} leaving={held.waiting} />}
   </div></PanelAreaProvider>;
 }
 
@@ -250,8 +254,9 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
   const intent = useReadIntent((key) => nodeReads(key, onMap));
   // On the phone a part is a screen of its own (a new entry, so Bakåt leads to the tree); beside the tree it replaces the entry.
   const selectPart = useCallback((id: string) => setQuery({ part: id, place: null, tab: null }, native || !beside()), [beside, native, setQuery]);
-  // Alla platser has no address of its own beside the tree; as a screen of its own (narrow) it is named, so the screen opens.
-  const selectPlace = (id: string) => setQuery({ place: id === PLACE_ALL && (native || beside()) ? null : id, part: null, tab: null }, !native && !beside());
+  // Alla platser has no address of its own beside the tree; as a screen of its own (narrow, and the phone since 2026-12-21) it is
+  // named, so the screen opens – a new entry, so Bakåt leads to the tree.
+  const selectPlace = (id: string) => { const screen = native || !beside(); setQuery({ place: id === PLACE_ALL && !screen ? null : id, part: null, tab: null }, screen); };
   const parents = [...placeParentIds(placeRows), ...placeParentIds(noneRows)];
   // From the start the places and Utan plats are folded out, the machines folded; the chosen row is always reachable (below).
   const startOpen = [PLACE_NONE, ...placeIds];
@@ -365,6 +370,8 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
   // Level 1 (the phone): a part is a screen of its own, pushed on top of the trees (as the customer card's place); the shell's
   // back leads to them. The screen has the part's name as its heading, no view choice and no filter row.
   const partScreen = native && Boolean(chosen);
+  // So is a place (2026-12-21): the tree first, and what is said about a place – or about all of them – on the screen it opens.
+  const placeScreen = native && !chosen && Boolean(placeParam);
   const partActions = { onEdit: () => openForm("edit"), onMove: () => setEditing({ mode: "move" }), onRemove: () => void removePart(), removeRefusal: partHasChildren ? PART_CHILDREN_REFUSAL : null } as const;
   const newMachine = <Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
     disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>;
@@ -438,7 +445,7 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
   // A row of the tree is a way out of a Bildkarta being edited: changes not saved are asked about first (Spara-regeln, byte av rad).
   const openRow = (row: WholeRow) => void confirmLeave().then((ok) => { if (!ok) return; if (row.treeKind === "machine" || row.treeKind === "part") selectPart(row.id); else selectPlace(row.id); });
   // The pressed row is marked at once, also while what it opens is on its way.
-  const treeSelected = asked ?? askedKey.slice("place:".length);
+  const treeSelected = native && !asked && !placeParam ? "" : asked ?? askedKey.slice("place:".length);
   // Folded, a row is its icon; what is wrong on it or under it is a dot on the icon (red: Ur drift, yellow: Felanmäld or Service snart).
   const railMark = (row: WholeRow) => {
     const sum = row.treeKind === "machine" || row.treeKind === "part" ? rollups.get(row.id) : placeSums.get(row.id);
@@ -480,15 +487,22 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
     {placeTree}
     {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
   </div>;
-  const view = native ? (!partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
-      {top}
-      <ListGroup title="Platser och maskiner"><div role="listitem"><nav aria-label="Platser och maskiner" className="p-2">{placeTree}</nav></div></ListGroup>
+  const newActions = <>
+    <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "place" })} data-testid="maintenance-new-place"><MapPin />Ny plats</Button>
+    <Button type="button" variant="ghost" onClick={() => openForm("new")} data-testid="maintenance-new-root"><Factory />Ny maskin</Button>
+  </>;
+  const view = native ? (placeScreen ? <div className="space-y-2" data-testid="maintenance-place-screen">
+      <PageHeader title={choiceName} />
       {placePane}
       {canEdit ? <NativeActions>
-        <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "place" })} data-testid="maintenance-new-place"><MapPin />Ny plats</Button>
-        <Button type="button" variant="ghost" onClick={() => openForm("new")} data-testid="maintenance-new-root"><Factory />Ny maskin</Button>
         {realPlace ? <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "edit-place" })} data-testid="maintenance-edit"><Pencil />Redigera {realPlace.name}</Button> : null}
+        {newActions}
       </NativeActions> : null}
+      {dialog}{confirmElement}
+    </div> : !partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
+      {top}
+      <ListGroup title="Platser och maskiner"><div role="listitem"><nav aria-label="Platser och maskiner" className="p-2">{placeTree}</nav></div></ListGroup>
+      {canEdit ? <NativeActions>{newActions}</NativeActions> : null}
       {dialog}{confirmElement}
     </div> : <div className="space-y-2" data-testid="maintenance-part-screen">
       <PageHeader title={part?.part.name ?? "Maskin"} />
@@ -526,7 +540,7 @@ function StatusLine({ text, sum }: { text: string; sum?: { reported: number; out
   const said = new Set(badges.map((badge) => badge.label.replace(/ \(\d+\)$/, "")));
   const rest = text.split(" · ").filter((part) => part && !said.has(part)).join(" · ");
   return <span className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5" data-testid="maintenance-rollup">
-    {badges.map((badge) => <span key={badge.label} className={cn("shrink-0 rounded px-1 text-[0.6875rem] font-medium", indicatorBadge(badge.tone))}>{badge.label}</span>)}
+    {badges.map((badge) => <span key={badge.label} className={cn("shrink-0 rounded px-1 text-xs font-medium", indicatorBadge(badge.tone))}>{badge.label}</span>)}
     {rest ? <span className="min-w-0 max-w-full truncate" title={rest} data-menu-text="">{rest}</span> : null}
   </span>;
 }
@@ -703,6 +717,7 @@ function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, mac
   // Visa på karta in the card's head (2026-12-07: the card's buttons together, the same words as on a machine).
   const machineMap = useMachinesMap({ machines, places, label: `Maskinerna på karta: ${name}` });
   const badges = sum ? rollupBadges(sum) : [];
+  const costBody = <CostBody cost={cost} error={costError} scopeText="Allt på platsen och under den." />;
   const content = empty ? <Empty compact title="Inget här än" description={startHint(native)} /> : <div className="@container space-y-[var(--section-gap)]" data-testid="maintenance-place">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {badges.map((badge) => <Badge key={badge.label} variant="outline" className={indicatorBadge(badge.tone)} data-testid="maintenance-place-status">{badge.label}</Badge>)}
@@ -721,29 +736,29 @@ function PlacePane({ choice, place, sum, name, path, native, empty, mapTree, mac
     {machineMap.map}
     {/* Its own key, the place's (2026-12-01: two siblings with one key left a map button behind on every choice). */}
     <PlanFollowUpCard key={`plan-${choice}`} scope="place" id={choice} />
-    <CostBody cost={cost} error={costError} scopeText="Allt på platsen och under den." />
+    {native ? null : costBody}
   </div>;
   // Bildkarta (2026-12-05): Alla platser (the main map) and every place have the tab too, as a machine has; Utan plats is no
   // node of its own and keeps its card as it is. Who may change the map, the server says.
   const mapOwner = placeOwner(choice);
   const [tab, setTab] = useMapTabInAddress<PlaceTab>("Översikt", "Bildkarta", onMap);
   // The tab pressed is marked at once; what the tab before shows stays until the new one has come.
-  const pressed: PlaceTab = mapOwner ? tab : "Översikt";
+  const pressed: PlaceTab = tab === "Bildkarta" && !mapOwner ? "Översikt" : tab;
   const heldTab = useHeldView({ key: `${choice} ${pressed}`, group: choice, value: pressed, reads: placeReads(choice, mapOwner, pressed), hold: !native });
   const shown = heldTab.value as PlaceTab;
   const tabIntent = useReadIntent((key) => placeReads(choice, mapOwner, key));
   // Bildkartan is edited under the card, not in it (2026-12-11: in the page, no card in a card).
   const [mapHost, setMapHost] = useState<HTMLElement | null>(null);
-  const body = shown === "Bildkarta" && mapOwner ? <ImageMapTab key={ownerKey(mapOwner)} owner={mapOwner} tree={mapTree} native={native} editorHost={native ? undefined : mapHost} /> : content;
-  if (native) return mapOwner ? <div className="space-y-2">
+  const body = shown === "Bildkarta" && mapOwner ? <ImageMapTab key={ownerKey(mapOwner)} owner={mapOwner} tree={mapTree} native={native} editorHost={native ? undefined : mapHost} /> : shown === "Kostnad" ? costBody : content;
+  if (native) return <div className="space-y-2">
     <ListGroup>
       <NativePickerRow label="Visa" display={shown} testId="maintenance-place-tab-picker">
-        <select aria-label="Platsens flik" value={shown} onChange={(event) => setTab(event.target.value as PlaceTab)}>{PLACE_TABS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>
+        <select aria-label="Platsens flik" value={shown} onChange={(event) => setTab(event.target.value as PlaceTab)}>{NATIVE_PLACE_TABS.filter((item) => item !== "Bildkarta" || mapOwner).map((item) => <option key={item} value={item}>{item}</option>)}</select>
       </NativePickerRow>
     </ListGroup>
     {machineMap.button && shown === "Översikt" ? <div className="px-1">{machineMap.button}</div> : null}
     <div className="native-group p-4">{body}</div>
-  </div> : <div className="space-y-2">{machineMap.button ? <div className="px-1">{machineMap.button}</div> : null}<div className="native-group p-4">{content}</div></div>;
+  </div>;
   // Beside the sub-menu (beslut 2026-12-11): no card – the page's top row has the name, and the tabs come directly under it.
   return <>{mapOwner ? <>
     <PaneTabs busy={busy} className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -958,7 +973,7 @@ function Images({ detail, onChanged, onOpen }: { detail: PartDetail; onChanged: 
         {/* eslint-disable-next-line @next/next/no-img-element -- the company's own picture */}
         <img src={partImageUrl(image.id)} alt={image.name} className="size-20 rounded-md border object-cover" />
       </button>
-      {image.isMain ? <Badge variant="outline" className={cn(indicatorBadge("info"), "absolute bottom-1 left-1 px-1 py-0 text-[10px]")}>Huvudbild</Badge> : null}
+      {image.isMain ? <Badge variant="outline" className={cn(indicatorBadge("info"), "absolute bottom-1 left-1 px-1 py-0 text-xs")}>Huvudbild</Badge> : null}
     </li>)}</ul>
   </div>;
 }
@@ -994,24 +1009,42 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
   const canOrder = useModuleOn("purchasing") && detail.canOrder;
   const [adding, setAdding] = useState(false);
   const [taking, setTaking] = useState<Spare | null>(null);
+  const [ordering, setOrdering] = useState(false);
   const order = async (spare: Spare) => {
+    setOrdering(true);
     try {
       const made = await maintenancePost<{ id: string; label: string }>({ action: "order", id: spare.itemId });
       announce(`Inköp ${made.label} skapades med ${spare.name}.`, false, [{ label: "Öppna", run: () => router.push(`/?view=purchase&purchaseId=${encodeURIComponent(made.id)}`) }]);
-    } catch (cause) { announce((cause as Error).message, true); }
+    } catch (cause) { announce((cause as Error).message, true); } finally { setOrdering(false); }
   };
-  // Spara-regeln (2026-12-02: inget tas bort utan fråga): the spare part stays in the store; only the link to the part goes.
+  // Markera flera (2026-12-21: never a button on each row): what can be done with a spare part stands once, in the list's head.
   const [confirm, confirmElement] = useConfirm();
-  const unlink = async (spare: Spare) => {
-    if (!(await confirm({ title: `Ta bort ${spare.name} från delen?`, message: "Reservdelen finns kvar i förrådet och kan kopplas igen med Koppla reservdel.", confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await maintenancePost({ action: "unlink_spare", id: spare.linkId }); announce(`${spare.name} är borttagen från delen.`); await onChanged(); } catch (cause) { announce((cause as Error).message, true); }
-  };
+  const list = useListMarks({ items: detail.spares, idOf: (spare) => spare.linkId, nameOf: (spare) => spare.name, can: () => detail.canEdit || detail.canWithdraw || canOrder });
+  const { marked } = list;
+  const names = markedNames(marked.map((spare) => spare.name));
+  // Each article gets a purchase of its own, as when it is ordered alone.
+  const orderMarked = () => marked.length === 1 ? order(marked[0]!) : list.run({ confirm, noun: ["inköp", "inköp"], gender: "ett", done: ["skapat", "skapade"],
+    question: { title: `Beställ ${marked.length} reservdelar?`, message: "Ett inköp skapas för varje reservdel. De ligger som utkast under Inköp tills du beställer.", list: names, confirmLabel: "Beställ" },
+    work: (ids) => removeEach(ids, (id) => maintenancePost({ action: "order", id: detail.spares.find((spare) => spare.linkId === id)!.itemId })) });
+  // Spara-regeln (2026-12-02: inget tas bort utan fråga): the spare part stays in the store; only the link to the part goes.
+  const unlinkMarked = () => list.run({ confirm, noun: ["reservdel", "reservdelar"], after: onChanged,
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name} från delen?`, message: "Reservdelen finns kvar i förrådet och kan kopplas igen med Koppla reservdel.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} reservdelar från delen?`, message: "Reservdelarna finns kvar i förrådet och kan kopplas igen med Koppla reservdel.", list: names, confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => maintenancePost({ action: "unlink_spare", id })) });
+  const waits = list.busy || ordering;
+  const marksHead = listMarksHead({ marks: list.marks, testId: "maintenance-spares", actions: <>
+    <MarkedButton icon={PackageMinus} reason={!detail.canWithdraw ? "Du får inte ändra arbetsordrar." : !detail.workOrders.length ? "Ingen öppen arbetsorder på delen." : markOne(marked.length, "en reservdel", "lägga den på en arbetsorder")} busy={waits}
+      onClick={() => setTaking(marked[0]!)} testId="maintenance-spares-take-marked">Lägg på arbetsorder</MarkedButton>
+    {canOrder ? <MarkedButton icon={Boxes} reason={!marked.length ? markFirst("reservdelar") : marked.every((spare) => spare.low) ? null : "Här beställs bara reservdelar med lågt saldo."} busy={waits} onClick={() => void orderMarked()} testId="maintenance-spares-order-marked">Beställ</MarkedButton> : null}
+    {detail.canEdit ? <MarkedButton danger reason={marked.length ? null : markFirst("reservdelar")} busy={waits} onClick={() => void unlinkMarked()} testId="maintenance-spares-remove-marked">Ta bort</MarkedButton> : null}
+  </> });
   const help = "En reservdel dras från förrådet när den läggs på en arbetsorder.";
   const add = (top: boolean) => detail.canEdit ? <Button type="button" variant={top ? "outline" : "default"} size={top ? "sm" : "default"} onClick={() => setAdding(true)} data-testid="maintenance-spare-add"><Plus />Koppla reservdel</Button> : null;
   return <div className="space-y-3">
     {confirmElement}
     {detail.spares.length ? <TabTop help={help}>{add(true)}</TabTop> : null}
-    {detail.spares.length ? <ul className="-mx-4 divide-y border-y text-sm" data-testid="maintenance-spares">{detail.spares.map((spare) => <li key={spare.linkId} className="grid gap-2 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="maintenance-spare">
+    {detail.spares.length ? <div className="-mx-4 border-y text-sm">{marksHead}<ul className="divide-y" data-testid="maintenance-spares">{detail.spares.map((spare) => <li key={spare.linkId} className="flex items-center" data-marked={list.marks.selected.includes(spare.linkId) || undefined} data-testid="maintenance-spare">
+      <MarkBox marks={list.marks} id={spare.linkId} name={spare.name} /><div className={cn("grid min-w-0 flex-1 gap-2 py-2 pr-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center", marksHead ? "pl-1" : "pl-4")}>
       <span className="min-w-0"><span className="font-semibold">{spare.name}</span>
         {/* Ärende #39 (2026-12-06): how many one replacement takes and how many the store has, each with its own words. */}
         <span className="block text-xs text-muted-foreground"><span data-testid="maintenance-spare-per-change">{spareQuantityTexts(spare).perChange}</span>{[spare.ownNumber ? `Nr ${spare.ownNumber}` : "", ...spare.balances.map((row) => `${row.locationName}: ${quantityText(row.quantity)}`)].filter(Boolean).map((text) => ` · ${text}`).join("")}</span>
@@ -1019,11 +1052,8 @@ function Spares({ detail, onChanged }: { detail: PartDetail; onChanged: () => Pr
       <span className="flex flex-wrap items-center gap-2">
         <span className="tabular-nums" data-testid="maintenance-spare-total">{spareQuantityTexts(spare).inStore}</span>
         {spare.low ? <Badge variant="outline" className={indicatorBadge("warning")}>Lågt</Badge> : null}
-        <Button type="button" size="sm" variant="outline" disabledReason={!detail.canWithdraw ? "Du får inte ändra arbetsordrar." : detail.workOrders.length ? null : "Ingen öppen arbetsorder på delen."} onClick={() => setTaking(spare)} data-testid="maintenance-take-out"><PackageMinus />Lägg på arbetsorder</Button>
-        {spare.low && canOrder ? <Button type="button" size="sm" onClick={() => void order(spare)} data-testid="maintenance-order"><Boxes />Beställ</Button> : null}
-        {detail.canEdit ? <RemoveButton size="icon-sm" label={`Ta bort ${spare.name} från delen`} onClick={() => void unlink(spare)} /> : null}
       </span>
-    </li>)}</ul> : <Empty title="Inga reservdelar kopplade" description={`Koppla artiklar från artikelregistret eller förrådet. ${help}`}>{add(false)}</Empty>}
+    </div></li>)}</ul></div> : <Empty title="Inga reservdelar kopplade" description={`Koppla artiklar från artikelregistret eller förrådet. ${help}`}>{add(false)}</Empty>}
     {adding ? <LinkSpareDialog partId={detail.part.id} onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await onChanged(); }} /> : null}
     {taking ? <WithdrawDialog spare={taking} workOrders={detail.workOrders} onClose={() => setTaking(null)} onDone={async () => { setTaking(null); await onChanged(); }} /> : null}
   </div>;
@@ -1111,8 +1141,8 @@ function CostBody({ cost, error, scopeText }: { cost: Cost | null; error: string
       search={{ label: "Sök arbetsorder", placeholder: "Sök arbetsorder eller nummer", value: query, onChange: setQuery, testId: "maintenance-cost-search" }} /> : null}
     {!cost.orders.length ? <p className="text-sm text-muted-foreground" data-testid="maintenance-cost-empty">Inga arbetsordrar än.</p>
       : !shown.length ? <p className="text-sm text-muted-foreground">Inget matchar sökningen.</p>
-      : <ul className="divide-y overflow-hidden rounded-lg border bg-card text-sm" data-testid="maintenance-cost-orders" data-list-table="">{shown.map((row) => <li key={row.orderId} className="grid gap-1 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-center sm:gap-4">
-      <Link className="min-w-0 truncate font-medium underline-offset-2 hover:underline" href={`/?view=workflow_task&taskType=WORK_ORDER&taskId=${encodeURIComponent(row.orderId)}`}>{row.title}</Link>
+      : <ul className="divide-y overflow-hidden rounded-lg border bg-card text-sm" data-testid="maintenance-cost-orders" data-list-table="">{shown.map((row) => <li key={row.orderId} className="relative grid gap-1 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-center sm:gap-4 touch:min-h-11">
+      <Link className="stretched-link min-w-0 truncate font-medium underline-offset-2 hover:underline" href={`/?view=workflow_task&taskType=WORK_ORDER&taskId=${encodeURIComponent(row.orderId)}`}>{row.title}</Link>
       {/* One column that starts at the same place on every row (2026-12-15: "Texten skall börja från vänster"). */}
       <span className="text-xs text-muted-foreground">{[row.label, hoursText(row.hours), cost.pricesVisible && row.material ? `Material ${kronor(row.material)}` : "", cost.pricesVisible && row.purchases ? `Inköp ${kronor(row.purchases)}` : "", row.downtimeMinutes ? `Stillestånd ${formatDowntime(row.downtimeMinutes)}` : ""].filter(Boolean).join(" · ")}</span>
     </li>)}</ul>}

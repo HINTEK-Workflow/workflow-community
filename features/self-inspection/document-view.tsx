@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Eye, Heading, List, ListOrdered, ListPlus, ListTree, Pencil, Pilcrow, Plus, Save, ShieldCheck, Table2, Trash2, Wrench, X, BookOpen } from "lucide-react";
-import { EDITOR_BUTTON, EditorActions, EditorBar, EditorMoreMenu, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup } from "@/components/editor-ribbon";
+import { AlertTriangle, CheckCircle2, ChevronDown, ClipboardList, Eye, Heading, List, ListOrdered, ListPlus, ListTree, Pencil, Pilcrow, Plus, Save, ShieldCheck, Table2, Trash2, Wrench, X, BookOpen, ListChecks } from "lucide-react";
+import { EDITOR_BUTTON, EditorActions, EditorBar, EditorMoreMenu, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonTabs } from "@/components/editor-ribbon";
+import { DragHandle, Sortable, SortableList, type SortableItemState } from "@/components/sortable-list";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { CheckField, DialogActions, Empty, Field, Modal, Panel } from "@/features/kfid/ui";
@@ -26,7 +27,6 @@ import { selfInspectionHref } from "@/lib/self-inspection/tabs";
 import Link from "next/link";
 import { goTo, ProgramText, siDate, Tag, type Run } from "./shared";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions, NativePage, useNativeTopBar } from "@/components/native";
-import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { DownloadButton } from "@/components/ui/download-button";
 
@@ -114,7 +114,7 @@ export function ProgramTab({ view, busy, run, pdf, onDirtyChange, editing, onEdi
   const canApproveNow = Boolean(view.canApprove && program?.changedSinceApproval && !busy && !dirty);
   const approveTitle = dirty ? "Spara utkastet först." : program?.changedSinceApproval ? undefined : "Utkastet är oförändrat sedan senaste versionen.";
   const bar = (parts: BarParts) => <EditorBar testId="self-inspection-toolbar"
-    ribbon={editor ? parts.ribbon ?? <EditorRibbon label="Redigera programmet" groups={programRibbon(null)} testId="self-inspection-ribbon" disabled /> : null}>
+    ribbon={editor ? parts.ribbon ?? <EditorRibbon label="Redigera programmet" tabs={programRibbon(null)} testId="self-inspection-ribbon" disabled /> : null}>
     {editor ? <EditorUndoRedo canUndo={parts.history?.canUndo ?? false} canRedo={parts.history?.canRedo ?? false} onUndo={parts.history?.undo ?? noop} onRedo={parts.history?.redo ?? noop} /> : null}
     {modeSwitch}
     {parts.contents}
@@ -129,7 +129,9 @@ export function ProgramTab({ view, busy, run, pdf, onDirtyChange, editing, onEdi
         ...(view.canApprove ? [{ label: approveLabel, onSelect: () => setApproving(true), disabled: !canApproveNow, className: "sm:hidden" }] : []),
         ...(current ? [{ label: "Ladda ned PDF", onSelect: () => void pdf(current), disabled: busy, className: "sm:hidden" }] : []),
         { label: "Kasta osparade ändringar", onSelect: () => parts.save?.onDiscard(), disabled: !parts.save?.dirty, danger: true },
-        { label: "Stäng redigeringen", onSelect: () => void closeEditor() },
+        // Only where Stäng is not in the bar (a phone): ⋯ holds what the bar has no room for and the rare actions, never a second
+        // copy of a button in sight (2026-12-19, punkt 5: the same as in the other editors).
+        { label: "Stäng redigeringen", onSelect: () => void closeEditor(), className: "sm:hidden" },
       ]} /> : null}
     </EditorActions>
   </EditorBar>;
@@ -281,7 +283,7 @@ function Overview({ view, onJump, deviations }: { view: SelfInspectionView; onJu
       <p className={label}>Årlig översyn</p>
       <p className="mt-1 text-sm">Senaste: <span className="font-semibold">{review.lastReviewedAt ? siDate(review.lastReviewedAt) : "ingen ännu"}</span></p>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">Nästa: <span className="font-semibold">{review.nextDue ? siDate(review.nextDue) : "när en version är fastställd"}</span>
-        {review.status !== "NONE" && review.status !== "OK" && <span className={cn("rounded-full border px-2 py-0.5 text-[0.6875rem]", indicatorBadge(reviewTone))}>{review.status === "OVERDUE" ? "Förfallen" : "Snart"}</span>}</p>
+        {review.status !== "NONE" && review.status !== "OK" && <span className={cn("rounded-full border px-2 py-0.5 text-xs", indicatorBadge(reviewTone))}>{review.status === "OVERDUE" ? "Förfallen" : "Snart"}</span>}</p>
       {/* Avvikelser (2026-11-24): a row of the overview, not an action of the page's top. */}
       {deviations ? <p className="mt-1 text-sm">Avvikelser: <Link href={deviations.href} className="font-semibold text-primary hover:underline" data-testid="self-inspection-deviations-link">{deviations.open} {deviations.open === 1 ? "öppen" : "öppna"}</Link></p> : null}
     </div>
@@ -324,7 +326,7 @@ function ReadConfirmation({ view, busy, run }: { view: SelfInspectionView; busy:
 function Checks({ checks, onJump }: { checks: ProgramCheck[]; onJump: (anchor?: string) => void }) {
   const kinds = (["MISSING", "TEMPLATE", "REMINDER"] as const).map((kind) => ({ kind, items: checks.filter((check) => check.kind === kind) }));
   return <Panel title="Kontroll av ifyllda uppgifter" description="Workflow kontrollerar utkastet automatiskt. Kontrollen stoppar inget, så programmet kan fastställas ändå." collapsible defaultCollapsed={!checks.some((check) => check.kind === "MISSING")}
-    icon={ClipboardCheck}>
+    icon={ListChecks}>
     <div className="space-y-4" data-testid="self-inspection-checks">
       {checks.length ? kinds.filter((group) => group.items.length).map((group) => <section key={group.kind} aria-label={CHECK_KINDS[group.kind].label} data-check-kind={group.kind}
         className={cn("rounded-xl border p-4", group.kind === "MISSING" ? indicatorBadge("warning") : "bg-card")}>
@@ -513,16 +515,20 @@ function Appendix({ entry, content, editLinks = false }: { entry: OutlineEntry; 
  *
  * The editor (2026-10-18) owns which parts are open (`open`, `onOpenChange`: every part starts folded and the one being worked in is
  * open) and fills the row with `marks` – what the field check found, what is changed and not yet saved – so a folded part still says
- * that something in it needs attention. `tools` (move, remove) stand in the heading while the part is open on a computer and at the
+ * that something in it needs attention. `tools` (the grip, remove) stand in the heading while the part is open on a computer and at the
  * top of the opened part when folded. `active` and `onFocusCapture` mark the part the person works in.
  */
-function DocumentPart({ id, label, folded, spacing, heading, legalRef, marks, tools, open, onOpenChange, active, onFocusCapture, children }: {
+function DocumentPart({ id, label, folded, spacing, heading, legalRef, marks, tools, open, onOpenChange, active, onFocusCapture, sortable, children }: {
   id: string; label: string; folded: boolean; spacing: string; heading: ReactNode; legalRef?: string; marks?: ReactNode; tools?: ReactNode;
-  open?: boolean; onOpenChange?: (open: boolean) => void; active?: boolean; onFocusCapture?: React.FocusEventHandler<HTMLElement>; children: ReactNode;
+  open?: boolean; onOpenChange?: (open: boolean) => void; active?: boolean; onFocusCapture?: React.FocusEventHandler<HTMLElement>;
+  /** In the editor the part is dragged to another section's place by the grip in its tools (#84). */
+  sortable?: SortableItemState;
+  children: ReactNode;
 }) {
-  if (!folded) return <section id={id} aria-label={label} className={cn(SCROLL_MARGIN, spacing, active && "outline-2 outline-offset-8 outline-primary/30")} data-active={active ? "" : undefined} onFocusCapture={onFocusCapture}>{heading}{children}</section>;
+  const moving = sortable ? { ref: sortable.itemRef, style: sortable.style } : {};
+  if (!folded) return <section id={id} {...moving} aria-label={label} className={cn(SCROLL_MARGIN, spacing, active && "outline-2 outline-offset-8 outline-primary/30", sortable?.dragging && "relative z-10 bg-card opacity-90 shadow-sm")} data-active={active ? "" : undefined} onFocusCapture={onFocusCapture}>{heading}{children}</section>;
   // The part being worked in is marked inside its own edges, so the mark never leaves the document's card.
-  return <details id={id} className={cn(SCROLL_MARGIN, "group", active && "outline-2 -outline-offset-2 outline-primary/30")} data-testid="self-inspection-fold" data-active={active ? "" : undefined} open={open} onFocusCapture={onFocusCapture}
+  return <details id={id} {...moving} className={cn(SCROLL_MARGIN, "group", active && "outline-2 -outline-offset-2 outline-primary/30", sortable?.dragging && "relative z-10 bg-card opacity-90 shadow-sm")} data-testid="self-inspection-fold" data-active={active ? "" : undefined} open={open} onFocusCapture={onFocusCapture}
     onToggle={onOpenChange ? (event) => { if (event.target === event.currentTarget) onOpenChange(event.currentTarget.open); } : undefined}>
     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-5 py-2 text-base font-semibold leading-6 [&::-webkit-details-marker]:hidden sm:px-8">
       <span className="min-w-0 flex-1"><span className="block [overflow-wrap:anywhere]">{label}</span>{marks}</span>
@@ -564,7 +570,7 @@ export function ProgramDocument({ content, heading, versions, bar, intro, bodyCl
     {bar ? null : <ContentsMenu entries={toc} active={active} />}
     <article className="min-w-0 rounded-xl border bg-card" aria-label={content.title}>
       <header className="border-b px-5 py-5 sm:px-8">
-        <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground">Egenkontrollprogram</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Egenkontrollprogram</p>
         <h2 className="mt-1 max-w-[70ch] text-xl font-semibold leading-7">{content.title}</h2>
         {heading && <p className="mt-1 text-sm text-muted-foreground">{heading}</p>}
       </header>
@@ -586,7 +592,7 @@ export function ProgramDocument({ content, heading, versions, bar, intro, bodyCl
           heading={<div className="border-b pb-2"><h3 className="text-base font-semibold">Versioner</h3></div>}>
           <ul className="divide-y text-sm">{versions.map((version) => <li key={version.id} className="py-2">
             <span className="font-medium">Version {version.number}</span> · {siDate(version.approvedAt)}{version.approvedByName ? ` · ${version.approvedByName}` : ""} · {version.changeReason}
-            <span className="ml-2 font-mono text-[0.6875rem] text-muted-foreground" title="Kontrollsumma (SHA-256) för versionens innehåll">{version.hash.slice(0, 12)}</span>
+            <span className="ml-2 font-mono text-xs text-muted-foreground" title="Kontrollsumma (SHA-256) för versionens innehåll">{version.hash.slice(0, 12)}</span>
           </li>)}</ul>
         </DocumentPart>}
       </div>
@@ -730,9 +736,9 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
 
   const noSection = active === null || !state.sections[active];
   const groups = programRibbon({
-    format, addSection, move: (by) => { if (active !== null) move(active, by); }, remove: () => { if (active !== null) void remove(active); }, facts: () => setFactsOpen(true),
+    format, addSection, remove: () => { if (active !== null) void remove(active); }, facts: () => setFactsOpen(true),
     noText: textIndex === null || !state.sections[textIndex], addAfter: active !== null,
-    noUp: noSection || active === 0, noDown: noSection || active === state.sections.length - 1, noRemove: noSection || state.sections.length < 2,
+    noRemove: noSection || state.sections.length < 2,
   });
   const discard = async () => {
     if (!dirty || !await confirm({ ...DISCARD_QUESTION, message: "Texten blir som i det sparade utkastet. Roller, personer och kompetens är redan sparade." })) return;
@@ -743,6 +749,10 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
   const content: ProgramContent = { ...programContent(program, undefined, program.extras), title: state.title, activityTypes: state.activityTypes, worksOnOthersInstallations: state.worksOnOthersInstallations,
     registrationCheckedAt: state.registrationCheckedAt || null, sections: state.sections.map(({ key, title, body, legalRef }) => ({ key, title, body, legalRef })) };
   const outline = programOutline(content.sections);
+  // The sections in the order they stand, by the key each part is drawn with: what is dragged (#84).
+  const sortIdOf = (entry: OutlineEntry) => (entry.sectionIndex === undefined ? undefined : state.sections[entry.sectionIndex]?.id) ?? entry.anchor;
+  const sortIds = outline.filter((entry) => entry.sectionIndex !== undefined && state.sections[entry.sectionIndex]).map(sortIdOf);
+  const sectionAt = (id: string) => outline.find((entry) => entry.sectionIndex !== undefined && sortIdOf(entry) === id)?.sectionIndex ?? -1;
   const toc = tocFor(outline, []);
   const activeAnchor = useActiveAnchor(toc.map((entry) => entry.anchor));
   // What the folded rows say (2026-10-18): the field check per part, and what is changed and not yet saved.
@@ -757,7 +767,7 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
     {renderBar({
       history: { canUndo, canRedo, undo, redo },
       status: <EditorStatus tone={dirty ? "unsaved" : "saved"} testId="self-inspection-save-status">{dirty ? "Ändringar som inte är sparade" : "Allt är sparat i utkastet"}</EditorStatus>,
-      ribbon: <EditorRibbon label="Redigera programmet" groups={groups} testId="self-inspection-ribbon" />,
+      ribbon: <EditorRibbon label="Redigera programmet" tabs={groups} testId="self-inspection-ribbon" />,
       save: { dirty, onSave: () => void save(), onDiscard: () => void discard() },
       contents: <ContentsButton entries={toc} active={activeAnchor} />,
     })}
@@ -765,25 +775,29 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
       <ContentsNav entries={toc} active={activeAnchor} />
       <article className="min-w-0 rounded-xl border bg-card" aria-label={`Redigera ${state.title}`}>
         <header className="border-b px-5 py-5 sm:px-8">
-          <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground">Egenkontrollprogram · utkast</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Egenkontrollprogram · utkast</p>
           <Field id="si-title" label="Programmets namn" value={state.title} onChange={(title) => setState((current) => ({ ...current, title }), "title")} className="mt-2 max-w-xl" />
           <p className="mt-2 max-w-[70ch] text-xs text-muted-foreground">Inget når medarbetarna förrän en version fastställs.</p>
         </header>
         <div className={folded ? "divide-y" : "space-y-10 px-5 py-6 sm:px-8"}>
+          {/* Dra och släpp i dokumentet (#84 resten, 2026-12-19): a section is dragged by the grip in its heading to another
+              section's place, or moved with the keyboard on that grip; there are no arrows (2026-12-20). */}
+          <SortableList id="si-sections" items={sortIds} name={(id) => state.sections[sectionAt(id)]?.title || "Avsnittet"}
+            onMove={(_next, from, to) => { const at = sectionAt(sortIds[from]!); const target = sectionAt(sortIds[to]!); if (at >= 0 && target >= 0) move(at, target - at); }}>
           {outline.map((entry) => {
             const index = entry.sectionIndex;
             const section = index === undefined ? null : state.sections[index];
             const isActive = index !== undefined && index === active;
+            const part = (sortable?: SortableItemState) => {
             const tools = section && index !== undefined ? <>
-              <IconButton size="icon-sm" label={`Flytta ${section.title} upp`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp /></IconButton>
-              <IconButton size="icon-sm" label={`Flytta ${section.title} ned`} disabled={index === state.sections.length - 1} onClick={() => move(index, 1)}><ArrowDown /></IconButton>
+              {sortable ? <DragHandle handle={sortable.handle} label={`Dra ${section.title || "avsnittet"}`} className="min-h-8 w-7" testId="self-inspection-drag" /> : null}
               <RemoveButton size="icon-sm" label={`Ta bort ${section.title}`} disabled={state.sections.length < 2} onClick={() => void remove(index)} />
             </> : null;
             // A folded part says in its row what needs attention in it and what is changed and not yet saved.
             const saved = section?.id ? savedSections.get(section.id) : undefined;
             const sectionChanged = section && (!saved || saved.title !== section.title || saved.body !== section.body || saved.legalRef !== section.legalRef);
             const changed = sectionChanged ? (saved ? "changed" : "new") : entry.blocks.includes("facts") && factsChanged ? "changed" : undefined;
-            return <DocumentPart key={section?.id ?? entry.anchor} id={entry.anchor} label={entryLabel(entry)} folded={folded} spacing="space-y-4 rounded-lg" active={isActive}
+            return <DocumentPart key={section?.id ?? entry.anchor} id={entry.anchor} label={entryLabel(entry)} folded={folded} spacing="space-y-4 rounded-lg" active={isActive} sortable={sortable}
               onFocusCapture={index === undefined ? undefined : (event) => { setActive(index); setTextIndex(event.target instanceof HTMLTextAreaElement && event.target.dataset.siText !== undefined ? index : null); }}
               open={openParts.has(entry.anchor)} onOpenChange={(open) => setPartOpen(entry.anchor, open)}
               marks={<PartMarks flags={flags.get(entry.anchor)} untitled={section ? !section.title.trim() : false} changed={changed} />} tools={tools}
@@ -791,11 +805,14 @@ function DocumentEditor({ view, busy, run, onDirtyChange, renderBar }: { view: S
               {section && index !== undefined && <SectionFields index={index} section={section} onChange={(patch, group) => change(index, patch, group)} />}
               {entry.kind === "appendix" ? <Appendix entry={entry} content={content} /> : <Blocks blocks={entry.blocks} content={content} entry={entry} />}
             </DocumentPart>;
+            };
+            return section ? <Sortable key={sortIdOf(entry)} id={sortIdOf(entry)} roleDescription="flyttbart avsnitt">{(sortable) => part(sortable)}</Sortable> : part();
           })}
+          </SortableList>
         </div>
       </article>
     </div>
-    <EditorRibbonSheet groups={groups} label="Verktyg" icon={Wrench} description="Formatera texten där markören står, lägg till och flytta avsnitt, eller ändra programmets uppgifter." testId="self-inspection-tools-sheet" />
+    <EditorRibbonSheet tabs={groups} label="Verktyg" icon={Wrench} description="Formatera texten där markören står, lägg till och ta bort avsnitt, eller ändra programmets uppgifter." testId="self-inspection-tools-sheet" />
     {factsOpen ? <Modal open onOpenChange={(open) => { if (!open) setFactsOpen(false); }} title="Programmets uppgifter" size="form" autosaves>
       <div className="space-y-4" data-testid="self-inspection-facts-dialog">
         <FactsEditor state={state} setState={setState} />
@@ -831,14 +848,16 @@ function FactsEditor({ state, setState }: { state: DraftState; setState: React.D
  * off, so the bar keeps its height when the mode changes.
  */
 type ProgramRibbonActions = {
-  format: (kind: LineFormat | "table") => void; addSection: () => void; move: (by: -1 | 1) => void; remove: () => void; facts: () => void;
-  noText: boolean; addAfter: boolean; noUp: boolean; noDown: boolean; noRemove: boolean;
+  format: (kind: LineFormat | "table") => void; addSection: () => void; remove: () => void; facts: () => void;
+  noText: boolean; addAfter: boolean; noRemove: boolean;
 };
-const READ_ONLY_RIBBON: ProgramRibbonActions = { format: noop, addSection: noop, move: noop, remove: noop, facts: noop, noText: true, addAfter: false, noUp: true, noDown: true, noRemove: true };
-function programRibbon(actions: ProgramRibbonActions | null): EditorRibbonGroup[] {
-  const { format, addSection, move, remove, facts, noText, addAfter, noUp, noDown, noRemove } = actions ?? READ_ONLY_RIBBON;
+const READ_ONLY_RIBBON: ProgramRibbonActions = { format: noop, addSection: noop, remove: noop, facts: noop, noText: true, addAfter: false, noRemove: true };
+function programRibbon(actions: ProgramRibbonActions | null): EditorRibbonTabs {
+  const { format, addSection, remove, facts, noText, addAfter, noRemove } = actions ?? READ_ONLY_RIBBON;
   const textHint = (text: string) => noText ? `${text} – klicka först i ett avsnitts text` : text;
-  return [
+  // The shared tabs (2026-12-18): Start the text where the cursor is, Infoga a section, Markerat the section being worked in,
+  // Sida the programme's facts.
+  return { start: [
     { label: "Text", items: [
       { key: "heading", label: "Rubrik", icon: Heading, hint: textHint("Rubrik i texten (## )"), onSelect: () => format("heading"), disabled: noText, keepFocus: true },
       { key: "paragraph", label: "Stycke", icon: Pilcrow, hint: textHint("Vanligt stycke utan markering"), onSelect: () => format("paragraph"), disabled: noText, keepFocus: true },
@@ -846,17 +865,20 @@ function programRibbon(actions: ProgramRibbonActions | null): EditorRibbonGroup[
       { key: "numbered", label: "Numrerad lista", icon: ListOrdered, hint: textHint("Numrerad lista (1. 2. 3.)"), onSelect: () => format("numbered"), disabled: noText, keepFocus: true },
       { key: "table", label: "Tabell", icon: Table2, hint: textHint("Tabell med rader som börjar med |"), onSelect: () => format("table"), disabled: noText, keepFocus: true },
     ] },
+  ], insert: [
     { label: "Avsnitt", items: [
       { key: "add", label: "Nytt avsnitt", icon: ListPlus, hint: addAfter ? "Nytt avsnitt efter det markerade" : "Nytt avsnitt sist i programmet", onSelect: addSection },
-      { key: "up", label: "Flytta upp", icon: ArrowUp, hint: "Flytta det markerade avsnittet upp", onSelect: () => move(-1), disabled: noUp, keepFocus: true },
-      { key: "down", label: "Flytta ned", icon: ArrowDown, hint: "Flytta det markerade avsnittet ned", onSelect: () => move(1), disabled: noDown, keepFocus: true },
+    ] },
+  ], selected: [
+    { label: "Avsnittet", items: [
       { key: "remove", label: "Ta bort", icon: Trash2, tone: "danger", hint: "Ta bort det markerade avsnittet", onSelect: remove, disabled: noRemove },
     ] },
+  ], page: [
     // Programmets uppgifter (2026-11-25): the settings that are not text, in a dialog of their own.
     { label: "Programmet", items: [
       { key: "facts", label: "Uppgifter", icon: ClipboardList, hint: "Verksamhetstyper, arbete på andras anläggningar och när registreringen kontrollerades", onSelect: facts, disabled: !actions },
     ] },
-  ];
+  ] };
 }
 
 function SectionFields({ index, section, onChange }: { index: number; section: SectionDraft; onChange: (patch: Partial<SectionDraft>, group?: string) => void }) {

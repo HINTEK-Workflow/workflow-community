@@ -133,7 +133,7 @@ test("the customer card's quotes: a screen at level 1, the panel and Ny offert f
   assert.match(panel, /\/api\/quotes\?\$\{new URLSearchParams\(\{ customerId, filter: "all"/);
   assert.match(panel, /`\/\?view=quote&customerId=\$\{encodeURIComponent\(customerId\)\}`/);
   const card = readFileSync("features/kfid/customer-card.tsx", "utf8");
-  assert.match(card, /const quotes = !own && !local && data\.quotes && moduleIsOn\("quotes"\) \? data\.quotes : null;/, "never in Local, nor on the company's own places (2026-10-24), nor while Offerter is off (0.39.0)");
+  assert.match(card, /const quotesOn = !local && moduleIsOn\("quotes"\);\s*const mayQuotes = data \? Boolean\(data\.quotes\) && quotesOn : quotesOn;[\s\S]*?const quotes = !own && mayQuotes \? data\.quotes \?\? null : null;/, "never in Local, nor on the company's own places (2026-10-24), nor while Offerter is off (0.39.0)");
 });
 
 test("the quote PDF prints the place's address beside its name", async () => {

@@ -15,7 +15,7 @@
 //
 // RunView (lib/agent-runs/store.ts): id, conversationId, startMessageId, status (queued | running | waiting | done | failed |
 // stopped), goal, plan [{ id, title, status }] | null, waitingFor ({ kind: "approval", proposalIds } | { kind: "question", text,
-// options } | { kind: "credits" }) | null, chargedCredits, creditCap, left, draftText, message, stopRequested, events
+// options } | { kind: "credits" }) | null, chargedCredits, creditCap, left, draftText, message, doing, stopRequested, events
 // [{ seq, action, data, createdAt }], lastSeq, messages [{ id, role, content, citations, model, createdAt, proposals
 // [{ id, kind, status, payload, result }] }], createdAt, finishedAt.
 //

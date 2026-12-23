@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { escapeLike as likeEscape } from "@/lib/security/sql";
 import { trigramSql } from "@/lib/search/trgm-sql";
 import type { RegisterQuery, RegisterQueryWord } from "@/lib/catalogue/register-text";
 
@@ -16,7 +17,6 @@ import type { RegisterQuery, RegisterQueryWord } from "@/lib/catalogue/register-
 export const REGISTER_SEARCH_MAX_LIMIT = 50;
 export const REGISTER_TYPO_CANDIDATES = 2000;
 
-const likeEscape = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 const or = (parts: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(parts, " OR ")})`;
 
 /** The rows of a register search: the article's id, its score and whether a number matched exactly. */

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import { todayInSweden } from "@/lib/catalogue/snapshot";
 import { hasWorkflowPermission, type WorkflowPermissionProfile } from "@/lib/workflow/permissions";
+import { moduleOffText, refusesNewLink } from "@/lib/workflow/modules";
 import { parseAmount } from "@/lib/workflow/expenses";
 import { parsePercent } from "@/lib/workflow/material-prices";
 import { addDays, priceSettingsOf, priceSettingsSchema, type PriceSettings } from "./settings";
@@ -24,7 +25,11 @@ import { customerTitle } from "@/lib/kfid/customer-name";
  * prices and markup, and its PDF; edit = everything that changes a quote. Cloud only – a Local company is told so.
  * A sent quote is locked here and in the database; a change is made as a new version with the same number.
  */
-export type QuoteCaller = { organizationId: string; userId: string; admin: boolean; permissions: WorkflowPermissionProfile; storageMode: string };
+export type QuoteCaller = {
+  organizationId: string; userId: string; admin: boolean; permissions: WorkflowPermissionProfile; storageMode: string;
+  /** The company's modules that are off: with Projekt off no new project is tied. Left out is everything on. */
+  disabledModules?: readonly string[];
+};
 
 export function quoteAccess(caller: Pick<QuoteCaller, "admin" | "permissions">) {
   const can = (action: "read" | "edit") => caller.admin || hasWorkflowPermission(caller.permissions, "quotes", action);
@@ -264,7 +269,8 @@ type Db = Prisma.TransactionClient | typeof prisma;
  * is never linked to an archived or closed project (plan 1K, 2026-10-11); `currentProjectId` is the project the quote
  * already has, so a draft on a project that was closed afterwards can still be saved as it is.
  */
-async function checkReferences(db: Db, organizationId: string, input: Pick<QuoteInput, "customerId" | "facilityId" | "projectId">, currentProjectId: string | null = null) {
+async function checkReferences(db: Db, { organizationId, disabledModules }: QuoteCaller, input: Pick<QuoteInput, "customerId" | "facilityId" | "projectId">, currentProjectId: string | null = null) {
+  if (refusesNewLink(disabledModules, "projects", input.projectId, [currentProjectId])) throw new ApiError(409, moduleOffText("projects"));
   let customerId = input.customerId;
   if (input.facilityId) {
     const place = await db.customerFacility.findFirst({ where: { id: input.facilityId, organizationId }, select: { customerId: true } });
@@ -322,7 +328,7 @@ export async function createQuote(caller: QuoteCaller, raw: unknown, today = tod
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
-        const links = await checkReferences(tx, caller.organizationId, input);
+        const links = await checkReferences(tx, caller, input);
         const last = await tx.quote.aggregate({ where: { organizationId: caller.organizationId }, _max: { number: true } });
         const quote = await tx.quote.create({ data: {
           organizationId: caller.organizationId, number: (last._max.number ?? 0) + 1, version: 1, ...links,
@@ -360,7 +366,7 @@ export async function updateQuote(caller: QuoteCaller, id: string, revision: num
   return prisma.$transaction(async (tx) => {
     const row = await lockedRow(tx, caller, id);
     requireAction(row, "edit", today);
-    const links = await checkReferences(tx, caller.organizationId, input, row.projectId);
+    const links = await checkReferences(tx, caller, input, row.projectId);
     const changed = await tx.quote.updateMany({
       where: { id, organizationId: caller.organizationId, revision, status: "DRAFT" },
       data: { ...links, title: input.title, description: input.description, validUntil: input.validUntil, terms: input.terms, ...moneyFields(input), updatedById: caller.userId, revision: { increment: 1 } },

@@ -6,7 +6,7 @@ import { useVisitHistory } from "@/components/history-nav";
 import { useEffect, useState, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronLeft, ChevronRight, ClipboardList, Eye, EyeOff, FilePlus2, GripVertical, RotateCcw, Scale, Search, SlidersHorizontal, Star, Trash2, X } from "lucide-react";
+import { ClipboardList, Eye, EyeOff, FilePlus2, GripVertical, RotateCcw, Scale, Search, SlidersHorizontal, Star, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { FAVORITES, arrangeTaskCards, emptyTaskCardLayout, firstFreeSlot, moveCardToSlot, placeTaskCards, saveableTaskCardLayout, slotId, slotsOfPlacement, type TaskCardLayout } from "@/lib/workflow/task-card-layout";
@@ -30,7 +30,6 @@ import { linkedTaskNotice } from "@/lib/workflow/new-choices";
 import { effectiveRiskClass, formRiskKey, isRiskClass, proposedRiskClass, type RiskClass } from "@/lib/self-inspection/levels";
 import { ListEmpty, ListGroup, ListRow, NativeLargeTitle, NativePage, NativeSearch, ShowMoreMarker, useNativeTopBar } from "@/components/native";
 import { useNativeMode, useNativeReduced } from "./use-detail-level";
-import { IconButton } from "@/components/ui/icon-button";
 
 type PublishedForm = { risk?: FormCardData["risk"]; onRiskClass?: () => void; id: string; version: number; name: string; description: string; color: string; icon: string; category: string; allowStandalone: boolean; allowInProject: boolean; publisher?: string; own?: boolean; baseId?: string | null; area?: string; origin?: "original" | "companyVersion"; hintek?: boolean; source?: string; author?: string; /** How many limits the form declares. */ limits?: number };
 // Workflow's built-in inspection types first, in the order an electrician meets them (2026-09-26).
@@ -166,8 +165,6 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
       setNotice("");
     } catch (issue) { setNotice((issue as Error).message); } finally { setSaving(false); }
   }
-  // Every place in the order it is shown, so the arrows move a card one place, also into the next category.
-  const allSlots = placement.flatMap(({ section, slots }) => slots.map((_, index) => slotId(section, index)));
   const moveTo = (key: string, target: string | null) => { if (target) setDraftSlots((current) => moveCardToSlot(current, key, target)); };
   const toggleHidden = (key: string) => setDraftHidden((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const onDragEnd = ({ active, over }: DragEndEvent) => { if (over) moveTo(String(active.id), String(over.id)); };
@@ -243,10 +240,8 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
               <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
                 {slots.map((card, index) => {
                   const id = slotId(section, index);
-                  const at = allSlots.indexOf(id);
                   return <Slot key={id} id={id} label={`${sectionLabel(section)}, plats ${index + 1}`}>
-                    {card ? <PlacedCard card={card} hidden={draftHidden.has(card.key)} here={section} first={at === 0} last={at === allSlots.length - 1}
-                      onEarlier={() => moveTo(card.key, allSlots[at - 1] ?? null)} onLater={() => moveTo(card.key, allSlots[at + 1] ?? null)}
+                    {card ? <PlacedCard card={card} hidden={draftHidden.has(card.key)} here={section}
                       onToggle={() => toggleHidden(card.key)}
                       sections={placement.map((item) => ({ section: item.section, label: sectionLabel(item.section), free: firstFreeSlot(draftSlots, item.section) }))}
                       onMoveToSection={(target) => moveTo(card.key, firstFreeSlot(draftSlots, target))} /> : null}
@@ -345,10 +340,10 @@ function Slot({ id, label, children }: { id: string; label: string; children: Re
   </li>;
 }
 
-/** A card on its place in Anpassa: drag handle, one place earlier/later, Flytta till a section, and whether it is shown. */
-function PlacedCard({ card, hidden, here, first, last, sections, onEarlier, onLater, onToggle, onMoveToSection }: {
-  card: TaskCard; hidden: boolean; here: string; first: boolean; last: boolean; sections: { section: string; label: string; free: string | null }[];
-  onEarlier: () => void; onLater: () => void; onToggle: () => void; onMoveToSection: (section: string) => void;
+/** A card on its place in Anpassa: drag handle (mouse, finger or keyboard), Flytta till a section, and whether it is shown. */
+function PlacedCard({ card, hidden, here, sections, onToggle, onMoveToSection }: {
+  card: TaskCard; hidden: boolean; here: string; sections: { section: string; label: string; free: string | null }[];
+  onToggle: () => void; onMoveToSection: (section: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({ id: card.key });
   return (
@@ -359,11 +354,7 @@ function PlacedCard({ card, hidden, here, first, last, sections, onEarlier, onLa
           <GripVertical className="size-4" />Dra
         </button>
         <div className="flex items-center gap-1">
-          {/* On a computer dragging is enough (2026-09-30); the arrows and Flytta till are for touch and narrow screens. */}
-          <span className="arrange-touch-only items-center gap-1">
-            <IconButton size="icon-sm" label={`Flytta ${card.name} tidigare`} disabled={first} onClick={onEarlier}><ChevronLeft /></IconButton>
-            <IconButton size="icon-sm" label={`Flytta ${card.name} senare`} disabled={last} onClick={onLater}><ChevronRight /></IconButton>
-          </span>
+          {/* The card is moved by Dra, with mouse, finger or keyboard (2026-12-20: no arrows); Flytta till (touch and narrow screens) moves it to another section. */}
           <Button type="button" size="sm" variant={hidden ? "outline" : "secondary"} aria-pressed={!hidden} aria-label={`${hidden ? "Visa" : "Dölj"} ${card.name}`} onClick={onToggle}>
             {hidden ? <EyeOff /> : <Eye />}{hidden ? "Dold" : "Visas"}
           </Button>

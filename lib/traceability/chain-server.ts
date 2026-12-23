@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { sqlIdentifier } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import {
   CHAIN_BREAK_TEXT, CHAIN_LOGS, CHAIN_TABLES, canonicalRow, chainVerifier, PLATFORM_CHAIN, verifyLinks,
@@ -15,7 +16,7 @@ import {
 type Db = Prisma.TransactionClient | typeof prisma;
 const PAGE = 2000;
 
-const table = (log: ChainLog) => Prisma.raw(`"${CHAIN_TABLES[log]}"`);
+const table = (log: ChainLog) => sqlIdentifier(CHAIN_TABLES[log]);
 /** The rows of one chain: the company's, or the security events without a company. */
 export const chainWhere = (log: ChainLog, chainKey: string) =>
   log === "security" && chainKey === PLATFORM_CHAIN ? Prisma.sql`"organizationId" IS NULL` : Prisma.sql`"organizationId" = ${chainKey}`;

@@ -147,11 +147,12 @@ export function timeTypeRemoveProblem(type: Pick<TimeTypeView, "isDefault"> | un
 }
 
 /** The new order after moving one type a step up (-1) or down (1): every type's sortOrder, 0, 1, 2 … */
-export function movedTimeTypeOrder(types: readonly TimeTypeView[], id: string, step: -1 | 1): { id: string; sortOrder: number }[] {
+export function movedTimeTypeOrder(types: readonly TimeTypeView[], id: string, step: number): { id: string; sortOrder: number }[] {
   const list = orderedTimeTypes(types);
   const index = list.findIndex((type) => type.id === id);
-  const target = index + step;
-  if (index >= 0 && target >= 0 && target < list.length) [list[index], list[target]] = [list[target], list[index]];
+  // A step of one with the arrows, any number of places when dragged (#84); never past either end.
+  const target = Math.max(0, Math.min(list.length - 1, index + Math.trunc(step)));
+  if (index >= 0 && target !== index) list.splice(target, 0, ...list.splice(index, 1));
   return list.map((type, sortOrder) => ({ id: type.id, sortOrder }));
 }
 

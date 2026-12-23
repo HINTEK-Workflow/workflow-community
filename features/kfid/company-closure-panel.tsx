@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { CalendarClock, ListChecks } from "lucide-react";
+import { CalendarClock, ListChecks, CalendarX2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
@@ -66,7 +66,7 @@ export function CompanyClosurePanel() {
   }
 
   return <Panel title="Radering efter avslut" collapsible foldKey="company-closures" description="Företag vars Cloud-avtal har upphört. De kan exportera i 30 dagar. Därefter raderas företagets data. Bokföringsunderlag och personalliggaren sparas så länge lagen kräver."
-    icon={CalendarClock}>
+    icon={CalendarX2}>
     {confirmElement}
     <div data-testid="company-closure">
       <CheckboxRow className="mb-4 rounded-xl border p-4" checked={data?.autoErase === true} disabled={!data || busy} onCheckedChange={(checked) => void toggle(checked === true)} data-testid="company-closure-auto-erase" labelClassName="font-medium" label="Automatisk radering påslagen"

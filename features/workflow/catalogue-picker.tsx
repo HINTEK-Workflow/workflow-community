@@ -186,10 +186,10 @@ export function ArticleSearchField({ value, onChange, onPick, local, disabled = 
       {/* Solars katalog (2026-10-14): name, unit and numbers for a number no price file has; the price comes from the company's own files. */}
       {shownExternal ? <button type="button" className="flex min-h-11 w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-secondary" onPointerDown={(event) => event.preventDefault()} onClick={() => pick(externalHit(shownExternal))} data-testid="article-search-external">
         <ProductThumb info={externalHit(shownExternal).product} /><span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex w-full items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{shownExternal.name}</span><span className="shrink-0 text-[11px] text-muted-foreground">{shownExternal.inPriceFiles ? "finns i er prisfil" : "inget pris – inte i era prisfiler"}</span></span>
-        <span className="truncate text-[11px] text-muted-foreground">{["Solars katalog", shownExternal.eNumber ? `E ${shownExternal.eNumber}` : "", shownExternal.manufacturer, shownExternal.manufacturerArticleNo ? `tillv. ${shownExternal.manufacturerArticleNo}` : "", shownExternal.gtin ? `GTIN ${shownExternal.gtin}` : "", shownExternal.sapMaterialNumber ? `SAP ${shownExternal.sapMaterialNumber}` : "", shownExternal.unit].filter(Boolean).join(" · ")}</span>
-        {solarStatusText(shownExternal.status) ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-[11px]", indicatorBadge("warning"))} data-testid="article-search-external-status">{solarStatusText(shownExternal.status)}</span> : null}
-        {solarStockText(stock[shownExternal.eNumber]) ? <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400" data-testid="article-search-stock">{solarStockText(stock[shownExternal.eNumber])}</span> : null}
+        <span className="flex w-full items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{shownExternal.name}</span><span className="shrink-0 text-xs text-muted-foreground">{shownExternal.inPriceFiles ? "finns i er prisfil" : "inget pris – inte i era prisfiler"}</span></span>
+        <span className="truncate text-xs text-muted-foreground">{["Solars katalog", shownExternal.eNumber ? `E ${shownExternal.eNumber}` : "", shownExternal.manufacturer, shownExternal.manufacturerArticleNo ? `tillv. ${shownExternal.manufacturerArticleNo}` : "", shownExternal.gtin ? `GTIN ${shownExternal.gtin}` : "", shownExternal.sapMaterialNumber ? `SAP ${shownExternal.sapMaterialNumber}` : "", shownExternal.unit].filter(Boolean).join(" · ")}</span>
+        {solarStatusText(shownExternal.status) ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-xs", indicatorBadge("warning"))} data-testid="article-search-external-status">{solarStatusText(shownExternal.status)}</span> : null}
+        {solarStockText(stock[shownExternal.eNumber]) ? <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400" data-testid="article-search-stock">{solarStockText(stock[shownExternal.eNumber])}</span> : null}
       </span></button> : null}
       {!searching && !error && !shown.length && !shownExternal && answered === query ? <div className="space-y-1 px-2 py-2 text-xs text-muted-foreground" data-testid="article-search-none">
         {emptyCatalogue && solar && solar !== "off"
@@ -208,29 +208,29 @@ export function ArticleSearchField({ value, onChange, onPick, local, disabled = 
             className={cn("flex min-h-11 cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left", index === active ? "bg-secondary" : "hover:bg-secondary")}
             onPointerDown={(event) => event.preventDefault()} onClick={() => pick(hit)} onMouseMove={() => setActive(index)} data-testid="article-search-hit">
             <ProductThumb info={hit.product} /><span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex w-full items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{hit.name}</span>{hit.priceHidden ? null : <span className="shrink-0 text-sm tabular-nums">{hit.price?.rebate ? <span className="mr-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400" data-testid="article-search-discount">{hit.price.rebate.rule === "NET" ? "Avtalspris" : `${percentText(hit.price.rebate.percent)} %`} <s className="font-normal text-muted-foreground">{formatPrice(hit.price.rebate.basePrice)}</s></span> : null}{hit.price ? `${formatPrice(hit.price.unitPrice)} kr${hit.unit ? `/${hit.unit}` : ""}` : "inget pris"}</span>}</span>
-            <span className="truncate text-[11px] text-muted-foreground">{[hit.common ? `${hit.common.kind} ${hit.common.number}` : "", number ? `Art.nr ${number}` : "", hit.supplierName, hitProductType(hit), hit.manufacturerArticleNo ? `tillv. ${hit.manufacturerArticleNo}` : "", hit.supplierOnly ? "bara hos denna leverantör" : ""].filter(Boolean).join(" · ")}</span>
+            <span className="flex w-full items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{hit.name}</span>{hit.priceHidden ? null : <span className="shrink-0 text-sm tabular-nums">{hit.price?.rebate ? <span className="mr-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400" data-testid="article-search-discount">{hit.price.rebate.rule === "NET" ? "Avtalspris" : `${percentText(hit.price.rebate.percent)} %`} <s className="font-normal text-muted-foreground">{formatPrice(hit.price.rebate.basePrice)}</s></span> : null}{hit.price ? `${formatPrice(hit.price.unitPrice)} kr${hit.unit ? `/${hit.unit}` : ""}` : "inget pris"}</span>}</span>
+            <span className="truncate text-xs text-muted-foreground">{[hit.common ? `${hit.common.kind} ${hit.common.number}` : "", number ? `Art.nr ${number}` : "", hit.supplierName, hitProductType(hit), hit.manufacturerArticleNo ? `tillv. ${hit.manufacturerArticleNo}` : "", hit.supplierOnly ? "bara hos denna leverantör" : ""].filter(Boolean).join(" · ")}</span>
             {/* Förpackning, multipel, minsta beställning och lagervara from the price file (2026-10-15); the price stays per the unit above. */}
-            {offerFacts(hit).length ? <span className="truncate text-[11px] text-muted-foreground" data-testid="article-search-facts">{offerFacts(hit).join(" · ")}</span> : null}
-            {offerWarning(hit) ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-[11px]", indicatorBadge("warning"))} data-testid="article-search-warning">{offerWarning(hit)}</span> : null}
-            {solarStockText(stock[stockNumber(hit)]) ? <span className={cn("w-fit text-[11px] font-medium", (stock[stockNumber(hit)]?.stock ?? 0) > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")} data-testid="article-search-stock">{solarStockText(stock[stockNumber(hit)])}</span> : null}
+            {offerFacts(hit).length ? <span className="truncate text-xs text-muted-foreground" data-testid="article-search-facts">{offerFacts(hit).join(" · ")}</span> : null}
+            {offerWarning(hit) ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-xs", indicatorBadge("warning"))} data-testid="article-search-warning">{offerWarning(hit)}</span> : null}
+            {solarStockText(stock[stockNumber(hit)]) ? <span className={cn("w-fit text-xs font-medium", (stock[stockNumber(hit)]?.stock ?? 0) > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground")} data-testid="article-search-stock">{solarStockText(stock[stockNumber(hit)])}</span> : null}
             {/* Ett artikelregister (2026-10-12): the same product at the company's other suppliers, each with its own
                 number and price; a tap picks that supplier's offer instead. */}
             {(hit.offers?.length ?? 0) > 1 ? <span className="flex flex-wrap gap-1" data-testid="article-search-offers">{hit.offers!.map((offer) => <button key={offer.id} type="button"
-              className={cn("rounded-md border px-1.5 py-0.5 text-left text-[11px] tabular-nums hover:border-primary/50 hover:text-primary", offer.id === hit.id && "border-primary/60 bg-secondary font-medium")}
+              className={cn("rounded-md border px-1.5 py-0.5 text-left text-xs tabular-nums hover:border-primary/50 hover:text-primary", offer.id === hit.id && "border-primary/60 bg-secondary font-medium")}
               aria-label={`Välj ${offer.supplierName}, artikelnummer ${offer.supplierArticleNo || "saknas"}`} onPointerDown={(event) => event.preventDefault()}
               onClick={(event) => { event.stopPropagation(); pick(hitWithOffer(hit, offer.id)); }} data-testid="article-search-offer">
               {offer.supplierName} · {offer.supplierArticleNo || "–"}{hit.priceHidden ? "" : ` · ${offer.price ? `${formatPrice(offer.price.unitPrice)} kr/${offer.unit || "st"}${offer.price.priceKind === "BASE" ? " (grundpris)" : ""}` : "inget pris"}`}{offerWarning(offer) ? ` · ${offerWarning(offer)}` : ""}
             </button>)}</span> : null}
             {/* Grundpris (2026-10-13 natt): the wholesaler's price before the company's discount is said where it is chosen. */}
-            {!hit.priceHidden && hit.price?.priceKind === "BASE" ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-[11px]", indicatorBadge("warning"))} data-testid="article-search-base-price">{BASE_PRICE_NOTE}</span> : null}
-            {hint ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-[11px]", indicatorBadge("warning"))}>{hint}</span> : null}
+            {!hit.priceHidden && hit.price?.priceKind === "BASE" ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-xs", indicatorBadge("warning"))} data-testid="article-search-base-price">{BASE_PRICE_NOTE}</span> : null}
+            {hint ? <span className={cn("w-fit rounded-full px-2 py-0.5 text-xs", indicatorBadge("warning"))}>{hint}</span> : null}
             {/* A wholesaler's status stands on the wholesaler's own row (offerWarning, 2026-10-17); only a hit without register rows shows the product's. */}
             {hit.product?.statusText && !hitProductType(hit) && !hit.offers?.some((offer) => offer.catalog) ? <ProductStatus info={hit.product} /> : null}
           </span></li>;
         })}
       </ul> : null}
-      {hits.length > SHOWN_HITS ? <p className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground">Visar {SHOWN_HITS} av {hits.length}. Skriv fler ord, ett artikelnummer eller E-nummer för att hitta rätt.</p> : null}
+      {hits.length > SHOWN_HITS ? <p className="px-2 pb-1 pt-1.5 text-xs text-muted-foreground">Visar {SHOWN_HITS} av {hits.length}. Skriv fler ord, ett artikelnummer eller E-nummer för att hitta rätt.</p> : null}
     </div> : null}
   </div>;
 }

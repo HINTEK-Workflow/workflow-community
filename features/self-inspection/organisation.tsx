@@ -45,7 +45,7 @@ export function OrgChart({ roles, people, edit }: { roles: ContentRole[]; people
     <div className="space-y-1">
       {rows.map((row, index) => <div key={row.label}>
         {index > 0 && <div className="mx-auto h-4 w-px bg-border" aria-hidden="true" />}
-        <p className="mb-1.5 text-center text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">{row.label}</p>
+        <p className="mb-1.5 text-center text-xs font-medium uppercase tracking-wide text-muted-foreground">{row.label}</p>
         <ul className="flex flex-wrap justify-center gap-2.5">
           {row.roles.map((role) => <li key={roleKey(role)} className="w-full max-w-[15rem] sm:w-auto sm:min-w-[11rem]">
             <button type="button" onClick={() => setOpen(roleKey(role))} aria-haspopup="dialog"
@@ -55,7 +55,7 @@ export function OrgChart({ roles, people, edit }: { roles: ContentRole[]; people
                 <span className={cn("mt-0.5 block text-xs", role.members.length ? "text-muted-foreground" : "text-amber-800 dark:text-amber-200")}>
                   {role.members.length ? role.members.map((member) => personName(member.name)).join(", ") : "Ingen utsedd"}
                 </span>
-                {role.level ? <span className="mt-0.5 block text-[0.6875rem] text-muted-foreground" data-testid="self-inspection-role-level">Nivå {role.level}</span> : null}
+                {role.level ? <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="self-inspection-role-level">Nivå {role.level}</span> : null}
               </span>
               <RowChevron className="mt-0.5" />
             </button>

@@ -9,6 +9,7 @@ import { readPriceSettings } from "@/lib/quotes/server";
 import { canSeePrices } from "@/lib/workflow/material-prices";
 import type { WorkflowPermissionProfile } from "@/lib/workflow/permissions";
 import { formatPrice, parseAmount } from "@/lib/workflow/expenses";
+import { moduleOffText, refusesNewLink } from "@/lib/workflow/modules";
 import {
   lineSupplier, PURCHASE_MAX_LINES, PURCHASE_PAGE_SIZE, purchaseActions, purchaseEditable, purchaseInputSchema, purchaseLineInputSchema, purchaseNumberText, purchaseTotals, statusAfterDelivery,
   PURCHASE_FILTERS, type PurchaseAction, type PurchaseFilter, type PurchaseSort, type PurchaseInput, type PurchaseLineInput, type PurchaseLineView, type PurchaseListItem, type PurchaseSourceKind, type PurchaseStatus, type PurchaseView,
@@ -23,7 +24,11 @@ import { customerTitle } from "@/lib/kfid/customer-name";
  * change purchases (catalogue "pick": "Alla som lägger material"); someone who may not see prices sees the
  * purchase without prices, and an article they pick is priced here from the company's own catalogue. Cloud only.
  */
-export type PurchaseCaller = { organizationId: string; userId: string; admin: boolean; permissions: WorkflowPermissionProfile; storageMode: string };
+export type PurchaseCaller = {
+  organizationId: string; userId: string; admin: boolean; permissions: WorkflowPermissionProfile; storageMode: string;
+  /** The company's modules that are off: with Projekt or Kunder off no new project or customer is chosen. Left out is everything on. */
+  disabledModules?: readonly string[];
+};
 
 export function purchaseAccess(caller: Pick<PurchaseCaller, "admin" | "permissions">) {
   return { use: catalogueAccess(caller).pick, prices: canSeePrices(caller) };
@@ -161,16 +166,22 @@ export async function purchaseRefsStatus(caller: PurchaseCaller, ids: readonly s
 
 // ---------- writing ----------
 
-/** Project, customer and work order must be the company's own (the triggers say the same); a work order must be one. */
-async function checkReferences(db: Db, organizationId: string, input: Pick<PurchaseInput, "projectId" | "customerId" | "workOrderId">) {
+/**
+ * Project, customer and work order must be the company's own (the triggers say the same); a work order must be one. With Projekt or
+ * Kunder off a new project or customer is refused; what the purchase has (`current`), what its work order or project stands on, and
+ * the company's own record stay.
+ */
+async function checkReferences(db: Db, { organizationId, disabledModules }: PurchaseCaller, input: Pick<PurchaseInput, "projectId" | "customerId" | "workOrderId">, current: { projectId: string | null; customerId: string | null } | null = null) {
   const [project, customer, workOrder] = await Promise.all([
     input.projectId ? db.project.findFirst({ where: { id: input.projectId, organizationId }, select: { id: true, customerId: true } }) : null,
-    input.customerId ? db.customer.findFirst({ where: { id: input.customerId, organizationId }, select: { id: true } }) : null,
+    input.customerId ? db.customer.findFirst({ where: { id: input.customerId, organizationId }, select: { id: true, ownCompany: true } }) : null,
     input.workOrderId ? db.workflowTask.findFirst({ where: { id: input.workOrderId, organizationId, kind: "WORK_ORDER" }, select: { id: true, projectId: true, customerId: true } }) : null,
   ]);
   if (input.projectId && !project) throw new ApiError(404, "Projektet hittades inte.");
   if (input.customerId && !customer) throw new ApiError(404, "Kunden hittades inte.");
   if (input.workOrderId && !workOrder) throw new ApiError(404, "Arbetsordern hittades inte.");
+  if (refusesNewLink(disabledModules, "projects", input.projectId, [current?.projectId, workOrder?.projectId])) throw new ApiError(409, moduleOffText("projects"));
+  if (!customer?.ownCompany && refusesNewLink(disabledModules, "customers", input.customerId, [current?.customerId, workOrder?.customerId, project?.customerId])) throw new ApiError(409, moduleOffText("customers"));
   // A work order or a project gives the purchase its project and customer when none was chosen.
   const projectId = input.projectId ?? workOrder?.projectId ?? null;
   const customerId = input.customerId ?? workOrder?.customerId ?? project?.customerId ?? null;
@@ -226,7 +237,7 @@ export async function createPurchase(caller: PurchaseCaller, raw: unknown, sourc
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
-        const links = await checkReferences(tx, caller.organizationId, input);
+        const links = await checkReferences(tx, caller, input);
         const last = await tx.purchase.aggregate({ where: { organizationId: caller.organizationId }, _max: { number: true } });
         const number = (last._max.number ?? 0) + 1;
         const row = await tx.purchase.create({ data: { organizationId: caller.organizationId, number, title: input.title, notes: input.notes, ...links, createdById: caller.userId, updatedById: caller.userId }, select: { id: true, revision: true } });
@@ -255,7 +266,7 @@ export async function updatePurchase(caller: PurchaseCaller, id: string, revisio
   const current = await editableRow(prisma, caller, id);
   const lines = await priceLines(caller, input.lines, current.lines);
   return prisma.$transaction(async (tx) => {
-    const links = await checkReferences(tx, caller.organizationId, input);
+    const links = await checkReferences(tx, caller, input, { projectId: current.project?.id ?? null, customerId: current.customer?.id ?? null });
     const changed = await tx.purchase.updateMany({ where: { id, organizationId: caller.organizationId, revision, status: "DRAFT" }, data: { title: input.title, notes: input.notes, ...links, updatedById: caller.userId, revision: { increment: 1 } } });
     if (!changed.count) throw new ApiError(409, STALE);
     await tx.purchaseLine.deleteMany({ where: { purchaseId: id, organizationId: caller.organizationId } });

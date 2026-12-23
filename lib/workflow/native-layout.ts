@@ -1,5 +1,5 @@
 import type { TypeKey } from "./native-mode";
-import { calendarAllowed, menuItemAllowed, type MenuAccess } from "./menu-items";
+import { calendarAllowed, menuItemAllowed, roundsAllowed, type MenuAccess } from "./menu-items";
 import { canViewTeam, hasWorkflowPermission, normalizeWorkflowPermissionProfile } from "./permissions";
 import { moduleInList } from "./modules";
 import { AI_NAME } from "@/lib/ai/assistant-name";
@@ -175,13 +175,15 @@ export function nativeLayoutAllowed(access: MenuAccess | null): { allowedHome: H
       case "absence": return Boolean(access) && !access?.localStorageMode && moduleInList(access?.modules, "time");
       // Checka in is the staff register's, which a company can have turned off (0.39.0).
       case "checkin": return moduleInList(access?.modules, "staff_register");
-      case "ai": case "time": case "projects": case "rounds": case "customers": return menuItemAllowed(key, access);
+      case "ai": case "time": case "projects": case "customers": return menuItemAllowed(key, access);
+      // The tile and the tab are Driftronder, not the whole of Intervall.
+      case "rounds": return roundsAllowed(access);
       // Kalender is a view of Planering; the tile and the tab lead straight to it, by its own rule.
       case "planning": return calendarAllowed(access);
       // Dashboard etapp 2 (2026-10-28): Cloud only (the figures come from the company's database; Local and the demo
       // never offer them). Gör detta nu and Förfallet need some job or round the person may read; Mina avvikelser the
       // deviation log, which every active member reads (selfInspectionAccess, beslut 3) – the menu's own rule.
-      case "next": case "overdue": return cloud && (menuItemAllowed("work_orders", access) || menuItemAllowed("rounds", access));
+      case "next": case "overdue": return cloud && (menuItemAllowed("work_orders", access) || roundsAllowed(access));
       case "deviations": return cloud && menuItemAllowed("deviations", access);
       // Skanna (2026-12-03): the labels it reads (a round's, a place's) are Cloud's; Local and the demo have none.
       case "scan": return cloud;

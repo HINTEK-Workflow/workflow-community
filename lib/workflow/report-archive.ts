@@ -52,6 +52,19 @@ export const archiveReadableSubjects = (can: (subject: WorkflowPermissionSubject
   WORKFLOW_PERMISSION_SUBJECTS.filter((subject) => subject !== "customers" && subject !== "form-builder" && subject !== "catalogue" && subject !== "staff-register" && subject !== "quotes" && subject !== "team" && subject !== "economy" && subject !== "maintenance" && subject !== "invoicing" && subject !== "boards" && subject !== "screens" && can(subject));
 
 /**
+ * The buttons over the marked reports (0.99.27): why Visa, Hämta and Ta bort cannot be used now, or null. Visa opens one PDF at a time;
+ * Ta bort is for the person who kept the report and the administrator, as the server decides again for each.
+ */
+export function archiveMarkedReasons(marked: readonly { format: "PDF" | "XLSX"; canDelete: boolean }[]): { show: string | null; download: string | null; remove: string | null } {
+  if (!marked.length) { const first = "Markera en eller flera rapporter först."; return { show: "Markera en PDF först.", download: first, remove: first }; }
+  return {
+    show: marked.length > 1 ? "Visa öppnar en rapport i taget. Markera bara en." : marked[0].format !== "PDF" ? "En Excel-fil kan inte visas här. Hämta den i stället." : null,
+    download: null,
+    remove: marked.every((entry) => entry.canDelete) ? null : "Du kan bara ta bort rapporter som du själv har sparat. Avmarkera de andra.",
+  };
+}
+
+/**
  * The shared toppvisning (2026-10-31) and the plan's DO17: the format as chips with counts, the type and the period
  * as extra filters ("protokoll från förra månaden"), and the sort. The chips count every report the other filters leave.
  */
@@ -91,7 +104,10 @@ export function archiveQuery(params: URLSearchParams) {
 }
 
 /** The line under a report in the list: what it is, the format and the size. */
-export const archiveDetail = (entry: { kind: string; format: string; size: number }) => `${archiveKindLabel(entry.kind)} · ${entry.format === "XLSX" ? "Excel" : "PDF"} · ${entry.size < 1_000_000 ? `${Math.max(1, Math.round(entry.size / 1000))} kB` : `${(entry.size / 1_000_000).toFixed(1).replace(".", ",")} MB`}`;
+export const archiveDetail = (entry: { kind: string; format: string; size: number }) => `${archiveKindLabel(entry.kind)} · ${archiveFormatLabel(entry.format)} · ${archiveSizeText(entry.size)}`;
+/** The format and the size in words (the list's line, the preview's facts). */
+export const archiveFormatLabel = (format: string) => format === "XLSX" ? "Excel" : "PDF";
+export const archiveSizeText = (size: number) => size < 1_000_000 ? `${Math.max(1, Math.round(size / 1000))} kB` : `${(size / 1_000_000).toFixed(1).replace(".", ",")} MB`;
 
 /** How long a report is kept, in words: the company's chosen history time. */
 export const archiveRetentionText = (months: number | null) =>

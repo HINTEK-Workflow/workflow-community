@@ -65,7 +65,34 @@ const SPLIT_LISTS: Record<string, (params: URLSearchParams) => boolean> = {
   customer_companies: (params) => params.get("view") === "customer_companies" && Boolean(params.get("companyId")),
   operator_accounts: (params) => params.get("view") === "operator_accounts" && Boolean(params.get("account")),
   boards: (params) => params.get("view") === "boards" && Boolean(params.get("board")) && !params.has("edit"),
+  // Tavlor › Fasta skärmar (2026-12-22): a screen has no page of its own (Redigera is the page's dialog); the tab's own address with the screen is the pane's.
+  screens: (params) => params.get("view") === "boards" && params.get("tab") === "screens" && Boolean(params.get("screen")),
   places: (params) => params.get("view") === "place" && Boolean(params.get("placeId")) && !params.has("edit") && !params.has("new"),
+  // Dokument (2026-12-19, punkt 3): a document has no page of its own; the list's own address with the document is the pane's.
+  documents: (params) => params.get("view") === "documents" && Boolean(params.get("document")),
+  // Övriga listsidor (2026-12-20: "Förhandsvisning saknas på listsidor som bara har Rader och Kort"; beslut 2026-12-13).
+  // A post's own page; Redigera is a page of its own.
+  news: (params) => params.get("view") === "news" && Boolean(params.get("post")) && !params.has("edit"),
+  // A kept report has no page of its own (the file is Visa and Hämta): the list's own address with the report is the pane's.
+  report_archive: (params) => params.get("view") === "report_archive" && Boolean(params.get("report")),
+  // Intervall › Underhållsplaner: a plan has no page of its own either; `&planId=` without `&edit=1` is the pane's.
+  maintenance_plans: (params) => params.get("view") === "rounds" && params.get("tab") === "plans" && Boolean(params.get("planId")) && !params.has("edit"),
+  // Egenkontrollens listor: the record the list opens (`&person=`, `&role=`, `&hired=`, ./self-inspection record-nav).
+  competence_cards: (params) => params.get("view") === "self_inspection" && params.get("part") === "cards" && Boolean(params.get("person")),
+  roles: (params) => params.get("view") === "self_inspection" && params.get("part") === "roles" && Boolean(params.get("role")),
+  external_people: (params) => params.get("view") === "self_inspection" && params.get("part") === "external" && Boolean(params.get("hired")),
+  // PROV (2026-12-20: "Förråd och Tid ska visas som PROV på dev först"). Förrådets Artiklar och Saldo per plats: the article
+  // (`&article=`, its own card in the page); Uttag och händelser are log rows with nothing more to show.
+  store_articles: (params) => params.get("view") === "maintenance" && params.get("tab") === "store" && Boolean(params.get("article")),
+  // Tid › Teamet: an entry has no page of its own (Redigera is the page's dialog); the list's own address with the entry is the pane's.
+  team_time: (params) => params.get("view") === "time" && params.get("tab") === "team" && Boolean(params.get("entry")) && !params.has("step"),
+  // Tid › Lön och export (2026-12-21): a person in Löneunderlag, an export template and a run in Historik have no page of their
+  // own; the tab's own address with the row is the pane's. The address carries an id only, never a name or an hour.
+  payroll: (params) => params.get("view") === "time" && params.get("tab") === "payroll" && Boolean(params.get("person") || params.get("template") || params.get("run")),
+  // The customer's Översikt (2026-12-21): the latest jobs, projects and quotes stand on one page, and each opens beside it alike.
+  customer_latest: (params) => ["tasks", "projects", "quotes"].some((list) => TABLET_SPLIT_LISTS[list](params)),
+  // Notiser on a computer (2026-12-21): the list's own address with the notice. The tablet's list above keeps opening the task itself.
+  notices: (params) => params.get("view") === "notifications" && Boolean(params.get("notice")),
 };
 /** Whether the page at `params` is a list drawn with a pane beside it (a list itself, never one of its things). */
 export function splitListView(params: URLSearchParams): string | null {
@@ -92,6 +119,8 @@ export function splitDetailHref(listView: string, href: string | null | undefine
  * Only an address the list itself would open in the pane (splitDetailHref) is ever read back; anything else is ignored.
  */
 export const SPLIT_OPEN_PARAM = "oppnat";
+/** Whether the opened address is of one of these things (removed from the list, 0.99.27): one of its values is the thing's id. */
+export const splitOpensOneOf = (href: string | null, ids: readonly string[]): boolean => Boolean(href) && [...new URLSearchParams(href!.split("?")[1] ?? "").values()].some((value) => ids.includes(value));
 export const splitOpenFromAddress = (listView: string, params: URLSearchParams): string | null => splitDetailHref(listView, params.get(SPLIT_OPEN_PARAM));
 /** The list's address with `href` as the opened thing (or without one): path and query only. */
 export function splitAddress(pathname: string, search: string, href: string | null): string {

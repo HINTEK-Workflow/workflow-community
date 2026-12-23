@@ -142,6 +142,8 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
   const [browsing, setBrowsing] = useState(false);
   // Företagets moduler (0.39.0): with Inköp och artiklar off a quote line is plain text.
   const articlesOn = useModuleOn("purchasing");
+  // With Projekt off a new quote is not tied to a project, and no project's material is read; a saved quote keeps its own.
+  const projectsOn = useModuleOn("projects");
   const [testUrl, setTestUrl] = useState("");
   const focusLine = useRef<string | null>(null);
   const unitListId = "quote-unit-suggestions";
@@ -185,9 +187,9 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
         setError("");
         return;
       }
-      let next = loaded ? draftOf(loaded, priceSettings) : emptyDraft(priceSettings, todayInSweden(), projectId ?? null, customerId ?? null);
+      let next = loaded ? draftOf(loaded, priceSettings) : emptyDraft(priceSettings, todayInSweden(), projectsOn ? projectId ?? null : null, customerId ?? null);
       // Ny offert from a project's page starts with what the project knows (customer, place, heading, scope).
-      const startProject = !loaded && projectId ? projectsRef.current.find((item) => item.id === projectId) : undefined;
+      const startProject = !loaded && projectsOn && projectId ? projectsRef.current.find((item) => item.id === projectId) : undefined;
       if (startProject) next = { ...next, ...quoteFieldsFromProject(next, startProject) };
       let fromMaterial = false;
       // Materiallista → offert (steg C): a new quote from a project's or a work order's material rows, not saved until the person saves.
@@ -202,7 +204,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
         const { purchase, markupPercent } = await readPurchase(fromPurchase.id);
         const markup = priceSettings?.markupPercent ?? markupPercent;
         const made = fromPurchase.sum ? [quoteSumLineFromPurchase(purchase, markup)] : quoteLinesFromPurchase(purchase, markup);
-        next = { ...next, ...(!loaded && !next.title.trim() ? { title: purchase.title.slice(0, 200) } : {}), ...(!loaded && !next.projectId && purchase.project ? { projectId: purchase.project.id } : {}),
+        next = { ...next, ...(!loaded && !next.title.trim() ? { title: purchase.title.slice(0, 200) } : {}), ...(!loaded && projectsOn && !next.projectId && purchase.project ? { projectId: purchase.project.id } : {}),
           ...(!loaded && !next.customerId && purchase.customer ? { customerId: purchase.customer.id } : {}), lines: [...next.lines, ...made.map(lineFromPurchase)] };
         setImported(fromPurchase.sum ? `Inköp ${purchase.label} är tillagt som en rad med summan. Kontrollera påslaget och spara.` : `${made.length} ${made.length === 1 ? "rad" : "rader"} från inköp ${purchase.label}. Kontrollera påslagen och spara.`);
         fromMaterial = true;
@@ -213,7 +215,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       setTypeFrom(!loaded && next.customerId ? next.customerId : null);
       setError("");
     } catch (cause) { if (isDenied(cause)) setDenied(true); setError((cause as Error).message); }
-  }, [quoteId, projectId, customerId, sourceProject, sourceTask, fromPurchase]);
+  }, [quoteId, projectId, customerId, sourceProject, sourceTask, fromPurchase, projectsOn]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the quote is read when the page opens or changes quote
   useEffect(() => { void load(); }, [load]);
   // The browser's and the phone's Bakåt ask too (2026-10-13; a saved quote too since the Spara-regeln, 2026-12-02). The extra history
@@ -683,7 +685,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           <Button type="button" variant="ghost" onClick={() => addNativeLine("MATERIAL")} data-testid="quote-add-material"><Plus />Lägg till material</Button>
           <Button type="button" variant="ghost" onClick={() => addNativeLine("LABOUR")} data-testid="quote-add-labour"><Hammer />Lägg till arbete</Button>
           <Button type="button" variant="ghost" onClick={() => addNativeLine("OTHER")} data-testid="quote-add-other"><Plus />Lägg till övrigt</Button>
-          {draft.projectId ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void importMaterials()} data-testid="quote-import-materials"><PackageOpen />Hämta projektets material</Button> : null}
+          {projectsOn && draft.projectId ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void importMaterials()} data-testid="quote-import-materials"><PackageOpen />Hämta projektets material</Button> : null}
         </NativeActions> : null}
         {groups.length ? groups.map((group) => <ListGroup key={group.kind} title={group.label} testId={`native-quote-lines-${group.kind.toLowerCase()}`}>
           {group.lines.map((item) => { const amount = quoteLineNumbers(item).amount; return <ListRow key={item.id} type="quote" icon={item.kind === "LABOUR" ? Hammer : item.kind === "OTHER" ? Receipt : Package} twoLines
@@ -735,7 +737,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           ...(quote.versions.length > 1 ? [{ key: "versioner", type: "neutral" as const, icon: History, title: "Versioner", value: String(quote.versions.length), onClick: () => open("versioner"), testId: "native-row-versioner" }] : []),
         ] }] : []}>
         <ListGroup testId="native-quote-facts" footer={lockedText || undefined}>
-          <ListFact label="Status"><span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold", indicatorBadge(quoteStatusTone(shownStatus)))} data-testid="quote-status">{QUOTE_STATUS_LABELS[shownStatus]}</span></ListFact>
+          <ListFact label="Status"><span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", indicatorBadge(quoteStatusTone(shownStatus)))} data-testid="quote-status">{QUOTE_STATUS_LABELS[shownStatus]}</span></ListFact>
           <ListFact label="Nummer">{`${quote.changeOfVersion ? "ÄTA" : "Offert"} ${quote.label}`}</ListFact>
           <ListFact label="Kund">{[customerName || "Ingen kund", quote.facility?.name].filter(Boolean).join("\n")}</ListFact>
           <ListFact label="Giltig till">{draft.validUntil ? `${draft.validUntil}${datePassed ? " (har gått ut)" : ""}` : "Ingen giltighetstid"}</ListFact>
@@ -845,7 +847,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           <Button type="button" variant="outline" onClick={() => addLine("MATERIAL")} data-testid="quote-add-material"><Plus />Lägg till material</Button>
           <Button type="button" variant="outline" onClick={() => addLine("LABOUR")} data-testid="quote-add-labour"><Hammer />Lägg till arbete</Button>
           <Button type="button" variant="outline" onClick={() => addLine("OTHER")} data-testid="quote-add-other"><Plus />Lägg till övrigt</Button>
-          {draft.projectId ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void importMaterials()} data-testid="quote-import-materials"><PackageOpen />Hämta projektets material</Button> : null}
+          {projectsOn && draft.projectId ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void importMaterials()} data-testid="quote-import-materials"><PackageOpen />Hämta projektets material</Button> : null}
         </> : null}
         {quote ? wholesaleButton("outline") : null}
       </div> : null}

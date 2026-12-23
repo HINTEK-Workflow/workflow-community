@@ -1,4 +1,5 @@
 import "server-only";
+import { prisma } from "@/lib/db";
 import { ApiError, requireCloudStorage, type Context } from "@/lib/kfid/server";
 import { organizationModuleOn } from "@/lib/workflow/modules";
 import { documentFacets, documentsAccess, listDocuments, scanSetting } from "./server";
@@ -70,6 +71,17 @@ export async function listAllDocuments(ctx: Context, query: DocumentListQuery) {
     counts: { all: customers.counts.all + machines.all, pending: customers.counts.pending + machines.pending, trash: customers.counts.trash },
     canEdit: customers.canEdit, canPurge: customers.canPurge, scan: customers.scan, ...extra,
   };
+}
+
+/** How many documents a customer's page lists (its tab's figure, 2026-12-21): the same kinds and rights as the list itself, null without. */
+export async function countCustomerDocuments(ctx: Context, customerId: string): Promise<number | null> {
+  const shown = documentKinds(ctx);
+  if (!shown.any) return null;
+  const [customers, machines] = await Promise.all([
+    shown.customers ? prisma.customerDocument.count({ where: { organizationId: ctx.organizationId, customerId, deletedAt: null } }) : 0,
+    shown.machines ? prisma.machineDocument.count({ where: { organizationId: ctx.organizationId, machinePart: { customerId } } }) : 0,
+  ]);
+  return customers + machines;
 }
 
 /** Mer › Dokument's filters: the customers and places with documents (the customers right) and the machines (Underhåll's). */

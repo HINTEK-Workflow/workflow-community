@@ -4,7 +4,7 @@ import { ReturnButton } from "@/features/kfid/use-return-to";
 import { announce, notice } from "@/lib/workflow/toast";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { timeTabHref, type TimeTab } from "@/lib/workflow/time-tabs";
-import { CalendarDays, ChevronLeft, ChevronRight, ChevronsUpDown, Clock3, FileSpreadsheet, ListChecks, Pencil, Play, Plus, SlidersHorizontal, Trash2, Users, History, CalendarRange, FileDown } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, FileSpreadsheet, ListChecks, Pencil, Play, Plus, Save, SlidersHorizontal, Trash2, Users, History, CalendarRange, FileDown, UserRoundCheck } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
@@ -12,6 +12,11 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/features/kfid/api";
 import { DialogActions, Empty, ListPanel, Modal, Panel, ShowMore } from "@/features/kfid/ui";
 import { ListFilterBar } from "@/components/list-filter-bar";
+import Link from "next/link";
+import { ListPreviewProvider } from "@/components/list-preview";
+import { ListPreviewPane, PreviewText } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
+import { StatusPill } from "@/features/integrations/status-pill";
 import { calendarDays, calendarTitle, moveCalendar, PersonTotals, sortTimeRows, TIME_LIST_VIEWS, TimeCalendar, timeChipMatches, timeChips, TimeEntryCards, TimeEntryRows, timeSortOptions, useTimeListView, type CalendarMode, type TimeChip, type TimeRowParts, type TimeSort } from "@/features/workflow/time-list-views";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { cn } from "@/lib/utils";
@@ -41,7 +46,10 @@ import { formatTimerClock, timerElapsedSeconds, type StoppedTimer } from "@/lib/
 import { PageHeader } from "@/components/page-shell";
 import { IconButton } from "@/components/ui/icon-button";
 import { PeriodStepper } from "@/components/ui/period-stepper";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, markOne, MarkedButton } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { useLocalChanges } from "@/features/kfid/use-local-changes";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { saveBlob } from "@/lib/download";
 import { groupTimeChoices, searchTimeChoices } from "@/lib/workflow/time-choices";
 import { invalidateWorkspaceCache } from "@/lib/workflow/workspace-cache";
@@ -109,6 +117,15 @@ function downloadCsv(filename: string, rows: string[][]) {
 const csvRow = (entry: ReportRow, types: readonly TimeTypeView[], person?: string) => { return [...(person === undefined ? [] : [person]), dateKey(entry.startedAt), formatSwedishTime(entry.startedAt), entry.endedAt ? formatSwedishTime(entry.endedAt) : "Pågår", String(Math.round(entry.durationSec / 60)), (Math.round(entry.durationSec / 36) / 100).toFixed(2).replace(".", ","), ...(types.length ? [typeNameOf(types, entry)] : []), entry.projectName, entry.taskTitle, entry.note]; };
 const csvHeader = (types: readonly TimeTypeView[], person: boolean) => [...(person ? ["Medarbetare"] : []), "Datum", "Start", "Slut", "Tid (min)", "Timmar", ...(types.length ? ["Tidstyp"] : []), "Projekt", "Uppgift", "Anteckning"];
 
+type TimeMarks = ReturnType<typeof useListMarks<ReportRow>>;
+/** An entry as its box and the questions name it: the job and when. */
+const entryName = (entry: ReportRow) => `${entry.taskTitle}, ${dateTime(entry.startedAt)}`;
+/** The head over a time list: Redigera for one, Ta bort for one or several. */
+const timeMarksHead = ({ list, testId, cards, busy, onEdit, onDelete }: { list: TimeMarks; testId: string; cards: boolean; busy: boolean; onEdit: (entry: ReportRow) => void; onDelete: (list: TimeMarks) => void }) => listMarksHead({ marks: list.marks, testId, cards, actions: <>
+  <MarkedButton icon={Pencil} reason={markOne(list.marked.length, "en tidpost")} busy={busy} onClick={() => onEdit(list.marked[0]!)} testId={`${testId}-edit-marked`}>Redigera</MarkedButton>
+  <MarkedButton danger reason={list.marked.length ? null : markFirst("tidposter")} busy={busy} onClick={() => onDelete(list)} testId={`${testId}-remove-marked`}>Ta bort</MarkedButton>
+</> });
+
 function MemberInitials({ id, name }: { id: string; name: string }) {
   return <span aria-hidden="true" title={name} className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white", personSolidTone(id))}>{personInitials(name)}</span>;
 }
@@ -122,7 +139,10 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
   const [open, setOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [editing, setEditing] = useState<ReportRow | null>(null);
-  const [deleting, setDeleting] = useState<ReportRow | null>(null);
+  /** What Ta bort asks about: the marked entries of a list, or the one shown in Teamet's pane (no `list`). */
+  const [deleting, setDeleting] = useState<{ entries: ReportRow[]; list?: TimeMarks } | null>(null);
+  const [confirm, confirmElement] = useConfirm();
+  const changeLocal = useLocalChanges(local);
   const [busy, setBusy] = useState(false);
   const [actionError, setError] = useState("");
   const [reportScope, setReportScope] = useState<"all" | "visible">("all");
@@ -199,6 +219,8 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     appliedFocusTaskId.current = focusedTask.id;
   }, [focusedTask]);
   const entries = useMemo<ReportRow[]>(() => tasks.flatMap((task) => task.timeEntries.map((entry) => ({ ...entry, taskId: task.id, taskTitle: task.title, projectName: projectName(task), typeName: typeNameOf(timeTypes, entry) }))).sort((a, b) => b.startedAt.localeCompare(a.startedAt)), [tasks, timeTypes]);
+  // Teamets poster with their job (Förhandsvisning beside Teamet, PROV 2026-12-20): the rows the pane shows.
+  const teamEntries = useMemo(() => (team?.entries ?? []).flatMap((entry): ReportRow[] => { const owner = taskById.get(entry.taskId); return owner ? [{ ...entry, taskTitle: owner.title, projectName: projectName(owner), typeName: typeNameOf(timeTypes, entry) }] : []; }), [taskById, team, timeTypes]);
   // "Justera tiden" after a long timer (2026-09-26) opens that entry for editing once it has loaded.
   // Read one microtask after the effect, so the editor is not opened inside the effect body.
   useEffect(() => {
@@ -284,11 +306,19 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     } catch (issue) { setError((issue as Error).message); return false; }
     finally { setBusy(false); }
   }
+  const removeEntry = (id: string, reason: string) => local ? changeLocal((file) => file.remove(id, reason)) : api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "delete", id, reason }) });
   async function remove(id: string, reason: string) {
     setBusy(true); setError("");
-    try { if (local) await local.remove(id, reason); else await api("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "delete", id, reason }) }); await load(); invalidateWorkspaceCache("/api/time-periods"); setDeleting(null); return true; }
+    try { await removeEntry(id, reason); await load(); invalidateWorkspaceCache("/api/time-periods"); setDeleting(null); return true; }
     catch (issue) { setError((issue as Error).message); return false; }
     finally { setBusy(false); }
+  }
+  /** Ta bort for the marked entries: one comment for all of them, and the server decides each on its own. Nothing removed: the dialog and the comment stay. */
+  async function removeMarked(list: TimeMarks, reason: string) {
+    setBusy(true); setError("");
+    await list.run({ confirm, noun: ["tidpost", "tidposter"], work: (ids) => removeEach(ids, (id) => removeEntry(id, reason)),
+      after: async (removed) => { if (removed.length) { await load(); invalidateWorkspaceCache("/api/time-periods"); setDeleting(null); } setBusy(false); } });
+    setBusy(false);
   }
   // Arbetstid (Spara-regeln, 2026-12-02): ONE Spara for the whole form – the person's own hours, and for an admin the
   // organisation's standard and the company's workday when they were changed – one besked, and the form closes.
@@ -315,20 +345,22 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
   function toggleDay(day: Date) { setSelectedDay((current) => current && dateKey(current) === dateKey(day) ? null : day); }
   // Level 1 on a phone (2026-10-09): an entry is changed and removed on its own screen, never in a dialog.
   const openEditor = (entry: ReportRow) => { setError(""); if (native) router.push(screenUrl("entry", entry.id)); else { setEditing(entry); setOpen(true); } };
-  const openDelete = (entry: ReportRow) => { setError(""); if (native) router.push(screenUrl("entry", entry.id)); else setDeleting(entry); };
+  const openDelete = (entry: ReportRow) => { setError(""); if (native) router.push(screenUrl("entry", entry.id)); else setDeleting({ entries: [entry] }); };
+  const openDeleteMarked = (list: TimeMarks) => { setError(""); setDeleting({ entries: list.marked, list }); };
   const title = calendarTitle(anchor, mode, days);
-  const rowActions = (entry: ReportRow) => { const locked = lockedReason(entry); return <>
-    <IconButton size="icon-sm" label="Redigera tidpost" disabledReason={locked} aria-describedby={locked ? `time-locked-${entry.id}` : undefined} onClick={() => openEditor(entry)}><Pencil /></IconButton>
-    <RemoveButton size="icon-sm" label="Ta bort tidpost" disabled={busy} disabledReason={locked} aria-describedby={locked ? `time-locked-${entry.id}` : undefined} onClick={() => openDelete(entry)} />
-  </>; };
+  // Markera flera (2026-12-21: never a button on each row): Redigera and Ta bort once, in the list's head. A locked entry has no box.
+  const ownShown = ownRows.slice(0, reportLimit);
+  const ownList = useListMarks({ items: ownShown, idOf: (entry) => entry.id, nameOf: entryName, can: (entry) => !lockedReason(entry) });
   const editingOwner = editing ? team?.members.find((member) => member.id === editing.userId)?.name : undefined;
   // PL13: the button is always live (it looked switched off in a week without time); the window says why there is no file.
   const exportMenu = <ExportMenu title="Exportera tidrapport" description={`Dina ${visibleEntries.length} visade poster ${dateKey(days[0])} – ${dateKey(days.at(-1)!)}. Filen öppnas i Excel.`}
       formats={[{ id: "csv", label: "CSV", icon: FileSpreadsheet, primary: true, disabled: !visibleEntries.length, hint: visibleEntries.length ? undefined : "Ingen tid i perioden.", run: () => downloadCsv(`tidrapport-${dateKey(days[0])}-${dateKey(days.at(-1)!)}.csv`, [csvHeader(timeTypes, false), ...visibleEntries.map((entry) => csvRow(entry, timeTypes))]) }]} />;
   const ownParts: TimeRowParts<ReportRow> = {
     badge: (entry) => entry.corrected ? "Korrigerad av administratör" : null,
-    reason: (entry) => <DisabledReason id={`time-locked-${entry.id}`} reason={lockedReason(entry)} className="mt-1" />,
-    actions: rowActions,
+    reason: (entry) => lockedReason(entry) ? <DisabledReason id={`time-locked-${entry.id}`} reason={lockedReason(entry)} className="mt-1" /> : null,
+    marks: ownList.marks, name: entryName,
+    head: (cards) => timeMarksHead({ list: ownList, testId: "own-time", cards, busy, onEdit: openEditor, onDelete: openDeleteMarked }),
+    onOpen: (entry) => lockedReason(entry) ? undefined : () => openEditor(entry),
   };
   const older = !local && loadedFrom && reportScope === "all" && ownChip !== "today" && ownChip !== "week" ? <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3"><p className="text-xs text-muted-foreground">Visar tid från {loadedFrom}.</p><Button variant="outline" size="sm" onClick={showOlder}>Visa äldre tid</Button></div> : null;
   // Rapporterad tid in the lists' pattern (2026-12-16, Arbetsordrar the model): the period chips with counts, the search, Projekt
@@ -345,28 +377,30 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
         search={{ label: "Sök i rapporterad tid", placeholder: "Sök arbetsorder, projekt eller anteckning", value: reportSearch, onChange: (value) => { setReportSearch(value); setReportLimit(REPORTED_PAGE); } }}
         extras={[
           { key: "project", label: "Projekt", value: reportProject, onChange: (value) => { setReportProject(value); setReportTask(""); }, options: [{ value: "", label: "Alla projekt" }, ...reportProjects.map((project) => ({ value: project, label: project }))] },
-          { key: "task", label: "Arbetsorder", value: reportTask, onChange: setReportTask, options: [{ value: "", label: "Alla arbetsordrar och projekt" }, ...reportTasks.map((task) => ({ value: task.id, label: timeSourceLabel(task) }))] },
+          { key: "task", label: "Arbetsorder", testId: "own-time-task", value: reportTask, onChange: setReportTask, options: [{ value: "", label: "Alla arbetsordrar och projekt" }, ...reportTasks.map((task) => ({ value: task.id, label: timeSourceLabel(task) }))] },
         ]}
         sort={{ value: ownSort, options: timeSortOptions(["newest", "oldest", "longest"]), onChange: setOwnSort }}
         view={{ value: ownView, onChange: setOwnView, views: TIME_LIST_VIEWS }} />
       <p className="mt-3 text-xs text-muted-foreground" role="status">Dina: {entryCount(ownRows.length)} · totalt <span className="font-medium text-foreground">{minutes(ownSeconds)}</span></p>
       {ownView === "calendar" ? <TimeCalendar testId="time-calendar" rows={ownRows} mode={mode} onMode={setMode} anchor={anchor} onAnchor={setAnchor} onOpen={openEditor} locked={lockedReason} />
         : !ownRows.length ? <p className="mt-2 border-t pt-4 text-sm text-muted-foreground">Inga tidposter matchar dina filter.</p>
-        : ownView === "cards" ? <div className="mt-2"><TimeEntryCards testId="own-time-entry" rows={ownRows.slice(0, reportLimit)} parts={ownParts} /></div>
-        : <div className="mt-2"><TimeEntryRows label="Rapporterad tid" testId="own-time-entry" rows={ownRows.slice(0, reportLimit)} parts={ownParts} /></div>}
+        : ownView === "cards" ? <div className="mt-2"><TimeEntryCards testId="own-time-entry" rows={ownShown} parts={ownParts} /></div>
+        : <div className="mt-2"><TimeEntryRows label="Rapporterad tid" testId="own-time-entry" rows={ownShown} parts={ownParts} /></div>}
       {ownView !== "calendar" && ownRows.length ? <ShowMore always shown={Math.min(reportLimit, ownRows.length)} total={ownRows.length} onMore={() => setReportLimit((value) => value + REPORTED_PAGE)} label="Visa fler tidposter" noun="tidposter" testId="own-time-more" /> : null}
       {ownView === "calendar" || ownRows.length <= reportLimit ? older : null}
     </ListPanel> : <Empty title="Ingen rapporterad tid" description="Starta tiden på en arbetsorder eller ett projekt, eller registrera tiden här.">
       {!local && loadedFrom ? <Button variant="outline" size="sm" onClick={showOlder}>Visa äldre tid än {loadedFrom}</Button> : null}
     </Empty>
   );
-  const teamPanel = team ? <TeamTime team={team} tasks={tasks} timeTypes={timeTypes} taskById={taskById} busy={busy} onEdit={openEditor} onDelete={openDelete} lockedReason={lockedReason} onRange={(from, to) => setTeamRange((current) => current.from === from && current.to === to ? current : { from, to })} /> : null;
+  const teamPanel = team ? <TeamTime previewHref={local ? undefined : teamEntryHref} team={team} tasks={tasks} timeTypes={timeTypes} taskById={taskById} busy={busy} onEdit={openEditor} onDelete={openDeleteMarked} lockedReason={lockedReason} onRange={(from, to) => setTeamRange((current) => current.from === from && current.to === to ? current : { from, to })} /> : null;
   const dialogs = <>
+    {confirmElement}
     <DialogPage pageKey="redigera-tid" size="form" panelTitle="Tidposten" open={open} onOpenChange={(value) => { setOpen(value); if (!value) setEditing(null); }} title="Redigera tid">
       {editing ? <TimeEntryForm key={editing.id} onCancel={() => { setOpen(false); setEditing(null); }} tasks={tasks} timeTypes={timeTypes} entry={editing} ownerName={!ownsEntry(editing) ? editingOwner ?? "annan medarbetare" : undefined} currentUserId={currentUserId} isAdmin={isAdmin} ownsEntry={(userId) => Boolean(local) || userId === currentUserId} busy={busy} error={error} onSave={save} loadHistory={loadHistory} /> : null}
     </DialogPage>
-    <Modal open={Boolean(deleting)} onOpenChange={(value) => { if (!value) setDeleting(null); }} title="Ta bort tidpost" size="compact">
-      {deleting ? <DeleteTimeEntry entry={deleting} reasonRequired={timeCorrectionRequiresReason({ actorIsAdmin: isAdmin, actorOwnsEntry: ownsEntry(deleting), source: taskState(taskById.get(deleting.taskId)) })} busy={busy} error={error} onCancel={() => setDeleting(null)} onConfirm={(reason) => remove(deleting.id, reason)} /> : null}
+    <Modal open={Boolean(deleting)} onOpenChange={(value) => { if (!value) setDeleting(null); }} title={deleting && deleting.entries.length > 1 ? `Ta bort ${deleting.entries.length} tidposter` : "Ta bort tidpost"} size="compact">
+      {deleting ? <DeleteTimeEntry entries={deleting.entries} reasonRequired={deleting.entries.some((entry) => timeCorrectionRequiresReason({ actorIsAdmin: isAdmin, actorOwnsEntry: ownsEntry(entry), source: taskState(taskById.get(entry.taskId)) }))} busy={busy} error={error} onCancel={() => setDeleting(null)}
+        onConfirm={(reason) => void (deleting.list ? removeMarked(deleting.list, reason) : remove(deleting.entries[0]!.id, reason))} /> : null}
     </Modal>
     {/* Larger than the popup ceiling (Popupstorlek, 2026-10-13): a page on displays 2 and 3 (level 1 has its own Arbetstid screen). */}
     <DialogPage pageKey="arbetstid" size="page" panelTitle="Arbetstid" open={scheduleOpen} onOpenChange={setScheduleOpen} title="Ordinarie veckoarbetstid">{schedule && <WorkScheduleForm schedule={schedule} busy={busy} error={error} onCancel={() => setScheduleOpen(false)} onSave={async (parts) => { await saveSchedule(parts); }} workday={workday} />}</DialogPage>
@@ -402,7 +436,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
         onScope: setReportScope, onProject: (value) => { setReportProject(value); setReportTask(""); }, onTask: setReportTask }} />;
     if (screen === "calendar") return <NativeCalendar mode={mode} onMode={setMode} anchor={anchor} onAnchor={setAnchor} onMove={move} days={days} entries={entries} title={title} total={total} taskById={taskById} screenUrl={screenUrl} initialDay={calendarDay} />;
     if (screen === "team") return team ? <>
-      <TeamTime native team={team} tasks={tasks} timeTypes={timeTypes} taskById={taskById} busy={busy} onEdit={openEditor} onDelete={openDelete} lockedReason={lockedReason} screenUrl={screenUrl} onRange={(from, to) => setTeamRange((current) => current.from === from && current.to === to ? current : { from, to })} />
+      <TeamTime native team={team} tasks={tasks} timeTypes={timeTypes} taskById={taskById} busy={busy} onEdit={openEditor} onDelete={openDeleteMarked} lockedReason={lockedReason} screenUrl={screenUrl} onRange={(from, to) => setTeamRange((current) => current.from === from && current.to === to ? current : { from, to })} />
       {/* Månadens tid (2026-10-30): the approver's list for the month, with Godkänn and Påminn. */}
       <TimePeriodPanel native part="team" />
     </>
@@ -418,22 +452,34 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
 
   // Teamet (beslut 13, 2026-11-01): the month per person with Godkänn and Påminn, and the team's reported time under it. Without
   // the right the workspace never gets here (lib/workflow/time-tabs.ts); the server checks each read anyway.
-  if (tab === "team") return <div className="space-y-6">
+  // Förhandsvisning beside Teamets rapporterade tid (PROV, 2026-12-20; beslut 2026-12-13): a press on an entry shows it in the pane –
+  // the person, the job, the day, start and end, the type, the note and (for the one who may read it) the history of corrections – with
+  // Redigera and Ta bort for the administrator, which open the same dialogs as the list's buttons. Månadens tid is not the pane's list.
+  if (tab === "team") return <ListSplit list="team_time" enabled={!local} personId={currentUserId} pane={(open) => {
+    const entry = teamEntries.find((row) => teamEntryHref(row) === open.href) ?? null;
+    const editable = team?.canEdit === true;
+    return <TimeEntryPreview open={open} entry={entry} loaded={loaded} job={entry ? taskById.get(entry.taskId) : undefined}
+      person={entry ? team?.members.find((member) => member.id === entry.userId)?.name ?? "Tidigare medlem" : undefined}
+      actions={entry && editable ? { locked: lockedReason(entry), busy, onEdit: () => openEditor(entry), onDelete: () => openDelete(entry) } : null}
+      loadHistory={entry && (editable || entry.userId === currentUserId) ? loadHistory : null} />;
+  }}><div className="space-y-6">
     <PageHeader title="Tid" description="Godkänn månaden och följ teamets tid." />
-    <TimePeriodPanel part="team" />
+    <ListPreviewProvider value={null}><TimePeriodPanel part="team" /></ListPreviewProvider>
     {teamPanel}
     {dialogs}
-  </div>;
+  </div></ListSplit>;
 
   return <div className="space-y-6">
     {/* Opened from a job (Se tiden) the page leads back to it (samband, 2026-10-26). */}
     <PageHeader title="Tid" description="Registrera, flytta och följ din rapporterade tid per arbetsorder och projekt." actions={<>{exportMenu}<ReturnButton /></>} />
-    <div className="notice flex items-start gap-3"><Clock3 className="mt-0.5 size-4 shrink-0 text-primary" /><p>Tid registreras på en arbetsorder eller på ett projekt (projekttid, till exempel projektledning och möten). Tid i en uppgift räknas på dess arbetsorder.</p></div>
     {focusedTask && reportTask === focusedTask.id ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm" role="status"><p><span className="font-medium">Tidrapport för:</span> {focusedTask.title}</p><Button type="button" size="sm" variant="outline" onClick={() => setReportTask("")}>Visa all tid</Button></div> : null}
 
     {/* Half and half (2026-11-02): Månadens tid under Min vecka fills the right column, each column at its own height. */}
     <div className="@container"><div className="grid items-start gap-4 @4xl:grid-cols-2" data-testid="time-columns">
-      <Panel className="min-w-0" title="Rapportera tid" description="Fyll i dagens arbete." icon={Clock3}>
+      <Panel className="min-w-0" title="Rapportera tid" description="Fyll i dagens arbete." icon={Clock}>
+        {/* What the page explained in a box is the form's help line; Spara tid stands under the fields, never in the card's heading
+            row (2026-12-21). */}
+        <p className="mb-4 text-xs leading-5 text-muted-foreground" data-detail-min="3">Tid registreras på en arbetsorder eller på ett projekt (projekttid, till exempel projektledning och möten). Tid i en uppgift räknas på dess arbetsorder.</p>
         {newEntryForm()}
       </Panel>
       <div className="grid min-w-0 content-start gap-4">
@@ -446,17 +492,17 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${weeklyPercent}%` }} /></div>
         <div className="mt-4 grid grid-cols-5 gap-1">
           {reportedWeek.days.slice(0, 5).map(({ date: day, seconds }) => { const selected = selectedDayKey === dateKey(day); const scale = Math.max(reportedWeek.weekdayPeakSeconds, dailyTargetSeconds); const pct = scale ? Math.round((seconds / scale) * 100) : 0; return <button key={dateKey(day)} type="button" aria-pressed={selected} aria-label={`Visa ${longDay(day)}`} onClick={() => toggleDay(day)} className={cn("flex flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-secondary")}>
-            <span className="text-[11px] font-medium capitalize text-muted-foreground">{weekdayShort(day)}</span>
+            <span className="text-xs font-medium capitalize text-muted-foreground">{weekdayShort(day)}</span>
             {/* Green once the day reaches its share of the weekly target, blue while below it. */}
             <span className="flex h-16 w-full max-w-10 items-end overflow-hidden rounded-lg bg-muted"><span className={cn("w-full rounded-lg", dailyTargetSeconds && seconds >= dailyTargetSeconds ? "bg-emerald-500" : "bg-primary")} style={{ height: `${seconds ? Math.max(pct, 10) : 0}%` }} /></span>
-            <span className="text-[11px] font-semibold tabular-nums">{hoursLabel(seconds)}</span>
+            <span className="text-xs font-semibold tabular-nums">{hoursLabel(seconds)}</span>
           </button>; })}
         </div>
         {/* Weekend time counts toward the week total and appears only when reported, keeping the weekday layout compact. */}
         {reportedWeek.days.slice(5).some((day) => day.seconds > 0) ? <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="weekend-time"><span className="text-muted-foreground">Helg:</span>{reportedWeek.days.slice(5).map(({ date: day, seconds }) => <button key={dateKey(day)} type="button" aria-pressed={selectedDayKey === dateKey(day)} aria-label={`Visa ${longDay(day)}`} onClick={() => toggleDay(day)} className={cn("rounded-lg border px-2.5 py-1 capitalize hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selectedDayKey === dateKey(day) ? "border-primary/50 bg-secondary" : "bg-card")}>{weekdayShort(day)} {dayOfMonth(day)} · <span className="font-semibold normal-case">{hoursLabel(seconds)}</span></button>)}</div> : null}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
           {noFixedHours ? <span>Ingen fast arbetstid</span> : weeklyTarget === null ? <span>Ordinarie veckoarbetstid läses in.</span> : <span>Veckomål: {minutes(weeklyTarget * 60)}{schedule?.memberWeeklyWorkMinutes !== null ? " · personligt undantag" : " · organisationsstandard"}</span>}
-          <Button type="button" size="sm" variant="ghost" className="h-auto p-0 font-medium text-primary hover:bg-transparent hover:underline" disabled={!schedule} onClick={() => setScheduleOpen(true)}><Clock3 />Arbetstid</Button>
+          <Button type="button" size="sm" variant="ghost" className="h-auto p-0 font-medium text-primary hover:bg-transparent hover:underline" disabled={!schedule} onClick={() => setScheduleOpen(true)}><Clock />Arbetstid</Button>
         </div>
       </Panel>
       {/* Månadens tid (2026-10-30): send in and approve per month; Cloud only (Local has one user and no approval). */}
@@ -470,6 +516,44 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
 
     {dialogs}
   </div>;
+}
+
+/** An entry of Teamet beside the list: it has no page of its own, so the list's own address with the entry (lib/workflow/app-feel.ts, team_time). */
+const teamEntryHref = (entry: { id: string }) => `/?view=time&tab=team&entry=${encodeURIComponent(entry.id)}`;
+
+/**
+ * The pane beside Teamets rapporterade tid (ListPreviewPane): who, on what, when and how long, the type and the note, and the entry's
+ * history of corrections. It shows; Redigera and Ta bort open the page's own dialogs, for the administrator only (as the list's buttons).
+ */
+function TimeEntryPreview({ open, entry, loaded, job, person, actions, loadHistory }: {
+  open: ListSplitPane; entry: ReportRow | null; loaded: boolean; job?: TimeTask; person?: string;
+  actions: { locked: string; busy: boolean; onEdit: () => void; onDelete: () => void } | null;
+  /** Null where the server gives the person no history of the entry (another's entry without the right to correct it). */
+  loadHistory: ((entryId: string) => Promise<TimeEntryEvent[]> | TimeEntryEvent[]) | null;
+}) {
+  const shared = { focusKey: open.focusKey, onClose: open.onClose, testId: "team-time-pane" } as const;
+  if (!entry) return <ListPreviewPane kind="Tidpost" title="Tidpost" {...shared} loading={loaded ? undefined : "Hämtar tidposten…"}
+    error={loaded ? "Tidposten finns inte i listan längre. Den kan vara borttagen, eller ligga utanför den valda perioden." : undefined} />;
+  const project = job?.kind === "PROJECT";
+  return <ListPreviewPane kind="Tidpost" title={entry.taskTitle} {...shared}
+    badges={entry.corrected ? <StatusPill tone="warning">Korrigerad</StatusPill> : undefined}
+    controls={actions ? <div className="space-y-1" data-testid="team-time-pane-actions"><div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" disabledReason={actions.locked} onClick={actions.onEdit} data-testid="team-time-pane-edit"><Pencil />Redigera</Button>
+      <Button type="button" variant="ghost" className="text-destructive" disabled={actions.busy} disabledReason={actions.locked} onClick={actions.onDelete} data-testid="team-time-pane-delete"><Trash2 />Ta bort</Button>
+    </div><DisabledReason id={`team-time-pane-locked-${entry.id}`} reason={actions.locked} /></div> : undefined}
+    facts={[
+      person ? { label: "Medarbetare", value: person } : null,
+      { label: "Tid", value: minutes(entry.durationSec) },
+      { label: "Datum", value: formatSwedish(entry.startedAt, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) },
+      { label: "Start och slut", value: `${formatSwedishTime(entry.startedAt)}–${entry.endedAt ? formatSwedishTime(entry.endedAt) : "pågår"}` },
+      { label: project ? "Projekttid" : "Arbetsorder", value: job ? <Link href={jobHref(job.id, job.kind)} className="text-primary hover:underline">{job.title}</Link> : entry.taskTitle },
+      project ? null : { label: "Projekt", value: entry.projectName },
+      entry.typeName ? { label: "Tidstyp", value: entry.typeName } : null,
+    ]}>
+    {entry.note.trim() ? <section><p className="text-xs font-medium text-muted-foreground">Anteckning</p><div className="mt-1"><PreviewText>{entry.note}</PreviewText></div></section> : null}
+    {/* Read again after a save (updatedAt), so a correction made in Redigera is in it at once. */}
+    {loadHistory ? <TimeEntryHistory key={`${entry.id}-${entry.updatedAt}`} entryId={entry.id} loadHistory={loadHistory} open /> : null}
+  </ListPreviewPane>;
 }
 
 /** The page of what the time is on: a work order (or an older Local task), or the project itself (Projekttid). */
@@ -725,7 +809,7 @@ function NativeCalendar({ mode, onMode, anchor, onAnchor, onMove, days, entries,
   </NativePage>;
 }
 
-function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lockedReason, onRange, native = false, screenUrl }: { team: TimeTeam; tasks: TimeTask[]; timeTypes: readonly TimeTypeView[]; taskById: Map<string, TimeTask>; busy: boolean; onEdit: (entry: ReportRow) => void; onDelete: (entry: ReportRow) => void; lockedReason: (entry: ReportRow) => string; onRange?: (from: string, to: string) => void;
+function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lockedReason, onRange, native = false, screenUrl, previewHref }: { /** The entry beside the list (Förhandsvisning, PROV 2026-12-20); Local has none. */ previewHref?: (entry: ReportRow) => string; team: TimeTeam; tasks: TimeTask[]; timeTypes: readonly TimeTypeView[]; taskById: Map<string, TimeTask>; busy: boolean; onEdit: (entry: ReportRow) => void; onDelete: (list: TimeMarks) => void; lockedReason: (entry: ReportRow) => string; onRange?: (from: string, to: string) => void;
   /** Level 1 on a phone: a list of rows grouped by day, the filters folded behind one row, an entry on its own screen. */ native?: boolean; screenUrl?: (screen: TimeScreen | null, entry?: string) => string }) {
   const [showFilter, setShowFilter] = useState(false);
   const [person, setPerson] = useState("");
@@ -760,6 +844,12 @@ function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lo
   const editable = team.canEdit === true;
   const exportCsv = () => downloadCsv("teamets-tidrapport.csv", [csvHeader(timeTypes, true), ...filtered.map((entry) => csvRow(entry, timeTypes, personName(entry.userId)))]);
   const typeName = typeOptions.find((item) => item.id === type)?.name;
+  const needle = search.trim();
+  const listed = filtered.filter((entry) => timeChipMatches(chip, entry) && (!needle || listSearchMatches(needle, [entry.taskTitle, entry.projectName, entry.note, entry.typeName, personName(entry.userId)])));
+  const shownRows = sortTimeRows(listed, sort, personName);
+  // Markera flera (2026-12-21): as Min tid's list, for the one who may correct the team's time; a locked entry has no box.
+  const teamName = (entry: ReportRow) => `${personName(entry.userId)}: ${entryName(entry)}`;
+  const list = useListMarks({ items: shownRows.slice(0, limit), idOf: (entry) => entry.id, nameOf: teamName, can: (entry) => editable && !lockedReason(entry) });
   if (native && screenUrl) {
     const taskName = tasks.find((item) => item.id === task)?.title;
     const summary = [person ? personName(person) : "", project, taskName, typeName, from || to ? `${from || "…"} – ${to || "…"}` : ""].filter(Boolean).join(" · ");
@@ -801,19 +891,16 @@ function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lo
   // Teamets rapporterade tid in the lists' pattern (2026-12-16: "sök, välj person, filtrera och summera"): the chips with counts,
   // the search, Medarbetare, Projekt, Uppgift, Tidstyp and the period the server reads, the sort and Rader | Kort | Kalender; the sum per
   // person under it chooses the person. Correcting stays with admins (`editable`), as before.
-  const needle = search.trim();
-  const listed = filtered.filter((entry) => timeChipMatches(chip, entry) && (!needle || listSearchMatches(needle, [entry.taskTitle, entry.projectName, entry.note, entry.typeName, personName(entry.userId)])));
-  const shownRows = sortTimeRows(listed, sort, personName);
   const listedSeconds = listed.reduce((sum, entry) => sum + entry.durationSec, 0);
   const teamParts: TimeRowParts<ReportRow> = {
     person: (entry) => personName(entry.userId),
     lead: (entry) => <MemberInitials id={entry.userId} name={personName(entry.userId)} />,
     badge: (entry) => entry.corrected ? "Korrigerad" : null,
-    reason: (entry) => editable ? <DisabledReason id={`team-time-locked-${entry.id}`} reason={lockedReason(entry)} className="mt-1" /> : null,
-    actions: (entry) => editable ? <>
-      <IconButton size="icon-sm" label={`Redigera tidpost för ${personName(entry.userId)}`} disabledReason={lockedReason(entry)} aria-describedby={lockedReason(entry) ? `team-time-locked-${entry.id}` : undefined} onClick={() => onEdit(entry)}><Pencil /></IconButton>
-      <RemoveButton size="icon-sm" label={`Ta bort tidpost för ${personName(entry.userId)}`} disabled={busy} disabledReason={lockedReason(entry)} aria-describedby={lockedReason(entry) ? `team-time-locked-${entry.id}` : undefined} onClick={() => onDelete(entry)} />
-    </> : null,
+    href: previewHref,
+    reason: (entry) => editable && lockedReason(entry) ? <DisabledReason id={`team-time-locked-${entry.id}`} reason={lockedReason(entry)} className="mt-1" /> : null,
+    marks: list.marks, name: teamName,
+    head: (cards) => timeMarksHead({ list, testId: "team-time", cards, busy, onEdit, onDelete }),
+    onOpen: (entry) => editable && !lockedReason(entry) ? () => onEdit(entry) : undefined,
   };
   const choosePeriod = (value: string) => {
     setPeriodChoice(value); setLimit(TIME_PAGE);
@@ -821,14 +908,14 @@ function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lo
     if (month) { setFrom(month.from); setTo(month.to); } else if (value === "") { setFrom(""); setTo(""); }
   };
   const exportCsvShown = () => downloadCsv("teamets-tidrapport.csv", [csvHeader(timeTypes, true), ...shownRows.map((entry) => csvRow(entry, timeTypes, personName(entry.userId)))]);
-  return <ListPanel foldKey="time-team-entries" className="@container" title="Teamets rapporterade tid" count={listed.length} description={editable ? "Alla medarbetares tid. Administratörer kan korrigera poster, och den som ändrar någon annans tid måste skriva en kommentar." : "Alla medarbetares tid."} icon={Users} actions={<ExportMenu title="Exportera teamets tid" description={`${shownRows.length} poster med nuvarande filter. Filen öppnas i Excel.`} disabled={!shownRows.length} testId="team-export-menu"
+  return <ListPanel foldKey="time-team-entries" className="@container" title="Teamets rapporterade tid" count={listed.length} description={editable ? "Alla medarbetares tid. Administratörer kan korrigera poster, och den som ändrar någon annans tid måste skriva en kommentar." : "Alla medarbetares tid."} icon={UserRoundCheck} actions={<ExportMenu title="Exportera teamets tid" description={`${shownRows.length} poster med nuvarande filter. Filen öppnas i Excel.`} disabled={!shownRows.length} testId="team-export-menu"
     formats={[{ id: "csv", label: "CSV", icon: FileSpreadsheet, primary: true, run: exportCsvShown }]} />}>
     {/* Distinct accessible names: the personal list's Projekt/Arbetsorder are other filters. */}
     <ListFilterBar testId="team-time-filter" label="Sök och filtrera teamets tid"
       chips={{ label: "Visa teamets tid", chips: timeChips(filtered, ["today", "week", "month", "corrected", "all"]), value: chip, onChange: (value) => { setChip(value); setLimit(TIME_PAGE); }, testId: "team-time-chips" }}
       search={{ label: "Sök i teamets tid", placeholder: "Sök medarbetare, arbetsorder, projekt eller anteckning", value: search, onChange: (value) => { setSearch(value); setLimit(TIME_PAGE); }, testId: "team-time-search" }}
       extras={[
-        { key: "person", label: "Teamets medarbetare", value: person, onChange: (value) => { setPerson(value); setLimit(TIME_PAGE); }, options: [{ value: "", label: "Alla medarbetare" }, ...team.members.map((member) => ({ value: member.id, label: member.name }))] },
+        { key: "person", label: "Teamets medarbetare", testId: "team-time-person", value: person, onChange: (value) => { setPerson(value); setLimit(TIME_PAGE); }, options: [{ value: "", label: "Alla medarbetare" }, ...team.members.map((member) => ({ value: member.id, label: member.name }))] },
         { key: "project", label: "Teamets projekt", value: project, onChange: (value) => { setProject(value); setTask(""); }, options: [{ value: "", label: "Alla projekt" }, ...projects.map((name) => ({ value: name, label: name }))] },
         { key: "task", label: "Teamets uppgift", value: task, onChange: setTask, options: [{ value: "", label: "Alla uppgifter" }, ...tasks.filter((item) => !project || projectName(item) === project).map((item) => ({ value: item.id, label: item.title }))] },
         ...(typeOptions.length ? [{ key: "type", label: "Teamets tidstyp", value: type, onChange: setType, options: [{ value: "", label: "Alla tidstyper" }, ...typeOptions.map((item) => ({ value: item.id, label: `${item.name}${item.active ? "" : " (avstängd)"}` }))] }] : []),
@@ -842,7 +929,7 @@ function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lo
     </div> : null}
     <p className="mt-3 text-xs text-muted-foreground" role="status">Teamet: {entryCount(listed.length)} · totalt <span className="font-medium text-foreground">{minutes(listedSeconds)}</span>{team.from && !from ? ` · från ${team.from} (välj en period för äldre tid)` : ""}</p>
     {person ? null : <PersonTotals rows={listed} personName={personName} onChoose={(userId) => { setPerson(userId); setLimit(TIME_PAGE); }} />}
-    {view === "calendar" ? <TimeCalendar testId="team-time-calendar" rows={shownRows} mode={calendarMode} onMode={setCalendarMode} anchor={calendarAnchor} onAnchor={setCalendarAnchor} onOpen={editable ? onEdit : null} locked={lockedReason} person={(entry) => personInitials(personName(entry.userId))} />
+    {view === "calendar" ? <TimeCalendar testId="team-time-calendar" rows={shownRows} mode={calendarMode} onMode={setCalendarMode} anchor={calendarAnchor} onAnchor={setCalendarAnchor} onOpen={editable ? onEdit : null} locked={lockedReason} person={(entry) => personInitials(personName(entry.userId))} href={previewHref} />
       : !shownRows.length ? <p className="mt-2 border-t pt-4 text-sm text-muted-foreground">Inga tidposter matchar filtren.</p>
       : view === "cards" ? <div className="mt-2"><TimeEntryCards testId="team-time-entry" rows={shownRows.slice(0, limit)} parts={teamParts} /></div>
       : <div className="mt-2"><TimeEntryRows label="Teamets rapporterade tid" testId="team-time-entry" rows={shownRows.slice(0, limit)} parts={teamParts} /></div>}
@@ -857,23 +944,26 @@ function ReasonField({ required, value, onChange }: { required: boolean; value: 
   </label>;
 }
 
-function DeleteTimeEntry({ entry, reasonRequired, busy, error, onCancel, onConfirm }: { entry: ReportRow; reasonRequired: boolean; busy: boolean; error: string; onCancel: () => void; onConfirm: (reason: string) => void }) {
+/** Ta bort tidpost, or several marked: one comment, kept in the history of each. */
+function DeleteTimeEntry({ entries, reasonRequired, busy, error, onCancel, onConfirm }: { entries: ReportRow[]; reasonRequired: boolean; busy: boolean; error: string; onCancel: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   return <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); onConfirm(reason); }}>
-    <p className="text-sm">Vill du ta bort <span className="font-semibold">{minutes(entry.durationSec)}</span> på <span className="font-semibold">{entry.taskTitle}</span> ({dateTime(entry.startedAt)})? Borttagningen sparas i historiken.</p>
+    {entries.length === 1 ? entries.map((entry) => <p key={entry.id} className="text-sm">Vill du ta bort <span className="font-semibold">{minutes(entry.durationSec)}</span> på <span className="font-semibold">{entry.taskTitle}</span> ({dateTime(entry.startedAt)})? Borttagningen sparas i historiken.</p>)
+      : <div className="text-sm"><p>Vill du ta bort {entries.length} tidposter, totalt <span className="font-semibold">{minutes(entries.reduce((sum, entry) => sum + entry.durationSec, 0))}</span>? Borttagningen sparas i historiken{reasonRequired ? ", och kommentaren gäller alla" : ""}.</p>
+        <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-4 [overflow-wrap:anywhere]">{markedNames(entries.map(entryName)).map((line, index) => <li key={index}>{line}</li>)}</ul></div>}
     <ReasonField required={reasonRequired} value={reason} onChange={setReason} />
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-    <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onCancel}>Avbryt</Button><Button type="submit" variant="destructive" disabled={busy || (reasonRequired && !reason.trim())}>Ta bort tidpost</Button></div>
+    <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onCancel}>Avbryt</Button><Button type="submit" variant="destructive" disabled={busy || (reasonRequired && !reason.trim())}><Trash2 />{entries.length === 1 ? "Ta bort tidpost" : "Ta bort tidposter"}</Button></div>
   </form>;
 }
 
 const actionLabel = { CREATED: "Registrerad", UPDATED: "Ändrad", DELETED: "Borttagen" };
-function TimeEntryHistory({ entryId, loadHistory }: { entryId: string; loadHistory: (entryId: string) => Promise<TimeEntryEvent[]> | TimeEntryEvent[] }) {
+function TimeEntryHistory({ entryId, loadHistory, open = false }: { entryId: string; loadHistory: (entryId: string) => Promise<TimeEntryEvent[]> | TimeEntryEvent[]; /** Unfolded from the start (the pane beside Teamet). */ open?: boolean }) {
   const [events, setEvents] = useState<TimeEntryEvent[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => { let active = true; void Promise.resolve(loadHistory(entryId)).then((items) => { if (active) setEvents(items); }).catch(() => { if (active) setFailed(true); }); return () => { active = false; }; }, [entryId, loadHistory]);
   const describe = (snapshot: TimeEntryEvent["next"]) => snapshot ? `${snapshot.taskTitle} · ${dateTime(snapshot.startedAt)} · ${minutes(snapshot.durationSec)}${snapshot.timeType ? ` · ${snapshot.timeType}` : ""}` : "";
-  return <details className="rounded-xl border bg-muted/20 p-3" data-testid="time-entry-history"><summary className="cursor-pointer text-sm font-semibold">Historik</summary>
+  return <details open={open} className="rounded-xl border bg-muted/20 p-3" data-testid="time-entry-history"><summary className="cursor-pointer text-sm font-semibold">Historik</summary>
     {failed ? <p className="mt-2 text-xs text-destructive">Historiken kunde inte läsas in.</p> : !events ? <p className="mt-2 text-xs text-muted-foreground">Läser in…</p> : events.length ? <ol className="mt-3 space-y-2">{events.map((event) => <li key={event.id} className="text-xs">
       <p className="font-medium text-foreground">{actionLabel[event.action]}{event.action === "UPDATED" ? `: ${describe(event.previous)} → ${describe(event.next)}` : `: ${describe(event.next ?? event.previous)}`}</p>
       {event.reason ? <p className="mt-1">Kommentar: {event.reason}</p> : null}
@@ -1024,7 +1114,7 @@ function TimeEntryForm({ onCancel, tasks, timeTypes = NO_TYPES, workdayStartMinu
     {entry && loadHistory ? <TimeEntryHistory entryId={entry.id} loadHistory={loadHistory} /> : null}
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     {/* Why Spara tid cannot be used yet, as text and as a toast when it is pressed (2026-10-08). */}
-    <div className="flex flex-col items-end gap-1">{nativeBar ? null : <DialogActions cancel={onCancel ? { onClick: onCancel } : null} primary={{ label: "Spara tid", type: "submit", busy, disabledReason: saveReason, describedBy: saveReason ? "time-save-reason" : undefined }} />}<DisabledReason id="time-save-reason" reason={saveReason} /></div>
+    <div className="flex flex-col items-end gap-1">{nativeBar ? null : <DialogActions cancel={onCancel ? { onClick: onCancel } : null} primary={{ label: "Spara tid", icon: <Save />, type: "submit", busy, disabledReason: saveReason, describedBy: saveReason ? "time-save-reason" : undefined }} />}<DisabledReason id="time-save-reason" reason={saveReason} /></div>
     {entry && onDelete ? <Button type="button" variant="destructive" className="w-full" disabled={busy} disabledReason={locked}
       onClick={() => void removeEntry()} data-testid="time-entry-delete"><Trash2 />Ta bort tidpost</Button> : null}
     {confirmElement}
@@ -1087,6 +1177,6 @@ function WorkScheduleForm({ schedule, busy, error, onCancel, onSave, workday }: 
     <section className="rounded-xl border bg-muted/20 p-4" aria-labelledby="schedule-history-heading"><h3 id="schedule-history-heading" className="text-sm font-semibold">Historik</h3><p className="mt-1 text-xs text-muted-foreground">De senaste ändringarna av standarden och ditt eget undantag.</p>{schedule.events.length ? <ol className="mt-3 space-y-2">{schedule.events.map((event) => <li key={event.id} className="text-xs"><p className="font-medium text-foreground">{event.scope === "ORGANIZATION" ? "Organisationsstandard" : "Personligt undantag"}: {formatHours(event.previousMinutes)} → {formatHours(event.nextMinutes)}</p><p className="mt-1 text-muted-foreground">{event.actorName || "Okänd person"} · {dateTime(event.createdAt)}</p></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">Inga ändringar är sparade ännu.</p>}</section>
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     {/* On the page the row moves to the standard top (Avbryt, then the main action), as on every form page. */}
-    <DialogActions cancel={{ onClick: onCancel }} primary={{ label: "Spara", type: "submit", busy, disabledReason: draft.problem, testId: "schedule-save" }} />
+    <DialogActions cancel={{ onClick: onCancel }} primary={{ label: "Spara", icon: <Save />, type: "submit", busy, disabledReason: draft.problem, testId: "schedule-save" }} />
   </form>;
 }

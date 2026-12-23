@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { breadcrumbTrail, customerPlaceHref, menuViewOfPage, parentCrumb, safeReturnTo, viewGroupLabel, withParam, VIEW_LABEL } from "../lib/workflow/navigation";
+import { SEARCH_COMMANDS } from "../lib/search/commands";
+import { breadcrumbTrail, customerPlaceHref, groupSupportViews, menuViewOfPage, parentCrumb, safeReturnTo, SUPPORT_GROUPS, SUPPORT_VIEWS, viewGroupLabel, withParam, VIEW_LABEL } from "../lib/workflow/navigation";
 import { activeTab as nativeActiveTab } from "../lib/workflow/native-layout";
 import { COMPANY_VIEWS } from "../lib/workflow/settings-tabs";
 import { canGoBack, canGoForward, emptyHistory, HISTORY_LIMIT, parseHistory, recordNavigation, rememberScroll } from "../lib/workflow/history-stack";
@@ -194,7 +195,7 @@ test("menu: Planering first, the work, customers and business, Verktyg with its 
   assert.equal(VIEW_LABEL.tools, "Mer");
   assert.equal(TOOLS_LABEL, "Mer");
   assert.equal(VIEW_LABEL.customers, "Kunder");
-  assert.deepEqual(MENU_ITEM_GROUPS.map((group) => group.title), ["Arbete", "Kunder", "Ekonomi", "Uppföljning", "Verktyg", "Assistent", "Företaget"]);
+  assert.deepEqual(MENU_ITEM_GROUPS.map((group) => group.title), ["Arbete", "Kunder", "Ekonomi", "Uppföljning", "Mer", "Assistent", "Företaget"]);
   // Tavlor (2026-11-18, fråga 2): a row of its own, with Tabeller and Skärmar as tabs of its page.
   assert.deepEqual(MENU_ITEM_GROUPS[3].items.map((item) => item.key), ["boards"]);
   assert.deepEqual(MENU_ITEM_GROUPS[4].items.map((item) => item.key), ["report_archive", "self_inspection", "instruments", "calculators", "forms", "import", "web_posts", "agents", "news", "documents", "issues"]);
@@ -202,6 +203,22 @@ test("menu: Planering first, the work, customers and business, Verktyg with its 
   // B4: Planering says what it is on the page Projekt; no menu button has a line under it since Kalender left the menu.
   assert.deepEqual(MENU_SUBTITLE, {});
   assert.equal(PROJECT_PAGE_SUBTITLE.project_planning, "Tidplaner och teamets kalender");
+});
+
+// Mer (2026-12-21, topp 10 punkt 10): the pages under three headings, and one name for each page in the menu, the breadcrumbs and Sök.
+test("Mer's pages stand under Register, Verktyg and Kommunikation, each once, with the same name everywhere", () => {
+  assert.deepEqual(SUPPORT_GROUPS.map((group) => group.title), ["Register", "Verktyg", "Kommunikation"]);
+  assert.deepEqual(SUPPORT_GROUPS.flatMap((group) => group.views).toSorted(), [...SUPPORT_VIEWS].toSorted(), "every page under one heading");
+  assert.equal(SUPPORT_GROUPS[0].views[0], SUPPORT_VIEWS[0], "Mer opens its first row");
+  assert.deepEqual(groupSupportViews(["news", "calculators", "work_orders"]), [{ title: "Verktyg", views: ["calculators"] }, { title: "Kommunikation", views: ["news"] }], "a heading without pages is left out");
+  for (const view of SUPPORT_VIEWS) {
+    assert.equal(MENU_LABEL[view], VIEW_LABEL[view], `${view}: the menu's name`);
+    assert.deepEqual(labels(breadcrumbTrail({ view })), ["Översikt", TOOLS_LABEL, VIEW_LABEL[view]], `${view}: the breadcrumbs`);
+    // Ärenden has no page of its own in Sök (the installation decides whether it has them); the issues themselves are found there.
+    if (view === "issues") continue;
+    const command = SEARCH_COMMANDS.find((item) => item.id === view);
+    assert.equal(command?.label, VIEW_LABEL[view], `${view}: Sök`);
+  }
 });
 
 // Menyflyttarna (2026-11-02): Workflow AI is the floating button, Användare a tab of Inställningar, Operatörskonton a button on it.
@@ -453,6 +470,13 @@ test("the company's own places mark Inställningar in the menu and Mer on the ph
   assert.equal(menuViewOfPage("workflow_task", {}, "c1"), "customers", "a job opened from a customer's page marks Kunder (N14)");
   assert.equal(menuViewOfPage("workflow_task", {}), "workflow_task");
   assert.deepEqual(breadcrumbTrail({ view: "workflow_task", params: { taskId: "t1", taskType: "FORM", projectId: "p1", fromCustomer: "c1" }, labels: { task: "Protokoll", customer: "Kund AB", project: "Bygget" } }).map((item) => item.label), ["Översikt", "Kunder", "Kund AB", "Protokoll"], "the way there, not the project's");
+  // A project and a quote opened from the customer's page lead back there too, as the job does (2026-12-21: "pekar på lite olika platser").
+  for (const view of ["project", "quote"]) { assert.equal(menuViewOfPage(view, {}, "c1"), "customers", view); assert.equal(menuViewOfPage(view, {}), view); }
+  const way = (view: string, params: Record<string, string>) => breadcrumbTrail({ view, params: { ...params, fromCustomer: "c1" }, labels: { customer: "Kund AB", project: "Bygget", quote: "Ny central" } });
+  assert.deepEqual(way("project", { projectId: "p1" }).map((item) => item.label), ["Översikt", "Kunder", "Kund AB", "Bygget"]);
+  assert.deepEqual(way("project", { projectId: "p1", edit: "1" }).slice(2).map((item) => [item.label, item.href]), [["Kund AB", "/?view=customers&customerId=c1"], ["Bygget", "/?view=project&projectId=p1&fromCustomer=c1"], ["Redigera projekt", null]]);
+  assert.deepEqual(way("quote", { quoteId: "q1" }).map((item) => item.label), ["Översikt", "Kunder", "Kund AB", "Ny central"]);
+  assert.deepEqual(breadcrumbTrail({ view: "quote", params: { quoteId: "q1" }, labels: { quote: "Ny central" } }).map((item) => item.label), ["Översikt", "Offerter", "Ny central"], "from its own list as before");
   // The shell keeps the page's trail and marks the menu and the tab row by it.
   const shell = readFileSync("components/app-shell.tsx", "utf8");
   assert.ok(shell.includes("const menuView = menuViewOfPage(view, shellTrail.labels, navParams.fromCustomer);"));

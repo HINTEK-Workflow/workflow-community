@@ -1028,7 +1028,7 @@ export function saveLocalWorkflowTaskRecord(base: LocalWorkspaceDocument, input:
     const safetyRefusal = localRoundSafetyRefusal(workspace.workflowTasks, { ...parsed, status: current?.status ?? "PLANNED" }, "complete");
     if (safetyRefusal) throw new Error(safetyRefusal);
   }
-  parsed.data = stampWorkflowTaskApproval(parsed.data, now);
+  parsed.data = stampWorkflowTaskApproval(parsed.data, now, current?.data ?? null, workspace.localIdentity);
   // Same as Cloud: Pågår and Pausad follow the time (2026-10-08).
   const chosen = savedStatusForTask(parsed, current?.status);
   // Säkerhetsavstämning: the check comes before the work, as Cloud.

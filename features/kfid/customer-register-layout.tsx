@@ -7,6 +7,7 @@ import { AreaIcon } from "@/components/area-icon";
 import { PageHeader } from "@/components/page-shell";
 import { LIST_OPEN_COLUMN, ListCard, ListCardGrid, ListFilterBar, ListTable, ListTableLink, type ListChip } from "@/components/list-filter-bar";
 import { ListSplit } from "@/components/list-split";
+import { listMarksHead, MarkBox, MarkRow, type ListMarks } from "@/components/list-marks";
 import { CustomerPreview, PlacePreview } from "@/features/previews/register-previews";
 import { RowChevron } from "@/components/row-chevron";
 import { customerContact, customerTitle } from "@/lib/kfid/customer-name";
@@ -49,7 +50,9 @@ export const RegisterTabsContext = createContext<{ objects: { register: ReactNod
  * normal page width. The company stands first and the contact person under it (beslut 18, lib/kfid/customer-name.ts).
  * Display 2 and 3, Cloud and Local; the phone (level 1) keeps its own list.
  */
-export function CustomerListPage({ title = "Kunder", description, onTrash, onArchived, onNew, intro, items, query, onQuery, searchLabel, filter, sort, view, footer, error, loading, emptyText, count, personId }: {
+export function CustomerListPage({ title = "Kunder", description, onTrash, onArchived, onNew, intro, items, query, onQuery, searchLabel, filter, sort, view, footer, error, loading, emptyText, count, personId, marking }: {
+  /** Markera flera (0.99.27, Cloud, the administrator): the marked customers go to the papperskorg from the list's head. */
+  marking?: { marks: ListMarks; actions: ReactNode };
   title?: string;
   description: string;
   /** The header's buttons, the same on Kunder and Alla objekt: Papperskorg, then Ny kund (primary, last; only with the right). */
@@ -103,7 +106,7 @@ export function CustomerListPage({ title = "Kunder", description, onTrash, onArc
     {intro ? <div className="mt-4">{intro}</div> : null}
     <section aria-label={count !== undefined ? `${title}, ${count} ${count === 1 ? "kund" : "kunder"}` : title} className="mt-4" data-testid="customer-list">
       {error ? <p role="alert" className="notice text-destructive">{error}</p>
-        : cards ? <ListCardGrid testId="customer-cards" busy={loading}>{items.map((item) => <ListCard key={item.id} testId="customer-list-row" data={{ "data-customer-id": item.id }} href={customerCardHref(item.id)} linkLabel={`Kundkort för ${customerTitle(item)}`}
+        : cards ? <ListCardGrid testId="customer-cards" busy={loading} marks={marking ? listMarksHead({ ...marking, testId: "customers", cards: true }) : null}>{items.map((item) => <ListCard key={item.id} testId="customer-list-row" data={{ "data-customer-id": item.id }} href={customerCardHref(item.id)} linkLabel={`Kundkort för ${customerTitle(item)}`} mark={marking ? <MarkBox card marks={marking.marks} id={item.id} name={customerTitle(item)} /> : undefined}
           icon={<AreaIcon area="customer" />} title={customerTitle(item)} subtitle={customerContact(item)}
           facts={[
             item.address || item.city ? { icon: MapPin, label: "Adress", value: [item.address, item.city].filter(Boolean).join(", ") } : null,
@@ -113,10 +116,10 @@ export function CustomerListPage({ title = "Kunder", description, onTrash, onArc
           ]} />)}</ListCardGrid>
         // Rader (släpp C, 2026-12-07: "Kunder får samma rubrikrad"): the shared table with column headings, as Arbetsordrar.
         // The whole row is the link to the customer's page; the icon standard (2026-10-24): the customer's soft square.
-        : items.length ? <ListTable fluid label={title} busy={loading} grid={CUSTOMER_GRID} columns={[{ label: "Kund" }, { label: "Projekt", className: "text-right" }, LIST_OPEN_COLUMN]}>{items.map((item) => {
+        : items.length ? <ListTable fluid label={title} busy={loading} grid={CUSTOMER_GRID} columns={[{ label: "Kund" }, { label: "Projekt", className: "text-right" }, LIST_OPEN_COLUMN]} marks={marking ? listMarksHead({ ...marking, testId: "customers" }) : null}>{items.map((item) => {
           const where = [customerContact(item), [item.address, item.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
           const name = customerTitle(item);
-          return <ListTableLink key={item.id} grid={CUSTOMER_GRID} href={customerCardHref(item.id)} data-testid="customer-list-row" data-customer-id={item.id}>
+          return <MarkRow key={item.id} marks={marking?.marks} id={item.id} name={name}><ListTableLink grid={CUSTOMER_GRID} href={customerCardHref(item.id)} data-testid="customer-list-row" data-customer-id={item.id}>
             <span role="cell" className="flex min-w-0 items-center gap-3">
               <AreaIcon area="customer" />
               <span className="min-w-0"><span className="block truncate font-medium">{name}</span>{where ? <span className="block truncate text-xs text-muted-foreground" title={where}>{where}</span> : null}</span>
@@ -124,7 +127,7 @@ export function CustomerListPage({ title = "Kunder", description, onTrash, onArc
             <span role="cell" className="text-right text-xs tabular-nums text-muted-foreground">{item.projects != null ? `${item.projects} projekt` : ""}</span>
             {/* WCAG 2.5.3 (G-29): the visible name first; "Kundkort för …" follows for screen readers only. */}
             <span role="cell" className="hidden justify-end @2xl:flex"><span className="sr-only">Kundkort för {name}</span><RowChevron /></span>
-          </ListTableLink>;
+          </ListTableLink></MarkRow>;
         })}</ListTable>
         : loading ? <DelayedSkeleton testId="customer-list-loading"><div className="rounded-lg border bg-card px-4 py-2.5"><RowsSkeleton rows={7} label="Hämtar kunder…" /></div></DelayedSkeleton>
         : <Empty title="Inga kunder" description={emptyText} />}

@@ -623,16 +623,16 @@ export async function removePostImage(actor: Actor, id: string, imageId: string)
   return touchPost(actor, post.id, `Tog bort en bild från inlägget (id ${post.id}).`);
 }
 
-/** Moves a picture one step earlier (-1) or later (1). */
-export async function movePostImage(actor: Actor, id: string, imageId: string, step: -1 | 1) {
+/** Moves a picture `step` places earlier (negative) or later (positive): dropped on another's place, the others make room. */
+export async function movePostImage(actor: Actor, id: string, imageId: string, step: number) {
   const post = await postOf(actor.organizationId, id);
   requireEditable(post);
   const order = post.images.map((image) => image.id);
   const at = order.indexOf(imageId);
   if (at < 0) throw new ApiError(404, "Bilden finns inte.");
   const to = at + step;
-  if (to < 0 || to >= order.length) return postOut(post);
-  [order[at], order[to]] = [order[to], order[at]];
+  if (!step || to < 0 || to >= order.length) return postOut(post);
+  order.splice(to, 0, ...order.splice(at, 1));
   await prisma.$transaction(order.map((one, index) => prisma.socialPostImage.updateMany({ where: { id: one, postId: post.id, organizationId: actor.organizationId }, data: { position: index + 1 } })));
   return touchPost(actor, post.id, null);
 }

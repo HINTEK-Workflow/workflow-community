@@ -11,7 +11,8 @@ import { signedSek, vatRowLabel, type InvoiceView } from "@/lib/customer-invoice
 import type { InvoiceBasisView } from "@/lib/invoice-basis/model";
 import { customerContact, customerTitle } from "@/lib/kfid/customer-name";
 import { formatSek } from "@/lib/workflow/expenses";
-import type { QuoteView } from "@/lib/quotes/model";
+import { QUOTE_STATUS_LABELS, type QuoteView } from "@/lib/quotes/model";
+import { quoteStatusTone } from "@/features/quotes/quote-status";
 import { purchaseName, type PurchaseView } from "@/lib/purchases/model";
 import { listDate } from "@/features/workflow/work-list-items";
 import { JOB_STATUS_LABELS } from "@/lib/workflow/job-state";
@@ -41,7 +42,7 @@ type Known = { title?: string; badges?: ReactNode };
 export function QuotePreview({ open, known }: { open: ListSplitPane; known?: Known }) {
   const { data, error } = usePreview<{ quote: QuoteView }>(`/api/quotes?id=${encodeURIComponent(idIn(open.href, "quoteId"))}`);
   const quote = data?.quote;
-  return <ListPreviewPane kind={["Offert", quote?.label].filter(Boolean).join(" ")} title={quote?.title || known?.title || "Offert"} {...open} badges={known?.badges} error={error} loading={quote ? undefined : "Hämtar offerten…"} testId="quote-pane"
+  return <ListPreviewPane kind={["Offert", quote?.label].filter(Boolean).join(" ")} title={quote?.title || known?.title || "Offert"} {...open} badges={known?.badges ?? (quote ? <Badge variant="outline" className={indicatorBadge(quoteStatusTone(quote.status))}>{QUOTE_STATUS_LABELS[quote.status]}</Badge> : null)} error={error} loading={quote ? undefined : "Hämtar offerten…"} testId="quote-pane"
     facts={quote ? [{ label: "Kund", value: quote.customer?.name || "–" }, { label: "Projekt", value: quote.project?.name || "–" }, { label: "Giltig till", value: quote.validUntil ? listDate(quote.validUntil) : "–" },
       { label: "Skickad", value: quote.sentAt ? listDate(quote.sentAt.slice(0, 10)) : "Inte skickad" }] : undefined}>
     <PreviewText>{quote?.description}</PreviewText>

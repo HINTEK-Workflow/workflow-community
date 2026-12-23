@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { signOutAndForget } from "@/features/auth/sign-out";
 import { History, KeyRound, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import { CardColumns } from "@/components/card-columns";
+import { listMarksHead, MarkBox, MarkedButton, markFirst } from "@/components/list-marks";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,8 @@ import { api } from "@/features/kfid/api";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { useConfirm } from "@/features/kfid/confirm";
 import { Field, Panel } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { SIGN_IN_METHOD_LABELS } from "@/lib/auth/session-rules";
 import { ActivityLogPanel } from "@/features/workflow/activity-log";
 import { PasskeySettings } from "./passkey-settings";
@@ -29,6 +32,8 @@ type Data = {
 };
 
 const dateTime = (iso: string) => new Date(iso).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
+/** Two sign-ins can be the same browser on the same kind of computer; the time tells them apart. */
+const signInName = (session: SessionView) => `${session.client}, inloggad ${dateTime(session.createdAt)}`;
 /** Ungefärlig tid: "nyss", "för 20 min sedan", "i går" – the list never pretends to be exact. */
 export function roughAgo(iso: string, now = Date.now()) {
   const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
@@ -90,6 +95,19 @@ export function SecuritySettings({ notify, gate = false }: { notify: (message: s
     finally { setBusy(false); }
   }
 
+  const signIns = useListMarks({ items: data?.sessions ?? [], idOf: (session) => session.id, nameOf: signInName });
+  // This device goes last: once it is signed out nothing more can be asked of the server.
+  const signOutMarked = () => {
+    const { marked } = signIns;
+    const own = marked.find((session) => session.current)?.id;
+    const ownText = own ? " Även den här enheten loggas ut, och du loggar in igen efteråt." : "";
+    return signIns.run({ confirm, noun: ["inloggning", "inloggningar"], done: ["avslutad", "avslutade"],
+      question: marked.length === 1 ? { title: own ? "Logga ut den här enheten?" : "Avsluta inloggningen?", message: own ? "Du loggar in igen efteråt." : `${signInName(marked[0]!)}, loggas ut direkt.`, confirmLabel: "Logga ut", tone: "danger" }
+        : { title: `Avsluta ${marked.length} inloggningar?`, message: `De loggas ut direkt.${ownText}`, list: markedNames(marked.map(signInName)), confirmLabel: "Logga ut", tone: "danger" },
+      work: (ids) => removeEach([...ids.filter((id) => id !== own), ...(own ? [own] : [])], (id) => api("/api/security", { method: "POST", body: JSON.stringify({ action: "session_revoke", id }) })),
+      after: (ended) => own && ended.includes(own) ? signOutAndForget({ callbackUrl: "/login" }) : load() });
+  };
+
   const twoFactor = data?.twoFactor;
   // Required and not on: the box opens by itself once (adjusted while rendering, not in an effect); closed, the card's button opens it again.
   if (gate && twoFactor && !twoFactor.enabled && !gateOpened) { setGateOpened(true); setSetupOpen("on"); }
@@ -97,7 +115,7 @@ export function SecuritySettings({ notify, gate = false }: { notify: (message: s
     onEnabled={(next) => { setSetupOpen(null); setCodes(next); }} onPasskeyAdded={() => setPasskeyRound((round) => round + 1)} />;
 
   // Tre kort enligt kortmallen (2026-11-12): Tvåstegsverifiering, Passkeys och Aktiva inloggningar, each with its title and
-  // one line, its buttons in one row at the foot, and what removes or ends something under Mer or on its own list row. Min
+  // one line, its buttons in one row at the foot, and what removes or ends something under Mer or in its list's head. Min
   // säkerhetslogg is a folded list card of its own. Nothing about what is asked of the server has changed.
   if (!data || !twoFactor) return <Panel title="Säkerhet" icon={ShieldCheck}>{confirmElement}<p className="text-sm text-muted-foreground" role="status">Hämtar…</p></Panel>;
   const twoFactorNotes = [
@@ -165,20 +183,20 @@ export function SecuritySettings({ notify, gate = false }: { notify: (message: s
           if (await post({ action: "sessions_revoke_all" })) await signOutAndForget({ callbackUrl: "/login" });
         }} data-testid="sessions-revoke-all"><LogOut />Logga ut överallt</Button>
       </>}>
-      <ul className="space-y-3 text-sm" aria-label="Aktiva inloggningar">
-        {data.sessions.map((session) => <li key={session.id} className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0">
-            <span className="font-medium">{session.client}</span>{session.current ? <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 text-xs text-primary">Den här enheten</span> : null}
-            <span className="block text-xs text-muted-foreground">{SIGN_IN_METHOD_LABELS[session.method] ?? session.method} · inloggad {dateTime(session.createdAt)} · aktiv {roughAgo(session.lastSeenAt)}</span>
-          </span>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={async () => {
-            if (!(await post({ action: "session_revoke", id: session.id }))) return;
-            if (session.current) { await signOutAndForget({ callbackUrl: "/login" }); return; }
-            notify("Inloggningen är avslutad."); void load();
-          }}>Logga ut</Button>
-        </li>)}
-        {!data.sessions.length ? <li className="text-muted-foreground">Inga inloggningar att visa.</li> : null}
-      </ul>
+      <div className="rounded-lg border text-sm">
+        {listMarksHead({ marks: signIns.marks, testId: "sessions", actions:
+          <MarkedButton icon={LogOut} reason={signIns.marked.length ? null : markFirst("inloggningar")} busy={busy || signIns.busy} onClick={() => void signOutMarked()} testId="sessions-revoke-marked">Logga ut</MarkedButton> })}
+        <ul className="divide-y" aria-label="Aktiva inloggningar">
+          {data.sessions.map((session) => <li key={session.id} className="flex items-center pr-3">
+            <MarkBox marks={signIns.marks} id={session.id} name={signInName(session)} />
+            <span className="min-w-0 flex-1 py-2 pl-1">
+              <span className="font-medium">{session.client}</span>{session.current ? <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 text-xs text-primary">Den här enheten</span> : null}
+              <span className="block text-xs text-muted-foreground">{SIGN_IN_METHOD_LABELS[session.method] ?? session.method} · inloggad {dateTime(session.createdAt)} · aktiv {roughAgo(session.lastSeenAt)}</span>
+            </span>
+          </li>)}
+          {!data.sessions.length ? <li className="p-3 text-muted-foreground">Inga inloggningar att visa.</li> : null}
+        </ul>
+      </div>
       {!data.sessionTracked ? <p className="text-xs text-muted-foreground">Den här inloggningen startade innan listan fanns och visas därför inte. Logga ut överallt avslutar även den.</p> : null}
     </KeyCard></div>
 

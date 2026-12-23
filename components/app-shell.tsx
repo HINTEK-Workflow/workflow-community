@@ -41,6 +41,7 @@ import { pageToneColor, panelAreaOfView } from "@/lib/workflow/panel-area";
 import "./colour-wash.css";
 import { WorkflowBrand } from "@/components/workflow-brand";
 import { CookieButton } from "@/components/cookie-notice";
+import { CompanySwitchItems, SupportBanner, useCompanyChoices } from "@/components/company-switch";
 import { VIEW_AS_LABELS, type ViewAs } from "@/lib/workflow/view-as";
 import {
   useWorkspaceActions,
@@ -624,7 +625,7 @@ export function AppShell({
         {/* The icon standard (2026-10-24): the function's own colour, soft as in a list; in Light the navy menu shows it
             as a light tone on a small dark square of the colour (answer 13, the rule in app/globals.css). */}
         <AreaIcon area={panelAreaOfView(key)} icon={options.icon ?? item.icon} />
-        <span>{options.label ?? item.label}</span>
+        <span className="min-w-0 truncate">{options.label ?? item.label}</span>
         <LinkPending edge="left" />
         {!user &&
           ["new_project", "projects", "project", "tasks", "work_orders", "time", "controls", "customers", "facilities", "credits", "settings"].includes(key) && (
@@ -709,7 +710,7 @@ export function AppShell({
   const offModule = (() => {
     const shared = sharedModuleOff(view, user?.modules);
     if (shared !== undefined) return shared;
-    const key = view === "customers" && navParams.customerId ? null : moduleOfPage(view, searchParams.get("section")) ?? moduleOfView(menuView); return key && !moduleInList(user?.modules, key) ? key : null;
+    const key = view === "customers" && navParams.customerId ? null : moduleOfPage(view, searchParams.get("section"), searchParams.get("tab")) ?? moduleOfView(menuView); return key && !moduleInList(user?.modules, key) ? key : null;
   })();
   // A yrkesprofil's buttons stand first (2026-11-01); display only.
   // The demo shows every button there is (2026-11-13: "i demo visa alla knappar som finns"): no yrkesprofil order or tucking in its menu.
@@ -778,17 +779,22 @@ export function AppShell({
   const notificationLabel = notificationCount ? `Notiser, ${notificationBadge} aktuella` : "Notiser";
   const profileName = user ? user.name || user.email : "";
   const profileInitials = profileName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  // Byt företag in the profile menu (2026-12-18), for whoever is in more than one company.
+  const companies = useCompanyChoices(Boolean(user) && !demo && !native);
   const sidebar = (
     <div className="workspace-sidebar flex min-h-full flex-col bg-card">
       <div className="workspace-sidebar-brand flex h-16 shrink-0 items-center gap-2 border-b pl-5 pr-2">
         <WorkflowBrand branding={branding} />
-        {/* Fäll in menyn i sidled (beslut 2026-12-11): on a computer, in the menu's top row; the rows stay as they are. */}
-        {user ? <span className="workspace-menu-fold-slot ml-auto shrink-0"><FoldOwnerProvider ownerId={user.id}><MenuFold /></FoldOwnerProvider></span> : null}
       </div>
-      <nav aria-label="Huvudmeny" className="flex flex-1 flex-col px-3 pt-6">
-        <p className="mb-3 px-3 text-xs font-medium text-muted-foreground">
-          {user?.organizationName ? `Arbetsyta · ${user.organizationName}` : "Arbetsyta"}
-        </p>
+      <nav aria-label="Huvudmeny" className="flex flex-1 flex-col px-3 pt-4">
+        {/* Fäll in menyn i sidled (beslut 2026-12-11) on a computer: on the Arbetsyta row, the height of the sub-menu's fold button
+            (2026-12-18: "dessa två skall även ligga på samma höjd"). Its height and margins (app/globals.css) put the button's middle on the sub-menu's top row. */}
+        <div className="workspace-menu-top flex items-center gap-2 pl-3">
+          <p className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
+            {user?.organizationName ? `Arbetsyta · ${user.organizationName}` : "Arbetsyta"}
+          </p>
+          {user ? <span className="workspace-menu-fold-slot shrink-0"><FoldOwnerProvider ownerId={user.id}><MenuFold /></FoldOwnerProvider></span> : null}
+        </div>
         <div className="space-y-1">{navItem("stats")}</div>
         {sidebarGroups.map((group, index) => (
           <div key={`group-${index}`} className={joinsOverview(sidebarGroups, index) ? "mt-1 space-y-1" : "workspace-menu-group mt-4 space-y-1"}>
@@ -959,6 +965,7 @@ export function AppShell({
                       {user.organizationName ? ` · ${user.organizationName}` : ""}
                     </p>
                   </DropdownMenu.Label>
+                  <CompanySwitchItems data={companies} />
                   <DropdownMenu.Separator className="my-1 h-px bg-border" />
                   {/* Hjälp (UX-granskningen C2, 2026-10-22: "bra att ha sådan funktion i profilmenyn som en ikon"): it left
                       the tab row under Inställningar; no settings in this menu. */}
@@ -1011,6 +1018,7 @@ export function AppShell({
           <NativeTopBarProvider render={(override) => native ? <NativeTopBar override={override} />
             : <ShellBreadcrumbs className="workspace-breadcrumbs -mt-2 mb-4 lg:hidden" reserve />}>
           {user?.viewAs ? <ViewAsBanner viewAs={user.viewAs} /> : null}
+          <SupportBanner data={companies} />
           {offModule ? <div className="notice mb-4" role="status" data-testid="module-off-notice">{moduleOffNotice(offModule)}</div> : null}
           <FoldOwnerProvider ownerId={user?.id}><ModulesContext.Provider value={user?.modules ?? null}><WorkViewContext.Provider value={user?.workView ?? null}><WorkProfileContext.Provider value={shellWorkProfile}><Fragment key={refreshKey}>{children}</Fragment></WorkProfileContext.Provider></WorkViewContext.Provider></ModulesContext.Provider></FoldOwnerProvider>
           {native ? <ShowMoreButton offered={showMoreOffered} on={showMoreOn} page={pageKey} onToggle={toggleShowMore} /> : null}

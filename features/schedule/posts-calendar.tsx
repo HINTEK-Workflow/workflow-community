@@ -111,7 +111,7 @@ export function PostsCalendar({ entries, undated, busy = false, onOpen, onMove, 
                   <span className="min-w-0"><span className="font-semibold tabular-nums">{clock(entry.at)}</span> <span className={mode === "month" ? "sm:line-clamp-2" : "line-clamp-2"}>{entry.title}</span></span>
                 </button>
               </li>;
-            })}</ol> : <p className="px-1 text-[11px] text-muted-foreground sm:sr-only">Inget planerat</p>}
+            })}</ol> : <p className="px-1 text-xs text-muted-foreground sm:sr-only">Inget planerat</p>}
           </section>;
         })}</div>
       </div>

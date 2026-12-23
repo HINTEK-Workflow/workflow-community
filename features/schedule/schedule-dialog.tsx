@@ -7,9 +7,12 @@ import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { DialogActions, Field, Modal } from "@/features/kfid/ui";
 import { JOB_EVERY_MINUTES } from "@/lib/schedule/labels";
-import { COMMON_TIMES, dayText, isTaken, nextFreeSlot, quickDays, rhythmProblem, rhythmText, scheduleSentence, scheduleTimeProblem, spreadQueue, WEEKDAY_SHORT, type Rhythm } from "@/lib/schedule/rhythm";
+import {
+  COMMON_TIMES, dayText, DEFAULT_RHYTHM, EVERY_DAYS_MAX, EVERY_DAYS_MIN, everyDaysText, isEveryDays, isTaken, nextFreeSlot, nextRhythmDay, quickDays, rhythmFrom, rhythmProblem, rhythmText,
+  scheduleSentence, scheduleTimeProblem, spreadQueue, WEEKDAY_SHORT, type Rhythm,
+} from "@/lib/schedule/rhythm";
 import { groupNameProblem } from "@/lib/schedule/groups";
-import { addSwedishDays, fromSwedishDateTimeInput, startOfSwedishDay, swedishParts, toSwedishDateTimeInput } from "@/lib/swedish-time";
+import { addSwedishDays, fromSwedishDateTimeInput, startOfSwedishDay, swedishDayKey, swedishParts, toSwedishDateTimeInput } from "@/lib/swedish-time";
 import { cn } from "@/lib/utils";
 
 /**
@@ -103,15 +106,47 @@ function ScheduleForm({ text, initial, confirmLabel, check, busy, error, plan, o
  * Rytm (Grupper, 2026-12-01): the weekdays and the clock time of a group, as buttons (any time typed too) – the same in
  * Schemalägg for ticked posts and in the group's Inställningar.
  */
-export function RhythmFields({ value, onChange, testId }: { value: Rhythm; onChange: (rhythm: Rhythm) => void; testId: string }) {
+export function RhythmFields({ value, onChange, testId, startField = true, defaultStartDay = null }: {
+  value: Rhythm; onChange: (rhythm: Rhythm) => void; testId: string;
+  /** Var N:e dag: the Från och med field (off where the dialog's Första dagen is the start). */
+  startField?: boolean;
+  /** The start an every-N:th-day rhythm gets when it has none: the group's first planned day ahead, else today. */
+  defaultStartDay?: string | null;
+}) {
+  const [today] = useState(() => swedishDayKey(new Date()));
+  const every = isEveryDays(value);
+  // The weekdays chosen before Var N:e dag, back when Veckodagar is pressed again (an every-N:th-day rhythm stores all seven).
+  const [weekdays, setWeekdays] = useState(() => (every ? DEFAULT_RHYTHM.weekdays : value.weekdays));
   const toggle = (day: number) => onChange({ ...value, weekdays: value.weekdays.includes(day) ? value.weekdays.filter((one) => one !== day) : [...value.weekdays, day].sort((left, right) => left - right) });
+  const chooseMode = (next: "weekdays" | "every") => {
+    if (next === "every" && !every) { setWeekdays(value.weekdays); onChange({ ...value, everyDays: 2, startDay: value.startDay ?? (defaultStartDay && defaultStartDay >= today ? defaultStartDay : today) }); }
+    if (next === "weekdays" && every) onChange({ weekdays: weekdays.length ? weekdays : DEFAULT_RHYTHM.weekdays, time: value.time, everyDays: null, startDay: null });
+  };
   const chip = (pressed: boolean) => cn("min-w-12", pressed && "font-semibold");
   return <>
-    <div className="field-stack"><span className="text-xs font-medium" id={`${testId}-days-label`}>Dagar</span>
+    {/* Var N:e dag (2026-12-20): the weekdays, or every N:th day from a start day. */}
+    <div className="field-stack"><span className="text-xs font-medium" id={`${testId}-mode-label`}>Hur ofta</span>
+      <div role="radiogroup" aria-labelledby={`${testId}-mode-label`} className="flex flex-wrap gap-1.5" data-testid={`${testId}-mode`}>
+        <Button type="button" size="sm" role="radio" aria-checked={!every} variant={!every ? "secondary" : "outline"} className={chip(!every)} onClick={() => chooseMode("weekdays")} data-testid={`${testId}-mode-weekdays`}>Veckodagar</Button>
+        <Button type="button" size="sm" role="radio" aria-checked={every} variant={every ? "secondary" : "outline"} className={chip(every)} onClick={() => chooseMode("every")} data-testid={`${testId}-mode-every`}>Var N:e dag</Button>
+      </div></div>
+    {every ? <>
+      <div className="field-stack"><label htmlFor={`${testId}-every`} className="text-xs font-medium">Dagar</label>
+        {/* The quick choice in a row and any step under it, as Klockslag's times and its field. */}
+        <div role="group" aria-label="Snabbval" className="flex flex-wrap gap-1.5">
+          <Button type="button" size="sm" variant={value.everyDays === 2 ? "secondary" : "outline"} aria-pressed={value.everyDays === 2} className={chip(value.everyDays === 2)}
+            onClick={() => onChange({ ...value, everyDays: 2 })} data-testid={`${testId}-every-2`}>Varannan dag</Button>
+        </div>
+        <select id={`${testId}-every`} className="form-select max-w-48" value={value.everyDays ?? 2} onChange={(event) => onChange({ ...value, everyDays: Number(event.target.value) })} data-testid={`${testId}-every`}>
+          {Array.from({ length: EVERY_DAYS_MAX - EVERY_DAYS_MIN + 1 }, (_, index) => EVERY_DAYS_MIN + index).map((count) => <option key={count} value={count}>{capitalFirst(everyDaysText(count))}</option>)}
+        </select></div>
+      {startField ? <div className="field-stack"><label htmlFor={`${testId}-start`} className="text-xs font-medium">Från och med</label>
+        <Input id={`${testId}-start`} type="date" value={value.startDay ?? ""} onChange={(event) => onChange({ ...value, startDay: event.target.value || null })} className="max-w-48" data-testid={`${testId}-start`} /></div> : null}
+    </> : <div className="field-stack"><span className="text-xs font-medium" id={`${testId}-days-label`}>Dagar</span>
       <div role="group" aria-labelledby={`${testId}-days-label`} className="flex flex-wrap gap-1.5" data-testid={`${testId}-days`}>
         {WEEKDAY_SHORT.map((label, day) => <Button key={label} type="button" size="sm" variant={value.weekdays.includes(day) ? "secondary" : "outline"} aria-pressed={value.weekdays.includes(day)}
           className={chip(value.weekdays.includes(day))} onClick={() => toggle(day)} data-testid={`${testId}-day-${day}`}>{label}</Button>)}
-      </div></div>
+      </div></div>}
     <div className="field-stack">
       <label htmlFor={`${testId}-time`} className="text-xs font-medium">Klockslag</label>
       <div role="group" aria-label="Vanliga klockslag" className="flex flex-wrap gap-1.5">
@@ -124,10 +159,17 @@ export function RhythmFields({ value, onChange, testId }: { value: Rhythm; onCha
   </>;
 }
 
+const capitalFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** A group the ticked posts can join. */
-export type GroupChoice = { id: string; name: string; weekdays: number[]; time: string; postIds: readonly string[] };
+export type GroupChoice = { id: string; name: string; weekdays: number[]; time: string; everyDays?: number | null; startDay?: string | null; postIds: readonly string[] };
 /** What Schemalägg for ticked posts sends (lib/schedule/groups-server.ts, scheduleGroup). */
-export type GroupSchedulePlan = { groupId: string | null; name: string | null; weekdays: number[]; time: string; fromDay: string | null; items: { postId: string; at: string }[] };
+export type GroupSchedulePlan = {
+  groupId: string | null; name: string | null; weekdays: number[]; time: string;
+  /** Var N:e dag (2026-12-20): the step, and the start (the first day), or null for the weekdays. */
+  everyDays: number | null; startDay: string | null;
+  fromDay: string | null; items: { postId: string; at: string }[];
+};
 
 /**
  * Schemalägg with ticked posts (Inlägg, 2026-12-01): the same dialog as for one post, but first the group – a new one with a
@@ -135,7 +177,7 @@ export type GroupSchedulePlan = { groupId: string | null; name: string | null; w
  * times (never in another post's slot) and the list shows each post's time before the read-through tick and Schemalägg.
  */
 export function GroupScheduleDialog({ open, ...rest }: { open: boolean } & GroupScheduleProps) {
-  return <Modal open={open} onOpenChange={(next) => { if (!next) rest.onCancel(); }} title={rest.title ?? "Schemalägg inläggen"} size="form" nativeScreen>
+  return <Modal open={open} onOpenChange={(next) => { if (!next) rest.onCancel(); }} title={rest.title ?? GROUP_WORDS[rest.variant ?? "post"].title} size="form" nativeScreen>
     {open ? <GroupScheduleForm {...rest} /> : null}
   </Modal>;
 }
@@ -156,21 +198,35 @@ type GroupScheduleProps = {
   busy?: boolean; error?: string | null;
   onCancel: () => void; onConfirm: (plan: GroupSchedulePlan) => void;
   testId?: string;
+  /** Filmer (2026-12-20): the same dialog for ticked films, in the films' words (`posts` and `postId` are then the films). */
+  variant?: "post" | "video";
 };
 
-function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, rhythm, taken, busy = false, error, onCancel, onConfirm, testId = "group-schedule" }: GroupScheduleProps) {
+const GROUP_WORDS = {
+  post: { title: "Schemalägg inläggen", intro: "De markerade inläggen blir en grupp och publiceras ett i taget i gruppens rytm, precis som de ser ut nu. Ändrar du ett inlägg efteråt måste ändringen godkännas igen.",
+    untitled: "Utan rubrik", gap: "Inget inlägg läggs inom en timme från ett annat.", check: "Jag har läst texterna och tittat på bilderna." },
+  video: { title: "Schemalägg filmerna", intro: "De markerade filmerna blir en grupp och laddas upp till YouTube en i taget i gruppens rytm, precis som de ser ut nu. Ändrar du en film efteråt måste ändringen godkännas igen.",
+    untitled: "Utan titel", gap: "Ingen film läggs inom en timme från en annan.", check: "Jag har läst titlarna och beskrivningarna och tittat på omslagsbilderna." },
+} as const;
+
+function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, rhythm, taken, busy = false, error, onCancel, onConfirm, testId = "group-schedule", variant = "post" }: GroupScheduleProps) {
+  const words = GROUP_WORDS[variant];
   const [now] = useState(() => new Date());
   const initial = groups.find((group) => group.id === defaultGroupId) ?? null;
   const [mode, setMode] = useState<"new" | "existing">(initial ? "existing" : "new");
   const [groupId, setGroupId] = useState<string>(initial?.id ?? groups[0]?.id ?? "");
   const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
-  const [plan, setPlan] = useState<Rhythm>(() => (initial ? { weekdays: initial.weekdays, time: initial.time } : rhythm));
+  const [plan, setPlan] = useState<Rhythm>(() => (initial ? rhythmFrom(initial) : rhythm));
   const days = useMemo(() => quickDays(now, 7), [now]);
-  const [fromDay, setFromDay] = useState(days[0]?.day ?? "");
+  // Var N:e dag (2026-12-20): Första dagen is the start the days are counted from; a group's own start is kept by starting on
+  // its next day in the same step (24, 26, 28 … stays 24, 26, 28 …).
+  const firstDay = (group: Rhythm) => nextRhythmDay(group, days[0]?.day ?? swedishDayKey(now));
+  const [fromDay, setFromDay] = useState(() => (initial ? firstDay(rhythmFrom(initial)) : days[0]?.day ?? ""));
+  const effective = useMemo<Rhythm>(() => (isEveryDays(plan) ? { ...plan, startDay: fromDay || null } : plan), [plan, fromDay]);
   const [checked, setChecked] = useState(false);
   const chosen = mode === "existing" ? groups.find((group) => group.id === groupId) ?? null : null;
-  const choose = (id: string) => { setGroupId(id); const group = groups.find((one) => one.id === id); if (group) setPlan({ weekdays: group.weekdays, time: group.time }); };
+  const choose = (id: string) => { setGroupId(id); const group = groups.find((one) => one.id === id); if (group) { setPlan(rhythmFrom(group)); setFromDay(firstDay(rhythmFrom(group))); } };
   // The group's own posts keep their order first; the others follow in the list's order.
   const ordered = useMemo(() => {
     if (!chosen) return [...posts];
@@ -178,17 +234,17 @@ function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, 
     return [...posts].sort((left, right) => (rank.get(left.id) ?? Infinity) - (rank.get(right.id) ?? Infinity));
   }, [posts, chosen]);
   const takenDates = useMemo(() => taken.map((value) => new Date(value)), [taken]);
-  const spread = useMemo(() => spreadQueue(ordered.map((post) => post.id), plan, { taken: takenDates, now, fromDay }), [ordered, plan, takenDates, now, fromDay]);
+  const spread = useMemo(() => spreadQueue(ordered.map((post) => post.id), effective, { taken: takenDates, now, fromDay }), [ordered, effective, takenDates, now, fromDay]);
   const nameProblem = mode === "new" ? groupNameProblem(name) : null;
   const reason = (mode === "existing" && !chosen ? "Välj en grupp." : null) ?? nameProblem ?? ("error" in spread ? spread.error : null) ?? (!checked ? "Kryssa i rutan först." : null);
   const submit = () => {
     setTried(true);
     if (reason || "error" in spread) { if (nameProblem) document.getElementById(`${testId}-name`)?.focus(); return; }
-    onConfirm({ groupId: chosen?.id ?? null, name: mode === "new" ? name.trim() : null, weekdays: plan.weekdays, time: plan.time, fromDay, items: spread.map((entry) => ({ postId: entry.postId, at: toSwedishDateTimeInput(entry.at) })) });
+    onConfirm({ groupId: chosen?.id ?? null, name: mode === "new" ? name.trim() : null, weekdays: plan.weekdays, time: plan.time, everyDays: effective.everyDays ?? null, startDay: effective.startDay ?? null, fromDay, items: spread.map((entry) => ({ postId: entry.postId, at: toSwedishDateTimeInput(entry.at) })) });
   };
   const chip = (pressed: boolean) => cn("min-w-14", pressed && "font-semibold");
   return <form className="space-y-4" noValidate data-testid={testId} onSubmit={(event) => { event.preventDefault(); if (!busy) submit(); }}>
-    <p className="text-sm text-muted-foreground">De markerade inläggen blir en grupp och publiceras ett i taget i gruppens rytm, precis som de ser ut nu. Ändrar du ett inlägg efteråt måste ändringen godkännas igen.</p>
+    <p className="text-sm text-muted-foreground">{words.intro}</p>
     {fixedGroup && chosen ? <p className="text-sm font-medium" data-testid={`${testId}-group`}>Grupp: {chosen.name}</p> : <fieldset className="space-y-3">
       <legend className="text-xs font-medium">Grupp</legend>
       {groups.length ? <div role="radiogroup" aria-label="Grupp" className="flex flex-wrap gap-1.5">
@@ -198,7 +254,7 @@ function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, 
       {mode === "new" ? <Field id={`${testId}-name`} label="Namn" required value={name} onChange={(value) => setName(value.slice(0, 80))} placeholder="Till exempel Tips i december" error={tried && nameProblem ? nameProblem : undefined} />
         : <Field id={`${testId}-group-select`} label="Välj grupp" value={groupId} onChange={choose} options={groups.map((group) => group.id)} optionLabels={Object.fromEntries(groups.map((group) => [group.id, group.name]))} />}
     </fieldset>}
-    <RhythmFields value={plan} onChange={setPlan} testId={`${testId}-rhythm`} />
+    <RhythmFields value={effective} onChange={setPlan} testId={`${testId}-rhythm`} startField={false} defaultStartDay={fromDay} />
     <div className="field-stack">
       <label htmlFor={`${testId}-from`} className="text-xs font-medium">Första dagen</label>
       <div role="group" aria-label="Snabbval av dag" className="flex flex-wrap gap-1.5" data-testid={`${testId}-days`}>
@@ -213,13 +269,13 @@ function GroupScheduleForm({ posts, groups, defaultGroupId, fixedGroup = false, 
         : <ol className="divide-y rounded-lg border text-sm" data-testid={`${testId}-times`}>
           {spread.map((entry, index) => <li key={entry.postId} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2" data-testid={`${testId}-time-${entry.postId}`}>
             <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{index + 1}.</span>
-            <span className="min-w-0 flex-1 truncate font-medium">{ordered.find((post) => post.id === entry.postId)?.title || "Utan rubrik"}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{ordered.find((post) => post.id === entry.postId)?.title || words.untitled}</span>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dayText(entry.at, now)} kl. {toSwedishDateTimeInput(entry.at).slice(11, 16)}</span>
           </li>)}
         </ol>}
-      <p className="text-xs text-muted-foreground">Svensk tid. Publiceras inom {JOB_EVERY_MINUTES} minuter efter vald tid. Inget inlägg läggs inom en timme från ett annat.</p>
+      <p className="text-xs text-muted-foreground">Svensk tid. Publiceras inom {JOB_EVERY_MINUTES} minuter efter vald tid. {words.gap}</p>
     </div>
-    <CheckboxRow rowTestId={`${testId}-check`} checked={checked} onCheckedChange={(value) => setChecked(value === true)} label="Jag har läst texterna och tittat på bilderna." />
+    <CheckboxRow rowTestId={`${testId}-check`} checked={checked} onCheckedChange={(value) => setChecked(value === true)} label={words.check} />
     {error ? <p role="alert" className="text-sm text-destructive" data-testid={`${testId}-error`}>{error}</p> : null}
     <DialogActions cancel={{ onClick: onCancel }} primary={{ label: `Schemalägg (${ordered.length})`, type: "submit", icon: <CalendarClock />, busy, busyLabel: "Schemalägger…", disabledReason: tried ? reason : (!checked ? "Kryssa i rutan först." : ("error" in spread ? spread.error : null)), testId: `${testId}-confirm` }} />
   </form>;

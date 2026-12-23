@@ -43,8 +43,8 @@ import { DemoMaintenanceError, demoDormantTaskIds, demoMachineLookup, demoMachin
 import { formUsedAs } from "@/lib/workflow/work-order-form";
 import { applyFormPrefill } from "@/lib/workflow/form-prefill";
 import { DemoPurchaseError, demoPurchases } from "./demo-purchases";
-import { WORK_ITEM_FILTERS, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
-import { linkedTaskFormName, taskIsSigned, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
+import { WORK_ITEM_FILTERS, WORK_ITEM_KINDS, workItemKindMatches, workItemKindsForQuery, type WorkItemFilter } from "@/lib/workflow/work-items";
+import { linkedTaskFormName, taskIsSigned, taskRemovalRefusal, workOrderRemovalRefusal, workOrderRemovalSummary } from "@/lib/workflow/work-order-link";
 import { machineCheckOf, machineRoundOf, roundEndDay, roundEndRefusal, roundHolderDraft, roundHolderInputSchema, roundHolderSaveError, roundOfProtocolValues, roundOrderRef, roundOrderSummary, roundPeriodError, roundPeriodRunning, roundProtocolOrder, withRoundOrderTempPlace } from "@/lib/workflow/round-work-orders";
 import { localOrderRoundSafetyRefusal, localRoundSafetyRefusal, localStampRoundSafety, roundSafetyRequired, roundSafetyRiskFrom, roundSafetyWorkGate } from "@/lib/workflow/round-safety";
 import { projectTimeState } from "@/lib/workflow/time-owner";
@@ -79,15 +79,16 @@ import { EMPTY_STAFF_REGISTER, staffRegisterInputSchema, staffRegisterOf } from 
 import { CANCELLED_STATUS, cancelTaskError, isTaskCancelled, isTaskOpen, restoreTaskError, restoredTaskStatus } from "@/lib/workflow/task-cancel";
 import { MIN_TIME_ENTRY_SECONDS, type StoppedTimer } from "@/lib/workflow/running-timer";
 import { createDemoDatabase, DEMO_ADMIN_ID, DEMO_COMPANY_DETAILS, demoItemsOf, demoOrderSummary, type DemoActivity, type DemoDatabase, type DemoProject, type DemoTask, type DemoUserId } from "./demo-data";
-import { demoCustomerQuotes, demoQuotedMinutes, demoQuoteSearchItems, demoQuotes, DemoQuoteError } from "./demo-quotes";
+import { applyModuleChanges, isModuleKey, type ModuleChanges, type ModuleKey } from "@/lib/workflow/modules";
+import { demoCustomerQuotes, demoQuotedMinutes, demoQuoteRecords, demoQuoteSearchItems, demoQuotes, DemoQuoteError } from "./demo-quotes";
 import { searchDemoCatalogue } from "./demo-catalogue";
 import { demoReportArchive, demoReportSearchItems } from "./demo-reports";
-import { demoInvoiceBases, DemoInvoiceBasisError } from "./demo-invoice-bases";
+import { demoInvoiceBases, demoInvoiceBasisRecords, DemoInvoiceBasisError } from "./demo-invoice-bases";
 import { demoCustomerInvoices } from "./demo-customer-invoices";
 import { demoOverview, DemoOverviewError } from "./demo-overview";
 import { demoBoards, DemoBoardsError } from "./demo-boards";
 import { demoNews, DemoNewsError } from "./demo-news";
-import { demoDocuments, DemoDocumentsError, demoMachineDocuments } from "./demo-documents";
+import { demoDocuments, DemoDocumentsError, demoDocumentTotal, demoMachineDocuments } from "./demo-documents";
 import { demoAgents, DemoAgentsError } from "./demo-agents";
 import { VISITOR_QUESTION_MAX } from "@/lib/ai/visitor-chat";
 import { DEMO_AI_DOWN, DEMO_AI_USED_UP, DEMO_CHAT_QUESTIONS, DEMO_NOT_HERE, demoAiContent, demoChatAnswer, demoQuestionReady, type DemoAiReply } from "./demo-ai";
@@ -134,6 +135,8 @@ const listeners = new Set<() => void>();
 export function demoDatabase() { return (db ??= createDemoDatabase()); }
 export function demoCurrentUser() { return demoDatabase().users.find((user) => user.id === currentUserId)!; }
 export function setDemoUser(id: DemoUserId) { currentUserId = id; listeners.forEach((listener) => listener()); }
+/** Företagets moduler (2026-12-21): the menu and Hem follow what the visitor turns off, for this page load only. */
+export function demoDisabledModules() { return demoDatabase().organization.disabledModules; }
 export function onDemoUserChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 
 function context() {
@@ -222,6 +225,21 @@ function addRevision(ctx: Context, task: DemoTask) {
 }
 
 // ---------- /api/workspace ----------
+/** What a module holds in the demo, with Cloud's words (lib/workflow/modules-server.ts); no rows where the demo has no figure of its own. */
+function demoModuleImpact(ctx: Context, key: ModuleKey): { label: string; count: number }[] {
+  const now = ctx.now.toISOString();
+  switch (key) {
+    case "customers": return [{ label: "Kunder", count: ctx.db.customers.filter((item) => !item.deletedAt).length }];
+    case "projects": return [{ label: "Öppna projekt", count: ctx.db.projects.filter((item) => !item.archivedAt && !item.closedAt).length }];
+    case "planning": return [{ label: "Kommande bokningar", count: ctx.db.activities.filter((item) => item.endsAt >= now).length }];
+    case "rounds": return [{ label: "Aktiva ronder", count: ctx.db.schedules.filter((item) => item.active).length }];
+    case "upkeep": return [{ label: "Öppna underhållsposter", count: (ctx.db.maintenanceItems ?? []).filter((item) => item.status === "OPEN").length }];
+    case "time": return [{ label: "Tid som går just nu", count: ctx.db.timeEntries.filter((item) => !item.endedAt).length }, { label: "Månader som väntar på godkännande", count: (ctx.db.timePeriods ?? []).filter((item) => item.status === "SUBMITTED").length }];
+    case "quotes": return [{ label: "Öppna offerter", count: demoQuoteRecords(ctx).filter((item) => item.status === "DRAFT" || item.status === "SENT").length }];
+    case "invoicing": return [{ label: "Utkast till fakturaunderlag", count: demoInvoiceBasisRecords(ctx.db).bases.filter((item) => item.status === "DRAFT").length }];
+    default: return [];
+  }
+}
 function workspace(ctx: Context, request: Request) {
   if (request.method === "GET") {
     const action = request.url.searchParams.get("action") || "overview";
@@ -231,6 +249,10 @@ function workspace(ctx: Context, request: Request) {
       return customer;
     }
     if (action === "customers") return { customers: [...ctx.db.customers].sort((a, b) => a.name.localeCompare(b.name, "sv")).map((customer) => customerWithFacilities(ctx, customer)) };
+    if (action === "module_impact") {
+      requireAdmin(ctx);
+      return { impact: request.url.searchParams.getAll("module").filter(isModuleKey).map((key) => ({ key, rows: demoModuleImpact(ctx, key) })) };
+    }
     if (action !== "overview") throw new DemoError(404, "Finns inte i demot.");
     return {
       // Like the server: no task or customer lists.
@@ -252,6 +274,14 @@ function workspace(ctx: Context, request: Request) {
   if (input.action === "preferences") { ctx.db.preferences[ctx.user.id] = mergePreferences(ctx.db.preferences[ctx.user.id] ?? { tours: { setup: "demo", releaseNotes: currentAppVersion() } }, input.data); return { ok: true }; }
   // What the company works with has no effect of its own in the demo; the guide's save is simply taken.
   if (input.action === "work_areas") { requireAdmin(ctx); return { ok: true }; }
+  // Företagets moduler (2026-12-21): the same rules as the server's, kept in the visitor's memory.
+  if (input.action === "modules") {
+    requireAdmin(ctx);
+    const change = applyModuleChanges(ctx.db.organization.disabledModules, (input.data ?? {}) as ModuleChanges);
+    ctx.db.organization = { ...ctx.db.organization, disabledModules: change.disabled };
+    listeners.forEach((listener) => listener());
+    return { ok: true, disabledModules: change.disabled, turnedOff: change.turnedOff, turnedOn: change.turnedOn };
+  }
   if (input.action === "settings") {
     requireAdmin(ctx);
     const data = input.data as { companyName?: string; contactEmail?: string; reportBranding?: { primary: string; accent: string; soft: string } };
@@ -339,7 +369,9 @@ function customerCard(ctx: Context, request: Request) {
         openWorkOrders: ctx.can("work-order", "read") ? readableTasks(ctx).filter((task) => task.kind === "WORK_ORDER" && isTaskOpen(task.status) && task.facilityId === facility.id).length : null })),
       maintenance: ctx.db.settings.maintenance === true,
       projects: ctx.can("projects", "read") ? ctx.db.projects.filter((project) => project.customerId === customer.id).map((project) => ({ id: project.id, name: project.name, startDate: project.startDate ?? "", dueDate: project.dueDate, facilityId: project.facilityId ?? null, status: projectStatus(ctx, project) })) : [],
+      projectTotal: ctx.can("projects", "read") ? ctx.db.projects.filter((project) => project.customerId === customer.id).length : 0,
       canReadProjects: ctx.can("projects", "read"),
+      documentTotal: customer.ownCompany ? null : demoDocumentTotal(ctx, customer.id),
       // Kundkortets offerter (2026-10-10): the count and Ny offert, for those who may read quotes.
       quotes: demoCustomerQuotes(ctx, customer.id),
       tasks: {
@@ -612,7 +644,9 @@ function projects(ctx: Context, request: Request) {
     }
     const listTab = PROJECT_LIST_FILTERS.find((tab) => tab === params.get("list"));
     const onlyId = params.get("id");
-    const readable = ctx.can("projects", "read") ? [...ctx.db.projects].sort(byUpdated) : [];
+    // Kundens projekt (2026-12-21): the list of one customer, as the server.
+    const listCustomer = listTab ? params.get("customerId") : null;
+    const readable = ctx.can("projects", "read") ? ctx.db.projects.filter((project) => !listCustomer || project.customerId === listCustomer).sort(byUpdated) : [];
     // The same bounded modes as the server: a page of one tab (Mina / Alla, sorted), one project, or everything for planning.
     const page = Math.max(1, Number(params.get("page")) || 1);
     const scope = resolveWorkListScope(params.get("scope") ?? "all", WORK_LIST_SCOPES);
@@ -877,6 +911,9 @@ function workflowTasks(ctx: Context, request: Request) {
     const id = request.url.searchParams.get("id");
     const task = ctx.db.tasks.find((item) => item.id === id);
     if (!task) throw new DemoError(404, "Uppgiften hittades inte.");
+    // #83 B3: a completed or signed protocol is kept on its own too – as the server.
+    const kept = taskRemovalRefusal({ kind: task.kind, status: task.status, signed: taskIsSigned(task.data) });
+    if (kept) throw new DemoError(409, kept);
     // Ta bort arbetsorder (svar 2b): the tasks go with it; refused while one is completed or signed – as the server.
     const inside = ctx.db.tasks.filter((item) => item.workOrderId === id);
     const refusal = workOrderRemovalRefusal(inside.map((item) => ({ id: item.id, kind: item.kind, title: item.title, status: item.status, signed: taskIsSigned(item.data) })));
@@ -1127,7 +1164,7 @@ function workflowTasks(ctx: Context, request: Request) {
       { scheduleExists: Boolean(roundScheduleId && ctx.db.schedules.some((item) => item.id === roundScheduleId)), others: demoRoundOrders(ctx).filter((order) => order.scheduleId === roundScheduleId && order.id !== data.id), occurrences: data.id ? demoRegisteredOccurrences(ctx, data.id) : [] });
     if (holderError) throw new DemoError(409, holderError);
   }
-  const taskData = withoutStaleWaiting(status, stampWorkflowTaskApproval(data.data, now));
+  const taskData = withoutStaleWaiting(status, stampWorkflowTaskApproval(data.data, now, stored?.data ?? null, { id: ctx.user.id, name: ctx.user.name }));
   // Start and Uppskattad tid (projektförslaget steg 2): the same rules as Cloud (lib/workflow/schedule.ts); left out = unchanged.
   const scheduled = data.id ? ctx.db.tasks.find((item) => item.id === data.id) : undefined;
   const scheduleFrame = ctx.db.projects.find((item) => item.id === data.projectId);
@@ -1724,7 +1761,7 @@ function notifications(ctx: Context, request: Request) {
   const today = notificationToday(ctx.now);
   const machineNotices = ctx.can("work-order", "read") && (ctx.admin || ctx.can("maintenance", "read")) ? demoMachineNotices(ctx.db, ctx.can("work-order", "edit")) : [];
   const items = [...machineNotices, ...demoSelfInspectionReminders(ctx.user, ctx.admin), ...taskNotifications(sources, today).map((item) => teamIds.has(item.id) ? { ...item, audience: "team" as const } : item)];
-  return demoNotifications(items, request, { canTeam: seesTeam(ctx), today, scope: ctx.admin ? "team" : "mine" });
+  return demoNotifications(items, request, { canTeam: seesTeam(ctx), today, scope: ctx.admin ? "team" : "mine", refuse: (status, message) => { throw new DemoError(status, message); } });
 }
 function taskStatistics(ctx: Context, request: Request) {
   const params = request.url.searchParams;
@@ -1842,8 +1879,10 @@ function workItems(ctx: Context, request: Request) {
   const scope = resolveWorkListScope(params.get("scope") ?? "mine", WORK_LIST_SCOPES);
   const sort = (WORK_LIST_SORTS as readonly string[]).includes(params.get("sort") ?? "") ? params.get("sort") as WorkListSort : "updated";
   const onlyWorkOrders = params.get("kind") === "WORK_ORDER";
-  // The Jobb tab's type filter (B3): TASK is every kind that is not a work order.
-  const onlyTasks = params.get("kind") === "TASK";
+  // The Jobb tab's type filter (B3): TASK is every kind that is not a work order; a customer's Uppgifter also asks for one kind.
+  const kind = WORK_ITEM_KINDS.find((value) => value === params.get("kind"));
+  // Kundens uppgifter (2026-12-21): only the jobs at the customer.
+  const customerId = params.get("customerId");
   if (onlyWorkOrders) ctx.require("work-order", "read");
   const upkeep = maintenanceListFilterSchema.catch({ mtype: "", priority: "" }).parse({ mtype: params.get("mtype") ?? "", priority: params.get("priority") ?? "" });
   // Rondordrar (2026-10-26): the work orders of rounds, the others, or one round's.
@@ -1863,7 +1902,7 @@ function workItems(ctx: Context, request: Request) {
   const machine = machineId ? demoMachineWorkOrders(ctx, machineId) : null;
   const atMachine = (task: DemoTask) => !machineId || (task.kind === "WORK_ORDER" && Boolean(machine) && (machine!.parts.has(task.machinePartId ?? "") || machine!.orders.has(task.id)));
   const entries = [
-    ...listedTasks(ctx).filter((task) => atMachine(task) && (onlyTasks ? task.kind !== "WORK_ORDER" : !onlyWorkOrders || (task.kind === "WORK_ORDER" && maintenanceMatches(itemsOf(ctx, task.id), upkeep))) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
+    ...listedTasks(ctx).filter((task) => atMachine(task) && (!customerId || task.customerId === customerId) && workItemKindMatches(task.kind, kind) && (!onlyWorkOrders || maintenanceMatches(itemsOf(ctx, task.id), upkeep)) && workOrderOriginMatches(task, origin, round) && completedFrom(task, from)).map((task) => {
       const item = { id: task.id, kind: task.kind, title: task.title, status: task.status, updatedAt: task.updatedAt, projectId: task.projectId, projectName: projectName(task.projectId), progress: workflowTaskProgress(task),
         customerName: customerName(task.customerId), placeName: listPlaceLabel(task.facilityId ? placeName(task.facilityId) : task.kind === "WORK_ORDER" ? demoMachinePlace(ctx, task.machinePartId)?.label ?? "" : "", tempPlaceOf(task.data)), responsibleName: task.assignedToName, assignedToName: task.assignedToName, dueDate: task.dueDate,
         plannedAt: nextPlannedAt(ctx.db.activities.filter((activity) => activity.workflowTaskId === task.id), new Date(ctx.now)), isMine: isMine(ctx, task) || booked.has(task.id),
@@ -2205,6 +2244,8 @@ function route(request: Request): Json | unknown {
     case "/api/linkedin": if (get && request.url.searchParams.get("part") === "status") return { status: "missing", author: null, publishingApproved: false, message: null }; break;
     // YouTube (2026-11-20): the status line of Kopplingar's list, like LinkedIn – nothing connected in the demo.
     case "/api/youtube": if (get && request.url.searchParams.get("part") === "status") return { status: "missing", channel: null, publishingApproved: false, privateLocked: false, message: null }; break;
+    // Fler kopplingar (#77, 2026-12-19): the library is the superadmin's; nothing is published in the demo, so the list is empty.
+    case "/api/connectors": if (get) return { connectors: [] }; break;
     case "/api/machine-sources": try { return demoMachineSources(ctx, request); } catch (error) { throw error instanceof DemoConnectionsError ? new DemoError(error.status, error.message) : error; }
     // Tavlor (2026-11-19, issue #4): features/demo/demo-boards.ts, the example boards with their figures counted in this browser.
     case "/api/boards": return demoBoards(ctx, request).catch((error) => { throw error instanceof DemoBoardsError ? new DemoError(error.status, error.message) : error; });
@@ -2238,6 +2279,8 @@ function route(request: Request): Json | unknown {
 
 /** Answers one /api request from memory. Errors use the same `{ error }` body as the server. */
 export async function handleDemoRequest(method: string, url: URL, body: BodyInit | null | undefined): Promise<Response> {
+  // Kalkylatorer (2026-12-18): the demo shows the calculators the product owner shows, so it asks the server (a plain on/off).
+  if (url.pathname === "/api/calculators/visibility" && serverFetch) return serverFetch("/api/calculators/visibility", { credentials: "omit", cache: "no-store" }).catch(() => Response.json({ all: false }));
   let parsed: unknown = null;
   if (typeof body === "string" && body) {
     try { parsed = JSON.parse(body); } catch { parsed = null; }

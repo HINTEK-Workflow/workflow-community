@@ -21,7 +21,8 @@ test("areas: Bokföring first, then Lön och export, Maskiner, API och MCP; one 
   assert.deepEqual(CONNECTION_AREAS.map((area) => area.key), [...CONNECTION_AREA_KEYS]);
   // 2026-11-03: the admin looks for Fortnox and lön, so a computer opens Bokföring; Grossister, Import och export and the
   // keys' row are gone, and their older addresses land where the thing is.
-  assert.deepEqual(CONNECTION_AREAS.map((area) => area.title), ["Bokföring", "Lön och export", "Maskiner", "API och MCP", "Webb och sociala medier"]);
+  // Fler kopplingar last (#77, 2026-12-19): the connections from the library.
+  assert.deepEqual(CONNECTION_AREAS.map((area) => area.title), ["Bokföring", "Lön och export", "Maskiner", "API och MCP", "Webb och sociala medier", "Fler kopplingar"]);
   assert.deepEqual(RETIRED_SECTION_TARGET, { keys: "/?view=advanced&section=payroll", wholesale: "/?view=import", files: "/?view=import" });
   for (const section of ["keys", "wholesale", "files"]) assert.equal(connectionArea(section), null, section);
   assert.equal(connectionArea("payroll")?.title, "Lön och export");

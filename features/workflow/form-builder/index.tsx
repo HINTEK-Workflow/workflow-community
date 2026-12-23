@@ -215,7 +215,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
     {confirmCard}
     <FormAiSkillDialog open={aiOpen} onOpenChange={setAiOpen} busy={formFile.busy} onImport={() => { setAiOpen(false); formFileInput?.click(); }} />
     {/* The shared heading (beslut 2026-12-11): the same top row as every page. No eyebrow over the title – the breadcrumbs say Skapa formulär. */}
-    <PageHeader title={<span className="min-w-0 truncate">{snapshot.meta.name || "Nytt formulär"}</span>} tour={{ header: "builder-header", actions: "builder-start" }} actions={<>
+    <PageHeader title={<span className="min-w-0 truncate">{snapshot.meta.name || "Skapa formulär"}</span>} tour={{ header: "builder-header", actions: "builder-start" }} actions={<>
         {tour.helpButton}
         <Button type="button" variant="outline" onClick={() => setFormsOpen(true)} data-tour="builder-forms"><FolderOpen />Mina formulär</Button>
         <Button type="button" variant="outline" onClick={() => void newForm()} data-tour="builder-new"><Plus />Nytt formulär</Button>
@@ -278,7 +278,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
               { label: "Versioner och historik", onSelect: () => setVersionsOpen(true), disabled: !draft.templateId },
               ...(detail?.base ? [{ label: "Återställ till originalet", onSelect: () => void resetToOriginal() }] : []),
               { label: "Radera formulär permanent", onSelect: () => void deleteForm(), disabled: !draft.templateId, danger: true },
-            ]} footer={draft.templateId && protocols > 0 ? <p className="px-2 pb-1 text-[11px] text-muted-foreground">Protokollen behåller sin kopia av formuläret om det raderas.</p> : null} />
+            ]} footer={draft.templateId && protocols > 0 ? <p className="px-2 pb-1 text-xs text-muted-foreground">Protokollen behåller sin kopia av formuläret om det raderas.</p> : null} />
           </EditorActions>
       </EditorBar>
       {/* A message floats above the page instead of pushing the sheet down (2026-10-07: nothing may move when you click). */}

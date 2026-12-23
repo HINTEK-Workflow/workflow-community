@@ -342,12 +342,12 @@ async function fetchSources(ctx: Context, env: RunEnv) {
     read.bokningar = count;
     material.bokningar = count;
   }
-  if (sources.includes("projects") && can(ctx, "projects")) {
+  if (sources.includes("projects") && organizationModuleOn(ctx.organization, "projects") && can(ctx, "projects")) {
     const projects = await prisma.project.findMany({ where: { organizationId: ctx.organizationId, archivedAt: null, ...(env.scope.projectIds.length ? { id: { in: env.scope.projectIds } } : {}) }, select: { id: true, name: true, dueDate: true }, take: 60 });
     read.projekt = projects.length;
     material.projekt = projects.map((project) => ({ id: project.id, namn: project.name, klartSenast: project.dueDate }));
   }
-  if (sources.includes("customers") && can(ctx, "customers")) {
+  if (sources.includes("customers") && organizationModuleOn(ctx.organization, "customers") && can(ctx, "customers")) {
     const customers = await prisma.customer.findMany({ where: { organizationId: ctx.organizationId, ownCompany: false, createdAt: { gte: since } }, select: { id: true, name: true }, take: 60 });
     read.kunder = customers.length;
     sensitive.push(...customers.map((customer) => customer.name));

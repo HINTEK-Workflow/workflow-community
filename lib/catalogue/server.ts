@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/errors";
 import type { CatalogueCaller } from "@/lib/catalogue/access";
@@ -277,7 +278,7 @@ export const CATALOGUE_FILTERS: readonly CatalogueFilter[] = ["", "unmatched", "
 async function filteredArticlePage(organizationId: string, filter: Exclude<CatalogueFilter, "">, options: { supplierId: string | null; q: string; skip: number; take: number }) {
   const supplier = options.supplierId ?? "";
   // The narrowing as a plain pattern; %, _ and \ in what was typed are escaped so they match themselves.
-  const like = options.q.trim() ? `%${options.q.trim().replace(/[%_\\]/g, (char) => `\\${char}`)}%` : "";
+  const like = options.q.trim() ? likeContains(options.q.trim()) : "";
   const condition = filter === "unmatched" ? Prisma.sql`a."productId" IS NULL` : Prisma.sql`lp."importId" IS NOT NULL AND li."id" IS NOT NULL AND lp."importId" <> li."id"
       AND NOT EXISTS (SELECT 1 FROM "CataloguePrice" sp WHERE sp."organizationId" = a."organizationId" AND sp."articleId" = a."id" AND sp."importId" = li."id")
       AND NOT EXISTS (SELECT 1 FROM "CataloguePrice" sp JOIN "CataloguePriceConfirmation" sc ON sc."priceId" = sp."id" AND sc."organizationId" = sp."organizationId"
@@ -303,12 +304,11 @@ type WholesalePageRow = { seq: number; supplierId: string; wholesaler: string; a
  * not have it, and a name search is a plain narrowing on the register's search text and numbers. Company-bound.
  */
 async function wholesaleArticlePage(organizationId: string, filter: CatalogueFilter, options: { supplierId: string | null; query: RegisterQuery | null; skip: number; take: number }): Promise<{ rows: WholesalePageRow[]; total: number }> {
-  const like = (value: string) => value.replace(/[\\%_]/g, "\\$&");
   const conditions: Prisma.Sql[] = [];
   for (const word of options.query?.words ?? []) {
     const parts = [
-      ...word.alternatives.map((alternative) => Prisma.sql`w."searchText" LIKE ${`%${like(alternative)}%`}`),
-      ...(word.norm && word.norm !== word.text && word.norm.length >= 2 ? [Prisma.sql`w."searchText" LIKE ${`%${like(word.norm)}%`}`] : []),
+      ...word.alternatives.map((alternative) => Prisma.sql`w."searchText" LIKE ${likeContains(alternative)}`),
+      ...(word.norm && word.norm !== word.text && word.norm.length >= 2 ? [Prisma.sql`w."searchText" LIKE ${likeContains(word.norm)}`] : []),
       ...(word.digits.length === 7 ? [Prisma.sql`w."eNumber" = ${word.digits}`] : []),
       ...(word.gtin ? [Prisma.sql`w."gtin" = ${word.gtin}`] : []),
       ...(word.idLike && word.digits.length >= 5 && word.digits === word.norm ? [Prisma.sql`w."articleNo" = ${word.digits}`] : []),

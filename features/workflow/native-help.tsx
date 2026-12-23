@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Archive, Bell, BookOpen, Bot, Calculator, ClipboardCheck, ClipboardList, Clock3, FolderKanban, History, Info, Lightbulb, Network, Repeat, ShieldAlert, Sparkles, ToggleRight } from "lucide-react";
+import { Archive, Bell, BookOpen, Bot, Calculator, ClipboardCheck, ClipboardList, Clock, FolderKanban, History, Info, Lightbulb, Network, Repeat, ShieldAlert, Sparkles, ToggleRight } from "lucide-react";
 import { ListEmpty, ListGroup, ListRow, NativeMenuPage, NativeScreenIndex, NativeSearch, useNativeScreen, useNativeTopBar } from "@/components/native";
 import { helpPlainText, searchHelpEntries, type HelpHit } from "@/lib/workflow/help-search";
 import { builtAppVersion } from "@/lib/app-version";
@@ -27,7 +27,7 @@ export const HELP_GROUPS: { title?: string; rows: HelpScreen[] }[] = [
     { key: "riskbedomning", title: "Riskbedömning", icon: ShieldAlert, type: "risk", words: "risk säkerhet frågor åtgärder" },
     { key: "protokoll", title: "Kontroll och protokoll", icon: ClipboardCheck, type: "control", words: "mätning mätvärden formulär rapport pdf" },
     { key: "projekt", title: "Projekt", icon: FolderKanban, type: "project", words: "planering tidplan avsluta arkivera" },
-    { key: "tid", title: "Tid", icon: Clock3, type: "time", words: "tidrapport tidtagning timmar vecka starta stoppa" },
+    { key: "tid", title: "Tid", icon: Clock, type: "time", words: "tidrapport tidtagning timmar vecka starta stoppa" },
     { key: "ronder", title: "Driftronder och Kalender", icon: Repeat, type: "round", words: "rond tillsyn qr kalender återkommande" },
   ] },
   { title: "Funktioner och tips", rows: [

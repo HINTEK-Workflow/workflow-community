@@ -1,7 +1,8 @@
 "use client";
 
-import { cloneElement, createElement, Fragment, isValidElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { cloneElement, createContext, createElement, Fragment, isValidElement, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { Code2, ImageDown, ImageOff, ImagePlus, Lock, Puzzle, RefreshCw } from "lucide-react";
+import { CanvasDragHandle, SortableList, useSortableItem } from "@/components/sortable-list";
 import { cn } from "@/lib/utils";
 import {
   blockText, childBlocks, htmlCode, isHtml, isLocked, parseInline, serializeBlock, serializeInline, typeOf, type BlockDocument, type BlockNode, type InlineNode,
@@ -51,6 +52,8 @@ export type CanvasApi = {
   look?: CanvasLook | null;
   /** How WordPress drew the page's shortcodes and dynamic blocks, by each block's markup. */
   rendered?: Record<string, string>;
+  /** A block dragged to another's place among the same blocks (#84): moved that many steps. Without it nothing is dragged. */
+  moveBy?: (id: string, delta: number) => void;
 };
 
 /** Whether a picture's address is on another site than the connected one (the same rule as the server's: host and scheme). */
@@ -204,7 +207,7 @@ function Picture({ element, api, blockId }: { element: HtmlElement; api: CanvasA
 /** A framed or previewed block: in the editor a short line names it above. */
 function Framed({ icon: Icon, label, api, children, testId, note }: { icon: typeof Lock; label: string; api: CanvasApi; children: ReactNode; testId: string; note?: string }) {
   return <div data-testid={testId}>
-    {api.editing ? <p className="mb-1 flex flex-wrap items-center gap-1.5 font-sans text-[11px] font-semibold uppercase tracking-wide text-slate-500" data-site-ui=""><Icon className="size-3.5" aria-hidden="true" />{label}{note ? <span className="font-normal normal-case tracking-normal" data-testid="site-preview-note">· {note}</span> : null}</p> : null}
+    {api.editing ? <p className="mb-1 flex flex-wrap items-center gap-1.5 font-sans text-xs font-semibold uppercase tracking-wide text-slate-500" data-site-ui=""><Icon className="size-3.5" aria-hidden="true" />{label}{note ? <span className="font-normal normal-case tracking-normal" data-testid="site-preview-note">· {note}</span> : null}</p> : null}
     {children}
   </div>;
 }
@@ -255,7 +258,12 @@ function drawElement(element: HtmlElement, draw: Draw, key: number): ReactNode {
   const ordinal = draw.counter.value++;
   if (TRANSPARENT_TAGS.has(tag)) return <Fragment key={key}>{drawNodes(element.children, draw, tag)}</Fragment>;
   const props: Record<string, unknown> = { key, ...propsOf(element, draw.extra.get(ordinal) ?? []) };
-  if (draw.root?.ordinal === ordinal) Object.assign(props, draw.root.props);
+  if (draw.root?.ordinal === ordinal) {
+    // The block's own inline style stays; a drag's movement (#84) is added to it.
+    const { style, ...rest } = draw.root.props;
+    Object.assign(props, rest);
+    if (style) props.style = { ...(props.style as CSSProperties | undefined), ...(style as CSSProperties) };
+  }
   if (tag === "img") return <Picture key={key} element={element} api={draw.api} blockId={draw.blockId} />;
   if (draw.text?.ordinal === ordinal) {
     const { html, label, lineBreaks, button } = draw.text;
@@ -327,12 +335,29 @@ function ordinalOf(nodes: readonly HtmlNode[], test: (element: HtmlElement) => b
   return null;
 }
 
-function blockRootProps(block: BlockNode, api: CanvasApi): Record<string, unknown> {
+/** A block's place in a list of blocks that can be dragged (#84): the ref for its root element and its movement while dragged. */
+type Moving = { ref?: (node: HTMLElement | null) => void; style?: CSSProperties };
+
+function blockRootProps(block: BlockNode, api: CanvasApi, moving?: Moving): Record<string, unknown> {
   const selected = api.editing && api.selected === block.id;
   return {
     "data-site-block": block.id, "data-site-type": typeOf(block), "data-site-selected": selected ? "" : undefined,
     onClick: api.editing ? (event: React.MouseEvent) => { event.stopPropagation(); api.select(block.id); } : undefined,
+    ref: moving?.ref, style: moving?.style,
   };
+}
+
+/** The layer over the canvas where the selected block's grip stands (CanvasDragHandle), so the site's own elements get nothing added. */
+const GripLayer = createContext<HTMLElement | null>(null);
+
+/**
+ * The blocks side by side in one place (the page, or the blocks inside a group or a column): in the editor a block is dragged by its
+ * grip to another block's place among them (#84 resten, 2026-12-19); the grip is the only way to move it (2026-12-20).
+ */
+function SiblingBlocks({ listId, blocks, api, children }: { listId: string; blocks: readonly BlockNode[]; api: CanvasApi; children: ReactNode }) {
+  const { moveBy } = api;
+  return <SortableList id={`site-${listId}`} items={blocks.map((block) => block.id)} name={(id) => { const block = blocks.find((item) => item.id === id); return block ? blockName(block) : "Blocket"; }}
+    disabled={!api.editing || !moveBy} onMove={(_next, from, to) => { const block = blocks[from]; if (block) moveBy?.(block.id, to - from); }}>{children}</SortableList>;
 }
 
 /** WordPress's layout classes for the block (the rules are written once for the page, in WebsiteCanvas). */
@@ -341,12 +366,12 @@ function useLayoutClasses(block: BlockNode, rootPadding: boolean) {
 }
 
 /** An editable block drawn from its saved html (with WordPress's layout classes added and its text editable in place). */
-function SiteBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
+function SiteBlock({ block, api, moving }: { block: BlockNode; api: CanvasApi; moving?: Moving }) {
   const layoutClasses = useLayoutClasses(block, Boolean(api.look?.rootPadding));
   const { nodes, children } = useMemo(() => savedTree(block), [block]);
   const type = typeOf(block);
   const tops = elementsOf(nodes).filter((element) => !DROPPED_TAGS.has(element.tag));
-  if (!tops.length) return <div {...blockRootProps(block, api)}><Box icon={Lock} title={blockName(block)} text="Blocket har ingen html att visa. Det sparas som det är." /></div>;
+  if (!tops.length) return <div {...blockRootProps(block, api, moving)}><Box icon={Lock} title={blockName(block)} text="Blocket har ingen html att visa. Det sparas som det är." /></div>;
   const extra = new Map<number, string[]>();
   const add = (at: number, names: readonly string[]) => extra.set(at, [...(extra.get(at) ?? []), ...names]);
   const rootOrdinal = ordinalOf(nodes, () => true) ?? 0;
@@ -355,7 +380,7 @@ function SiteBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
   const auto = type === "group" ? api.autoLabel?.(block) ?? null : null;
   const draw: Draw = {
     api: auto ? { ...api, editing: false } : api, children, extra, counter: { value: 0 }, blockId: block.id,
-    root: { ordinal: rootOrdinal, props: { ...blockRootProps(block, api), "data-site-auto": auto ? "" : undefined } },
+    root: { ordinal: rootOrdinal, props: { ...blockRootProps(block, api, moving), "data-site-auto": auto ? "" : undefined } },
   };
   const shape = TEXT_ELEMENT[type];
   const text = shape ? blockText(block) : null;
@@ -363,7 +388,8 @@ function SiteBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
     const ordinal = type === "button" ? ordinalOf(nodes, (element) => element.tag === "a") : rootOrdinal;
     if (ordinal !== null) draw.text = { ordinal, html: text, label: shape.label(block), lineBreaks: shape.lineBreaks, button: Boolean(shape.button) };
   }
-  const drawn = drawNodes(nodes, draw, "div");
+  // The blocks inside (a group's, a column's, a list's items) are dragged among themselves; the list adds no element to the page.
+  const drawn = children.length ? <SiblingBlocks listId={block.id} blocks={children} api={draw.api}>{drawNodes(nodes, draw, "div")}</SiblingBlocks> : drawNodes(nodes, draw, "div");
   if (!auto || !api.editing) return <>{drawn}</>;
   return <>
     <p className="flex items-center gap-1.5 font-sans text-xs font-semibold text-emerald-700" data-site-ui=""><RefreshCw className="size-3.5" aria-hidden="true" />Uppdateras automatiskt: {auto}</p>
@@ -371,8 +397,8 @@ function SiteBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
   </>;
 }
 
-function HtmlBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
-  const props = blockRootProps(block, api);
+function HtmlBlock({ block, api, moving }: { block: BlockNode; api: CanvasApi; moving?: Moving }) {
+  const props = blockRootProps(block, api, moving);
   if (!api.frame) return <div {...props}><Box icon={Code2} title="HTML-kod" text={api.editing ? "Markera blocket och ändra koden i panelen." : "Visas på webbplatsen."} testId="site-html-block" /></div>;
   // Before Visa förhandsvisning: the html as it is, without its scripts, and the button that runs them in the frame.
   const live = frameMayLoad(api.frame);
@@ -391,7 +417,7 @@ function HtmlBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
 const isCoreStatic = (block: BlockNode) => previewKind(block) === "static" && (!block.name.includes("/") || block.name.startsWith("core/"));
 
 /** A plugin's block or another one Workflow does not edit: as the published page drew it, its saved html, or WordPress's own drawing. */
-function LockedBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
+function LockedBlock({ block, api, moving }: { block: BlockNode; api: CanvasApi; moving?: Moving }) {
   const kind = previewKind(block);
   const markup = useMemo(() => serializeBlock(block), [block]);
   const drawnOnPage = api.rendered?.[markup] ?? null;
@@ -409,7 +435,7 @@ function LockedBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
     return () => { live = false; };
   }, [kind, key, render, framed, drawnOnPage]);
   const label = kind === "shortcode" ? "Kortkod" : `Tillägg: ${block.name}`;
-  const props = blockRootProps(block, api);
+  const props = blockRootProps(block, api, moving);
   if (drawnOnPage) return <div {...props}><Framed icon={Puzzle} label={label} api={api} testId="site-locked-block" note="som på den publicerade sidan, ändras i WordPress"><StaticHtml html={drawnOnPage} api={api} /></Framed></div>;
   if (isCoreStatic(block)) return <div {...props}><Framed icon={Lock} label={blockName(block)} api={api} testId="site-locked-block" note="ändras i WordPress"><StaticHtml html={staticPreviewHtml(block)} api={api} /></Framed></div>;
   if (kind === "shortcode") return <div {...props}><Box icon={Puzzle} title="Kortkod" text={`${block.inner.filter((part): part is string => typeof part === "string").join("").trim().slice(0, 120)} – visas på webbplatsen.`} testId="site-locked-block" /></div>;
@@ -422,9 +448,16 @@ function LockedBlock({ block, api }: { block: BlockNode; api: CanvasApi }) {
 }
 
 function BlockView({ block, api }: { block: BlockNode; api: CanvasApi }) {
-  if (isHtml(block)) return <HtmlBlock block={block} api={api} />;
-  if (isLocked(block)) return <LockedBlock block={block} api={api} />;
-  return <SiteBlock block={block} api={api} />;
+  // Every block has its place in the list of the blocks beside it (SiblingBlocks); only the selected one shows its grip (#84).
+  const editing = api.editing && Boolean(api.moveBy);
+  const { itemRef, style, handle } = useSortableItem(block.id, { disabled: !editing, roleDescription: "flyttbart block" });
+  const layer = useContext(GripLayer);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const ref = useCallback((node: HTMLElement | null) => { itemRef(node); setElement(node); }, [itemRef]);
+  const moving: Moving | undefined = editing ? { ref, style } : undefined;
+  const grip = editing && api.selected === block.id ? <CanvasDragHandle handle={handle} target={element} layer={layer} label={`Dra ${blockName(block)}`} style={style} testId="site-drag" /> : null;
+  const drawn = isHtml(block) ? <HtmlBlock block={block} api={api} moving={moving} /> : isLocked(block) ? <LockedBlock block={block} api={api} moving={moving} /> : <SiteBlock block={block} api={api} moving={moving} />;
+  return <>{drawn}{grip}</>;
 }
 
 // ---------- the page ----------
@@ -455,9 +488,11 @@ export function WebsiteCanvas({ doc, api }: { doc: BlockDocument; api: CanvasApi
   const blocks = childBlocks(doc.parts);
   const chain = look?.chain.length ? look.chain : FALLBACK_CHAIN;
   const windowHeight = useWindowHeight();
+  // The layer the selected block's grip stands in (#84): over the page, under nothing of the app.
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const content = <>
     {loose ? <Box icon={Lock} title="Text utanför block" text="Sidan har text utan block. Den sparas som den är." /> : null}
-    {blocks.length ? blocks.map((block) => <BlockView key={block.id} block={block} api={api} />)
+    {blocks.length ? <SiblingBlocks listId="page" blocks={blocks} api={api}>{blocks.map((block) => <BlockView key={block.id} block={block} api={api} />)}</SiblingBlocks>
       : <p className="font-sans text-sm text-slate-500" data-site-ui="">Sidan är tom. Lägg till ett block.</p>}
   </>;
   // The page around the content (the site's header, the page title, the footer) as the site draws it, not editable.
@@ -465,8 +500,9 @@ export function WebsiteCanvas({ doc, api }: { doc: BlockDocument; api: CanvasApi
     link.before ? <SiteChrome key="before" html={link.before} api={api} /> : null, inner, link.after ? <SiteChrome key="after" html={link.after} api={api} /> : null), content);
   // The site's own look (2026-11-12): its css on this element only (the canvas's container: the page's width), never the app around it.
   // While the site's css is missing, its typography (site-look.ts) is used on top of a plain block look.
-  return <div className="w-full min-w-0" style={{ containerType: "inline-size", containerName: CANVAS_CONTAINER, contain: "layout paint", isolation: "isolate", ...(windowHeight ? { "--wf-vh": `${windowHeight / 100}px` } : {}) } as CSSProperties} data-testid="site-page" data-site-frame="" data-editing={api.editing ? "" : undefined}>
+  return <div className="relative w-full min-w-0" style={{ containerType: "inline-size", containerName: CANVAS_CONTAINER, contain: "layout paint", isolation: "isolate", ...(windowHeight ? { "--wf-vh": `${windowHeight / 100}px` } : {}) } as CSSProperties} data-testid="site-page" data-site-frame="" data-editing={api.editing ? "" : undefined}>
     <style data-testid="site-look-css">{`${api.fontCss ?? ""}\n${stylesheet}\n${look ? "" : api.lookCss ?? ""}\n${CANVAS_UI_CSS}`}</style>
-    <div data-site-canvas="" data-site-look="" className={look?.bodyClass || undefined}>{wrapped}</div>
+    <GripLayer.Provider value={layer}><div data-site-canvas="" data-site-look="" className={look?.bodyClass || undefined}>{wrapped}</div></GripLayer.Provider>
+    {api.editing ? <div ref={setLayer} className="pointer-events-none absolute inset-0" data-site-ui="" data-testid="site-grip-layer" /> : null}
   </div>;
 }

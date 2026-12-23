@@ -61,6 +61,17 @@ function previewOf(ctx: Ctx, template: ExportTemplate, request: z.infer<typeof e
   return { header: headerRow(template), rows: rows.slice(0, 50), total: rows.length, ...exportGaps(template, rows), errors: [] as string[], warnings: [...sources.warnings, ...exportLeftOut(input)], fileName, problems: block.problems, refusal: exportRefusal(block) };
 }
 
+/** Invented runs for Historik: a file made last month, an absence file with a row to correct and the employee numbers. Files are never made here. */
+const demoRuns = (now: Date) => {
+  const at = (daysAgo: number, hour: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - daysAgo, hour, 12)).toISOString();
+  const run = { mode: "manual", system: "none", status: "ok", errors: [] as { row?: number; message?: string }[] };
+  return [
+    { ...run, id: "demo-run-3", direction: "export", kind: "worked_time", fileName: "arbetad-tid.csv", counts: { rows: 64, people: 3 }, createdAt: at(9, 7) },
+    { ...run, id: "demo-run-2", direction: "import", kind: "absence", fileName: "franvaro.csv", status: "partial", counts: { created: 5, unchanged: 2, errors: 1 }, errors: [{ row: 6, message: "Anställningsnummer 1004 finns inte i Workflow." }], createdAt: at(12, 9) },
+    { ...run, id: "demo-run-1", direction: "import", kind: "employee_numbers", fileName: "anstallda.xlsx", counts: { saved: 3 }, createdAt: at(40, 8) },
+  ];
+};
+
 export function demoPayroll(ctx: Ctx, request: { method: string; url: URL; body: unknown }) {
   if (!ctx.admin && !canViewTeam({ admin: ctx.admin, workflowPermissions: ctx.user.permissions })) throw new DemoPayrollError(403, "Du saknar behörighet att se lön och frånvaro.");
   if (request.method === "GET") {
@@ -69,7 +80,7 @@ export function demoPayroll(ctx: Ctx, request: { method: string; url: URL; body:
     return {
       settings, canEdit: ctx.admin, systemLabel: systemLabel(settings.system, settings.systemName),
       modeState: settings.mode === "manual" ? { ok: true, text: "" } : settings.mode === "sftp" ? { ok: false, text: SFTP_UNAVAILABLE } : { ok: false, text: adapter.unavailableReason },
-      keys: { sftp: false, api: false }, staff: { withNumber: Math.min(3, ctx.db.users.length), total: ctx.db.users.length }, waitingApproval: 0, presets: PRESET_TEMPLATES, runs: [],
+      keys: { sftp: false, api: false }, staff: { withNumber: Math.min(3, ctx.db.users.length), total: ctx.db.users.length }, waitingApproval: 0, presets: PRESET_TEMPLATES, runs: demoRuns(ctx.now),
     };
   }
   const body = (request.body ?? {}) as { action?: string; settings?: unknown; template?: unknown; id?: string; request?: unknown; userId?: string; noFixedHours?: boolean };

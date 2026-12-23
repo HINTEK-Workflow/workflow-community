@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
-import { FileJson, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { FileDown, FileJson, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -12,7 +12,9 @@ import { useConfirm } from "@/features/kfid/confirm";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { formatSwedish } from "@/lib/swedish-time";
 import { useLoadEffect } from "@/lib/use-load-effect";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { saveBlob } from "@/lib/download";
 import { ExportMenu } from "@/features/workflow/export-menu";
 
@@ -42,10 +44,13 @@ export function MachineProfilesSection({ data, reload, notify }: { data: Profile
   const [confirm, confirmElement] = useConfirm();
   const file = useRef<HTMLInputElement>(null);
   const post = (payload: Record<string, unknown>) => api<Record<string, unknown>>("/api/machine-sources", { method: "POST", body: JSON.stringify(payload) });
-  const remove = async (profile: ProfileRow) => {
-    if (!(await confirm({ title: "Ta bort profilen?", message: `”${profile.name}” tas bort. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    try { await post({ action: "delete_profile", id: profile.id }); notify("Profilen är borttagen."); await reload(); } catch (cause) { notify((cause as Error).message, true); }
-  };
+  // Markera flera (2026-12-21): Redigera, Exportera and Ta bort once, in the list's head.
+  const list = useListMarks({ items: data?.profiles ?? [], idOf: (profile) => profile.id, nameOf: (profile) => profile.name });
+  const { marks, marked } = list;
+  const edit = (profile: ProfileRow) => setEditing({ id: profile.id, name: profile.name, definition: pretty(profile.definition) });
+  const removeMarked = () => list.run({ confirm, noun: ["profil", "profiler"], after: reload, work: (ids) => removeEach(ids, (id) => post({ action: "delete_profile", id })),
+    question: marked.length === 1 ? { title: "Ta bort profilen?", message: `”${marked[0]!.name}” tas bort. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} profiler?`, message: "Profilerna tas bort. Det går inte att ångra.", list: markedNames(marked.map((profile) => profile.name)), confirmLabel: "Ta bort", tone: "danger" } });
   // In the shared Exportera window (2026-12-16); a failure stays in the window.
   const exportFile = async (profile: ProfileRow) => {
     const content = await api<unknown>(`/api/machine-sources?profileId=${encodeURIComponent(profile.id)}&export=1`, { cache: "no-store" });
@@ -72,19 +77,20 @@ export function MachineProfilesSection({ data, reload, notify }: { data: Profile
     {confirmElement}
     {!data ? <RowsSkeleton rows={1} dense label="Hämtar profilerna…" />
       : !data.profiles.length ? <Empty compact title="Inga profiler ännu" description="En ny profil börjar med Workflows exempel." />
-      : <ul className="divide-y rounded-lg border">{data.profiles.map((profile) => <li key={profile.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="machine-profile">
+      : <div className="overflow-hidden rounded-lg border">{listMarksHead({ marks, testId: "machine-profiles", actions: <>
+        <MarkedButton icon={Pencil} reason={markOne(marked.length, "en profil")} busy={list.busy} onClick={() => edit(marked[0]!)} testId="machine-profiles-edit-marked">Redigera</MarkedButton>
+        {marked.length === 1 ? <ExportMenu size="sm" testId="machine-profiles-export-marked" title={`Exportera ${marked[0]!.name}`} description="Profilen som en JSON-fil som går att importera igen med Importera."
+          formats={[{ id: "machine-profile-json", label: "JSON", icon: FileJson, primary: true, run: () => exportFile(marked[0]!) }]} />
+          : <MarkedButton icon={FileDown} reason={markOne(marked.length, "en profil", "exportera")} busy={list.busy} onClick={() => undefined} testId="machine-profiles-export-marked">Exportera</MarkedButton>}
+        <MarkedButton danger reason={marked.length ? null : markFirst("profiler")} busy={list.busy} onClick={() => void removeMarked()} testId="machine-profiles-remove-marked">Ta bort</MarkedButton>
+      </> })}<ul className="divide-y">{data.profiles.map((profile) => <li key={profile.id} className="flex items-center gap-1 py-1.5 pr-3 text-sm" data-marked={marks.selected.includes(profile.id) || undefined} data-testid="machine-profile">
+        <MarkBox marks={marks} id={profile.id} name={profile.name} />
         <div className="min-w-0 [overflow-wrap:anywhere]">
-          <p className="flex flex-wrap items-center gap-2"><FileJson className="size-4 text-muted-foreground" aria-hidden="true" /><span className="font-medium">{profile.name}</span>
+          <p className="flex flex-wrap items-center gap-2"><FileJson className="size-4 text-muted-foreground" aria-hidden="true" /><button type="button" disabled={list.busy} className="text-left font-medium hover:text-primary touch:min-h-11" onClick={() => edit(profile)}>{profile.name}</button>
             {profile.valid ? null : <Badge variant="outline" className={indicatorBadge("danger")}>Inte giltig</Badge>}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">Version {profile.version} · {profile.sources} {profile.sources === 1 ? "källa" : "källor"}{profile.idempotency ? ` · ${profile.idempotency}` : ""}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing({ id: profile.id, name: profile.name, definition: pretty(profile.definition) })} data-testid="machine-profile-edit"><Pencil />Redigera</Button>
-          <ExportMenu size="sm" testId="machine-profile-export" title={`Exportera ${profile.name}`} description="Profilen som en JSON-fil som går att importera igen med Importera."
-            formats={[{ id: "machine-profile-json", label: "JSON", icon: FileJson, primary: true, run: () => exportFile(profile) }]} />
-          <RemoveButton size="icon-sm" label={`Ta bort ${profile.name}`} title="Ta bort" onClick={() => void remove(profile)} data-testid="machine-profile-remove" />
-        </div>
-      </li>)}</ul>}
+      </li>)}</ul></div>}
     {editing ? <ProfileEditor initial={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); notify("Profilen är sparad."); await reload(); }} /> : null}
   </Panel></div>;
 }

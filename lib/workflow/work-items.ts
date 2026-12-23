@@ -25,8 +25,11 @@ export function workItemKindsForQuery(query: string) {
 export const WORK_ITEM_TYPES = ["all", "work_orders", "tasks"] as const;
 export type WorkItemType = (typeof WORK_ITEM_TYPES)[number];
 export const WORK_ITEM_TYPE_LABEL: Record<WorkItemType, string> = { all: "Alla", work_orders: "Arbetsordrar", tasks: "Uppgifter" };
-/** The server's `kind` for a type: work orders, everything that is not a work order, or no limit. */
-export const WORK_ITEM_KINDS = ["WORK_ORDER", "TASK"] as const;
+/**
+ * The server's `kind` for a type: work orders, everything that is not a work order, or no limit. A customer's Uppgifter (
+ * 2026-12-21) also asks for one of the other kinds alone.
+ */
+export const WORK_ITEM_KINDS = ["WORK_ORDER", "TASK", "RISK_ASSESSMENT", "FORM"] as const;
 export type WorkItemKind = (typeof WORK_ITEM_KINDS)[number];
 export function workItemTypeKind(type: WorkItemType): WorkItemKind | undefined {
   return type === "work_orders" ? "WORK_ORDER" : type === "tasks" ? "TASK" : undefined;
@@ -34,7 +37,7 @@ export function workItemTypeKind(type: WorkItemType): WorkItemKind | undefined {
 /** The same rule in memory (Local and the demo): does a task of `kind` belong to the chosen type or server kind? */
 export function workItemKindMatches(kind: string | null | undefined, wanted: WorkItemKind | undefined) {
   if (!wanted) return true;
-  return wanted === "WORK_ORDER" ? kind === "WORK_ORDER" : kind !== "WORK_ORDER";
+  return wanted === "TASK" ? kind !== "WORK_ORDER" : kind === wanted;
 }
 export const workItemTypeMatches = (kind: string | null | undefined, type: WorkItemType) => workItemKindMatches(kind, workItemTypeKind(type));
 /**

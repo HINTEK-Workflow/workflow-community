@@ -4,6 +4,7 @@ import { createContext, createElement, useContext, useEffect, useState, useSyncE
 import { appColumnDevice, deviceClass, type DeviceClass } from "@/lib/workflow/detail-level";
 import { NO_FIRST_FRAME, type FirstFrame } from "@/lib/workflow/first-frame";
 import { nativeReduced, showMoreNote } from "@/lib/workflow/show-more";
+import type { PanelSteps } from "@/lib/workflow/job-panels";
 
 // The content level now in force on this device (1–3): what is left out. The server writes `data-detail` on <html> for
 // its guess of the device (Telefonens första bild, lib/workflow/first-frame.ts) and the app shell sets it after the page
@@ -92,6 +93,11 @@ export function useShowMoreNote(columnText: string) {
  * place, fault, the customer's requirements, risk class, priority, due date) stay outside the panels at every level.
  */
 export const TaskPageFold = createContext(false);
+/**
+ * Arbetsordern på dator (2026-12-21): the work order's steps by their cards (lib/workflow/job-panels.ts). A card named
+ * here folds at every level unless it is the current step's, and says its state in the header; the other cards are as before.
+ */
+export const TaskPanelSteps = createContext<PanelSteps | null>(null);
 
 /** Whether a task page folds its panels at this level (1 and 2; 3 shows everything). */
 export const foldsTaskPanels = (level: 1 | 2 | 3) => level < 3;

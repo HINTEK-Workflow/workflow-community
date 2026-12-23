@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudWriteAccess, requireModule, type Context } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import { PURCHASE_FILTERS, PURCHASE_SORTS, PURCHASE_SOURCE_KINDS } from "@/lib/purchases/model";
 import { parseListSort } from "@/lib/list-filter";
 import { workListCountsAllowed } from "@/lib/workflow/work-list";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  * Session, company, the right (whoever may put material on a work order or a quote), Cloud write access and Origin are
  * checked on every call.
  */
-const caller = (ctx: Context): PurchaseCaller => ({ organizationId: ctx.organizationId, userId: ctx.user.id, admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode });
+const caller = (ctx: Context): PurchaseCaller => ({ organizationId: ctx.organizationId, userId: ctx.user.id, admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode, disabledModules: ctx.seesAll ? [] : ctx.organization.disabledModules });
 const noStore = { "Cache-Control": "private, no-store" };
 const id = z.string().trim().min(1).max(100);
 const source = z.object({ kind: z.enum(PURCHASE_SOURCE_KINDS), id }).nullable().optional();
@@ -70,8 +71,8 @@ export async function POST(request: Request) {
     const who = caller(ctx);
     requirePurchases(who);
     await requireCloudWriteAccess(ctx);
-    requireModule(ctx, "purchasing");
     const input = requestSchema.parse(await body(request));
+    if (!finishesStartedWork("purchasing", input)) requireModule(ctx, "purchasing");
     switch (input.action) {
       case "create": return NextResponse.json(await createPurchase(who, input.purchase));
       case "save": return NextResponse.json(await updatePurchase(who, input.id, input.revision, input.purchase));

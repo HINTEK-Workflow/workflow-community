@@ -16,6 +16,7 @@ import { publicInstance } from "@/lib/instance";
 import { COMPANY_PAGE, companyListQuery, ownerInvitationSendRefusal, storageChangeRefusal, type CompanyFilter, type CompanyListQuery } from "@/lib/kfid/customer-company-list";
 import { pageRequest, type PageRequest } from "@/lib/paged-list";
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { ApiError, body, checkOrigin, context, failure } from "@/lib/kfid/server";
 import { grantCompensationCredits } from "@/lib/kfid/purchased-credits";
 import { ensureCreditWallet } from "@/lib/credits/ensure-wallet";
@@ -131,9 +132,8 @@ async function companyPage(ownId: string, query: CompanyListQuery, page: PageReq
   const shownNumber = Prisma.sql`(CASE WHEN ${profile("companyType")} = 'soleTrader' AND ${profile("organizationNumber")} <> ''
     THEN (CASE WHEN length(${digits}) >= 6 THEN left(${digits}, 6) || '-' || ${MASK} ELSE ${MASK} END) ELSE ${profile("organizationNumber")} END)`;
   const words = query.q.toLocaleLowerCase("sv-SE").split(/\s+/).filter(Boolean).slice(0, 8);
-  const like = (word: string) => `%${word.replace(/[\\%_]/g, "\\$&")}%`;
-  const search = words.length ? Prisma.sql`AND ${Prisma.join(words.map((word) => Prisma.sql`(o.name ILIKE ${like(word)} OR ${shownNumber} ILIKE ${like(word)} OR ${profile("contactName")} ILIKE ${like(word)}
-    OR ${profile("email")} ILIKE ${like(word)} OR COALESCE(o."betaId", '') ILIKE ${like(word)})`), " AND ")}` : Prisma.empty;
+  const search = words.length ? Prisma.sql`AND ${Prisma.join(words.map((word) => Prisma.sql`(o.name ILIKE ${likeContains(word)} OR ${shownNumber} ILIKE ${likeContains(word)} OR ${profile("contactName")} ILIKE ${likeContains(word)}
+    OR ${profile("email")} ILIKE ${likeContains(word)} OR COALESCE(o."betaId", '') ILIKE ${likeContains(word)})`), " AND ")}` : Prisma.empty;
   const from = Prisma.sql`FROM "Organization" o LEFT JOIN "WorkspaceSettings" ws ON ws."organizationId" = o.id WHERE o.id <> ${ownId} ${search}`;
   const chosen = query.filter === "active" ? Prisma.sql`AND o."isActive"` : query.filter === "paused" ? Prisma.sql`AND NOT o."isActive"` : Prisma.empty;
   const order = query.sort === "updated" ? Prisma.sql`o."updatedAt" DESC, lower(o.name) ASC, o.id ASC` : Prisma.sql`lower(o.name) ASC, o.id ASC`;

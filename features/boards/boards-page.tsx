@@ -5,16 +5,15 @@ import { ListSplit, type ListSplitPane } from "@/components/list-split";
 import { useListSplit } from "@/components/list-split-context";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Copy, Presentation, Monitor, Pencil, Plus, Smartphone, Trash2 } from "lucide-react";
+import { Copy, Presentation, Monitor, Pencil, Plus, Smartphone } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
-import { LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
+import { LIST_OPEN_COLUMN, LIST_TABLE_ROW, ListCard, ListCardGrid, ListFilterBar, ListTable, useListPrefs } from "@/components/list-filter-bar";
 import { PageHeader } from "@/components/page-shell";
 import { RowChevron } from "@/components/row-chevron";
 import { useNativeTopBar } from "@/components/native";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { DelayedSkeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
-import { EditorMoreMenu } from "@/components/editor-ribbon";
 import { useEntryState } from "@/components/history-nav";
 import { useConfirm } from "@/features/kfid/confirm";
 import { api } from "@/features/kfid/api";
@@ -26,6 +25,9 @@ import { boardsTabOf, type BoardsTab } from "@/lib/boards/tabs";
 import type { BoardsAccess } from "@/lib/boards/access";
 import { countByFilter, listSearchMatches, listSortOptions, sortListItems } from "@/lib/list-filter";
 import { formatSwedish } from "@/lib/swedish-time";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne, MarkRow } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { announce } from "@/lib/workflow/toast";
 import type { WorkListScope } from "@/lib/workflow/work-list";
 import { cn } from "@/lib/utils";
@@ -37,7 +39,7 @@ import { ScreensPage } from "./screens-page";
 import { LinksPage } from "./links-page";
 
 /** Tavlor's columns from md: Tavla, Publicerad, Ändrad, the menu (Åtgärder) and the arrow (Öppna). */
-const BOARD_GRID = "md:grid-cols-[minmax(0,1fr)_9rem_12rem_2.5rem_2.5rem]";
+const BOARD_GRID = "@2xl:grid-cols-[minmax(0,1fr)_9rem_12rem_2.5rem]";
 
 /**
  * Tavlor (2026-11-18, frågorna 1–2): a menu button of its own; the page has the tabs Tavlor, Tabeller, Skärmar and Länkar,
@@ -56,7 +58,7 @@ export function BoardsPage({ personId }: { personId: string }) {
 }
 
 function BoardsTabs({ tab, access, personId }: { tab: BoardsTab; access: BoardsAccess; personId: string }) {
-  if (tab === "screens") return <ScreensPage access={access} />;
+  if (tab === "screens") return <ScreensPage access={access} personId={personId} />;
   if (tab === "links") return <LinksPage access={access} />;
   if (tab === "tables") return access.read ? <TablesPage access={access} /> : <NoPermission page />;
   if (!access.read) return <NoPermission page />;
@@ -88,21 +90,23 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
     const all = found.filter((item) => boardMatches(item, status));
     return sortListItems(all, prefs.sort === "title" ? [{ value: (item) => item.name.toLocaleLowerCase("sv-SE") }] : [{ value: (item) => item.updatedAt, direction: "desc" }]);
   }, [found, status, prefs.sort]);
-  const remove = async (item: BoardListItem) => {
-    const ok = await confirm({ title: `Ta bort ${item.name}?`, message: "Tavlan försvinner från listan, skärmarna och länkarna. Tabellerna finns kvar.", confirmLabel: "Ta bort", tone: "danger" });
-    if (!ok) return;
-    try { await boardsPost({ action: "delete_board", id: item.id }); void read.reload(); }
-    catch (error) { announce(error instanceof Error ? error.message : "Tavlan kunde inte tas bort.", true); }
-  };
-  const menu = (item: BoardListItem) => access.edit ? <EditorMoreMenu label={`Åtgärder för ${item.name}`} testId="board-row-menu" items={[
-    { label: "Redigera", icon: Pencil, onSelect: () => router.push(boardHref(item.id, true)) },
-    { label: "Kopiera", icon: Copy, onSelect: () => setCreating({ copyOf: item }) },
-    { label: "Ta bort", icon: Trash2, danger: true, onSelect: () => void remove(item) },
-  ]} /> : null;
-  const published = (item: BoardListItem) => item.published ? `Version ${item.published.number}` : "Inte publicerad";
-  const changed = (item: BoardListItem) => `Ändrad ${formatSwedish(item.updatedAt, { day: "numeric", month: "short", year: "numeric" })}${item.updatedBy ? ` av ${item.updatedBy}` : ""}`;
   // The app: Ny tavla is the plus in the top bar, as on every list (2026-12-14).
   const native = useNativeMode();
+  // Markera flera (2026-12-21: never a button on each row): Redigera, Kopiera and Ta bort once, in the list's head. In the app
+  // too: a board's own page has neither Kopiera nor Ta bort.
+  const list = useListMarks({ items, idOf: (item) => item.id, nameOf: (item) => item.name, can: () => access.edit });
+  const { marked } = list;
+  const removeMarked = () => list.run({ confirm, noun: ["tavla", "tavlor"], after: () => read.reload(),
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name}?`, message: "Tavlan försvinner från listan, skärmarna och länkarna. Tabellerna finns kvar.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} tavlor?`, message: "Tavlorna försvinner från listan, skärmarna och länkarna. Tabellerna finns kvar.", list: markedNames(marked.map((item) => item.name)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => removeEach(ids, (id) => boardsPost({ action: "delete_board", id })) });
+  const marksHead = (cards: boolean) => listMarksHead({ marks: list.marks, testId: "boards", cards, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "en tavla")} busy={list.busy} onClick={() => router.push(boardHref(marked[0]!.id, true))} testId="boards-edit-marked">Redigera</MarkedButton>
+    <MarkedButton icon={Copy} reason={markOne(marked.length, "en tavla", "kopiera")} busy={list.busy} onClick={() => setCreating({ copyOf: marked[0]! })} testId="boards-copy-marked">Kopiera</MarkedButton>
+    <MarkedButton danger reason={marked.length ? null : markFirst("tavlor")} busy={list.busy} onClick={() => void removeMarked()} testId="boards-remove-marked">Ta bort</MarkedButton>
+  </> });
+  const published = (item: BoardListItem) => item.published ? `Version ${item.published.number}` : "Inte publicerad";
+  const changed = (item: BoardListItem) => `Ändrad ${formatSwedish(item.updatedAt, { day: "numeric", month: "short", year: "numeric" })}${item.updatedBy ? ` av ${item.updatedBy}` : ""}`;
   useNativeTopBar(native ? { title: "Tavlor", add: access.edit ? { label: "Ny tavla", onClick: () => setCreating({}), testId: "board-new" } : null } : null);
   // Lista med förhandsvisning (2026-12-15): the shared frame; the pane shows the published board itself.
   const pane = (open: ListSplitPane) => <BoardPane open={open} known={read.data?.items.find((item) => boardHref(item.id) === open.href) ?? null} />;
@@ -123,24 +127,22 @@ function BoardsList({ access, personId }: { access: BoardsAccess; personId: stri
           {access.edit ? <Button type="button" onClick={() => setCreating({})}><Plus aria-hidden="true" />Ny tavla</Button> : null}
         </Empty></div>
         : <div className="notice">Inget matchar urvalet. Ändra filter eller sökning.</div>)
-      : prefs.view === "cards" ? <ListCardGrid testId="boards-cards">{items.map((item) => <ListCard key={item.id} testId="boards-card" href={boardHref(item.id)}
+      : prefs.view === "cards" ? <ListCardGrid testId="boards-cards" marks={marksHead(true)}>{items.map((item) => <ListCard key={item.id} testId="boards-card" href={boardHref(item.id)} mark={<MarkBox card marks={list.marks} id={item.id} name={item.name} />}
           icon={<AreaIcon area="project" icon={Presentation} />} title={item.name} subtitle={item.description || undefined}
           badges={<span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", item.published ? "border-transparent bg-[#dcf5e6] text-[#14632f] dark:bg-emerald-950 dark:text-emerald-200" : "border-transparent bg-muted text-muted-foreground")}>{published(item)}</span>}
-          facts={[{ icon: item.orientation === "portrait" ? Smartphone : Monitor, label: "Format", value: `${item.orientation === "portrait" ? "Stående" : "Liggande"} · ${item.cards} kort` }, { icon: Pencil, label: "Ändrad", value: changed(item) }]}
-          footer={menu(item)} />)}</ListCardGrid>
-      // The shared table (Enhetlighet 2026-12-08, as Arbetsordrar): the board's menu is Åtgärder, the arrow Öppna – the same two names as every list.
-      : <ListTable label="Tavlor" testId="boards-table" grid={BOARD_GRID} columns={[{ label: "Tavla" }, { label: "Publicerad" }, { label: "Ändrad" }, LIST_ACTIONS_COLUMN, LIST_OPEN_COLUMN]}>
-        {items.map((item) => <BoardRow key={item.id} href={boardHref(item.id)}>
+          facts={[{ icon: item.orientation === "portrait" ? Smartphone : Monitor, label: "Format", value: `${item.orientation === "portrait" ? "Stående" : "Liggande"} · ${item.cards} kort` }, { icon: Pencil, label: "Ändrad", value: changed(item) }]} />)}</ListCardGrid>
+      // The shared table (Enhetlighet 2026-12-08, as Arbetsordrar); the arrow is Öppna as in every list.
+      : <ListTable fluid label="Tavlor" testId="boards-table" grid={BOARD_GRID} columns={[{ label: "Tavla" }, { label: "Publicerad" }, { label: "Ändrad" }, LIST_OPEN_COLUMN]} marks={marksHead(false)}>
+        {items.map((item) => <MarkRow key={item.id} marks={list.marks} id={item.id} name={item.name}><BoardRow href={boardHref(item.id)}>
           <span role="cell" className="flex min-w-0 items-center gap-3">
             <AreaIcon area="project" icon={Presentation} />
             <span className="min-w-0"><Link href={boardHref(item.id)} className="stretched-link block truncate font-semibold hover:text-primary">{item.name}</Link>
               <span className="block truncate text-xs text-muted-foreground">{[item.description, `${item.orientation === "portrait" ? "Stående" : "Liggande"} · ${item.cards} kort`].filter(Boolean).join(" · ")}</span></span>
           </span>
-          <span role="cell" className="text-xs text-muted-foreground max-md:hidden">{published(item)}</span>
-          <span role="cell" className="truncate text-xs text-muted-foreground max-md:hidden">{changed(item)}</span>
-          <span role="cell" className="relative z-10 flex justify-end">{menu(item)}</span>
-          <span role="cell" className="hidden justify-end md:flex"><RowChevron /></span>
-        </BoardRow>)}
+          <span role="cell" className="text-xs text-muted-foreground @max-2xl:hidden">{published(item)}</span>
+          <span role="cell" className="truncate text-xs text-muted-foreground @max-2xl:hidden">{changed(item)}</span>
+          <span role="cell" className="hidden justify-end @2xl:flex"><RowChevron /></span>
+        </BoardRow></MarkRow>)}
       </ListTable>}
     {/* Visar X av Y under the list as in every list (ärende #61, 2026-12-09); all boards are read at once, so there is never a Visa fler. */}
     {read.data && items.length ? <ShowMore always shown={items.length} total={read.data.items.length} hasMore={false} noun="tavlor" testId="boards-more" /> : null}

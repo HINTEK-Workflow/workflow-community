@@ -15,6 +15,10 @@ import { unknownFields, unknownFieldWarnings } from "@/lib/tools/field-help";
 import { runTool } from "@/lib/tools/registry";
 import { aiMay, getAiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { companyAllowsMcp, MCP_OFF_REASON } from "@/lib/integrations/mcp-access";
+import { connectorProposal, isConnectorProposalTool } from "@/lib/tools/connector-proposals";
+import { CONNECTOR_REGISTER_TOOLS } from "@/lib/tools/catalog-connectors";
+import { appsHaveConnections } from "@/lib/integrations/engine/register-server";
+import { context } from "@/lib/kfid/server";
 
 /**
  * Calls per key (or connected app) and minute; enough for an AI client working in several steps, not for bulk scraping.
@@ -23,6 +27,7 @@ import { companyAllowsMcp, MCP_OFF_REASON } from "@/lib/integrations/mcp-access"
  * per process instead of letting every call through.
  */
 export const CALLS_PER_MINUTE = RATE_RULES.integrationCall.limit;
+const REGISTER_TOOLS: ReadonlySet<string> = new Set(CONNECTOR_REGISTER_TOOLS);
 
 async function rateLimit(keyId: string) {
   const hit = await hitRateLimit(RATE_RULES.integrationCall, keyId);
@@ -62,7 +67,10 @@ export function toolsFor(principal: IntegrationPrincipal) {
  * while the company admin's switch is on; a call is refused by the tool itself when it is off.
  */
 export async function toolsAvailableTo(principal: IntegrationPrincipal) {
-  const names = toolsFor(principal);
+  let names = toolsFor(principal);
+  // Kopplingarnas funktioner (Del 2, 2026-12-20): listed for an app only while the company's admin has switched at least one
+  // connection on for apps; a call is refused by the tool itself otherwise.
+  if (names.includes("list_connector_functions") && !(await appsHaveConnections(principal.organizationId))) names = names.filter((name) => !REGISTER_TOOLS.has(name));
   if (!names.includes("list_team_work") || aiMay(await getAiSharingPolicy(principal.organizationId), "teamOverview")) return names;
   return names.filter((name) => name !== "list_team_work");
 }
@@ -96,6 +104,12 @@ export async function dispatchTool(principal: IntegrationPrincipal, name: string
 
 /** The pending proposal for a write over MCP, with the database steps; the tool itself is not run (lib/mcp/approval.ts). */
 async function proposeMcpWriteFor(principal: IntegrationPrincipal, name: ToolName, input: unknown) {
+  // Kopplingarnas verktyg (HINTEGO ai Del 1): what could never be approved – the wrong person, a definition that breaks the rules, a
+  // key in it – is refused now, with the reason, instead of waiting as a proposal that fails at Godkänn.
+  if (isConnectorProposalTool(name)) {
+    const checked = await runAsPrincipal(principal, async () => connectorProposal(await context(), name, TOOL_CATALOG[name].input.safeParse(input ?? {}).data ?? {}));
+    if ("problem" in checked) throw new ToolError(checked.status ?? 400, checked.problem);
+  }
   const since = new Date(Date.now() - MCP_PROPOSAL_FRESH_MS);
   const person = { organizationId: principal.organizationId, createdById: principal.actingUserId };
   const outcome = await proposeMcpWrite(principal, name, input, {

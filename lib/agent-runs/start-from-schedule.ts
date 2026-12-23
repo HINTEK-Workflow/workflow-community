@@ -21,6 +21,7 @@ import type { z } from "zod";
 import { prisma } from "@/lib/db";
 import { AliasMap } from "@/lib/ai/alias";
 import { getWorkflowAgent } from "@/lib/ai/agent-registry";
+import { EMPTY_FIELDS_NOTE } from "@/lib/ai/empty-fields";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 import { configuredStructuredProvider, euRefusal } from "@/lib/ai/assistant-provider";
 import { assistantToolDefinitions, strictToolParameters, TOOL_OUTPUT_MAX_CHARS } from "@/lib/ai/assistant-tools";
@@ -172,7 +173,7 @@ export async function runMissionWork<Stop extends MissionStop = never>(ctx: Cont
   const reads = allowed.filter((name) => TOOL_CATALOG[name].effect === "read");
   const writes = allowed.filter((name) => TOOL_CATALOG[name].effect !== "read");
   const assistantDefinitions = new Map(assistantToolDefinitions(policy).map((tool) => [tool.name, tool] as const));
-  const definitionOf = (name: ToolName): ProviderTool => assistantDefinitions.get(name) ?? { name, description: TOOL_CATALOG[name].description, parameters: strictToolParameters(name) };
+  const definitionOf = (name: ToolName): ProviderTool => assistantDefinitions.get(name) ?? { name, description: TOOL_CATALOG[name].effect === "read" ? TOOL_CATALOG[name].description : `${TOOL_CATALOG[name].description} ${EMPTY_FIELDS_NOTE}`, parameters: strictToolParameters(name) };
   // Which of the read tools go with the goal is chosen as the chat chooses for a question; the rest are one find_tools call away
   // (before 2026-12-13 the list was cut at 24 without a word, which could leave the mission's own write tools out). The write tools
   // the mission names always go.

@@ -13,7 +13,7 @@ import { PageMissing, Panel } from "@/features/kfid/ui";
 import { PageHeader } from "@/components/page-shell";
 import { nativeHidesView } from "@/lib/workflow/native-mode";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
-import { DEMO_REPORTS_UNAVAILABLE, demoCurrentUser, demoDatabase, installDemoBackend, onDemoUserChange, sendDemoEvent, setDemoReporting, setDemoUser } from "./demo-backend";
+import { DEMO_REPORTS_UNAVAILABLE, demoCurrentUser, demoDatabase, demoDisabledModules, installDemoBackend, onDemoUserChange, sendDemoEvent, setDemoReporting, setDemoUser } from "./demo-backend";
 import { demoDeviceKey, demoTimeKey, demoViewKey } from "@/lib/analytics/catalog";
 import { announce } from "@/lib/workflow/toast";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
@@ -26,6 +26,7 @@ import { useTourVoice } from "./tour-voice";
 import { cn } from "@/lib/utils";
 import { closeDemoIntro, DemoIntro, type DemoIntroChoice } from "./demo-intro";
 import { useTaskNotificationFeed } from "@/features/workflow/task-notifications";
+import { enabledModules } from "@/lib/workflow/modules";
 import { effectiveWorkProfile, readWorkProfile } from "@/lib/workflow/work-profile";
 
 export const DEMO_EXIT_HREF = "/demo?exit=1";
@@ -60,6 +61,7 @@ const setTourStep = (step: number | null) => {
 };
 const subscribeTour = (listener: () => void) => { store.listeners.add(listener); return () => { store.listeners.delete(listener); }; };
 const useTourStep = () => useSyncExternalStore(subscribeTour, () => store.step, () => null);
+const useDemoModulesOff = () => useSyncExternalStore(onDemoUserChange, demoDisabledModules, () => undefined);
 const useDemoUser = () => useSyncExternalStore(onDemoUserChange, () => demoCurrentUser().id, () => DEMO_ADMIN_ID);
 
 // Approximate time in the demo (Beteendeanalys, 2026-11-04): one of four buckets, sent once when the visit ends. The clock is a
@@ -171,6 +173,7 @@ export function DemoApp({ view, unavailable = false, missing = false, report = f
   useEffect(() => { installDemoMachineHub(); }, []);
   setDemoReporting(report);
   const userId = useDemoUser();
+  const modulesOff = useDemoModulesOff();
   const tourStep = useTourStep();
   const native = useNativeMode();
   const content = useDetailLevel();
@@ -179,7 +182,7 @@ export function DemoApp({ view, unavailable = false, missing = false, report = f
   const admin = user.role === "ADMIN";
   // Stable between renders: the workspace reads again whenever its user object changes, so a new object on every address
   // change (a page opened over the page, a tab) would reload it and drop what is open.
-  const shellUser = useMemo(() => ({ id: user.id, name: user.name, email: user.email, role: "USER", memberRole: user.role, workflowPermissions: user.permissions, organizationName: DEMO_COMPANY, invoicingOn: true, workProfile: demoWorkProfile(user.permissions) }), [user]);
+  const shellUser = useMemo(() => ({ id: user.id, name: user.name, email: user.email, role: "USER", memberRole: user.role, workflowPermissions: user.permissions, organizationName: DEMO_COMPANY, invoicingOn: true, workProfile: demoWorkProfile(user.permissions), ...(modulesOff ? { modules: enabledModules(modulesOff) } : {}) }), [user, modulesOff]);
   // Which page is shown, and the time when the visit ends (the page is hidden or left).
   useEffect(() => { sendDemoEvent(demoViewKey(view)); }, [view]);
   useEffect(reportDevice, []);

@@ -12,7 +12,8 @@ import { PRODUCT_VIEWS, SETTINGS_VIEWS } from "../lib/workflow/settings-tabs";
 test("every page has an area, and the same function has the same colour", () => {
   const expected: Record<string, PanelArea> = {
     work_orders: "work-order", tasks: "control", rounds: "round", time: "time", planning: "calendar", customers: "customer", place: "customer",
-    projects: "project", project_planning: "project", quotes: "quote", quote: "quote", purchases: "purchase", articles: "purchase",
+    // Tidplan is a view of Planering (2026-12-18, the icons' colours): Planering's colour, as its symbol.
+    projects: "project", project_planning: "calendar", quotes: "quote", quote: "quote", purchases: "purchase", articles: "purchase",
     // Verktyg and all its pages share one colour (2026-10-24, answer 7).
     tools: "tools", import: "tools", instruments: "tools", self_inspection: "tools", report_archive: "tools", forms: "tools", calculators: "tools",
   };
@@ -53,7 +54,7 @@ test("every main-menu function has its own colour; Kalender apart from Tid, Verk
   const colours = work.map((key) => panelAreaColor(panelAreaOfView(key)));
   assert.equal(new Set(colours).size, colours.length, JSON.stringify(Object.fromEntries(work.map((key, index) => [key, colours[index]]))));
   assert.notEqual(panelAreaOfView("planning"), panelAreaOfView("time"));
-  for (const key of MENU_ITEM_GROUPS.find((group) => group.title === "Verktyg")!.items.map((item) => item.key)) assert.equal(panelAreaOfView(key), "tools", key);
+  for (const key of MENU_ITEM_GROUPS.find((group) => group.title === "Mer")!.items.map((item) => item.key)) assert.equal(panelAreaOfView(key), "tools", key);
   // Tavlor (2026-11-18) is the company's figures, in Översikt's blue.
   assert.equal(panelAreaOfView("boards"), panelAreaOfView("stats"));
   // Their pages keep the colour: a project's page, a quote, a purchase, a place.

@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { prisma } from "@/lib/db";
 import { ApiError, type Context } from "@/lib/kfid/server";
 import { loadScheduleViews } from "@/lib/kfid/rounds-server";
@@ -144,7 +145,7 @@ export async function limitedPlaceView(ctx: Context, placeId: string) {
  * with grouped queries.
  */
 export async function placeRegisterView(ctx: Context, filter: PlaceRegisterFilter, page = 1) {
-  const like = filter.q ? `%${filter.q.replace(/[\\%_]/g, "\\$&")}%` : "";
+  const like = filter.q ? likeContains(filter.q) : "";
   const whereFor = (level: PlaceLevel, state: PlaceRegisterFilter["state"]): Prisma.CustomerFacilityWhereInput => ({
     organizationId: ctx.organizationId,
     customer: { deletedAt: null },

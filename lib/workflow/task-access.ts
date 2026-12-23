@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { sqlIdentifier } from "@/lib/security/sql";
 import { readableTaskScope, type WorkflowPermissionSubject } from "./permissions";
 
 /**
@@ -18,7 +19,7 @@ export function readableTaskWhere(can: (subject: WorkflowPermissionSubject) => b
 /** The same filter for raw SQL on a WorkflowTask table alias such as `t`. */
 export function readableTaskSql(can: (subject: WorkflowPermissionSubject) => boolean, alias = "t"): Prisma.Sql {
   const { kinds, areas } = readableTaskScope(can);
-  const table = Prisma.raw(`"${alias.replace(/[^a-z]/gi, "")}"`);
+  const table = sqlIdentifier(alias);
   const parts: Prisma.Sql[] = [];
   if (kinds.length) parts.push(Prisma.sql`${table}.kind in (${Prisma.join(kinds)})`);
   if (areas.length) parts.push(Prisma.sql`(${table}.kind = 'FORM' and coalesce(${table}."formArea", 'forms') in (${Prisma.join(areas)}))`);

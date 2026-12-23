@@ -180,7 +180,7 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
   if (workOrder) {
     const orderHref = `/?view=workflow_task&taskId=${encodeURIComponent(workOrder.id)}&taskType=WORK_ORDER`;
     return <div data-testid="risk-step" data-state={state.done ? "done" : "open"} data-on-work-order="">
-      <Panel icon={ShieldAlert} keepOpen title="Riskbedömning" description="Riskbedömningen görs på arbetsordern och gäller alla uppgifter i den.">
+      <Panel icon={ShieldAlert} area="risk" keepOpen title="Riskbedömning" description="Riskbedömningen görs på arbetsordern och gäller alla uppgifter i den.">
         <div id={RISK_STEP_TARGET} data-flow-target={RISK_STEP_TARGET} className="flex flex-wrap items-center gap-3">
           {state.done ? <p className="inline-flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300" data-testid="risk-step-done"><CheckCircle2 className="size-4" aria-hidden="true" />{state.exception ? `${RISK_EXCEPTION_REPORT_TITLE}, enligt arbetsordern ”${workOrder.title || "Arbetsorder"}”.` : state.via === "completed" ? "Riskbedömningen är avslutad med uppgiften." : `Riskbedömningen är gjord på arbetsordern ”${workOrder.title || "Arbetsorder"}”.`}</p>
             : <p role="note" className="notice flex items-start gap-2 text-sm" data-testid="risk-step-hint"><ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{state.hint}</p>}
@@ -234,7 +234,7 @@ export function RiskStepPanel({ state, context, check, userName, disabled, busy,
   const extendedNote = showQuestions && !state.extendedRequired ? <p className="text-xs text-muted-foreground">Du kan alltid välja en utökad riskbedömning.</p> : null;
   // The id sits inside the panel, so the progress line marks this panel and a link to the step opens it when folded.
   return <div data-testid="risk-step" data-state={state.done ? "done" : "open"}>
-    <Panel icon={ShieldAlert} keepOpen title="Riskbedömning" description="Riskbedömningen görs innan arbetet startar.">
+    <Panel icon={ShieldAlert} area="risk" keepOpen title="Riskbedömning" description="Riskbedömningen görs innan arbetet startar.">
       {holder ? <div className="mb-4"><HolderLine workOrder={holder} /></div> : null}
       <div id={RISK_STEP_TARGET} data-flow-target={RISK_STEP_TARGET}>
       {state.via === "exception" && current.exception ? <div className="grid justify-items-start gap-2" data-testid="risk-step-exception-done">

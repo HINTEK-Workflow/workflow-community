@@ -3,7 +3,7 @@
 import { plural } from "@/lib/plural";
 import Link from "next/link";
 import { useState, type CSSProperties } from "react";
-import { CalendarClock, Clock3, FileText, FolderKanban, Hammer, Receipt, ReceiptText, Sparkles, Wallet } from "lucide-react";
+import { Clock, FileText, FolderKanban, Hammer, Receipt, ReceiptText, Sparkles, Wallet, Hourglass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { indicatorText } from "@/features/workflow/indicator-tone";
 import { InvoiceBasisModal, type InvoiceBasisTarget } from "@/features/invoice-basis/invoice-basis-view";
@@ -39,7 +39,7 @@ const quoteHref = (id: string) => `/?view=quote&quoteId=${encodeURIComponent(id)
 
 /** The tag that says what a figure is (2026-10-28: "skilj uppskattningar från verkliga värden"). */
 function Kind({ kind }: { kind: FigureKind }) {
-  return <Pill tone={kind === "actual" ? "success" : "info"} className="h-5 px-1.5 text-[11px]">{FIGURE_KIND_LABEL[kind]}</Pill>;
+  return <Pill tone={kind === "actual" ? "success" : "info"} className="h-5 px-1.5 text-xs">{FIGURE_KIND_LABEL[kind]}</Pill>;
 }
 
 function EconomyHeadline({ data }: { data: EconomyTabData }) {
@@ -49,10 +49,10 @@ function EconomyHeadline({ data }: { data: EconomyTabData }) {
   return <HeadlineCard label="Läget i ekonomin" testId="economy-headline" area="quote" title="Läget i ekonomin" sentence={economySentence(data)}
     kicker={`${name.charAt(0).toUpperCase()}${name.slice(1)} ${date.getUTCDate()} ${LONG_MONTHS[date.getUTCMonth()]} · vecka ${isoWeek(data.today)}`}
     chips={[
-      { count: figures.unbilled, label: "att fakturera", href: "#att-fakturera", icon: Clock3, tone: figures.late ? "danger" : "warning", testId: "economy-chip-unbilled" },
+      { count: figures.unbilled, label: "att fakturera", href: "#att-fakturera", icon: Clock, tone: figures.late ? "danger" : "warning", testId: "economy-chip-unbilled" },
       { count: figures.drafts, label: "utkast", href: "#att-fakturera", icon: ReceiptText, tone: "info", testId: "economy-chip-drafts" },
       { count: figures.withoutWorkOrder, label: "utan arbetsorder", href: "#offerter", icon: FileText, tone: "warning", testId: "economy-chip-won" },
-      { count: figures.expiring, label: "går ut snart", href: "#offerter", icon: CalendarClock, tone: "warning", testId: "economy-chip-expiring" },
+      { count: figures.expiring, label: "går ut snart", href: "#offerter", icon: Hourglass, tone: "warning", testId: "economy-chip-expiring" },
     ]} />;
 }
 
@@ -69,9 +69,9 @@ function UnbilledItem({ row, estimates, onCreate }: { row: UnbilledRow; estimate
         estimates && row.estimate !== null ? `≈ ${kr(row.estimate)}` : "", `äldst ${days(row.oldestDays)}`].filter(Boolean).join(" · ") }}
     meta={<>
       <Pill tone={row.invoicedSeconds > 0 ? "info" : "warning"} className="min-w-[6.5rem] shrink-0 justify-center whitespace-nowrap">{invoicedStatus(row.invoicedSeconds)}</Pill>
-      {materialOnly ? <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-muted-foreground">Bara material</span> : <>
+      {materialOnly ? <span className="shrink-0 whitespace-nowrap text-xs font-medium text-muted-foreground">Bara material</span> : <>
         <GrowBar value={share} max={100} className="hidden h-1.5 min-w-8 max-w-28 grow basis-8 @[13rem]/meta:block" fill="bg-primary" />
-        <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums text-muted-foreground">{share} % av tiden fakturerat</span>
+        <span className="shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">{share} % av tiden fakturerat</span>
       </>}
     </>}
     action={row.canCreate
@@ -93,7 +93,7 @@ function Billing({ data, level, onCreate }: { data: EconomyTabData; level: Level
   const estimates = data.access.prices;
   const materialRows = unbilled.totalMaterialRows ?? 0;
   const drafts = data.drafts && data.drafts.count && data.access.readBases ? data.drafts : null;
-  return <Box title="Att fakturera" area="time" icon={Clock3} anchor="att-fakturera" className="h-full"
+  return <Box title="Att fakturera" area="time" icon={Clock} anchor="att-fakturera" className="h-full"
     action={unbilled.totalSeconds || materialRows ? <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground" data-testid="economy-unbilled-total">
       <span className="font-semibold text-foreground">{[unbilled.totalSeconds ? hoursText(unbilled.totalSeconds) : "", materialRows ? materialRowsText(materialRows) : ""].filter(Boolean).join(" · ")}</span>
       {estimates && unbilled.totalEstimate !== null ? <> · ≈ {tkr(unbilled.totalEstimate)}</> : null}
@@ -124,7 +124,7 @@ function Billing({ data, level, onCreate }: { data: EconomyTabData; level: Level
 function QuoteMeta({ status, text, tone }: { status: "SENT" | "ACCEPTED"; text: string; tone?: "warning" }) {
   return <>
     <Pill tone={status === "SENT" ? "info" : "success"} className="min-w-[6.5rem] shrink-0 justify-center">{QUOTE_STATUS_LABELS[status]}</Pill>
-    <span className={cn("min-w-0 truncate text-[11px] font-medium", tone ? indicatorText(tone) : "text-muted-foreground")}>{text}</span>
+    <span className={cn("min-w-0 truncate text-xs font-medium", tone ? indicatorText(tone) : "text-muted-foreground")}>{text}</span>
   </>;
 }
 
@@ -155,7 +155,7 @@ function Quotes({ data, level }: { data: EconomyTabData; level: Level }) {
         row={{ id: item.row.id, title: `${item.row.label} · ${item.row.title || "Utan rubrik"}`, href: item.row.href,
           detail: [item.row.customerName, item.row.decidedOn ? `Accepterad ${day(item.row.decidedOn)}` : "", prices && item.row.net !== null ? quoteListAmount({ net: item.row.net }) : ""].filter(Boolean).join(" · ") }}
         meta={<QuoteMeta status="ACCEPTED" text="Arbetsorder saknas" tone="warning" />} />
-        : <Row key={`exp:${item.row.id}`} columns pillColumn={false} area="quote" icon={CalendarClock}
+        : <Row key={`exp:${item.row.id}`} columns pillColumn={false} area="quote" icon={Hourglass}
           row={{ id: item.row.id, title: `${item.row.label} · ${item.row.title || "Utan rubrik"}`, href: quoteHref(item.row.id), late: item.row.days <= 3,
             detail: [item.row.customer, item.row.net !== null ? quoteListAmount({ net: item.row.net }) : "", `giltig t.o.m. ${day(item.row.validUntil)}`].filter(Boolean).join(" · ") }}
           meta={<QuoteMeta status="SENT" text={expiresText(item.row.days)} tone={item.row.days <= 3 ? "warning" : undefined} />} />)}
@@ -217,7 +217,7 @@ function Invoiced({ data }: { data: EconomyTabData }) {
     </div>
     </>}
     {/* #26 (2026-12-05): a credit note is taken off in the month it was issued. */}
-    <p className="mt-3 text-[11px] text-muted-foreground">Fakturerade underlag minus kreditfakturor{prices ? ", exkl. moms" : ", antal"}{invoiced.partial ? " (de senaste 3 000)" : ""}.{goal === null && prices ? " Målet anges under Inställningar → Arbetssätt." : ""}</p>
+    <p className="mt-3 text-xs text-muted-foreground">Fakturerade underlag minus kreditfakturor{prices ? ", exkl. moms" : ", antal"}{invoiced.partial ? " (de senaste 3 000)" : ""}.{goal === null && prices ? " Målet anges under Inställningar → Arbetssätt." : ""}</p>
     <SrTable caption={`Fakturerat per månad${goal !== null ? `, mål ${kr(goal)}` : ""}`} head={["Månad", prices ? "Kronor exkl. moms" : "Antal underlag"]} rows={invoiced.months.map((month) => [monthShort(month.key), value(month)])} />
   </Box>;
 }

@@ -1,6 +1,7 @@
 import { applySelfInspectionAction } from "@/lib/self-inspection/document";
 import { levelsView, type RiskSubject } from "@/lib/self-inspection/levels";
 import { cardHistory, documentLevels, selfInspectionView, type Person, type SelfInspectionDocument } from "@/lib/self-inspection/model";
+import { foldEach } from "@/lib/kfid/bulk-selection";
 import type { PlanningScope } from "@/lib/self-inspection/planning-scope";
 import { workContext } from "@/lib/self-inspection/work";
 import { documentOrders, orderForRow as findOrderForRow, storedOrderFacts, withDeviationOrders, type DeviationRow, type StoredOrder } from "@/lib/self-inspection/deviation-link";
@@ -31,6 +32,11 @@ export function localSelfInspectionBackend(input: { doc: SelfInspectionDocument;
       const next = await applySelfInspectionAction(input.doc, action, { ...input.me, admin: true }, { people, namedPeople: true, orderForRow });
       await input.save(next);
       return viewOf(next);
+    },
+    removeInstruments: async (ids) => {
+      const { state, outcome } = await foldEach(input.doc, ids, (doc, id) => applySelfInspectionAction(doc, { action: "remove_instrument", id }, { ...input.me, admin: true }, { people, namedPeople: true, orderForRow }));
+      if (outcome.ok) await input.save(state);
+      return outcome;
     },
     ...(input.createWorkOrder ? { createWorkOrder: async (deviationId: string) => { const next = await input.createWorkOrder!(deviationId); return viewOf(next.doc, next.tasks); } } : {}),
     pdf: (version, company) => downloadSelfInspectionPdfInBrowser(version, input.identity ?? (company || input.company)),

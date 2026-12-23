@@ -130,6 +130,15 @@ export function prepareFormAssistantRequest(input: {
   };
 }
 
+/** The answer beside a form proposal whose own answer never came: written by the server, never by the model. */
+export const FORM_AI_KEPT_ANSWER = "Förslaget på formulär är klart, men svaret avbröts innan det var färdigt. Granska förslaget här nedanför innan du sparar det som utkast. Inget drogs för svaret.";
+/**
+ * Whether a form proposal is still offered when the answer failed. The server has already read and approved the form when it is
+ * saved, so an error in the attempt after it (the provider down, too slow, the settlement) takes nothing from it. When the person
+ * stopped the answer nothing is kept, and the chat's other proposals still need the answer that explains them.
+ */
+export const formProposalOutlives = (input: { form: boolean; aborted: boolean; created: readonly unknown[] }) => input.form && !input.aborted && input.created.length > 0;
+
 /** The answer in form mode, in the shape the chat settles (a form answer cites nothing). */
 export async function executeFormAssistant(provider: AssistantProviderAdapter, input: Parameters<typeof prepareFormAssistantRequest>[0] & { live?: AssistantLive }) {
   const alias = input.alias ?? new AliasMap();

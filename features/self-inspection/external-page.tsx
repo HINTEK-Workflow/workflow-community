@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarRange, Layers, Plus, Trash2, UserRoundPlus } from "lucide-react";
+import { CalendarRange, Layers, Pencil, Plus, Trash2, UserRoundPlus } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { ListEmpty, ListGroup, ListRow } from "@/components/native";
 import { ListCard, ListCardGrid, ListFilterBar, RegisterRow, RegisterRows, useListPrefs } from "@/components/list-filter-bar";
+import { ListPreviewOn } from "@/components/list-preview";
+import { ListPreviewPane, PreviewText } from "@/components/list-preview-pane";
+import { ListSplit, type ListSplitPane } from "@/components/list-split";
+import { selfInspectionHref } from "@/lib/self-inspection/tabs";
 import { PageHeader } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { listSortOptions } from "@/lib/list-filter";
@@ -16,7 +20,7 @@ import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useNativeTopBar } from "@/components/native";
 import type { ExternalPersonView } from "@/lib/self-inspection/model";
 import { LEVELS, toLevel, type Level } from "@/lib/self-inspection/levels";
-import type { PartProps } from "./roles-page";
+import type { ListPartProps, PartProps } from "./roles-page";
 import { siDate, Tag } from "./shared";
 
 /**
@@ -36,7 +40,7 @@ type Filter = "all" | "in" | "out";
 const EXTERNAL_SORTS = ["title", "due"] as const;
 const EXTERNAL_SORT_OPTIONS = listSortOptions(EXTERNAL_SORTS);
 
-export function ExternalPart({ view, busy, run }: PartProps) {
+export function ExternalPart({ view, busy, run, preview = false }: ListPartProps) {
   const native = useNativeMode();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -62,18 +66,46 @@ export function ExternalPart({ view, busy, run }: PartProps) {
       pill={{ label: person.inProgramme ? "Ingår" : "Ingår inte", tone: person.inProgramme ? "success" : "neutral" }} />) : <ListEmpty>Ingen inhyrd personal.</ListEmpty>}</ListGroup>
   </section>;
   const cards = prefs.view === "cards" && shown.length > 0;
-  return <section data-testid="self-inspection-external" data-view={prefs.view}>
+  const previewHref = (person: ExternalPersonView) => selfInspectionHref("external", { hired: person.id });
+  // Lista med förhandsvisning (2026-12-20, beslut 2026-12-13): a press on a person shows their facts beside the list, from the same
+  // view as the list; the form is opened from the pane (Redigera). Without the preview a press opens the form as before.
+  const pane = (open: ListSplitPane) => { const person = people.find((item) => previewHref(item) === open.href) ?? null;
+    return <ExternalPreview open={open} view={view} person={person} status={status} onEdit={() => { if (person) setOpen(draftOf(person)); }} />; };
+  return <ListSplit list="external_people" enabled={preview} personId={view.me.id} pane={pane}><section data-testid="self-inspection-external" data-view={prefs.view}>
     <PageHeader title="Inhyrd personal" description="Personal från andra företag under en period. Reglaget Ingår i programmet avgör om personen är med i programmet." actions={<Button onClick={() => setOpen({ ...NEW })} data-testid="external-new"><Plus />Ny inhyrd</Button>} />
     {filterBar}
     {!shown.length ? <div className="mt-4 rounded-xl border bg-card p-4"><Empty title={needle || filter !== "all" ? "Ingen hittades" : "Ingen inhyrd personal"} description="Lägg till en person med Ny inhyrd." /></div>
-      : cards ? <div className="mt-4"><ListCardGrid testId="external-cards">{shown.map((person) => <ListCard key={person.id} testId="external-row" onOpen={() => setOpen(draftOf(person))} icon={<AreaIcon area="customer" icon={UserRoundPlus} />}
+      : cards ? <div className="mt-4"><ListCardGrid testId="external-cards">{shown.map((person) => <ListPreviewOn key={person.id}>{(previewing) => <ListCard testId="external-row" {...previewing ? { href: previewHref(person), action: "Visa" } : { onOpen: () => setOpen(draftOf(person)) }} icon={<AreaIcon area="customer" icon={UserRoundPlus} />}
         title={person.name} subtitle={[person.companyName, person.roleName].filter(Boolean).join(" · ") || undefined} badges={<Tag tone={person.inProgramme ? "primary" : person.ended ? "warning" : "neutral"}>{status(person)}</Tag>}
-        facts={[{ icon: Layers, label: "Nivå", value: `Nivå ${person.level}` }, { icon: CalendarRange, label: "Uppdrag", value: period(person) }]} />)}</ListCardGrid></div>
-      : <RegisterRows label={`Inhyrd personal, ${shown.length}`} testId="external-rows">{shown.map((person) => <RegisterRow key={person.id} onOpen={() => setOpen(draftOf(person))} label={`Öppna ${person.name}`} testId="external-row"
-        icon={<AreaIcon area="customer" icon={UserRoundPlus} />} title={person.name} subtitle={subtitle(person)} aside={period(person)} />)}</RegisterRows>}
+        facts={[{ icon: Layers, label: "Nivå", value: `Nivå ${person.level}` }, { icon: CalendarRange, label: "Uppdrag", value: period(person) }]} />}</ListPreviewOn>)}</ListCardGrid></div>
+      : <RegisterRows label={`Inhyrd personal, ${shown.length}`} testId="external-rows">{shown.map((person) => <ListPreviewOn key={person.id}>{(previewing) => <RegisterRow {...previewing ? { href: previewHref(person) } : { onOpen: () => setOpen(draftOf(person)) }} label={`Öppna ${person.name}`} testId="external-row"
+        icon={<AreaIcon area="customer" icon={UserRoundPlus} />} title={person.name} subtitle={subtitle(person)} aside={period(person)} />}</ListPreviewOn>)}</RegisterRows>}
     {shown.length ? <ShowMore always shown={shown.length} total={people.length} hasMore={false} noun="personer" testId="external-more" /> : null}
     {form}
-  </section>;
+  </section></ListSplit>;
+}
+
+/**
+ * The pane beside Inhyrd personal: the person's facts – the hiring company, the role, the level, the period, whether they are in the
+ * programme, the account and the competence – from the view the list already has. A hired person has a form, not a page, so the pane
+ * has Redigera instead of Öppna.
+ */
+function ExternalPreview({ open, view, person, status, onEdit }: { open: ListSplitPane; view: PartProps["view"]; person: ExternalPersonView | null; status: (person: ExternalPersonView) => string; onEdit: () => void }) {
+  if (!person) return <ListPreviewPane kind="Inhyrd personal" title="Inhyrd person" focusKey={open.focusKey} onClose={open.onClose} error="Personen finns inte i listan." testId="external-pane" />;
+  const account = person.userId ? view.people.find((item) => item.id === person.userId)?.name ?? "" : "";
+  return <ListPreviewPane kind="Inhyrd personal" title={person.name} focusKey={open.focusKey} onClose={open.onClose} testId="external-pane"
+    badges={<Tag tone={person.inProgramme ? "primary" : person.ended ? "warning" : "neutral"}>{status(person)}</Tag>}
+    controls={<div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={onEdit} data-testid="external-pane-edit"><Pencil />Redigera</Button></div>}
+    facts={[
+      { label: "Uthyrande företag", value: person.companyName || "–" },
+      { label: "Organisationsnummer", value: person.companyOrgNumber || "–" },
+      { label: "Roll", value: person.roleName || "Ingen roll" },
+      { label: "Nivå", value: `Nivå ${person.level}` },
+      { label: "Uppdraget", value: period(person) },
+      { label: "Konto i Workflow", value: account || "Inget konto" },
+    ]}>
+    {person.competence.trim() ? <div><p className="text-xs font-medium text-muted-foreground">Kort om kompetensen</p><PreviewText>{person.competence}</PreviewText></div> : null}
+  </ListPreviewPane>;
 }
 
 /** The quick form (size="form": a popup on a computer, a page elsewhere). */

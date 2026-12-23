@@ -41,8 +41,8 @@ async function rejects(promise: Promise<unknown>, status: number) {
 
 // Since 2026-10-09 (the supporting pages under one menu choice) Egenkontroll and Instrument are sub-pages of
 // Verktyg (called Register for a while in point 5), Instrument right after Egenkontroll; each can still be hidden or shown as a shortcut.
-test("Instrument is a sub-page of its own under Verktyg, after Egenkontroll, that every person can hide", () => {
-  const support = MENU_ITEM_GROUPS.find((group) => group.title === "Verktyg")!;
+test("Instrument is a sub-page of its own under Mer, after Egenkontroll, that every person can hide", () => {
+  const support = MENU_ITEM_GROUPS.find((group) => group.title === "Mer")!;
   const keys = support.items.map((item) => item.key as string);
   assert.equal(keys.indexOf("instruments"), keys.indexOf("self_inspection") + 1);
   assert.deepEqual(support.items.filter((item) => item.key === "self_inspection" || item.key === "instruments").map((item) => [item.key, item.label]), [["self_inspection", "Egenkontroll"], ["instruments", "Instrument"]]);
@@ -163,8 +163,8 @@ test("the customer card, its edit forms, the export and the re-import carry the 
   assert.match(text("features/kfid/customer-form-dialog.tsx"), /idPrefix = "customer"/);
   assert.match(text("features/kfid/customer-form-dialog.tsx"), /data: customerPayload\(value, existing\)/, "an edit form that started from a record without the field never sends an empty one");
   // Since 2026-10-10 the Local register draws the same form with its own ids (local-customer-…).
-  // Since plan 1Q (2026-10-11) through the shared fold-out edit and the Ny kund popup/page.
-  assert.match(text("features/kfid/local-records.tsx"), /<CustomerInlineEdit[^>]*idPrefix="local-customer"/);
+  // Since plan 1Q (2026-10-11) the shared Ny kund popup/page; an existing customer is edited on its own page (the card's customerEditor, 2026-12-21).
+  assert.match(text("features/kfid/local-workspace.tsx"), /customerEditor=\{\{ save: saveLocalCustomerFromField/);
   assert.match(text("features/kfid/local-records.tsx"), /<CustomerCreateDialog[^>]*idPrefix="local-customer"/);
   assert.match(text("features/kfid/customer-register-forms.tsx"), /<CustomerForm idPrefix=\{idPrefix\}/);
   assert.match(text("lib/kfid/cloud-export.ts"), /specialRequirements: customer\.specialRequirements/);
@@ -355,7 +355,8 @@ test("the competence tab: Sparas till, the in-app confirmation (never the browse
   assert.match(tab, /title: "Ta bort kompetenskortet\?"/);
   assert.match(tab, /const \[confirm, confirmElement\] = useConfirm\(\)/);
   assert.doesNotMatch(tab, /window\.confirm|\bconfirm\(["'`]|alert\(/);
-  assert.match(tab, /\{!left && <IconButton label=\{`Redigera/);
+  assert.match(tab, /const editable = canEdit && !left;/);
+  assert.match(tab, /editable \? <MarkedButton icon=\{Pencil\}/);
   assert.match(tab, /files && view\.canEdit && !left/);
   assert.match(text("features/self-inspection/self-inspection-page.tsx"), /\/api\/self-inspection\/credential-files/);
   // The help texts say what happens.

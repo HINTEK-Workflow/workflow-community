@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudWriteAccess, requireModule, type Context } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import { ApiError } from "@/lib/kfid/errors";
 import { absoluteUrl } from "@/lib/env";
 import { sendSystemEmail } from "@/lib/mail/mailer";
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
     const ctx = await context();
     const who = caller(ctx);
     const input = requestSchema.parse(await body(request));
-    requireModule(ctx, "invoicing");
+    if (!finishesStartedWork("invoicing", input)) requireModule(ctx, "invoicing");
     if (input.action === "preview") {
       const document = await previewInvoiceContent(who, input.basisId, input.details);
       return new Response(await pdfBytes(ctx, document.content, document.personalNumber, true), { headers: { "Content-Type": "application/pdf", "Content-Disposition": attachment("faktura-forhandsgranskning.pdf"), ...noStore } });

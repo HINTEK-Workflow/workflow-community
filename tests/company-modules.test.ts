@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   ALWAYS_ON_SELF_INSPECTION_ACTIONS, applyModuleChanges, enabledModules, MODULE_DEFINITIONS, MODULE_EFFECTS, MODULE_KEYS, MODULE_OF_COMMAND, MODULE_OF_MENU_ITEM, MODULE_OF_SEARCH_TYPE, MODULE_PACKAGES, MODULE_REQUIRES,
-  moduleChangeDetail, moduleInList, moduleOfPage, moduleOfView, moduleOffNotice, moduleOffText, moduleOn, moduleOnWhere, modulePackageChanges, MODULES_OUTSIDE_PACKAGES, NEW_COMPANY_DISABLED_MODULES, normalizeDisabledModules, organizationModuleOn, selfInspectionActionNeedsModule, type ModuleKey,
+  moduleChangeDetail, moduleInList, moduleOfPage, moduleOfView, moduleOffNotice, moduleOffText, moduleOn, moduleOnWhere, modulePackageChanges, MODULE_PRESETS, modulePresetChanges, modulePresetOf, MODULES_OUTSIDE_PACKAGES, NEW_COMPANY_DISABLED_MODULES, normalizeDisabledModules, organizationModuleOn, selfInspectionActionNeedsModule, type ModuleKey,
 } from "../lib/workflow/modules";
 import { calendarAllowed, MENU_HIDEABLE, menuButtonHref, menuItemAllowed, menuItemLabel, projectPageAllowed, resolveMenu, type MenuAccess, type MenuHideable } from "../lib/workflow/menu-items";
 import { nativeLayoutAllowed } from "../lib/workflow/native-layout";
@@ -203,7 +204,8 @@ test("Nyheter (2026-11-21): on from the start, outside every package, for every 
 test("a module off is off for everyone: no right, not even an admin's, brings the button back", () => {
   for (const [item, key] of Object.entries(MODULE_OF_MENU_ITEM)) {
     const button = item as MenuHideable;
-    assert.equal(menuItemAllowed(button, admin(off(key))), false, `${button} with ${key} off`);
+    // Intervall holds Underhållsplaner too, so it goes only when Underhåll is off as well (tests/modules-finish.test.ts).
+    assert.equal(menuItemAllowed(button, admin(button === "rounds" ? off(key, "upkeep") : off(key))), false, `${button} with ${key} off`);
   }
 });
 
@@ -320,8 +322,8 @@ const viewer = { admin: true, workflowPermissions: defaultWorkflowPermissionProf
 
 test("Översiktens tabs: Kunder needs Kunder, Ekonomi needs Offerter or Fakturaunderlag; Jag and Teamet stay", () => {
   const tabs = (...keys: ModuleKey[]) => overviewTabs({ ...viewer, organization: { disabledModules: keys } });
-  assert.deepEqual(overviewTabs(viewer), { me: true, team: true, economy: true, customers: true });
-  assert.deepEqual(tabs(), { me: true, team: true, economy: true, customers: true });
+  assert.deepEqual(overviewTabs(viewer), { me: true, team: true, economy: true, customers: true, statistics: true });
+  assert.deepEqual(tabs(), { me: true, team: true, economy: true, customers: true, statistics: true });
   assert.equal(tabs("customers").customers, false);
   assert.equal(tabs("quotes").economy, true);
   assert.equal(tabs("invoicing").economy, true);
@@ -396,4 +398,39 @@ test("a member's preset is not changed by what the company has on", () => {
   const before = JSON.stringify(profile);
   menuItemAllowed("time", { memberRole: "MEMBER", workflowPermissions: profile, modules: off("time") });
   assert.equal(JSON.stringify(profile), before);
+});
+
+// ---------- Snabbval (2026-12-21) ----------
+test("the four quick choices: their names, every module answered, and nothing turned on without what it needs", () => {
+  assert.deepEqual(MODULE_PRESETS.map((preset) => preset.title), ["Allt", "Driftronder", "Offert, inköp och faktura", "Inlägg och webb"]);
+  for (const preset of MODULE_PRESETS) {
+    const changes = modulePresetChanges(preset.key);
+    assert.deepEqual(Object.keys(changes).sort(), [...MODULE_KEYS].sort(), `${preset.key} answers for every module`);
+    // From everything on, from everything off and from a new company: the same end, exactly what the choice lists.
+    for (const start of [[], MODULE_KEYS, NEW_COMPANY_DISABLED_MODULES, ["customers"]]) {
+      const { disabled, turnedOff, turnedOn } = applyModuleChanges(start, changes);
+      assert.deepEqual(enabledModules(disabled), MODULE_KEYS.filter((key) => preset.modules.includes(key)), `${preset.key} from ${start.length} off`);
+      assert.equal(modulePresetOf(disabled), preset.key);
+      assert.ok(turnedOff.every((key) => !turnedOn.includes(key)));
+    }
+    for (const key of preset.modules) for (const needed of MODULE_REQUIRES[key] ?? []) assert.ok(preset.modules.includes(needed), `${key} needs ${needed}`);
+  }
+  assert.deepEqual(applyModuleChanges([], modulePresetChanges("rounds")).turnedOff.length, MODULE_KEYS.length - 1);
+});
+test("an own mix is no quick choice, so none is shown as chosen", () => {
+  assert.equal(modulePresetOf(NEW_COMPANY_DISABLED_MODULES), null, "a new company: everything but Webb och inlägg");
+  assert.equal(modulePresetOf([]), "all");
+  assert.equal(modulePresetOf(applyModuleChanges([], { ...modulePresetChanges("rounds"), upkeep: true }).disabled), null);
+});
+test("a quick choice is asked about first and saved the way one switch is; in Kom igång no package goes over it", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const presets = read("features/workflow/module-presets.tsx");
+  assert.match(presets, /setQuestion\(\{ preset, turnedOff, turnedOn, impact/);
+  assert.doesNotMatch(presets, /action: "modules"/, "the page saves, so there is one way in");
+  const guide = read("features/kfid/setup-guide.tsx");
+  assert.match(guide, /const proposed = admin && !quickChosen \? modulePackageChanges/);
+  assert.match(guide, /\{admin \? <div[^>]*data-testid="setup-module-presets"/);
+  const route = read("app/api/workspace/route.ts");
+  const saving = route.slice(route.indexOf('if (action === "modules")'));
+  assert.ok(saving.indexOf("requireAdmin(ctx)") < saving.indexOf("saveModuleChanges("));
 });

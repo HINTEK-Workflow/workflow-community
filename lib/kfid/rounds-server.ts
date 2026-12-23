@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleFormsWhere } from "@/lib/kfid/form-server";
-import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
+import { ApiError, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import { roundPlanRefusal } from "@/lib/workflow/round-planning";
 import { formScheduleRuleSchema, parseScheduleReminders, roundFormNotice, roundHref, roundLegacyPlace, roundOrderForDay, roundStartableOn, roundWhereLabel, scheduleViews, taskRound, usageStatus, usageValidityText, type FormSchedule } from "@/lib/workflow/form-schedule";
 import type { ScanRound } from "@/lib/workflow/place-scan";
@@ -383,10 +383,10 @@ export async function roundRunningRefusal(organizationId: string, workOrderId: s
 
 /**
  * Avsluta driftronden (2026-12-03): ending a round from its work order stops the round, which is a change of the round –
- * the Driftronder module and the same planning right as Redigera rond (lib/workflow/round-planning.ts), checked within the company.
+ * the same planning right as Redigera rond (lib/workflow/round-planning.ts), checked within the company. Not the module: with
+ * Driftronder off no new round is started, but one that is under way can still be ended and signed (2026-12-21).
  */
 export async function requireRoundEnd(ctx: Context, scheduleId: string) {
-  requireModule(ctx, "rounds");
   const schedule = await prisma.formSchedule.findFirst({ where: { id: scheduleId, organizationId: ctx.organizationId, deletedAt: null }, select: { templateId: true, projectId: true, assignedToUserId: true } });
   if (!schedule) throw new ApiError(404, "Ronden hittades inte.");
   if (ctx.admin) return;

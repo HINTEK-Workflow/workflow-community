@@ -26,8 +26,9 @@ import { instrumentOrderProblem } from "@/lib/self-inspection/model";
 import type { SelfInspectionBackend } from "./self-inspection-page";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
-import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach, type BulkOutcome } from "@/lib/kfid/bulk-selection";
 
 /**
  * Instrument (2026-10-07): the company's measuring instruments with calibration, a page of its own under Kvalitet
@@ -38,6 +39,8 @@ import { RemoveButton } from "@/components/ui/remove-button";
 export type InstrumentsBackend = {
   load: () => Promise<InstrumentsView>;
   act: (input: SelfInspectionAction) => Promise<InstrumentsView>;
+  /** Ta bort markerade (0.99.27) in Local: the file is changed once. Without it: `act`, one instrument at a time. */
+  removeMany?: (ids: string[]) => Promise<BulkOutcome>;
   /** Protokoll med detta instrument (plan 1L, 2026-10-11): Cloud asks the server; Local and the demo have no list. */
   protocols?: (id: string) => Promise<InstrumentProtocolsView>;
 };
@@ -47,6 +50,7 @@ const part = (view: Pick<SelfInspectionView, "canEdit" | "instruments">): Instru
 export const instrumentsBackendFrom = (backend: SelfInspectionBackend): InstrumentsBackend => ({
   load: async () => part(await backend.load()),
   act: async (input) => part(await backend.act(input)),
+  removeMany: backend.removeInstruments,
 });
 export const cloudInstrumentsBackend = (): InstrumentsBackend => ({
   load: () => api<InstrumentsView>("/api/self-inspection?part=instruments", { cache: "no-store" }),
@@ -124,6 +128,17 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
     await run({ action: "remove_instrument", id: item.id }, "Instrumentet är borttaget.");
   };
   const canEdit = Boolean(view?.canEdit);
+  // Markera flera (2026-12-21: never a button on each row): a box on every instrument, and Redigera and Ta bort once, over the list.
+  const instrumentName = (item: { name: string; serialNumber?: string | null }) => [item.name, item.serialNumber && `S/N ${item.serialNumber}`].filter(Boolean).join(" · ");
+  const list = useListMarks({ items: view?.instruments ?? [], idOf: (item) => item.id, nameOf: instrumentName, can: () => canEdit });
+  const { marked } = list;
+  const removeMarked = () => marked.length === 1 ? remove(marked[0]) : list.run({ confirm, noun: ["instrument", "instrument"], gender: "ett", after: reload,
+    question: { title: `Ta bort ${marked.length} instrument?`, message: "Instrumenten tas bort ur registret. Protokoll som redan har instrumenten behåller sina uppgifter.", list: markedNames(marked.map(instrumentName)), confirmLabel: "Ta bort", tone: "danger" },
+    work: (ids) => backend.removeMany ? backend.removeMany(ids) : removeEach(ids, (id) => backend.act({ action: "remove_instrument", id })) });
+  const marksHead = listMarksHead({ marks: list.marks, testId: "instruments", cards: true, actions: <>
+    <MarkedButton icon={Pencil} reason={markOne(marked.length, "ett instrument")} busy={busy || list.busy} onClick={() => edit(marked[0]!)} testId="instruments-edit-marked">Redigera</MarkedButton>
+    <MarkedButton danger reason={marked.length ? null : markFirst("instrument")} busy={busy || list.busy} onClick={() => void removeMarked()} testId="instruments-remove-marked">Ta bort</MarkedButton>
+  </> });
   // Nivå 1 på mobil (2026-10-09): the register as rows; an instrument is changed on its own screen (`&step=instrument`)
   // with Avbryt/Spara in the top bar and Ta bort inside it, never in a dialog.
   const { native, step } = useNativeScreen();
@@ -158,6 +173,7 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
   // Avbryt, Escape and Bakåt in the dialog or page ask "Kasta ändringarna?" themselves when something is changed (KTR-08); a second question here asked twice.
   const closeDraft = () => setDraft(null);
   function openDraft(next: InstrumentDraft) { setDraft(next); setDraftStart(JSON.stringify(next)); if (native) router.push(withScreen(params.toString(), "instrument")); }
+  function edit(item: InstrumentView) { openDraft({ id: item.id, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt ?? "", nextCalibrationAt: item.nextCalibrationAt ?? "", note: item.note, active: item.active }); }
   if (native) {
     if (editingScreen && draft) return <div className="space-y-4 pb-4" data-testid="native-instrument-screen">
       {confirmElement}
@@ -183,7 +199,7 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
           : view.instruments.length ? view.instruments.map((item) => <ListRow key={item.id} type="tools" icon={Gauge} title={item.name} twoLines className={cn(!item.active && "opacity-70")}
             subtitle={[item.serialNumber && `S/N ${item.serialNumber}`, item.nextCalibrationAt && `Nästa kalibrering ${siDate(item.nextCalibrationAt)}`, !item.active && "används inte"].filter(Boolean).join(" · ") || "Inga datum angivna"}
             pill={item.active && item.state !== "NONE" ? { label: item.state === "OK" ? "Kalibrerad" : item.state === "DUE_SOON" ? "Snart" : "Förfallen", tone: item.state === "OK" ? "success" : item.state === "DUE_SOON" ? "warning" : "danger" } : null}
-            onClick={canEdit ? () => openDraft({ id: item.id, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt ?? "", nextCalibrationAt: item.nextCalibrationAt ?? "", note: item.note, active: item.active }) : undefined}
+            onClick={canEdit ? () => edit(item) : undefined}
             testId="instrument-row" />)
           : <ListEmpty>{canEdit ? "Inga instrument ännu. Lägg till med +." : "Administratören lägger till företagets instrument."}</ListEmpty>}
       </ListGroup>
@@ -194,27 +210,22 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
     <PageHeader title="Instrument" description={`Företagets mätinstrument och kalibrering.${canEdit ? " Klockan påminner 30 dagar före nästa kalibrering." : ""}`}
       actions={canEdit ? <Button onClick={() => openDraft(NEW_INSTRUMENT)}><Plus />Nytt instrument</Button> : null} />
     {error ? <p role="alert" className="notice text-destructive">{error}</p> : !view ? <p role="status">Hämtar instrumenten…</p>
-      : view.instruments.length ? <ul className="space-y-3" data-testid="self-inspection-instruments">{view.instruments.map((item) => <li key={item.id} className={cn("rounded-xl border bg-card p-4", !item.active && "opacity-70")}>
+      : view.instruments.length ? <div>{marksHead}<ul className="space-y-3" data-testid="self-inspection-instruments">{view.instruments.map((item) => <li key={item.id} className={cn("rounded-xl border bg-card p-4", !item.active && "opacity-70")} data-marked={list.marks.selected.includes(item.id) || undefined}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           {/* The icon standard (2026-10-24): the list row's soft square in Instrument's colour, as in the app view. */}
           <div className="flex min-w-0 flex-1 items-start gap-3">
+          <MarkBox card marks={list.marks} id={item.id} name={item.name} />
           <AreaIcon area="tools" icon={Gauge} />
           <div className="min-w-0">
-            <p className="break-words text-sm font-semibold">{item.name}{item.serialNumber ? <span className="font-normal text-muted-foreground"> · S/N {item.serialNumber}</span> : null}</p>
+            <p className="break-words text-sm font-semibold">{canEdit ? <button type="button" className="text-left [overflow-wrap:anywhere] hover:text-primary" onClick={() => edit(item)}>{item.name}</button> : item.name}{item.serialNumber ? <span className="font-normal text-muted-foreground"> · S/N {item.serialNumber}</span> : null}</p>
             <p className="mt-1 text-xs text-muted-foreground">{[item.calibratedAt && `Kalibrerad ${siDate(item.calibratedAt)}`, item.nextCalibrationAt && `nästa ${siDate(item.nextCalibrationAt)}`, !item.active && "används inte"].filter(Boolean).join(" · ") || "Inga datum angivna"}</p>
             {item.note && <p className="mt-1 whitespace-pre-line text-sm">{item.note}</p>}
             {backend.protocols && view.protocolsReadable ? <InstrumentProtocols id={item.id} load={backend.protocols} /> : null}
           </div>
           </div>
-          <div className="flex items-center gap-1">
-            {item.active && <StateBadge state={item.state} labels={CALIBRATION_LABEL} />}
-            {canEdit && <>
-              <IconButton size="icon-sm" label={`Redigera ${item.name}`} onClick={() => openDraft({ id: item.id, name: item.name, serialNumber: item.serialNumber, calibratedAt: item.calibratedAt ?? "", nextCalibrationAt: item.nextCalibrationAt ?? "", note: item.note, active: item.active })}><Pencil /></IconButton>
-              <RemoveButton size="icon-sm" label={`Ta bort ${item.name}`} disabled={busy} onClick={() => void remove(item)} />
-            </>}
-          </div>
+          {item.active && <StateBadge state={item.state} labels={CALIBRATION_LABEL} />}
         </div>
-      </li>)}</ul> : <Empty title="Inga instrument ännu" description={canEdit ? "Lägg till företagets mätinstrument med serienummer och kalibrering." : "Administratören lägger till företagets instrument."} />}
+      </li>)}</ul></div> : <Empty title="Inga instrument ännu" description={canEdit ? "Lägg till företagets mätinstrument med serienummer och kalibrering." : "Administratören lägger till företagets instrument."} />}
     {draft && <DialogPage pageKey="instrument" size="form" open onOpenChange={(open) => { if (!open) void closeDraft(); }} title={draft.id ? "Redigera instrument" : "Nytt instrument"} panelTitle="Instrument">
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">

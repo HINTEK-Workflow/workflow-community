@@ -1,14 +1,13 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { ApiError, requireModule, type Context } from "@/lib/kfid/server";
-import { organizationModuleOn } from "@/lib/workflow/modules";
 import { read, remove, store } from "@/lib/kfid/storage";
 import { serverExtensions } from "@/lib/extensions/server";
 import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { prepareAttachmentFile } from "@/lib/workflow/attachment-file";
 import { asOwnTree, nodePath, openReportsUpward, visibleNodes, type FaultPhoto, type MachineNode } from "@/lib/operator/machines";
 import { maintenancePort } from "@/lib/operator/maintenance-port";
-import { callsOnCall, faultReportInputSchema, onCallState, operatorMachineStatus, REPORT_PHOTO_LIMIT, REPORT_STATUS_TONE, reportStatusLabel, SEVERITY_LABELS, type Severity } from "@/lib/operator/rules";
+import { callsOnCall, faultReportInputSchema, onCallState, operatorMachineStatus, operatorPageOff, REPORT_PHOTO_LIMIT, REPORT_STATUS_TONE, reportStatusLabel, SEVERITY_LABELS, type Severity } from "@/lib/operator/rules";
 import { notifyFaultOnCall } from "@/lib/operator/on-call-store";
 import { operatorAudit } from "@/lib/operator/accounts-server";
 import { productOperatorSettings } from "@/lib/operator/settings-server";
@@ -97,7 +96,8 @@ async function preparePhotos(files: readonly File[]): Promise<FaultPhoto[]> {
 /** createFaultReport: the report, its photos, the corrective work (or the approval list) and, when it is urgent, the on-call path. */
 export async function createFaultReport(operator: OperatorContext, raw: unknown, files: readonly File[], now = new Date()) {
   // Företagets moduler (0.39.0): the operator page stands on Underhåll's machine tree and makes its maintenance item.
-  if (!organizationModuleOn(operator.organization, "upkeep")) throw new ApiError(409, "Felanmälan är avstängd för företaget just nu. Kontakta din administratör.");
+  const off = operatorPageOff(operator.organization);
+  if (off) throw new ApiError(409, off);
   const input = faultReportInputSchema.parse(raw);
   const limit = await hitRateLimit(RATE_RULES.operatorReport, operator.account.id);
   if (!limit.allowed) throw new ApiError(429, "För många felanmälningar på kort tid. Vänta en stund.");

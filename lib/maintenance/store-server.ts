@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { likeContains } from "@/lib/security/sql";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { ApiError } from "@/lib/kfid/server";
@@ -66,7 +67,6 @@ const storeLocationView = (numbers: readonly (number | null)[]) => (row: { id: s
   ...row, label: storeOwnName(row), kind: (STORE_LOCATION_KINDS as readonly string[]).includes(row.kind) ? row.kind as StoreLocationKind : "STORE",
   seriesStart: row.parentId ? null : row.seriesStart, nextNumber: !row.parentId && row.seriesStart !== null ? nextFreeNumber(row.seriesStart, numbers) : null,
 });
-const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (sign) => `\\${sign}`)}%`;
 
 /**
  * An article (`s`, a StoreItem) lies at these places: a balance row there or below (also zero), or it is numbered from them and has
@@ -106,7 +106,7 @@ export async function getStore(caller: MaintenanceCaller, options: { q?: string;
   const first = page.skip === 0;
   const locations = await prisma.storeLocation.findMany({ where: { organizationId }, orderBy: [{ position: "asc" }, { name: "asc" }], take: STORE_LOCATION_LIMIT, select: { id: true, parentId: true, name: true, label: true, kind: true, isActive: true, seriesStart: true } });
   const place = options.store && locations.some((row) => row.id === options.store) ? subtreeIds(locations, options.store) : null;
-  const pattern = likePattern(q);
+  const pattern = likeContains(q);
   const search = q ? Prisma.sql`AND (s.name ILIKE ${pattern} OR s."articleNo" ILIKE ${pattern} OR s."supplierName" ILIKE ${pattern} OR s."shelfText" ILIKE ${pattern}${number === null ? Prisma.empty : Prisma.sql` OR s."ownNumber" = ${number}`})` : Prisma.empty;
   const at = place ? Prisma.sql`AND ${articleAtPlaces(place)}` : Prisma.empty;
   const listed = Prisma.sql`WITH listed AS (

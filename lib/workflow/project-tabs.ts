@@ -32,7 +32,8 @@ export function projectTabOf(address: { tab?: string | null; step?: string | nul
 /** The elements the project's flow and its tips lead to, and the part each stands in. */
 export const PROJECT_TARGET_TAB: Readonly<Record<string, ProjectTab>> = { "project-tasks": "jobb", "project-close": "oversikt", personalliggare: "oversikt" };
 
-export function projectTabHref(projectId: string, tab: ProjectTab = "oversikt") {
-  const href = `/?view=project&projectId=${encodeURIComponent(projectId)}`;
-  return tab === "oversikt" ? href : `${href}&tab=${tab}`;
+/** `fromCustomer`: the project was opened from that customer's page, and its parts keep the way back there. */
+export function projectTabHref(projectId: string, tab: ProjectTab = "oversikt", fromCustomer?: string | null) {
+  const href = `/?view=project&projectId=${encodeURIComponent(projectId)}${tab === "oversikt" ? "" : `&tab=${tab}`}`;
+  return fromCustomer ? `${href}&fromCustomer=${encodeURIComponent(fromCustomer)}` : href;
 }

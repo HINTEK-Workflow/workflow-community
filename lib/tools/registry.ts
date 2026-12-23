@@ -20,6 +20,7 @@ import * as workItemsRoute from "@/app/api/work-items/route";
 import * as workspaceRoute from "@/app/api/workspace/route";
 import { callRoute, pick, ToolError } from "@/lib/tools/call-route";
 import { keyMayRun, TOOL_CATALOG, type ToolName } from "@/lib/tools/catalog";
+import { requireToolModule } from "@/lib/tools/module-gate";
 import { currentPrincipal } from "@/lib/integrations/principal";
 import { withoutMaterialPrices } from "@/lib/workflow/material-prices";
 import type { MaterialRow } from "@/lib/workflow/expenses";
@@ -45,6 +46,7 @@ import { quoteRunners } from "@/lib/tools/registry-quotes";
 import { workRunners } from "@/lib/tools/registry-work";
 import { insightRunners } from "@/lib/tools/registry-insights";
 import { aggregateRunners } from "@/lib/tools/registry-aggregate";
+import { connectorRunners } from "@/lib/tools/registry-connectors";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
 /**
@@ -431,6 +433,8 @@ const runners: Record<ToolName, Runner> = {
   ...insightRunners,
   // ---------- Räkneverktygen (#62 etapp 4, 2026-12-09, lib/tools/registry-aggregate.ts) ----------
   ...aggregateRunners,
+  // ---------- HINTEGO ai och kopplingarna (Del 1, 2026-12-20, lib/tools/registry-connectors.ts) ----------
+  ...connectorRunners,
 };
 
 /** The job or the project a fakturaunderlag tool asks about, as the route's query. */
@@ -441,11 +445,12 @@ function invoiceRef(input: Input) {
 }
 const invoiceProposal = async (input: Input) => (await callRoute(invoiceBasesRoute.GET, "GET", `/api/invoice-bases?${invoiceRef(input)}&proposal=1`)).basis as InvoiceBasisView;
 
-/** Runs a tool's own input check, then the route. */
+/** Runs a tool's own input check, for the assistant the module's (lib/tools/module-gate.ts), then the route. */
 export async function runTool(name: ToolName, rawInput: unknown) {
   const definition = TOOL_CATALOG[name];
   const parsed = definition.input.safeParse(rawInput ?? {});
   if (!parsed.success) throw new ToolError(400, describeIssue(parsed.error.issues[0] as IssueLike));
+  await requireToolModule(name);
   return runners[name](parsed.data as Input);
 }
 

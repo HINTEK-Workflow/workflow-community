@@ -34,6 +34,24 @@ test("Företagsuppgifter saves the place with the rest and draws it with the pla
   assert.match(text("features/workflow/place-editor.tsx"), /usePlaceLocationFields\(/, "the place form uses the same part");
 });
 
+test("Företagsuppgifter: one card with named parts and one Spara företag to the left at its foot (2026-12-21)", () => {
+  const page = text("features/kfid/administration.tsx");
+  const form = page.slice(page.indexOf('data-testid="company-form"'), page.indexOf("</form>", page.indexOf('data-testid="company-form"')));
+  assert.equal((form.match(/<Panel /g) ?? []).length, 1, "one card holds it all");
+  for (const part of ["Företag", "Postadress", "Kontakt", "Betalning och skatt", "Interna anteckningar", "Lagring"]) assert.ok(form.includes(`<FormSection title="${part}"`), part);
+  assert.equal((form.match(/type="submit"/g) ?? []).length, 1, "one save for the whole form");
+  const foot = form.slice(form.lastIndexOf("</FormSection>"));
+  assert.match(foot, /<Save \/>Spara företag/);
+  assert.doesNotMatch(foot, /justify-end|ml-auto/, "to the left");
+  assert.match(page, /<SettingsPart id="details" wide/);
+  assert.match(text("features/kfid/company-details-form.tsx"), /SHORT_FIELD = /, "a short number has a short field");
+  // The same answer where a part has several cards and stood in one narrow column with an empty pane beside it.
+  const workspace = text("features/kfid/workspace.tsx");
+  assert.match(workspace, /id === "signin" \|\| id === "account"/);
+  assert.match(workspace, /<SettingsFoldPart id="history" anchor=\{false\} wide /);
+  assert.match(text("features/workflow/history-retention.tsx"), /<CardColumns left=/);
+});
+
 test("Inställningar: everything is in the menu, no card leads to another page (2026-12-14)", () => {
   for (const file of ["features/kfid/administration.tsx", "features/kfid/own-company-places.tsx", "features/ai/sharing-policy-panel.tsx", "features/integrations/connections.tsx", "features/integrations/integration-keys.tsx",
     "features/integrations/machine-sources.tsx", "features/integrations/web-area.tsx", "features/meta/meta-card.tsx", "features/linkedin/linkedin-card.tsx", "features/youtube/youtube-card.tsx"])

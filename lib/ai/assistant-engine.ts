@@ -115,7 +115,8 @@ export async function workContext(alias: AliasMap) {
     const kinds = [["arbetsordrar", "arbetsorder"], ["kontroller", "kontroll"], ["riskbedömningar", "riskbedömning"]] as const;
     const [open, projects, ...byKind] = await Promise.all([
       runTool("list_my_work", { filter: "open" }) as Promise<Row>,
-      runTool("list_projects", { state: "ongoing" }) as Promise<Row>,
+      // Without projects (Projekt off, or no right to them) the person's own work is still sent.
+      (runTool("list_projects", { state: "ongoing" }) as Promise<Row>).catch((error: unknown): Row => { if (error instanceof ToolError) return {}; throw error; }),
       ...kinds.map(([, query]) => runTool("list_my_work", { filter: "open", query }) as Promise<Row>),
     ]);
     const countsByKind: Record<string, unknown> = Object.fromEntries(kinds.map(([label], index) => [label, byKind[index].counts]));

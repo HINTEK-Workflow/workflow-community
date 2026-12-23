@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { FileDown, Receipt } from "lucide-react";
+import { FileDown, Banknote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { DialogActions, Field, Modal, Panel } from "@/features/kfid/ui";
@@ -39,7 +39,7 @@ export function CustomerInvoiceDisclosure() {
       setChoice(null); setLabel(""); setReason("");
     } catch (issue) { setFormError((issue as Error).message); } finally { setBusy(false); }
   };
-  return <Panel icon={Receipt} title="Fakturor på begäran" description="Raderade eller avstängda företag kan inte logga in. Deras sparade fakturor lämnas ut härifrån på begäran, en i taget, med skäl.">
+  return <Panel icon={Banknote} title="Fakturor på begäran" description="Raderade eller avstängda företag kan inte logga in. Deras sparade fakturor lämnas ut härifrån på begäran, en i taget, med skäl.">
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !companies ? <p role="status" className="text-sm text-muted-foreground">Hämtar…</p>
       : !companies.length ? <p className="text-sm text-muted-foreground">Inga raderade eller avstängda företag har sparade fakturor.</p>
       : <ul className="divide-y rounded-xl border text-sm" data-testid="customer-invoice-disclosure">{companies.map((company) => <li key={company.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

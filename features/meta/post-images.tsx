@@ -1,10 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ImagePlus, Images } from "lucide-react";
+import { ImagePlus, Images } from "lucide-react";
+import { DragHandle, SortableItem, SortableList } from "@/components/sortable-list";
 import { MediaLibraryDialog } from "@/features/website/media-picker";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { api } from "@/features/kfid/api";
 import type { PostView } from "@/lib/meta/server";
@@ -53,16 +53,20 @@ export function ExtraImagesField({ post, disabled, onSaved }: { post: PostView; 
       {images.length ? `${images.length + 1} bilder. Instagram visar dem som karusell, Facebook som ett inlägg med flera bilder. LinkedIn och story får bara den första.`
         : `Lägg till upp till ${EXTRA_IMAGES_MAX} bilder efter den ritade bilden (högst ${IMAGES_MAX} totalt).`}
     </p>
+    {/* The order is changed by the grip under a picture, dragged or with the keyboard (#84; no arrows since 2026-12-20). */}
     {images.length ? <ol className="flex flex-wrap gap-2" aria-label="Fler bilder">
-      {images.map((image, index) => <li key={image.id} className="w-24 space-y-1" data-testid={`post-image-${image.id}`}>
+      <SortableList id={`post-images-${post.id}`} items={images.map((image) => image.id)} strategy="grid" disabled={disabled || busy}
+        name={(id) => `Bild ${images.findIndex((image) => image.id === id) + 2}`}
+        onMove={(_order, from, to) => { const image = images[from]; if (image) void call({ action: "image-move", imageId: image.id, step: to - from }); }}>
+      {images.map((image, index) => <SortableItem key={image.id} id={image.id} disabled={disabled || busy} className="w-24 space-y-1 bg-card" testId={`post-image-${image.id}`}>{(handle) => <>
         {/* eslint-disable-next-line @next/next/no-img-element -- the post's own picture from the app's own server. */}
         <img src={extraImageHref(post.id, image.id)} alt={`Bild ${index + 2}`} className="block aspect-[4/5] w-24 rounded border object-cover" loading="lazy" />
         <div className="flex items-center justify-between">
-          <IconButton label={`Flytta bild ${index + 2} bakåt`} size="icon-sm" disabled={disabled || busy || index === 0} onClick={() => void call({ action: "image-move", imageId: image.id, step: -1 })}><ChevronLeft /></IconButton>
+          <DragHandle handle={handle} disabled={disabled || busy} label={`Flytta bild ${index + 2}`} testId="post-image-drag" />
           <RemoveButton size="icon-sm" label={`Ta bort bild ${index + 2}`} disabled={disabled || busy} onClick={() => void call({ action: "image-remove", imageId: image.id })} data-testid={`post-image-remove-${image.id}`} />
-          <IconButton label={`Flytta bild ${index + 2} framåt`} size="icon-sm" disabled={disabled || busy || index === images.length - 1} onClick={() => void call({ action: "image-move", imageId: image.id, step: 1 })}><ChevronRight /></IconButton>
         </div>
-      </li>)}
+      </>}</SortableItem>)}
+      </SortableList>
     </ol> : null}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled || busy || full} onClick={() => void openLibrary()} data-testid="post-images-site"><Images />Från webbplatsen</Button>

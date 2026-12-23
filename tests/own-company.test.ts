@@ -34,7 +34,7 @@ test("the server keeps the record apart: register, search, customer edit and the
   assert.match(text("features/workflow/customer-field.tsx"), /isOwnCompany\(customer\) \? OWN_COMPANY_LABEL/, "the work order's customer choice says Eget företag");
   // The same components as a customer's places: the customer page itself, not a copy.
   const page = text("features/kfid/customer-card.tsx");
-  assert.match(page, /const own = isOwnCompany\(customer\)/);
+  assert.match(page, /const own = data \? isOwnCompany\(data\.customer\) : embedded;/);
   assert.match(page, /<PlaceBrowser /);
   assert.match(text("features/kfid/own-company-places.tsx"), /<CustomerCard customerId=\{id\} embedded \/>/, "Företag draws the same card beside the settings menu");
 });

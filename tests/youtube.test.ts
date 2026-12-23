@@ -3,15 +3,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
-  authorizationUrl, codeChallenge, fetchTransport, tokenProblem, googleUrl, keptPrivate, localBase, receivedFromRange, uploadSessionUrl, videoResource, YOUTUBE_SCOPE, YouTubeError, youTubeErrorOf,
+  authorizationUrl, codeChallenge, fetchTransport, tokenProblem, googleUrl, keptPrivate, localBase, receivedFromRange, updateVideo as updateOnYouTube, uploadSessionUrl, videoResource, YOUTUBE_SCOPE, YouTubeError, youTubeErrorOf,
   type YouTubeTransport,
 } from "../lib/youtube/api";
 import {
-  filterVideos, imageKindOf, parseTags, publishProblem, sizeText, tagsLength, textsProblem, videoKindOf, VIDEO_CHUNK_BYTES, YOUTUBE_CHUNK_BYTES,
+  imageKindOf, parseTags, publishProblem, sizeText, tagsLength, textsProblem, videoKindOf, VIDEO_CHUNK_BYTES, YOUTUBE_CHUNK_BYTES,
 } from "../lib/youtube/model";
 import { MAX_UPLOAD_ATTEMPTS, nextPiece, nextUploadAttempt, PIECE_RETRIES, pieceRetryable, pieceRetryDelay, runUpload, uploadPercent, type UploadDeps } from "../lib/youtube/upload";
 import { SCHEDULE_KINDS, scheduleSubject } from "../lib/schedule/labels";
 import { settle } from "../lib/schedule/model";
+import { groupSchedule, postItem, VIDEO_STATE_LABEL, videoCalendarEntries, videoState } from "../lib/schedule/summary";
+import type { ScheduledView } from "../lib/schedule/labels";
 import { webAreaStatus } from "../lib/integrations/connection-areas";
 import { startFakeYouTube } from "./fake-youtube";
 
@@ -54,17 +56,34 @@ test("the texts follow YouTube's limits; tags are counted as YouTube counts them
   assert.equal(sizeText(350 * 1024 ** 2), "350 MB");
 });
 
-test("the list's filter and search: the status, and every word in the title, the description or the tags", () => {
-  const videos = [
-    { id: "a", listStatus: "draft" as const, title: "Laddbox hemma", description: "", tags: ["elbil"] },
-    { id: "b", listStatus: "published" as const, title: "Servicebilen", description: "Vår nya bil", tags: [] },
-    { id: "c", listStatus: "scheduled" as const, title: "Solceller", description: "", tags: ["tak"] },
-  ];
-  assert.deepEqual(filterVideos(videos, "all", "").map((video) => video.id), ["a", "b", "c"]);
-  assert.deepEqual(filterVideos(videos, "published", "").map((video) => video.id), ["b"]);
-  assert.deepEqual(filterVideos(videos, "all", "ELBIL laddbox").map((video) => video.id), ["a"]);
-  assert.deepEqual(filterVideos(videos, "all", "bil").map((video) => video.id), ["a", "b"]);
-  assert.deepEqual(filterVideos(videos, "scheduled", "bil").map((video) => video.id), []);
+test("Filmer som Inlägg (2026-12-20): a film's row, its time and its calendar entry, and a film group's schedule", () => {
+  const item = (over: Partial<ScheduledView>): ScheduledView => ({ id: "i", kind: "video", targetId: "a", title: "Film", status: "scheduled", runAt: "2026-12-22T07:00:00.000Z", nextAttemptAt: "2026-12-22T07:00:00.000Z",
+    attempts: 0, channels: ["youtube"], groupId: null, scheduledByName: null, scheduledAt: "2026-12-20T10:00:00.000Z", lastError: null, result: null, publishedAt: null, ...over });
+  const draft = { id: "a", status: "draft", publishedAt: null, title: "Laddbox" };
+  // A draft without a publication is Utkast without a time; a planned one is Schemalagd at its time, in the films' words.
+  assert.deepEqual(videoState(draft, []), { state: "draft", at: null, channels: ["youtube"], item: null });
+  const planned = item({});
+  assert.equal(videoState(draft, [planned]).state, "scheduled");
+  assert.equal(videoState(draft, [planned]).at, "2026-12-22T07:00:00.000Z");
+  assert.equal(VIDEO_STATE_LABEL.scheduled.label, "Schemalagd");
+  assert.equal(VIDEO_STATE_LABEL.published.label, "Publicerad ✓");
+  // A post's publication with the same target id is never the film's.
+  assert.equal(postItem("a", [item({ kind: "post" })], "video"), null);
+  assert.equal(postItem("a", [planned], "video")?.id, "i");
+  assert.equal(videoState(draft, [item({ status: "needs_approval" })]).state, "needs_approval");
+  assert.equal(videoState({ ...draft, status: "uploading" }, []).state, "running");
+  assert.deepEqual(videoState({ ...draft, status: "published", publishedAt: "2026-12-01T08:00:00.000Z" }, []).at, "2026-12-01T08:00:00.000Z");
+  // A failed publication that is the latest word: Misslyckades at its time; a cancelled one leaves the film a draft.
+  assert.equal(videoState(draft, [item({ status: "failed" })]).state, "failed");
+  assert.equal(videoState(draft, [item({ status: "cancelled" })]).state, "draft");
+  // The calendar: only films with a time; a planned film can be dragged to another day, a published one cannot.
+  const entries = videoCalendarEntries([draft, { id: "b", status: "published", publishedAt: "2026-12-01T08:00:00.000Z", title: "" }], [planned]);
+  assert.deepEqual(entries.map((entry) => [entry.key, entry.title, entry.movable]), [["video:b", "Utan titel", false], ["video:a", "Laddbox", true]]);
+  // A film group's schedule counts its films' publications, never a post's with the same id.
+  const group = { id: "g", postIds: ["a", "c"] };
+  assert.equal(groupSchedule(group, [planned, item({ id: "j", targetId: "c", status: "needs_approval" }), item({ id: "k", kind: "post", targetId: "c" })], "video").planned, 2);
+  assert.equal(groupSchedule(group, [planned], "video").next?.id, "i");
+  assert.equal(groupSchedule(group, [planned]).planned, 0, "the posts' default never counts a film");
 });
 
 test("the addresses: Google's own hosts over https, or a loopback stand-in; nothing else gets a token", () => {
@@ -121,9 +140,9 @@ test("Google's errors become short Swedish texts with a kind; only some may pass
   assert.equal(keptPrivate("public", "private"), true, "Google's audit not passed");
   assert.equal(keptPrivate("private", "private"), false);
   assert.equal(keptPrivate("unlisted", "unlisted"), false);
-  assert.equal(videoResource({ title: " Film ", description: "", tags: [], categoryId: null, privacy: "unlisted", madeForKids: false }).snippet.categoryId, "22");
+  assert.equal(videoResource({ title: " Film ", description: "", tags: [], categoryId: null, privacy: "unlisted", madeForKids: false, aiGenerated: false }).snippet.categoryId, "22");
   // 2026-12-10: the films are Swedish – the film's and the sound's language go with every upload.
-  const { snippet } = videoResource({ title: "Film", description: "", tags: [], categoryId: "22", privacy: "unlisted", madeForKids: false });
+  const { snippet } = videoResource({ title: "Film", description: "", tags: [], categoryId: "22", privacy: "unlisted", madeForKids: false, aiGenerated: false });
   assert.equal(snippet.defaultLanguage, "sv");
   assert.equal(snippet.defaultAudioLanguage, "sv");
 });
@@ -186,7 +205,7 @@ test("the resumable upload against the stand-in: pieces, a server error, a resum
     stop: () => pieces >= stopAfter,
     wait: async (ms) => { waits.push(ms); },
   });
-  const meta = { title: "Laddbox", description: "", tags: ["el"], categoryId: "27", privacy: "unlisted", madeForKids: false };
+  const meta = { title: "Laddbox", description: "", tags: ["el"], categoryId: "27", privacy: "unlisted", madeForKids: false, aiGenerated: false };
   /** A transport that makes the next `count` pieces after the first answer 503. */
   const failingAfterFirst = (count: number): YouTubeTransport => {
     let armed = true;
@@ -260,6 +279,56 @@ test("the resumable upload against the stand-in: pieces, a server error, a resum
   assert.equal(fake.requests.some((request) => /googleapis|google\.com/.test(request.path)), false);
 });
 
+// The AI box (2026-12-20): status.containsSyntheticMedia goes with the upload and with every change, off unless ticked.
+test("the AI box: kept on the film, off from the start, sent as containsSyntheticMedia in the upload and in a change", async (t) => {
+  const base = { title: "Film", description: "", tags: [], categoryId: null, privacy: "unlisted", madeForKids: false };
+  assert.equal(videoResource({ ...base, aiGenerated: false }).status.containsSyntheticMedia, false);
+  assert.equal(videoResource({ ...base, aiGenerated: true }).status.containsSyntheticMedia, true);
+  assert.equal(videoResource({ ...base, aiGenerated: true }).status.selfDeclaredMadeForKids, false, "next to the children's answer");
+
+  // Kept on the film: a column that is false from the start, added by a migration that only adds; the API, the view and the page carry it.
+  const schema = read("prisma/schema.prisma");
+  const model = schema.slice(schema.indexOf("model YouTubeVideo {"), schema.indexOf("}", schema.indexOf("model YouTubeVideo {")));
+  assert.match(model, /\n\s+aiGenerated\s+Boolean\s+@default\(false\)/);
+  const sql = read("prisma/migrations/20261220200000_youtube_video_ai_generated/migration.sql");
+  assert.match(sql, /ALTER TABLE "YouTubeVideo" ADD COLUMN "aiGenerated" BOOLEAN NOT NULL DEFAULT false;/);
+  assert.equal(/\b(DROP|DELETE|TRUNCATE|RENAME)\b/i.test(sql.replace(/^--.*$/gm, "")), false);
+  assert.match(read("lib/api-handlers/youtube-videos.ts"), /aiGenerated: z\.boolean\(\)\.optional\(\)/);
+  const server = read("lib/youtube/videos-server.ts");
+  assert.match(server, /aiGenerated: fields\.aiGenerated \?\? video\.aiGenerated/, "Spara keeps the box when it is not sent");
+  assert.match(server, /madeForKids: video\.madeForKids === true, aiGenerated: video\.aiGenerated/, "the upload and a change of a published film send it");
+  // A ticked box changes the content hash (a scheduled film needs a new approval); an unticked one leaves the old hashes as they were.
+  const hash = server.slice(server.indexOf("export function videoContentHash"), server.indexOf("/** \"1,2 GB\""));
+  assert.match(hash, /\.\.\.\(video\.aiGenerated \? \{ aiGenerated: true \} : \{\}\)/);
+  const page = read("features/youtube/videos-page.tsx");
+  assert.match(page, /data-testid="video-ai-generated" label="Innehåller AI-genererat ljud eller bild"/);
+  assert.match(page, /aiGenerated: draft\.aiGenerated/, "the page sends the box with Spara");
+
+  const fake = await startFakeYouTube();
+  const previous = process.env.YOUTUBE_API_BASE_URL;
+  process.env.YOUTUBE_API_BASE_URL = fake.url;
+  t.after(async () => { if (previous === undefined) delete process.env.YOUTUBE_API_BASE_URL; else process.env.YOUTUBE_API_BASE_URL = previous; await fake.stop(); });
+  const token = await signedIn(fake);
+  const deps: UploadDeps = {
+    transport: (request) => fetchTransport(request), token: async () => token,
+    read: async (start, length) => new Uint8Array(length).fill(start % 251), save: async () => undefined, stop: () => false, wait: async () => undefined,
+  };
+  const meta = { ...base, aiGenerated: true };
+  const uploaded = await runUpload(deps, { session: null, offset: 0, total: 1000, type: "video/mp4", meta });
+  assert.equal(uploaded.kind, "done");
+  assert.equal(fake.videos.at(-1)!.containsSyntheticMedia, true, "videos.insert carried the box");
+  const plain = await runUpload(deps, { session: null, offset: 0, total: 1000, type: "video/mp4", meta: { ...meta, aiGenerated: false } });
+  assert.equal(plain.kind, "done");
+  assert.equal(fake.videos.at(-1)!.containsSyntheticMedia, false, "an unticked box says no");
+
+  // videos.update: ticking and unticking the box on a published film reaches YouTube.
+  const id = fake.videos.at(-1)!.id;
+  await updateOnYouTube(fetchTransport, token, id, { ...meta, aiGenerated: true });
+  assert.equal(fake.videos.at(-1)!.containsSyntheticMedia, true);
+  await updateOnYouTube(fetchTransport, token, id, { ...meta, aiGenerated: false });
+  assert.equal(fake.videos.at(-1)!.containsSyntheticMedia, false);
+});
+
 test("Schemalägg knows films; the Kopplingar line knows YouTube", () => {
   assert.ok((SCHEDULE_KINDS as readonly string[]).includes("video"));
   assert.deepEqual(["post", "video", "website"].map(scheduleSubject), ["Inlägget", "Filmen", "Sidan"]);
@@ -290,6 +359,9 @@ test("the guards in the code: session, role, Cloud, Origin, write access, module
   const page = read("features/youtube/videos-page.tsx");
   assert.equal(/googleapis|accounts\.google|<iframe|youtube\.com\/embed/.test(page), false);
   assert.match(page, /target="_blank" rel="noopener noreferrer"/);
+  // "tryck Godkänn" follows the publication, so it does not stay after the film is approved (2026-12-21).
+  assert.match(page, /message\.saved && item\?\.status === "needs_approval" \? " Ändringen behöver godkännas – tryck Godkänn\."/);
+  assert.equal(page.split("tryck Godkänn").length - 1, 1, "said in one place only");
   // The job respects the module and the lock.
   const job = read("lib/youtube/videos-server.ts");
   assert.match(job, /organization: moduleOnWhere\("web_posts"\)/);

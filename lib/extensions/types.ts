@@ -27,7 +27,7 @@ export type EeRouteKey =
   | "billing" | "billing/discount-preview" | "billing/invoice" | "billing/tier"
   | "pricing" | "administration/pricing" | "administration/price-versions"
   | "superadmin/accounting-export" | "superadmin/bank-payments" | "superadmin/invoice-replacements"
-  | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "newsletter/subscribe" | "contact"
+  | "analytics/event" | "landing-images" | "administration/landing-images" | "landing-films" | "administration/landing-films" | "administration/personal-films" | "administration/landing-customers" | "newsletter/subscribe" | "contact"
   | "report" | "report/images" | "report/mine" | "superadmin/report-settings" | "superadmin/report-images" | "security.txt"
   | "superadmin/company-invites" | "billing/trial" | "superadmin/trial" | "superadmin/azure-cost" | "superadmin/site-contacts";
 
@@ -482,7 +482,7 @@ export type ClientExtensions = {
   IntegrationKeys: ComponentType<{ notify: NotifyFn; area?: string | null; simulator?: boolean }> | null;
   /** Installation → Servernycklar: the keys Workflow's server runs with, status only (superadmin). */
   /** `section`: the address's ?section=, the service that is open; none is the list of services. */
-  ServerKeysAdministration: ComponentType<{ notify: NotifyFn; section?: string | null; parts?: { scb?: ReactNode; map?: ReactNode; address?: ReactNode; microsoft?: ReactNode; github?: ReactNode }; payments?: ReactNode;
+  ServerKeysAdministration: ComponentType<{ notify: NotifyFn; section?: string | null; parts?: { scb?: ReactNode; map?: ReactNode; address?: ReactNode; microsoft?: ReactNode; github?: ReactNode; connectors?: ReactNode }; payments?: ReactNode;
     extras?: Partial<Record<string, (refresh: () => void, row: { serviceSwitch?: { on: boolean } }, bindCheck: (handler: (() => Promise<void>) | null) => void) => ReactNode>>; after?: Partial<Record<string, ReactNode>> }> | null;
   /** The person's own apps connected to the MCP server through OAuth (Mina inställningar), with disconnect. */
   MyAppConnections: ComponentType<{ notify: NotifyFn }> | null;

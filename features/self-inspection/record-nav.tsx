@@ -27,7 +27,15 @@ export function BackToList({ list, onBack }: { list: string; onBack: () => void 
 export function useOpenRecord<T>(param: string, find: (id: string) => T | null) {
   const params = useSearchParams();
   const router = useRouter();
-  const [open, setOpen] = useState<T | null>(() => { const id = params.get(param); return id ? find(id) : null; });
+  const wanted = params.get(param);
+  const [open, setOpen] = useState<T | null>(() => wanted ? find(wanted) : null);
+  // A link to the record while its list is already on the screen (Öppna in the list's preview, 2026-12-20) opens it too.
+  const [seen, setSeen] = useState(wanted);
+  if (wanted !== seen) {
+    setSeen(wanted);
+    const found = wanted ? find(wanted) : null;
+    if (found) setOpen(found);
+  }
   const close = useCallback(() => {
     setOpen(null);
     if (!params.get(param)) return;

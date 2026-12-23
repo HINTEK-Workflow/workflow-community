@@ -8,6 +8,7 @@ import { defaultWorkflowPermissionProfile, workflowPermissionPresets, type Workf
 import { withWorkProfile, type WorkProfile } from "@/lib/workflow/work-profile";
 import { workflowTaskProgress, type FormTaskDetails, type WorkflowTaskKind, type WorkflowTaskStatus } from "@/lib/workflow/task-model";
 import type { CustomerItem } from "@/features/kfid/types";
+import type { ModuleKey } from "@/lib/workflow/modules";
 import type { StaffRegister } from "@/lib/workflow/staff-register";
 import { initialFormValues, type FormDocument, type FormValues } from "@/lib/workflow/form-document";
 import type { CompanyValue } from "@/lib/workflow/company-values";
@@ -106,7 +107,9 @@ export type DemoTimePeriod = { userId: string; period: string; status: "SUBMITTE
 export type DemoDatabase = {
   organization: { id: string; name: string; slug: string; domain: null; storageMode: "HINTEK_CLOUD"; weeklyWorkMinutes: number;
     /** Arbetstid (2026-10-30): the workday as minutes after midnight (only a suggestion), and how long absence is kept. */
-    workdayStartMinutes: number; workdayEndMinutes: number; absenceRetentionMonths: number };
+    workdayStartMinutes: number; workdayEndMinutes: number; absenceRetentionMonths: number;
+    /** Företagets moduler (2026-12-21): what the visitor has turned off, in memory; missing = all on. */
+    disabledModules?: ModuleKey[] };
   users: DemoUser[]; customers: CustomerItem[]; projects: DemoProject[]; tasks: DemoTask[]; timeEntries: DemoTimeEntry[]; timeEvents: DemoTimeEvent[];
   activities: DemoActivity[]; adminEvents: DemoAdminEvent[]; preferences: Record<string, Record<string, unknown>>;
   /** Frånvaro (2026-10-29): in memory like everything else in the demo. */

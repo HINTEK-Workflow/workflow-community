@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { AI_CHOICES, aiChoiceOf, aiChoiceTitle, policyFor, retentionSummary, setupRecap, setupStartLinks, setupStepStatus, setupStepsFor, SETUP_STEPS, SKIPPED_SUMMARY, type AiPolicy } from "../lib/setup-guide";
 import { HISTORY_RETENTION_CHOICES } from "../lib/workflow/history-retention";
@@ -88,4 +89,19 @@ test("a new superadmin owner lands in Kom igång, afterwards in Produktöversikt
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync("app/page.tsx", "utf8"), /preferred === "stats"\) redirect\(superadminStartHref\(preferences\?\.data\)\)/, "the start page uses the rule");
   assert.match(readFileSync("scripts/admin/create-admin.ts", "utf8"), /tours: \{ setupPending:/, "admin:create marks the guide as due");
+});
+
+test("the guide's buttons stand in one row at the window's foot, with the app's icons (2026-12-21)", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const guide = read("features/kfid/setup-guide.tsx");
+  // One row for every step: the step's buttons are drawn there and never in its card, where they moved with the content.
+  assert.match(guide, /function StepActions[\s\S]{0,400}useContext\(ActionSlot\)[\s\S]{0,900}createPortal\(/);
+  assert.equal((guide.match(/<SetupActionBar /g) ?? []).length, 1);
+  assert.match(guide, /save: Save, next: ChevronRight, accept: Check, done: Check/);
+  assert.match(guide, /<SkipForward \/>Hoppa över</);
+  assert.match(guide, /<SkipForward \/>Hoppa över guiden</);
+  assert.match(guide, /aria-label="Tillbaka" data-testid="setup-back"><ArrowLeft \/>/);
+  const css = read("app/globals.css");
+  assert.match(css, /\n\.setup-actions \{ position: fixed; bottom: 1rem;/);
+  assert.match(css, /body:has\(\.setup-actions\) \.floating-nav\[data-placement="bar"\]/, "what floats on a phone stands above the row");
 });

@@ -149,6 +149,15 @@ test("a list read again from its first page keeps the pages Visa fler had added"
   assert.deepEqual(keepLoadedPages(fresh, shown), { items: [{ id: "new" }, { id: "a" }, { id: "c" }, { id: "d" }], page: 2, total: 5 });
   // Nothing more shown than the fresh page: the fresh page as it is.
   assert.equal(keepLoadedPages(fresh, { items: [{ id: "a" }], page: 1, total: 1 }), fresh);
+  // The fresh page is the whole list: a row it does not have was removed (0.99.27) and never comes back from what was shown.
+  const whole = { items: [{ id: "a" }], page: 1, total: 1 };
+  assert.equal(keepLoadedPages(whole, shown), whole);
+});
+
+test("removed rows leave the kept list at once, also those Visa fler had added", async () => {
+  const { withoutRows } = await import("../features/kfid/use-workspace-data");
+  assert.deepEqual(withoutRows(["b", "d"])({ items: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }], page: 2 }), { items: [{ id: "a" }, { id: "c" }], page: 2 });
+  assert.equal(withoutRows(["b"])(undefined), undefined);
 });
 
 test("a change marks what is kept stale and makes the next page read the overview once; the person's own choices do not", async () => inBrowser(() => {

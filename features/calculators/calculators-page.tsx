@@ -11,12 +11,13 @@ import { PageHeader, usePageTrail } from "@/components/page-shell";
 import { InPageTabs } from "@/features/workflow/in-page-tabs";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 import { companyCalcData } from "@/lib/calculators/company-data";
-import { CALC_ENTRIES, type CalcEntry } from "@/lib/calculators/kalkylator/list";
+import { shownEntries, type CalcEntry } from "@/lib/calculators/kalkylator/list";
 import { calcHref, COMPANY_VALUES_TOOL, companyValuesOpen, readSelection, readSelectionOrDefault } from "@/lib/calculators/kalkylator/navigation";
 import type { CalcContext } from "@/lib/calculators/types";
 import { VIEW_LABEL } from "@/lib/workflow/navigation";
 import { CalculatorScreen, type ModuleStates } from "./calculator-screen";
 import { useCompanyCalcValues } from "./company-calc-values";
+import { useCalculatorVisibility } from "./calculator-visibility";
 import { CalculatorValuesPanel } from "./company-values-panel";
 
 /**
@@ -41,13 +42,17 @@ export function CalculatorsPage({ admin, local, notify }: { admin: boolean; loca
   const ctx = useMemo<CalcContext>(() => ({ company: companyCalcData(values.values) }), [values.values]);
   // Every input stays when the person moves between calculators (and between the list and a calculator).
   const [states, setStates] = useState<ModuleStates>({});
-  const selected = native ? readSelection(params) : readSelectionOrDefault(params);
+  // Only the verified calculators until the product owner shows them all (2026-12-18); their own values go with the others.
+  const visibility = useCalculatorVisibility();
+  const all = visibility?.all === true;
+  const entries = shownEntries({ all });
+  const selected = native ? readSelection(params, entries) : readSelectionOrDefault(params, entries);
   const entry = selected.entry;
   const part = selected.part;
   // Företagets värden as a screen of its own at level 1 (2026-10-12), for the one who may change them.
-  const valuesScreen = native && companyValuesOpen(params) && values.canEdit;
+  const valuesScreen = native && all && companyValuesOpen(params) && values.canEdit;
   // Levels 2 and 3 (UX-granskningen C5, 2026-10-22): the same values inside Kalkylatorn, no longer on Värden och referenser.
-  const valuesPage = !native && companyValuesOpen(params) && values.canEdit;
+  const valuesPage = !native && all && companyValuesOpen(params) && values.canEdit;
   usePageTrail({ calculator: valuesPage ? VALUES_TITLE : entry?.name ?? (valuesScreen ? VALUES_TITLE : undefined) }, { tool: valuesPage ? COMPANY_VALUES_TOOL : entry?.id ?? (valuesScreen ? COMPANY_VALUES_TOOL : null) });
   // M1: the screen of a calculator names itself and goes back to the list.
   // Företagets värden draws its own bar (Avbryt/Spara) from the panel.
@@ -76,15 +81,15 @@ export function CalculatorsPage({ admin, local, notify }: { admin: boolean; loca
     if (!entry || !part) {
       // M2: the two first calculators as tiles, the others as rows; the title is the top bar's. Last, Företagets värden
       // (Mina skyddsapparater, Iz-tabeller): a screen for the one who may change them, a line that says who does for the rest.
-      const [first, second, ...rest] = CALC_ENTRIES;
+      const [first, second, ...rest] = entries;
       const open = (item: CalcEntry) => ({ title: item.name, type: item.type, icon: iconOf(item), href: calcHref(item.id), testId: `calc-open-${item.id}` });
       const valuesRow: NativeMenuGroup["rows"][number] = values.canEdit
         ? { key: COMPANY_VALUES_TOOL, title: VALUES_TITLE, subtitle: "Mina skyddsapparater, Iz-tabeller och förval.", type: "tools", icon: Scale, href: calcHref(COMPANY_VALUES_TOOL), testId: "calc-open-company-values" }
         : { key: COMPANY_VALUES_TOOL, title: VALUES_TITLE, subtitle: "Mina skyddsapparater och Iz-tabeller läggs in av en företagsadministratör.", type: "tools", icon: Scale, chevron: false, testId: "calc-company-values-info" };
       return <div data-testid="calculators-page">
         {notice}
-        <NativeMenuPage testId="calculators-list" tiles={[first!, second!].map(open)}
-          groups={[{ rows: [...rest.map((item) => ({ key: item.id, ...open(item), subtitle: item.summary })), valuesRow] }]} />
+        <NativeMenuPage testId="calculators-list" tiles={[first, second].filter((item): item is CalcEntry => Boolean(item)).map(open)}
+          groups={all ? [{ rows: [...rest.map((item) => ({ key: item.id, ...open(item), subtitle: item.summary })), valuesRow] }] : []} />
       </div>;
     }
     return <div className="pb-4" data-testid="calculators-page" data-entry={entry.id}>
@@ -106,17 +111,16 @@ export function CalculatorsPage({ admin, local, notify }: { admin: boolean; loca
 
   return <div className="space-y-6" data-testid="calculators-page" data-entry={entry!.id}>
     <PageHeader title={VIEW_LABEL.calculators}
-      description={level === 3 ? "Effekt, transformator, kortslutning, frånkoppling, spänningsfall, gruppledningslängd och kabeldimensionering. Resultaten är beräkningsunderlag – dimensionering och säkerhetsbeslut fattas av en behörig person." : undefined}
-      actions={admin && values.canEdit ? <Button asChild variant="outline"><Link href={calcHref(COMPANY_VALUES_TOOL)} data-testid="calc-open-values"><Scale />Företagets värden</Link></Button> : null} />
+      description={level === 3 ? `${all ? "Effekt, transformator, kortslutning, frånkoppling, spänningsfall, gruppledningslängd och kabeldimensionering." : "Aktiv effekt eller ström för 3-fas och 1-fas."} Resultaten är beräkningsunderlag – dimensionering och säkerhetsbeslut fattas av en behörig person.` : undefined}
+      actions={all && admin && values.canEdit ? <Button asChild variant="outline"><Link href={calcHref(COMPANY_VALUES_TOOL)} data-testid="calc-open-values"><Scale />Företagets värden</Link></Button> : null} />
     {notice}
-    <ToolPicker current={entry!.id} onSelect={(id) => show(id)} />
+    {visibility ? <ToolPicker entries={entries} current={entry!.id} onSelect={(id) => show(id)} /> : null}
     <CalculatorScreen entry={entry!} part={part!} onPart={(id) => show(entry!.id, id)} ctx={ctx} admin={admin} notify={notify} native={false} states={states} setStates={setStates} compact={level < 3} />
   </div>;
 }
 
-const TOOL_TABS = CALC_ENTRIES.map((item) => ({ key: item.id, label: item.name, icon: iconOf(item) }));
-
 /** The calculators as the ordinary tabs inside a page (2026-12-14; before round pills of their own, 40 px high). */
-function ToolPicker({ current, onSelect }: { current: string; onSelect: (id: string) => void }) {
-  return <InPageTabs inMenu className="w-full max-sm:border-b max-sm:pb-4" label="Kalkylator" tabs={TOOL_TABS} current={current} onSelect={onSelect} testId="calc-tabs" tabTestId={(id) => `calc-tab-${id}`} />;
+function ToolPicker({ entries, current, onSelect }: { entries: readonly CalcEntry[]; current: string; onSelect: (id: string) => void }) {
+  const tabs = entries.map((item) => ({ key: item.id, label: item.name, icon: iconOf(item) }));
+  return <InPageTabs inMenu className="w-full max-sm:border-b max-sm:pb-4" label="Kalkylator" tabs={tabs} current={current} onSelect={onSelect} testId="calc-tabs" tabTestId={(id) => `calc-tab-${id}`} />;
 }

@@ -2,6 +2,8 @@
 
 import { Input } from "@/components/ui/input";
 import { ListSearch } from "@/components/list-search";
+import { ListSelectHead } from "@/components/list-select-head";
+import { MarkBox, MarkedButton, markFirst, markOne } from "@/components/list-marks";
 import { plural } from "@/lib/plural";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -19,6 +21,8 @@ import { currentPageContext } from "@/features/workflow/flow-hint-store";
 import { useOpenPage } from "@/components/page-shell";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { FoldRow, useVisibleArea } from "@/features/kfid/ui";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { RunPermissionsSettings } from "@/features/ai/run-permissions";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useBackClosesFirst } from "@/components/history-nav";
@@ -26,6 +30,8 @@ import { SHOW_CHROME_EVENT } from "@/lib/workflow/shell-events";
 import { ASSISTANT_FULL_SCREEN_QUERY } from "@/lib/workflow/floating-nav";
 import { chatDayLabel } from "@/lib/ai/chat-day";
 import { ChatProposalCards, type ChatProposal } from "@/features/ai/chat-proposals";
+import { ChatShown } from "@/features/ai/chat-shown";
+import type { Shown } from "@/lib/integrations/engine/shown";
 import { offerSentPhoto, rememberSentPhoto, sentPhotoKept } from "@/features/ai/chat-photo-store";
 import { safeLocalPath } from "@/lib/security/safe-return";
 import { confirmLeave } from "@/lib/workflow/leave-guard";
@@ -34,7 +40,6 @@ import { AnswerBody, CHAT_ANSWER, CHAT_FIELD, CHAT_USER_BUBBLE, ChatChip, ChatSe
 import { asksForWeb, offersWeb } from "@/lib/ai/web-search-words";
 import { splitFollowUps } from "@/lib/ai/follow-ups";
 import { CopyButton } from "@/components/ui/copy-button";
-import { RemoveButton } from "@/components/ui/remove-button";
 import { useInstance } from "@/components/instance-provider";
 import { ChatImageChip, ChatMediaBar, chatRequestInit, IMAGE_ONLY_QUESTION, type ChatAttachedImage, type ChatMedia } from "@/features/ai/chat-media";
 import { droppedImageRefusal, imageMessageNote } from "@/lib/ai/chat-media";
@@ -105,7 +110,9 @@ type ConversationMessage = { id: string; role: "USER" | "ASSISTANT"; content: st
   /** The answer as it streams from the provider (2026-10-24); replaced by the saved answer when it is done. */
   streaming?: boolean;
   /** Förslag från chatten (2026-10-09): what the answer proposed, applied only by the person's Använd. */
-  proposals?: ChatProposal[] };
+  proposals?: ChatProposal[];
+  /** Svar från ett annat system (HINTEGO ai Del 1): shown beside the answer it came with, never saved with the conversation. */
+  shown?: Shown[] };
 type ChatResult = { error?: string; conversation: { id: string; title: string }; userMessage: ConversationMessage; message: ConversationMessage; chargedCredits?: number; balance?: number | null; mode?: "RULES" | "AI" | "RUN";
   /** Arbete i bakgrunden (2026-12-13): with mode "RUN" there is no `message`; the answer is the run, which the panel then follows. */
   run?: { id: string; status: string };
@@ -194,7 +201,6 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   const [menuView, setMenuView] = useState<"menu" | "history" | "settings" | null>(null);
   const [permissionsSeen, setPermissionsSeen] = useState(false);
   const [wide, setWide] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<ConversationSummary | null>(null);
   /** The answer that just arrived; only it is revealed word by word. */
   const [freshId, setFreshId] = useState<string | null>(null);
   /**
@@ -430,16 +436,27 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
     }
   }, [activeId, image, listConversations, sending, status, web, mode, formPick, ownProtocol, openPage, followRun, run, goTo]);
 
-  const mutateConversation = useCallback(async (body: { action: "rename"; conversationId: string; title: string } | { action: "archive"; conversationId: string }) => {
+  const renameConversation = useCallback(async (conversationId: string, title: string) => {
     try {
-      const response = await fetch("/api/ai/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch("/api/ai/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "rename", conversationId, title }) });
       if (!response.ok) throw new Error("conversation");
-      const next = await listConversations();
-      if (body.action === "archive" && activeId === body.conversationId) { setActiveId(null); setMessages([]); clearRun(); if (next[0]) void openConversation(next[0].id); }
-      setDeleteTarget(null);
+      await listConversations();
     } catch {
       setNotice("Ändringen kunde inte sparas.");
     }
+  }, [listConversations]);
+  // One at a time through the same call; the one that is open gives way to the newest that is left.
+  const deleteConversations = useCallback(async (ids: string[]) => {
+    const outcome = await removeEach(ids, async (conversationId) => {
+      const response = await fetch("/api/ai/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "archive", conversationId }) }).catch(() => null);
+      if (!response?.ok) throw Object.assign(new Error("conversation"), { status: response?.status ?? 0 });
+    });
+    const kept = outcome.failed.map((failure) => failure.id);
+    const gone = ids.filter((id) => !kept.includes(id));
+    setConversations((current) => current.filter((item) => !gone.includes(item.id)));
+    const next = await listConversations().catch(() => null);
+    if (activeId && gone.includes(activeId)) { setActiveId(null); setMessages([]); clearRun(); if (next?.[0]) void openConversation(next[0].id); }
+    if (kept.length) setNotice(ids.length === 1 ? "Konversationen kunde inte raderas." : `${kept.length} av ${ids.length} konversationer kunde inte raderas.`);
   }, [activeId, listConversations, openConversation, clearRun]);
 
   useLoadEffect(load, open && !status && !error);
@@ -504,7 +521,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
   // company's choice and the credits; the links to those pages are the admin's.
   const manages = status ? status.role !== "MEMBER" : false;
   const history = (
-    <ConversationList conversations={conversations} activeId={activeId} onSearch={(query) => void listConversations(query).catch(() => undefined)} onOpen={(id) => { setMenuView(null); void openConversation(id); }} onRename={(id, title) => void mutateConversation({ action: "rename", conversationId: id, title })} onDelete={setDeleteTarget} />
+    <ConversationList conversations={conversations} activeId={activeId} onSearch={(query) => void listConversations(query).catch(() => undefined)} onOpen={(id) => { setMenuView(null); void openConversation(id); }} onRename={(id, title) => void renameConversation(id, title)} onDelete={deleteConversations} />
   );
 
   // The message field (2026-11-02, as in a messenger; replaces the big field in an empty conversation of 2026-10-09):
@@ -725,19 +742,6 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(next) => { if (!next) setDeleteTarget(null); }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/45" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-[90] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-5 shadow-xl">
-            <Dialog.Title className="text-base font-semibold">Radera konversation?</Dialog.Title>
-            <Dialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">Konversationen ”{deleteTarget?.title}” tas bort från din historik. Åtgärden påverkar ingen annan användare.</Dialog.Description>
-            <div className="mt-5 flex justify-end gap-2">
-              <Dialog.Close asChild><Button type="button" variant="outline">Avbryt</Button></Dialog.Close>
-              <Button type="button" variant="destructive" disabled={!deleteTarget} onClick={() => { if (deleteTarget) void mutateConversation({ action: "archive", conversationId: deleteTarget.id }); }}><Trash2 /> Radera</Button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
     </>
   );
 }
@@ -842,6 +846,7 @@ function MessageBubble({ message, fresh, onCitation, onRetry, last = false, last
           ? citation.href.startsWith("https://") ? <a key={citation.resourceId} href={citation.href} target="_blank" rel="noopener noreferrer" title={citation.href} className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs text-primary hover:bg-secondary" data-testid="assistant-web-link"><span className="truncate">{citation.citationLabel}</span><ExternalLink className="size-3.5 shrink-0" aria-hidden="true" /><span className="sr-only"> (öppnas i en ny flik)</span></a> : null
           : <Link key={`${citation.resourceType}:${citation.resourceId}:${citation.href}`} href={citation.href} onClick={onCitation} aria-label={/^öppna/i.test(citation.citationLabel) ? citation.citationLabel : `Öppna ${citation.citationLabel}`} data-testid="assistant-open-link" className="max-w-full truncate rounded-md border bg-background px-2 py-1 text-xs text-primary hover:bg-secondary">{citation.citationLabel}</Link>)}
       </div> : null}
+      {!mine && message.shown?.length ? <ChatShown items={message.shown} onNavigate={onCitation} /> : null}
       {!mine && message.proposals?.length ? <ChatProposalCards proposals={message.proposals} onNavigate={onCitation} onDecided={onProposal} version={cardsVersion} /> : null}
       {followUps.length && onAsk ? <div className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Förslag på nästa fråga" data-testid="assistant-follow-ups">
         {followUps.map((item) => <ChatChip key={item} onClick={() => onAsk(item)} data-testid="assistant-follow-up">{item}</ChatChip>)}
@@ -876,8 +881,11 @@ function useReveal(text: string, animate: boolean) {
   return still ? text : text.slice(0, shown);
 }
 
-/** The saved conversations: open, rename in place, delete. Compact rows, so the list never crowds the chat. */
-function ConversationList({ conversations, activeId, onSearch, onOpen, onRename, onDelete }: { conversations: ConversationSummary[]; activeId: string | null; onSearch: (query: string) => void; onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (conversation: ConversationSummary) => void }) {
+/**
+ * The saved conversations: open, and with a box per row rename in place (one) or delete (one or several). Compact rows, so the list
+ * never crowds the chat. The question is drawn here, inside the ⋯ menu in React's tree, so the menu stays open under it.
+ */
+function ConversationList({ conversations, activeId, onSearch, onOpen, onRename, onDelete }: { conversations: ConversationSummary[]; activeId: string | null; onSearch: (query: string) => void; onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (ids: string[]) => Promise<void> }) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   // Sök i konversationerna (#62, 2026-12-09): the titles and every message, a moment after typing stops.
@@ -886,23 +894,42 @@ function ConversationList({ conversations, activeId, onSearch, onOpen, onRename,
   const search = <div className="px-1 pb-1.5">
     <ListSearch label="Sök i konversationerna" placeholder="Sök i konversationerna" value={query} onChange={setQuery} testId="assistant-history-search" />
   </div>;
+  const { marks, marked } = useListMarks({ items: conversations, idOf: (item) => item.id, nameOf: (item) => item.title });
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteMarked = async () => { setDeleting(true); await onDelete(marked.map((item) => item.id)); setDeleting(false); setAsking(false); };
   if (!conversations.length) return <>{search}<p className="px-2 py-3 text-xs text-muted-foreground">{query.trim().length >= 2 ? "Ingen konversation hittades." : "Ingen konversation är sparad ännu."}</p></>;
-  return <>{search}<ul className="space-y-0.5" aria-label="Konversationshistorik">
-    {conversations.map((conversation) => <li key={conversation.id} className={cn("group/row flex items-center gap-1 rounded-lg text-sm", activeId === conversation.id ? "bg-secondary" : "hover:bg-muted")}>
+  return <>{search}
+    {/* The lists' own head, with less air: the column is 15 rem wide at its narrowest. */}
+    <ListSelectHead steady ids={marks.ids} selected={marks.selected} onChange={marks.onChange} testId="assistant-conversations-marks" allTestId="assistant-conversations-mark-all" className="mb-1 gap-x-2 border-b px-1 [&>[role=status]]:w-auto" actions={<>
+      <MarkedButton icon={Pencil} reason={markOne(marked.length, "en konversation", "byta namn")} busy={deleting} onClick={() => { setRenamingId(marked[0]!.id); setTitle(marked[0]!.title); }} testId="assistant-conversations-rename-marked">Byt namn</MarkedButton>
+      <MarkedButton danger reason={marked.length ? null : markFirst("konversationer")} busy={deleting} onClick={() => setAsking(true)} testId="assistant-conversations-delete-marked">Radera</MarkedButton>
+    </>} />
+    <Dialog.Root open={asking && marked.length > 0} onOpenChange={(next) => { if (!deleting) setAsking(next); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/45" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[90] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-5 shadow-xl" data-testid="assistant-conversations-delete">
+          <Dialog.Title className="text-base font-semibold">{marked.length === 1 ? "Radera konversation?" : `Radera ${marked.length} konversationer?`}</Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">{marked.length === 1 ? `Konversationen ”${marked[0]!.title}” tas bort från din historik.` : "Konversationerna tas bort från din historik."} Åtgärden påverkar ingen annan användare.</Dialog.Description>
+          {marked.length > 1 ? <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-4 text-sm [overflow-wrap:anywhere]">{markedNames(marked.map((item) => item.title)).map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+          <div className="mt-5 flex justify-end gap-2">
+            <Dialog.Close asChild><Button type="button" variant="outline" disabled={deleting}>Avbryt</Button></Dialog.Close>
+            <Button type="button" variant="destructive" busy={deleting} busyLabel="Raderar…" onClick={() => void deleteMarked()}><Trash2 /> Radera</Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+    <ul className="space-y-0.5" aria-label="Konversationshistorik">
+    {conversations.map((conversation) => <li key={conversation.id} className={cn("flex items-center rounded-lg text-sm", activeId === conversation.id ? "bg-secondary" : "hover:bg-muted")}>
+      <MarkBox marks={marks} id={conversation.id} name={conversation.title} />
       {renamingId === conversation.id ? <form className="flex min-w-0 flex-1 items-center gap-1 p-1" onSubmit={(event) => { event.preventDefault(); if (title.trim()) { onRename(conversation.id, title.trim()); setRenamingId(null); } }}>
         <label className="sr-only" htmlFor={`rename-${conversation.id}`}>Nytt namn</label>
         <Input id={`rename-${conversation.id}`} autoFocus maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setRenamingId(null); } }} className="h-7 min-w-0 flex-1" />
         <IconButton label="Spara namnet" type="submit" disabled={!title.trim()}><Check /></IconButton>
-      </form> : <Fragment>
-        <button type="button" aria-pressed={activeId === conversation.id} onClick={() => onOpen(conversation.id)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
-          <span className="block truncate font-medium">{conversation.title}</span>
-          <span className="block text-xs text-muted-foreground">{plural(conversation._count.messages, "meddelande", "meddelanden")}{conversation.lastMessageAt ? ` · ${formatSwedish(conversation.lastMessageAt, { dateStyle: "short" })}` : ""}</span>
-        </button>
-        <span className="flex shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 touch:opacity-100">
-          <IconButton size="icon-sm" label={`Byt namn på ${conversation.title}`} onClick={() => { setRenamingId(conversation.id); setTitle(conversation.title); }}><Pencil /></IconButton>
-          <RemoveButton size="icon-sm" label={`Radera ${conversation.title}`} onClick={() => onDelete(conversation)} />
-        </span>
-      </Fragment>}
+      </form> : <button type="button" aria-pressed={activeId === conversation.id} onClick={() => onOpen(conversation.id)} className="min-w-0 flex-1 py-1.5 pr-2 text-left">
+        <span className="block truncate font-medium">{conversation.title}</span>
+        <span className="block text-xs text-muted-foreground">{plural(conversation._count.messages, "meddelande", "meddelanden")}{conversation.lastMessageAt ? ` · ${formatSwedish(conversation.lastMessageAt, { dateStyle: "short" })}` : ""}</span>
+      </button>}
     </li>)}
   </ul></>;
 }

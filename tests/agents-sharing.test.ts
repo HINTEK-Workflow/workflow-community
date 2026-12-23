@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { AliasMap } from "../lib/ai/alias";
 import { disabledAiSharingPolicy, type AiSharingPolicy } from "../lib/ai/sharing-policy";
@@ -138,4 +139,16 @@ test("F-06: every run checks the owner's role and rights again, centrally", () =
   assert.match(ownerStillMeets(weekly, { kind: "report" }, member) ?? "", /behörighet/);
   assert.equal(ownerStillMeets(weekly, { kind: "report" }, { ...member, rights: ["work-order:read"] }), null);
   assert.match(ownerStillMeets(weekly, { kind: "post" }, { ...member, rights: ["work-order:read"] }) ?? "", /administratör/, "a post or news needs an admin owner");
+});
+
+test("strict mode's empty fields in a mission: an empty date or id does not stop the change, and the model is told what an empty text means", async () => {
+  const laid: ChangeToLay[] = [];
+  const mission = createMissionTools({ policy: workOnly, alias: new AliasMap(), tools: ["create_work_order"] as ToolName[], dryRun: false, run: async () => ({}), lay: async (change) => { laid.push(change); return "p1"; } });
+  const text = await mission.own("create_work_order", JSON.stringify({ title: "Byt fläkt", description: null, dueDate: "", projectId: "", customerId: null, facilityId: "", assignedToUserId: "", plannedStartDate: "" }), { stepKey: "s1" });
+  assert.equal(JSON.parse(text!).status, "pending", text!);
+  assert.deepEqual(laid.map((change) => change.input), [{ title: "Byt fläkt" }]);
+  const missing = JSON.parse((await mission.own("create_work_order", JSON.stringify({ title: "" }), { stepKey: "s2" }))!);
+  assert.ok(missing.error, "a required field that is empty is still refused");
+  assert.equal(laid.length, 1);
+  assert.match(readFileSync("lib/agent-runs/start-from-schedule.ts", "utf8"), /EMPTY_FIELDS_NOTE/);
 });

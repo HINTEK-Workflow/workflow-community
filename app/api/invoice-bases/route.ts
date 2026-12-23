@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, checkOrigin, context, failure, requireCloudWriteAccess, requireModule, type Context } from "@/lib/kfid/server";
+import { finishesStartedWork } from "@/lib/workflow/modules";
 import {
   createInvoiceBasis, deleteInvoiceBasis, getInvoiceBasis, invoiceBasisBlank, invoiceBasisProposal, listInvoiceBases, invoiceBasisSummary, markInvoiceBasisInvoiced, requireInvoiceBasis, saveInvoiceBasis, type InvoiceBasisCaller,
 } from "@/lib/invoice-basis/server";
@@ -20,7 +21,7 @@ export const dynamic = "force-dynamic";
  * Cloud write access and Origin on every change are checked.
  */
 const caller = (ctx: Context): InvoiceBasisCaller => ({
-  organizationId: ctx.organizationId, userId: ctx.user.id, userName: ctx.user.name || ctx.user.email || "", admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode,
+  organizationId: ctx.organizationId, userId: ctx.user.id, userName: ctx.user.name || ctx.user.email || "", admin: ctx.admin, permissions: ctx.workflowPermissions, storageMode: ctx.organization.storageMode, disabledModules: ctx.seesAll ? [] : ctx.organization.disabledModules,
 });
 const noStore = { "Cache-Control": "private, no-store" };
 const id = z.string().trim().min(1).max(100);
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
     const input = requestSchema.parse(await body(request));
     requireInvoiceBasis(who, "edit");
     await requireCloudWriteAccess(ctx);
-    requireModule(ctx, "invoicing");
+    if (!finishesStartedWork("invoicing", input)) requireModule(ctx, "invoicing");
     if (input.action === "create") return NextResponse.json(await createInvoiceBasis(who, { taskId: input.taskId, projectId: input.projectId }, { proposal: input.proposal, basis: input.basis }));
     if (input.action === "save") return NextResponse.json(await saveInvoiceBasis(who, input.id, input.revision, input.basis));
     if (input.action === "invoice") return NextResponse.json(await markInvoiceBasisInvoiced(who, input.id, input.revision));

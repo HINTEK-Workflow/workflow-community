@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { RowChevron } from "@/components/row-chevron";
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import { ArrowLeft, ChevronRight, Home } from "lucide-react";
@@ -232,7 +232,28 @@ export function PageHeader({ title, description, icon: Icon, actions, actionsSlo
   // description was hidden). It takes the place of the page's description, as before, but above the tabs.
   const tabsPlace = useContext(SectionTabsSlotContext);
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
-  const tabIntro = tabsPlace && tabsSlot && tabsPlace.target === tabsSlot ? tabsPlace.intro : null;
+  const tabsHere = Boolean(tabsPlace && tabsSlot && tabsPlace.target === tabsSlot);
+  const tabIntro = tabsHere ? tabsPlace?.intro ?? null : null;
+  // Meningen rullar med sidan (2026-12-19: "denna text skall inte vara sticky utan sitta ihop med sidan", alla sidor): the
+  // sentence stands right after the heading, outside it, so where the heading row stays at the top (beside a sub-menu, over a
+  // list with its preview) only the title and its buttons stay and the sentence scrolls away with the page. Where the page's tabs
+  // stand on a line of their own under the title the sentence stays between the title and the tabs (2026-11-19), inside
+  // the heading; where they stand on the title's row (from 1024 px, `data-tabs-row`) it is the one after the heading. A page
+  // with tabs therefore has it in both places and the heading's mark shows one (app/globals.css, "Meningen rullar med sidan").
+  // Beside a sub-menu the sub-menu stands for the tabs, so there the tab's sentence scrolls away too.
+  const inPanes = useContext(InSplitPanesContext);
+  const sentenceText = tabIntro ?? description ?? null;
+  // A placement whose tab row draws nothing (one tab only, say) leaves the slot empty: that is no tab row under the title.
+  const slotWatch = useCallback((changed: () => void) => {
+    if (!tabsSlot) return () => {};
+    const watch = new MutationObserver(changed);
+    watch.observe(tabsSlot, { childList: true });
+    return () => watch.disconnect();
+  }, [tabsSlot]);
+  const tabsShown = useSyncExternalStore(slotWatch, () => tabsHere && Boolean(tabsSlot?.childElementCount), () => false);
+  const hasTabs = Boolean(tabRow) || tabsShown;
+  const sentenceInside = Boolean(sentenceText) && hasTabs && !inPanes;
+  const introId = tabIntro ? "section-tab-intro" : undefined;
   // Flikar i rubrikraden (2026-12-16): where the name and the buttons leave the tabs too little room on the row, the tabs
   // stand on a line of their own under the heading (`data-tabs-below`, features/workflow/heading-tabs-fit.ts).
   const head = useRef<HTMLDivElement>(null);
@@ -243,8 +264,7 @@ export function PageHeader({ title, description, icon: Icon, actions, actionsSlo
   return <><div ref={head} className={cn("page-header mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3", className)} data-testid="page-header" data-standard-header="" data-native-actions-header={nativeActions ? "" : undefined} data-tour={tour?.header}>
     <div className="page-header-title min-w-0 flex-1 basis-48">
       <h1 id={titleId} className="page-title flex flex-wrap items-center gap-2">{Icon ? <Icon aria-hidden="true" className="size-6 shrink-0 text-primary" /> : null}{title}</h1>
-      {tabIntro ? <p className="page-description mt-1" data-testid="section-tab-intro">{tabIntro}</p>
-        : description ? <p className="page-description mt-1">{description}</p> : null}
+      {sentenceInside ? <p className="page-description mt-1" data-testid={introId} data-tab-sentence="">{sentenceText}</p> : null}
       {children}
     </div>
     {actions || actionsSlotRef ? <div className="page-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 tabular-nums sm:ml-auto max-sm:justify-start" data-testid="page-actions" data-standard-actions="" data-native-actions={nativeActions ? "" : undefined} data-tour={tour?.actions}>{actions}{actionsSlotRef ? <div ref={actionsSlotRef} className="contents" data-testid="page-actions-slot" /> : null}</div> : null}
@@ -252,6 +272,7 @@ export function PageHeader({ title, description, icon: Icon, actions, actionsSlo
         banner"), under the title row; narrower it wraps to a line of its own under the heading, as before. */}
     {tabRow ? <div className="contents" data-section-tabs-slot="">{tabRow}</div> : <SectionTabsSlot onElement={setTabsSlot} />}
   </div>
+  {sentenceText ? <p className="page-description page-lead mb-5" data-testid={sentenceInside ? "page-lead" : introId ?? "page-lead"} data-tab-sentence={sentenceInside ? "" : undefined}>{sentenceText}</p> : null}
   {/* A page with a tab row of its own (Översikt) still gives the shell's lines for the moment (the update line, the setup banner)
       their place under the heading, never over it. */}
   {tabRow ? <SectionTabsSlot onElement={setTabsSlot} /> : null}</>;
@@ -269,6 +290,8 @@ export function PageHeader({ title, description, icon: Icon, actions, actionsSlo
  */
 type SectionTabsPlace = { add: (element: HTMLElement) => () => void; target: HTMLElement | null; intro: string | null; setIntro: (intro: string | null) => void };
 const SectionTabsSlotContext = createContext<SectionTabsPlace | null>(null);
+/** True inside the page beside a sub-menu (SplitPanes), where the sub-menu stands for the tabs and the heading row stays at the top. */
+const InSplitPanesContext = createContext(false);
 
 export function SectionTabsPlacement({ tabs, children }: { tabs: ReactNode; children: ReactNode }) {
   const [slots, setSlots] = useState<HTMLElement[]>([]);
@@ -406,7 +429,7 @@ export function HubCards({ items, area }: { items: { href: string; title: string
         <AreaIcon area={area} icon={item.icon} className="shrink-0" />
         <span className="min-w-0 flex-1"><span className="block font-[family-name:var(--heading-font)] text-[0.9375rem] font-semibold">{item.title}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{item.description}</span>
           {item.status !== undefined ? <span className="mt-2 flex min-w-0 items-center gap-2 text-xs" data-testid="hub-card-status">
-            <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(item.status?.tone ?? "neutral"))}>{item.status?.label ?? "Hämtar…"}</span>
+            <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-xs font-medium", indicatorBadge(item.status?.tone ?? "neutral"))}>{item.status?.label ?? "Hämtar…"}</span>
             {item.status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={item.status.detail}>{item.status.detail}</span> : null}
           </span> : null}
         </span>
@@ -465,7 +488,6 @@ export function clearPanes() {
   const html = document.documentElement;
   delete html.dataset.panes;
   html.style.removeProperty("--page-scrollbar-w");
-  html.style.removeProperty("--panes-list-right");
 }
 
 function SplitPanes({ list, children, chosen, testId, contentRef, rail, folded, listWidth, edge }: { listWidth?: number; edge?: ReactNode; list: ReactNode; children: ReactNode; chosen: boolean; testId?: string; contentRef?: (element: HTMLDivElement | null) => void; rail?: ReactNode; folded: boolean }) {
@@ -503,19 +525,15 @@ function SplitPanes({ list, children, chosen, testId, contentRef, rail, folded, 
       set("--split-down", Math.round(below));
       // Ingen dubbel rullning (beslut 2026-12-11: "Jag vill inte ha dubbelscroll"): while the two panes stand beside each other
       // the window itself has nothing to scroll and shows no scrollbar – only the panes scroll, with the thin line. The page
-      // says so on <html> (data-panes), with the width its scrollbar had (the top bar keeps its buttons where they were) and
-      // where the list column ends (the band of the floating buttons starts there, so the column reaches the window's foot).
+      // says so on <html> (data-panes), with the width its scrollbar had (the top bar keeps its buttons where they were).
       const html = document.documentElement;
       const content = element.querySelector<HTMLElement>(":scope > .split-panes > .split-pane-content");
-      const listColumn = element.querySelector<HTMLElement>(":scope > .split-panes > .split-pane-list");
       const two = Boolean(content && window.getComputedStyle(content).overflowY === "auto");
       if (two) {
         openPanes();
         // After the attribute: the window is as wide as it will be.
         const right = Math.max(0, Math.round(html.clientWidth - element.getBoundingClientRect().right));
         set("--split-right", right);
-        const listRight = `${Math.round(listColumn?.getBoundingClientRect().right ?? 0)}px`;
-        if (html.style.getPropertyValue("--panes-list-right") !== listRight) html.style.setProperty("--panes-list-right", listRight);
       } else if (html.dataset.panes === "1") clearPanes();
     };
     measure();
@@ -535,7 +553,7 @@ function SplitPanes({ list, children, chosen, testId, contentRef, rail, folded, 
         <div className="split-panes-full">{list}</div>
         {edge}
       </div>
-      <div ref={contentRef} className="split-pane-content thin-scroll min-w-0" data-testid="split-panes-content">{children}</div>
+      <div ref={contentRef} className="split-pane-content thin-scroll min-w-0" data-testid="split-panes-content"><InSplitPanesContext.Provider value>{children}</InSplitPanesContext.Provider></div>
     </div>
   </div>;
 }
@@ -571,7 +589,7 @@ export function splitPanePillWidth(items: readonly { status?: HubCardStatus | nu
 
 function NavStatus({ status, pillWidth, marks }: { status: HubCardStatus | null; pillWidth?: CSSProperties; marks?: ReactNode }) {
   return <span className="mt-1 flex min-w-0 items-center gap-2 text-xs" data-testid="split-pane-status">
-    <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium", indicatorBadge(status?.tone ?? "neutral"))} style={pillWidth}>{status?.label ?? "Hämtar…"}</span>
+    <span className={cn("inline-flex h-5 shrink-0 items-center justify-center rounded-full border px-2 text-xs font-medium", indicatorBadge(status?.tone ?? "neutral"))} style={pillWidth}>{status?.label ?? "Hämtar…"}</span>
     {status?.detail ? <span className="min-w-0 truncate text-muted-foreground" title={status.detail}>{status.detail}</span> : null}
     {marks}
   </span>;

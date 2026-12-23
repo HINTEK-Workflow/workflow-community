@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customerTabHref } from "@/lib/workflow/customer-tabs";
 
 /**
  * Dokument (0.87.0): the shared rules of a customer's and a place's files – the names, the scan statuses and what each allows, the
@@ -14,7 +15,7 @@ export const DOCUMENT_SCAN_LABEL: Record<DocumentScanStatus, string> = {
   unscanned: "Inte virussökt",
 };
 /** The short word of a pill. */
-export const DOCUMENT_SCAN_PILL: Record<DocumentScanStatus, string> = { pending: "Väntar", clean: "Ren", infected: "Smittad", unscanned: "Ej sökt" };
+export const DOCUMENT_SCAN_PILL: Record<DocumentScanStatus, string> = { pending: "Väntar", clean: "Ren", infected: "Smittad", unscanned: "Inte virussökt" };
 export const DOCUMENT_SCAN_TONE: Record<DocumentScanStatus, "neutral" | "success" | "danger" | "warning"> = { pending: "neutral", clean: "success", infected: "danger", unscanned: "warning" };
 
 /** Only a clean file – or, on an installation without a scanner, an unscanned one – is ever given out. */
@@ -22,8 +23,7 @@ export const documentDownloadable = (status: string, stored: boolean) => stored 
 
 export const DOCUMENT_NAME_MAX = 200;
 export const DOCUMENT_PAGE = 25;
-/** The few documents a customer's or a place's panel shows before Visa alla. */
-export const DOCUMENT_PREVIEW = 6;
+
 
 /** A name as it is kept: no path, no control characters, at most 200 characters; empty is refused by the caller. */
 export function cleanDocumentName(raw: string) {
@@ -176,10 +176,10 @@ export const machineDocumentOwnerName = (part: { name: string; parent?: { name: 
 
 /** Where one document is renamed and removed: a machine's under /api/maintenance/documents, a customer's under /api/documents. */
 export const documentAddressOf = (item: Pick<DocumentView, "id" | "machinePartId">) => item.machinePartId ? machineDocumentHref(item.id) : documentHref(item.id);
-/** Where a row leads: the machine's card in Underhåll, or the customer's page (at the place). */
+/** Where a row leads: the machine's card in Underhåll, the customer's place, or the customer's own Dokument (lib/workflow/customer-tabs.ts). */
 export const documentOwnerHref = (item: Pick<DocumentView, "customerId" | "placeId" | "machinePartId">, customerPlaceHref: (customerId: string, placeId: string) => string) =>
   item.machinePartId ? `/?view=maintenance&part=${encodeURIComponent(item.machinePartId)}`
-    : item.placeId ? customerPlaceHref(item.customerId, item.placeId) : `/?view=customers&customerId=${encodeURIComponent(item.customerId)}`;
+    : item.placeId ? customerPlaceHref(item.customerId, item.placeId) : customerTabHref(item.customerId, "dokument");
 /** "Kund › Anläggning", or for a machine's document "Plats › Maskin". */
 export const documentWhereLine = (item: Pick<DocumentView, "customerName" | "placeName" | "machinePartId" | "machineName" | "machinePlaceName">) =>
   (item.machinePartId ? [item.machinePlaceName, item.machineName] : [item.customerName, item.placeName]).filter(Boolean).join(" › ");

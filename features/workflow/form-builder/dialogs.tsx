@@ -223,7 +223,7 @@ function VersionsBody({ detail, busy, onRestore, onUnpublish, onRepublish, onDel
       </section>
       <section aria-label="Historik"><h3 className="flex items-center gap-2 text-sm font-semibold"><History className="size-4" />Historik</h3>
         <ul className="mt-2 max-h-64 space-y-1.5 overflow-y-auto text-xs">{detail.events.map((event) => <li key={event.id}><span className="font-medium">{event.summary}</span> · {event.actorName} · {time(event.createdAt)}</li>)}</ul>
-        <p className="mt-1 text-[11px] text-muted-foreground">De 25 senaste händelserna. Autosparningar visas inte.</p>
+        <p className="mt-1 text-xs text-muted-foreground">De 25 senaste händelserna. Autosparningar visas inte.</p>
       </section>
     </div>;
 }

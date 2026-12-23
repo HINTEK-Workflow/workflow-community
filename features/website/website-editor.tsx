@@ -3,13 +3,13 @@
 import { scrollPagePlace, scrollPageToTop } from "@/lib/workflow/page-scroll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, CalendarClock, Code2, Columns2, Eye, Heading, Image as ImageIcon, LayoutPanelLeft, List, Minimize2, Minus, Monitor, MousePointerClick, MoveVertical,
+  CalendarClock, Code2, Columns2, Eye, Heading, Image as ImageIcon, LayoutPanelLeft, List, Minimize2, Minus, Monitor, MousePointerClick, MoveVertical,
   Plug, PanelTop, Pencil, Search, Send, Save, SquareDashed, Trash2, Type, Wrench, X,
 } from "lucide-react";
 import Link from "next/link";
 import { PageHeader, PageSkeleton } from "@/components/page-shell";
 import { TrueWidth } from "@/components/true-width";
-import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorMoreMenu, EditorPanelEmpty, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonGroup } from "@/components/editor-ribbon";
+import { EDITOR_BUTTON, EDITOR_SIDE_PANEL, EDITOR_SIDE_PANEL_HEAD, EditorActions, EditorBar, EditorMoreMenu, EditorPanelEmpty, EditorRibbon, EditorRibbonSheet, EditorSegmented, EditorStatus, EditorUndoRedo, type EditorRibbonTabs } from "@/components/editor-ribbon";
 import { Button } from "@/components/ui/button";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
@@ -23,7 +23,7 @@ import { formatSwedish } from "@/lib/swedish-time";
 import { clientExtensions } from "@ee/client";
 import type { WebsiteAutoClient } from "@/lib/extensions/types";
 import {
-  allBlocks, append, appendInside, blockImage, blocksOf, canMove, childBlocks, findBlock, htmlCode, insertAfter, insertionPoint, isHtml, isLocked, moveBlock, newBlock, parentOf, parseBlocks, removeBlock,
+  allBlocks, append, appendInside, blockImage, blocksOf, childBlocks, findBlock, htmlCode, insertAfter, insertionPoint, isHtml, isLocked, moveBlock, newBlock, parentOf, parseBlocks, removeBlock,
   serializeBlocks, setBlockImage, setBlockText, setButtonLink, setHeadingLevel, setHtmlCode, setSpacerHeight, typeOf, updateBlock,
   type BlockDocument, type BlockNode, type NewBlockType,
 } from "@/lib/website/blocks";
@@ -352,10 +352,11 @@ export function WebsiteEditor() {
     // While a newly opened page's styles are read, the last page's css stays (it is the same site), so the canvas does not flash.
     look: styles?.styles.canvas ?? null,
     rendered: frameStyles.rendered,
+    // A block dropped on another's place among the same blocks (#84): as many steps at once, one undo step.
+    moveBy: (id, delta) => { if (delta) commit((doc) => { let next = doc; for (let step = 0; step < Math.abs(delta); step += 1) next = moveBlock(next, id, delta < 0 ? -1 : 1); return next; }); },
   };
   const panelApi: BlockPanelApi | null = selectedBlock && current ? {
-    canMoveUp: canMove(current, selectedBlock.id, -1), canMoveDown: canMove(current, selectedBlock.id, 1), hasParent: Boolean(parentOf(current, selectedBlock.id)), inAuto: false,
-    move: (delta) => commit((doc) => moveBlock(doc, selectedBlock.id, delta)),
+    hasParent: Boolean(parentOf(current, selectedBlock.id)), inAuto: false,
     remove: () => void removeSelected(),
     selectParent: () => { const parent = parentOf(current, selectedBlock.id); if (parent) setSelected(parent.id); },
     change: (next) => changeBlock(selectedBlock.id, next),
@@ -463,18 +464,19 @@ export function WebsiteEditor() {
   const selectedId = selectedBlock?.id ?? null;
   const inLarge = Boolean(large && mode === "edit" && selectedBlock && isHtml(selectedBlock) && panelApi);
   const remote = conflict || remoteChanged || Boolean(loaded?.stale);
-  const ribbonGroups: EditorRibbonGroup[] = [
+  // The shared tabs (2026-12-18): Infoga the blocks, Markerat the selected block, Sida the page's search engine texts.
+  const ribbonTabs: EditorRibbonTabs = { insert: [
     { label: "Lägg till", items: NEW_BLOCKS.map((item) => ({ key: `add-${item.type}`, label: item.label, icon: item.icon, hint: item.type === "html" ? "Nytt HTML-block med egen kod, under det markerade" : `Nytt block: ${item.label.toLowerCase()}, under det markerade`, onSelect: () => addNew(item.type), disabled: !current })) },
     ...(auto ? [{ label: "Automatiskt", items: auto.client.kinds.map((item) => ({ key: `auto-${item.kind}`, label: item.short, icon: item.icon, hint: item.hint, onSelect: () => addAuto(item.kind), disabled: !current })) }] : []),
-    // Sökmotorer och delning: only for a site with the SEO meta (the optional plugin); without it nothing changes here.
-    ...(loaded?.wpSeo ? [{ label: "Sidan", items: [{ key: "seo", label: "Sökmotorer", icon: Search, hint: "Titel, beskrivning, sökmotorer och delningsbild för sidan", onSelect: () => { setSelected(null); setLarge(false); setSeoOpen(true); openPanelOnSmallScreens(); }, pressed: seoOpen, disabled: !current }] }] : []),
-    { label: "Markerat", items: [
-      { key: "up", label: "Flytta upp", icon: ArrowUp, hint: "Flytta det markerade blocket uppåt", onSelect: () => selectedId && commit((doc) => moveBlock(doc, selectedId, -1)), disabled: !selectedId || !current || !canMove(current, selectedId, -1) },
-      { key: "down", label: "Flytta ned", icon: ArrowDown, hint: "Flytta det markerade blocket nedåt", onSelect: () => selectedId && commit((doc) => moveBlock(doc, selectedId, 1)), disabled: !selectedId || !current || !canMove(current, selectedId, 1) },
+  ],
+  // Sökmotorer och delning: only for a site with the SEO meta (the optional plugin); without it the tab is not there.
+  page: loaded?.wpSeo ? [{ label: "Sidan", items: [{ key: "seo", label: "Sökmotorer", icon: Search, hint: "Titel, beskrivning, sökmotorer och delningsbild för sidan", onSelect: () => { setSelected(null); setLarge(false); setSeoOpen(true); openPanelOnSmallScreens(); }, pressed: seoOpen, disabled: !current }] }] : [],
+  selected: [
+    { label: "Det markerade", items: [
       { key: "remove", label: "Ta bort", icon: Trash2, tone: "danger", hint: "Ta bort det markerade blocket", onSelect: () => void removeSelected(), disabled: !selectedId },
       { key: "settings", label: "Inställningar", icon: Wrench, hint: "Det markerade blockets inställningar", onSelect: () => { if (window.innerWidth < 1280) setPanelOpen(true); else document.querySelector<HTMLElement>("[data-testid=site-properties]")?.focus(); }, disabled: !selectedId },
     ] },
-  ];
+  ] };
 
   const seoSettings = seoOpen && !selectedBlock && loaded?.wpSeo && seo ? <WebsiteSeoPanel seo={seo} pageTitle={loaded.page.title} pageLink={loaded.page.link} media={seoMedia}
     onChange={setSeo} onMedia={(item) => setSeoMedia((known) => [item, ...known.filter((other) => other.id !== item.id)])} /> : null;
@@ -492,7 +494,7 @@ export function WebsiteEditor() {
     {loaded && current ? <PublishShareDialog open={shareOpen} title={loaded.page.title} warning={shareOpen ? publishWarning() : ""} baseMarkup={loaded.wpContent} nextMarkup={markup}
       siteOrigin={baseUrl ? siteOrigin(baseUrl) : null} onCancel={() => setShareOpen(false)} onPublish={(share) => { setShareOpen(false); void publishNow(share); }} /> : null}
 
-    <EditorBar testId="site-editor-bar" ribbon={<EditorRibbon label="Redigera sidan" groups={ribbonGroups} testId="site-ribbon" disabled={!editable} />}>
+    <EditorBar testId="site-editor-bar" ribbon={<EditorRibbon label="Redigera sidan" tabs={ribbonTabs} testId="site-ribbon" disabled={!editable} />}>
       <EditorUndoRedo canUndo={history.index > 0} canRedo={history.index < history.states.length - 1} onUndo={undo} onRedo={redo} />
       <EditorSegmented label="Läge" value={mode} onChange={(value) => { setMode(value); if (value === "preview") { setSelected(null); setLarge(false); } }} compactOnPhone
         options={[{ value: "edit", label: "Redigera", icon: Pencil }, { value: "preview", label: "Förhandsgranska", icon: Eye }]} />
@@ -561,7 +563,7 @@ export function WebsiteEditor() {
         {current ? <TrueWidth scaled={trueWidth || mode === "preview"} testId="site-true-width"><WebsiteCanvas doc={current} api={canvasApi} /></TrueWidth> : <p className="p-8 text-sm text-slate-500">{busy ? "Hämtar sidan…" : "Välj en sida."}</p>}
       </div>
     </div>}
-    {mode === "edit" && !inLarge ? <EditorRibbonSheet groups={ribbonGroups} label="Verktyg" icon={Wrench} description="Lägg till block eller ändra det markerade." testId="site-tools-sheet" /> : null}
+    {mode === "edit" && !inLarge ? <EditorRibbonSheet tabs={ribbonTabs} label="Verktyg" icon={Wrench} description="Lägg till block eller ändra det markerade." testId="site-tools-sheet" /> : null}
     <SidePanel side="start" open={panelOpen && Boolean(settings) && mode === "edit" && !inLarge} onOpenChange={setPanelOpen} title={settingsTitle || "Inställningar"}>{settings}</SidePanel>
     {mode === "edit" && !inLarge ? <div className="xl:hidden"><AdvancedFold summary="Tidigare versioner av sidan"><BackupList backups={loaded?.backups ?? []} busy={busy} onRestore={(id) => void restore(id)} onDelete={(id) => void removeBackup(id)} /></AdvancedFold></div> : null}
     <p className="text-xs text-muted-foreground" data-testid="site-connection-link">Kopplingen till webbplatsen ändras under <Link href={WEB_CONNECTIONS_HREF} className="font-medium text-primary underline underline-offset-2">Kopplingar</Link>.</p>

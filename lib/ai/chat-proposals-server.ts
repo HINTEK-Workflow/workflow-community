@@ -4,7 +4,8 @@ import {
   CHAT_PROPOSAL_KIND, chatProposalInput, chatProposalSummary, chatWorkOrderPayload, isChatProposalTool, quoteFromProjectMaterials, riskTableKey, timeProposalProblem,
   type ChatProposalTool,
 } from "@/lib/ai/chat-proposals";
-import { planningLastDay, planningPayload, unplannedTasks } from "@/lib/ai/proposals";
+import { withoutEmptyFields } from "@/lib/ai/empty-fields";
+import { planningLastDay, planningProposal, unplannedTasks } from "@/lib/ai/proposals";
 import { CARD_KIND, isPlanTool, planWordingProblem } from "@/lib/ai/chat-card";
 import { planStepExtras } from "@/lib/ai/card-check";
 import { aiMay, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
@@ -147,6 +148,7 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     const tool = name as ChatProposalTool;
     if (await blocked(tool, raw)) return BLOCKED;
     if (tool === "propose_risk_hazards" ? !aiMay(policy, "riskTogether") : !aiMay(policy, "chatProposals")) return refusal("Företagets admin har inte tillåtit det här förslaget.");
+    raw = withoutEmptyFields(chatProposalInput[tool], raw);
     const parsed = chatProposalInput[tool].safeParse(raw);
     if (!parsed.success) return refusal(parsed.error.issues[0]?.message ?? "Förslagets indata stämmer inte.");
     // Links only to what the server itself read in this answer, or the task the person has open.
@@ -207,12 +209,14 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       if (!tasks.length) return refusal("Projektets öppna uppgifter är redan planerade.");
       const keyOf = new Map(tasks.map((task, index) => [task.id, `t${index + 1}`]));
       const lastDay = planningLastDay(project, options.now);
-      const activities = planningPayload(String(project.id), tasks, {
+      const { activities, leftOut } = planningProposal(String(project.id), tasks, {
         activities: input.activities.flatMap((item) => keyOf.has(item.taskId) ? [{ key: keyOf.get(item.taskId)!, day: item.day, startHour: item.startHour, hours: item.hours }] : []),
         note: input.note,
       }, lastDay, options.now);
-      if (!activities.length) return refusal(`Inget av förslagen höll sig inom reglerna: oplanerade uppgifter i projektet, vardagar från i morgon till ${lastDay}, kl. 07–17.`);
-      return save("PROJECT_PLANNING", { type: "PROJECT", id: String(project.id) }, { activities, note: input.note });
+      if (!activities.length) return refusal(`Inget av förslagen höll sig inom reglerna: oplanerade uppgifter i projektet, vardagar från i morgon till ${lastDay}, kl. 07–17.${leftOut.length ? ` Inte med: ${leftOut.join("; ")}.` : ""}`);
+      const saved = await save("PROJECT_PLANNING", { type: "PROJECT", id: String(project.id) }, { activities, note: input.note, ...(leftOut.length ? { leftOut } : {}) });
+      // What did not fit is told to the model as well as on the card, so that it can say so or propose another time.
+      return leftOut.length ? { ...saved, leftOut } : saved;
     }
 
     if (tool === "propose_quote") {
@@ -280,6 +284,12 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       // Intervall ur allmän kunskap (#69): never leaning on a manufacturer or a manual, and marked as the AI's own when the person did not name it.
       const wording = isPlanTool(input.tool) ? planWordingProblem(parsedArgs.data as Row) : null;
       if (wording) return refusal(wording);
+      // Kopplingarnas förslag (HINTEGO ai Del 1): who may, the definition's own rules, never a key in it, the function and the right –
+      // checked now, and the card's lines in Workflow's own words (lib/tools/connector-proposals.ts).
+      const { connectorProposal, isConnectorProposalTool } = await import("@/lib/tools/connector-proposals");
+      const connector = isConnectorProposalTool(input.tool) ? await connectorProposal(ctx, input.tool, parsedArgs.data as Row) : null;
+      if (connector && "problem" in connector) return refusal(`${toolTitle(input.tool)}: ${connector.problem} ${CORRECT_AND_GO_ON}`);
+      if (connector) return save("ACTION", { type: "CHAT", id: options.conversationId }, { tool: input.tool, input: parsedArgs.data as Row, title: toolTitle(input.tool), lines: connector.lines, removes: connector.removes });
       // Godkänn-kortet (#62): the fields in Workflow's own words, with what they are now where the record can be read, and whether it removes something.
       const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
       const { actionLines } = await import("@/lib/tools/field-labels");

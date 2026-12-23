@@ -14,12 +14,17 @@ export type PreviewFact = { label: string; value: ReactNode };
  * Stäng in the page's top row, then the name, the marks, the facts and what belongs to it. It shows; changes are made on the thing's
  * own page, one press away. Escape closes it.
  */
-export function ListPreviewPane({ kind, title, href, focusKey, onClose, badges, error, loading, facts, controls, steps, children, testId, data }: {
+export function ListPreviewPane({ kind, title, href, onOpen, focusKey, onClose, badges, error, loading, facts, controls, steps, children, testId, data }: {
   /** What it is, in the top row: "Offert". */
   kind: string;
   title: string;
-  /** The thing's own page. */
-  href: string;
+  /** The thing's own page; without one (a report in Rapportarkiv, a round, a maintenance plan) there is no Öppna, and its buttons are in `controls`. */
+  href?: string;
+  /**
+   * The page shows the thing itself, without asking the router (Förråd's article: Underhåll moves in the address only, use-set-query.ts):
+   * a plain press on Öppna calls it; with Ctrl, Shift or the middle button the link is followed as usual.
+   */
+  onOpen?: () => void;
   /** Changes when it was opened with the keyboard: the heading takes the focus (a mouse press leaves it in the list). */
   focusKey: number;
   onClose: () => void;
@@ -43,7 +48,8 @@ export function ListPreviewPane({ kind, title, href, focusKey, onClose, badges, 
     onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof HTMLElement && event.target.closest("[role=dialog], [role=alertdialog], [role=menu], select"))) { event.preventDefault(); onClose(); } }}>
     <div className="work-split-pane-top">
       <p className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{kind}</p>
-      <Button asChild variant="ghost" size="sm"><Link href={href} data-testid={`${testId}-open`}>Öppna</Link></Button>
+      {href ? <Button asChild variant="ghost" size="sm"><Link href={href} data-testid={`${testId}-open`}
+        onClick={onOpen ? (event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onOpen(); } : undefined}>Öppna</Link></Button> : null}
       <IconButton size="icon-sm" label="Stäng" onClick={onClose} data-testid={`${testId}-close`}><X /></IconButton>
     </div>
     {steps}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, CheckCheck, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { CheckCheck, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { applyDrop, type DropDefaults, hitSlot, instructionNode, isOutputTool, type Payload, removePayload, rungSlotAt, rungSlots, type SlotMark, slotKey, type ToolKind } from "@/lib/machine/simulator/ladder/dnd";
 import { addBranch, addOutput, addRoutine, addRung, addRungBefore, findNode, fromRoutineView, insertNode, moveRung, namesInUse, removeNode, removeOutput, removeRoutine, removeRung, renameRoutine, replaceNode, routineView, updateOutput, updateRung } from "@/lib/machine/simulator/ladder/edit";
 import { evaluateLadder, type LadderFlow } from "@/lib/machine/simulator/ladder/evaluate";
@@ -82,6 +82,8 @@ type RungProps = {
   program: LadderProgram; nc: ReadonlyMap<string, NcInput>;
   expanded: ReadonlySet<string>; onToggleExpand: (id: string) => void;
   onPress: (event: ReactPointerEvent, payload: Payload, label: string) => void;
+  /** Alt+pil upp/ned on the rung's grip: the keyboard's way to move it one place (2026-12-20: no arrow buttons). */
+  onStep: (rungId: string, step: -1 | 1) => void;
   values: Readonly<Record<string, Value>> | null;
   blocks: Readonly<Record<string, { outputs: Record<string, Value> }>> | null;
 };
@@ -94,7 +96,7 @@ function addressOf(program: LadderProgram, tag: string) {
   return io ? ioAddressText(io) : "";
 }
 
-function Rung({ rung, number, geometry, flow, cursor, mark, onSelect, onOpen, onMenu, drag, program, nc, expanded, onToggleExpand, onPress, values, blocks }: RungProps) {
+function Rung({ rung, number, geometry, flow, cursor, mark, onSelect, onOpen, onMenu, drag, program, nc, expanded, onToggleExpand, onPress, onStep, values, blocks }: RungProps) {
   const { width, height } = geometry;
   const selectedNode = cursor?.rungId === rung.id ? cursor.nodeId ?? null : null;
   const selectedOutput = cursor?.rungId === rung.id ? cursor.outputId ?? null : null;
@@ -111,6 +113,19 @@ function Rung({ rung, number, geometry, flow, cursor, mark, onSelect, onOpen, on
   const pick = (next: { nodeId?: string; outputId?: string }) => (event: React.MouseEvent) => { event.stopPropagation(); onSelect({ rungId: rung.id, ...next }); };
   const keyPick = (next: { nodeId?: string; outputId?: string }) => (event: React.KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onSelect({ rungId: rung.id, ...next }); } };
   const open = (next: { nodeId?: string; outputId?: string }) => (event: React.MouseEvent) => { event.stopPropagation(); onSelect({ rungId: rung.id, ...next }); onOpen(); };
+  // The grip: Enter or Mellanslag selects the rung, Alt+pil upp/ned moves it one place (the mouse and a finger drag it).
+  const gripKeys = (event: React.KeyboardEvent) => {
+    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault(); event.stopPropagation();
+      const doc = event.currentTarget.ownerDocument;
+      onSelect({ rungId: rung.id });
+      onStep(rung.id, event.key === "ArrowUp" ? -1 : 1);
+      // The rung is drawn in its new place; the focus stays on its grip, so the next Alt+pil moves it on.
+      requestAnimationFrame(() => doc.querySelector<SVGGElement>(`[data-rung-row="${rung.id}"] [data-testid="plc-ld-rung-handle"]`)?.focus());
+      return;
+    }
+    keyPick({})(event);
+  };
   const grab = { touchAction: "none" as const };
 
   /** A box's pin line. */
@@ -193,7 +208,7 @@ function Rung({ rung, number, geometry, flow, cursor, mark, onSelect, onOpen, on
 
   return <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} className={cn("block max-w-none shrink-0", rungSelected && "bg-[var(--plc-pressed)]")} role="group" aria-label={`Rung ${number}${rung.comment ? `: ${rung.comment}` : ""}`} data-testid="plc-ld-rung" data-rung={rung.id} data-number={number} data-mark={mark ?? undefined} data-selected={cursor?.rungId === rung.id || undefined}
     onClick={() => onSelect({ rungId: rung.id })} onContextMenu={(event) => onMenu(event, { rungId: rung.id }, null)}>
-    <g role="button" tabIndex={0} aria-label={`Rung ${number}: dra för att flytta`} data-testid="plc-ld-rung-handle" className="cursor-grab outline-none active:cursor-grabbing" style={grab} onClick={pick({})} onKeyDown={keyPick({})} onPointerDown={(event) => onPress(event, { kind: "rung", rungId: rung.id }, `Rung ${number}`)}>
+    <g role="button" tabIndex={0} aria-label={`Rung ${number}: dra för att flytta, eller Alt och pil upp eller ned`} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" data-testid="plc-ld-rung-handle" className="cursor-grab outline-none active:cursor-grabbing" style={grab} onClick={pick({})} onKeyDown={gripKeys} onPointerDown={(event) => onPress(event, { kind: "rung", rungId: rung.id }, `Rung ${number}`)}>
       <rect x={0} y={0} width={RAIL_X - 2} height={height} fill="transparent" />
       <text x={RAIL_X - 6} y={TOP + CELL_H / 2 + 3.5} textAnchor="end" fontSize={10} fontWeight={700} fill={MUTED} className="select-none">{number}</text>
       {mark ? <text x={3} y={11} fontSize={10} fontWeight={700} fontFamily="ui-monospace, monospace" fill="var(--plc-prog)" className="select-none" data-testid="plc-ld-mark">{mark}</text> : null}
@@ -634,8 +649,6 @@ export function LadderPanel() {
       <div className="flex flex-wrap items-center gap-1 px-1 py-0.5">
         <ChromeButton tone={marksAll.changed ? "primary" : undefined} onClick={verify} title="Kompilera, lista fel och acceptera ändringarna (F7)" data-testid="plc-ld-verify"><CheckCheck aria-hidden="true" />Verifiera</ChromeButton>
         <ToolButton label="Ny rung (Insert)" onClick={() => newRung()} data-testid="plc-ld-new-rung"><Plus aria-hidden="true" /></ToolButton>
-        <ToolButton label="Flytta rungen upp" disabled={!selectedRung} onClick={() => { const id = selectedRung?.id; if (id) update((current) => moveRung(current, id, -1)); }} data-testid="plc-ld-up"><ArrowUp aria-hidden="true" /></ToolButton>
-        <ToolButton label="Flytta rungen ned" disabled={!selectedRung} onClick={() => { const id = selectedRung?.id; if (id) update((current) => moveRung(current, id, 1)); }} data-testid="plc-ld-down"><ArrowDown aria-hidden="true" /></ToolButton>
         <ToolButton label="Ta bort det markerade (Delete)" disabled={!cursor} onClick={remove} data-testid="plc-ld-remove"><Trash2 aria-hidden="true" /></ToolButton>
         <span className="plc-tool-sep" />
         <select className="plc-select" aria-label="Rutin" value={openRoutine ?? ""} data-testid="plc-ld-routine" onChange={(event) => { if (event.target.value === "+") newRoutine(); else runtime.setOpenRoutine(event.target.value || null); }}>
@@ -668,7 +681,7 @@ export function LadderPanel() {
             {ghosts.map((item) => <RemovedRow key={`r${item.number}`} number={item.number} comment={item.comment} />)}
             <div data-gap={index} className={cn("h-1", activeGap === index && "bg-[var(--plc-accent)]")} aria-hidden="true" />
             <div data-rung-row={rung.id}>
-              <Rung rung={rung} number={index} geometry={geometries.get(rung.id) ?? layoutRung(rung)} flow={flow} cursor={cursor?.routine === openRoutine ? cursor : null} mark={marksAll.marks.get(rung.id) ?? null} onSelect={select} onOpen={focusInspector} onMenu={openMenu} program={full ?? program} nc={nc} expanded={expanded} onToggleExpand={toggleExpand} onPress={beginPress}
+              <Rung rung={rung} number={index} geometry={geometries.get(rung.id) ?? layoutRung(rung)} flow={flow} cursor={cursor?.routine === openRoutine ? cursor : null} mark={marksAll.marks.get(rung.id) ?? null} onSelect={select} onOpen={focusInspector} onMenu={openMenu} program={full ?? program} nc={nc} expanded={expanded} onToggleExpand={toggleExpand} onPress={beginPress} onStep={(id, step) => update((current) => moveRung(current, id, step))}
                 values={flow ? flow.vars : null} blocks={engine.run && engine.program ? engine.program.fbs : null}
                 drag={drag && marks && drag.payload.kind !== "rung" ? { marks: marks.get(rung.id) ?? [], active: drag.over?.kind === "slot" && drag.over.rungId === rung.id ? drag.over.mark : null } : null} />
             </div>

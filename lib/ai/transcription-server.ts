@@ -46,7 +46,12 @@ export async function transcribeForCompany(ctx: Context, audio: Uint8Array, seco
               taskKind: "WRITING", policy, requestKey: `voice-${randomUUID()}`, surface: "voice", free: pricing.free, minimumCredits: pricing.minimumCredits,
               creditValueOre: pricing.creditValueOre, ...limits, usdSekRateMicros: pricing.fx.usdSekRateMicros, fxSource: pricing.fx.source, fxEffectiveDate: pricing.fx.effectiveDate,
             }).catch((error: unknown) => { throw new ApiError(409, error instanceof Error ? error.message.slice(0, 200) : "Tal till text går inte att använda just nu."); });
-            await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id);
+            try { await markAiRunStarted(ctx.organizationId, reserved.run.id, ctx.user.id); }
+            catch (error) {
+              // Nothing has been sent yet: the credits go back at once instead of waiting for the sweep of old reservations.
+              await compensateFailedAiRun({ organizationId: ctx.organizationId, runId: reserved.run.id, actorId: ctx.user.id, failureCode: "START_FAILED" }).catch(() => undefined);
+              throw error;
+            }
             return { runId: reserved.run.id };
           },
           async settle(runId, usage) {

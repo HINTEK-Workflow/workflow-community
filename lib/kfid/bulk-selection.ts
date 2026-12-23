@@ -31,20 +31,73 @@ export function selectedLabel(count: number): string {
   return count === 1 ? "1 vald" : `${count} valda`;
 }
 
-const DONE: Record<BulkAction, [string, string]> = {
+/** The marked rows in the list's own head (0.99.27): the text keeps its place, so nothing moves when a row is marked. */
+export function markedLabel(count: number): string {
+  return count === 0 ? "Inget markerat" : count === 1 ? "1 markerad" : `${count} markerade`;
+}
+
+/** What an outcome is of: the papperskorg's actions, or a removal for good that has no papperskorg ("borttagen"). */
+export type BulkWord = BulkAction | "remove";
+/** What was done, for one and for several ("kopierad", "kopierade"): an action that is no removal says its own words, in the noun's own gender. */
+export type BulkDone = [one: string, many: string];
+const DONE: Record<BulkWord, BulkDone> = {
+  remove: ["borttagen", "borttagna"],
   delete: ["flyttad till papperskorgen", "flyttade till papperskorgen"],
   restore: ["återställd", "återställda"],
   purge: ["raderad", "raderade"],
 };
 
 /** The one line shown after a bulk action. A partial result says how many went through and how many did not. */
-export function bulkOutcomeMessage(action: BulkAction, outcome: BulkOutcome, noun: [string, string] = ["post", "poster"]): { text: string; error: boolean } {
+export function bulkOutcomeMessage(action: BulkWord | BulkDone, outcome: BulkOutcome, noun: [string, string] = ["post", "poster"], gender: "en" | "ett" = "en"): { text: string; error: boolean } {
   const { ok, failed } = outcome;
   const total = ok + failed.length;
-  const [one, many] = DONE[action];
+  const [common, many] = typeof action === "string" ? DONE[action] : action;
+  // "1 dokument borttaget", "Inget dokument blev borttaget": an ett-word has its own ending.
+  const one = gender === "ett" && typeof action === "string" ? common.replace(/^borttagen/, "borttaget").replace(/^(flytta|återställ|radera)d/, "$1t") : common;
   if (!failed.length) return { text: ok === 1 ? `1 ${noun[0]} ${one}.` : `${ok} ${noun[1]} ${many}.`, error: false };
-  if (!ok) return { text: `Ingen ${noun[0]} blev ${one}. ${failed[0]?.reason ?? ""}`.trim(), error: true };
+  if (!ok) return { text: `${gender === "ett" ? "Inget" : "Ingen"} ${noun[0]} blev ${one}. ${failed[0]?.reason ?? ""}`.trim(), error: true };
   return { text: `${ok} av ${total} ${noun[1]} ${many}. ${failed.length} gick inte. ${failed[0]?.reason ?? ""}`.trim(), error: true };
+}
+
+/** Without a session or a connection every following call fails the same way, so the rest is not tried; nor when the person closed Bekräfta att det är du, which would ask again for every one of them. */
+const stopsAll = (cause: unknown) => { const { status, details } = (cause ?? {}) as { status?: number; details?: { reauth?: boolean } }; return status === 0 || status === 401 || details?.reauth === true; };
+const reasonOf = (cause: unknown) => (cause instanceof Error && cause.message) || "Det gick inte.";
+
+/**
+ * Ta bort markerade (0.99.27): the marked records one at a time through the same call that removes a single one, so the server decides
+ * each of them on its own – session, organisation, right, lock, log – and one that is refused never stops the others. At most
+ * BULK_LIMIT; what was not tried is reported too.
+ */
+export async function removeEach(ids: readonly string[], remove: (id: string) => Promise<unknown>): Promise<BulkOutcome> {
+  const outcome: BulkOutcome = { ok: 0, failed: [] };
+  const unique = [...new Set(ids)];
+  let stopped = "";
+  for (const id of limitIds(unique)) {
+    if (stopped) { outcome.failed.push({ id, reason: stopped }); continue; }
+    try { await remove(id); outcome.ok += 1; }
+    catch (cause) { const reason = reasonOf(cause); outcome.failed.push({ id, reason }); if (stopsAll(cause)) stopped = reason; }
+  }
+  for (const id of unique.slice(BULK_LIMIT)) outcome.failed.push({ id, reason: `Högst ${BULK_LIMIT} åt gången.` });
+  return outcome;
+}
+
+/** The same for a Local file: every removal is made on the file the one before it left, and the caller saves the file once. */
+export async function foldEach<T>(start: T, ids: readonly string[], step: (state: T, id: string) => T | Promise<T>): Promise<{ state: T; outcome: BulkOutcome }> {
+  let state = start;
+  const outcome = await removeEach(ids, async (id) => { state = await step(state, id); });
+  return { state, outcome };
+}
+
+/** Reads something about every marked record a few at a time, in the order given. */
+export async function readEach<T>(ids: readonly string[], read: (id: string) => Promise<T>, together = 5): Promise<T[]> {
+  const answers: T[] = [];
+  for (let at = 0; at < ids.length; at += together) answers.push(...await Promise.all(ids.slice(at, at + together).map(read)));
+  return answers;
+}
+
+/** What did not go through, a line for each: "Byt filter: Arbetsordern har …". */
+export function failureLines(outcome: BulkOutcome, nameOf: (id: string) => string): string[] {
+  return outcome.failed.map((failure) => `${nameOf(failure.id).trim() || "(utan namn)"}: ${failure.reason}`);
 }
 
 /**

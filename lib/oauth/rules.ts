@@ -4,11 +4,13 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 // addresses and the token format, so they can be tested on their own.
 
 // mcp:invoices (plan 1J, 2026-10-11): a draft fakturaunderlag; never part of "nothing asked for" and unticked on the approval page.
-export const OAUTH_SCOPES = ["mcp:read", "mcp:write", "mcp:invoices", "mcp:delete"] as const;
+// mcp:connectors (Integrationsmotorn Del 2, 2026-12-20): the company's connections to other systems; unticked on the approval page,
+// and what the app then gets is decided per connection by the company's admin (a permission of its own, off from the start).
+export const OAUTH_SCOPES = ["mcp:read", "mcp:write", "mcp:invoices", "mcp:connectors", "mcp:delete"] as const;
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
-export const SCOPE_LABEL: Record<OAuthScope, string> = { "mcp:read": "Söka och läsa", "mcp:write": "Skapa och ändra", "mcp:invoices": "Skapa utkast till fakturaunderlag", "mcp:delete": "Ta bort och arkivera (går att återställa)" };
+export const SCOPE_LABEL: Record<OAuthScope, string> = { "mcp:read": "Söka och läsa", "mcp:write": "Skapa och ändra", "mcp:invoices": "Skapa utkast till fakturaunderlag", "mcp:connectors": "Använda företagets kopplingar till andra system", "mcp:delete": "Ta bort och arkivera (går att återställa)" };
 /** Scopes an app does not get unless the person ticks them: off from the start on the approval page. */
-export const OPT_IN_SCOPES: readonly OAuthScope[] = ["mcp:invoices", "mcp:delete"];
+export const OPT_IN_SCOPES: readonly OAuthScope[] = ["mcp:invoices", "mcp:connectors", "mcp:delete"];
 
 export const CODE_TTL_MS = 5 * 60_000;
 export const ACCESS_TTL_MS = 60 * 60_000;

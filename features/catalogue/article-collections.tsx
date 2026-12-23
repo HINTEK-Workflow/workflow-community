@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { RowChevron } from "@/components/row-chevron";
 import { Popover } from "radix-ui";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ListPlus, LoaderCircle, Plus, Star, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ListPlus, LoaderCircle, Plus, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EditorMoreMenu } from "@/components/editor-ribbon";
@@ -21,7 +21,9 @@ import { announce } from "@/lib/workflow/toast";
 import { cn } from "@/lib/utils";
 import { articleUnit, quantityShown, typedQuantity, unitTakesDecimals } from "@/lib/workflow/quantity-step";
 import { IconButton } from "@/components/ui/icon-button";
-import { RemoveButton } from "@/components/ui/remove-button";
+import { listMarksHead, markFirst, MarkBox, MarkedButton } from "@/components/list-marks";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { DragHandle, SortableItem, SortableRows } from "@/components/sortable-list";
 
 /**
  * Favoriter och artikellistor in the article search (2026-10-16, docs/artikellistor.md): the person's favourites
@@ -274,6 +276,8 @@ function lineMeta(line: ArticleListLineView, pricesHidden: boolean): string {
   return [hit.supplierName, hit.supplierArticleNo ? `art.nr ${hit.supplierArticleNo}` : hit.eNumber ? `E ${hit.eNumber}` : "", price].filter(Boolean).join(" · ");
 }
 
+const lineName = (line: ArticleListLineView) => line.article?.hit?.name ?? line.name;
+
 function ArticleListScreen({ id, collections, controls, docName, onBack }: { id: string; collections: ArticleCollections; controls: ArticleAddControls; docName?: string; onBack: () => void }) {
   const [list, setList] = useState<ArticleListView | null>(null);
   const [error, setError] = useState("");
@@ -303,13 +307,22 @@ function ArticleListScreen({ id, collections, controls, docName, onBack }: { id:
       return true;
     } catch (cause) { announce((cause as Error).message, true); return false; } finally { setSaving(false); }
   };
+  // Markera flera (2026-12-21: never a button on each row): Ta bort once, in the list's head; the list is saved as a whole. Antal and
+  // Lägg till stay on the row: they are about that row.
+  const { marks, marked } = useListMarks({ items: list?.lines ?? [], idOf: (line) => line.id, nameOf: lineName, can: () => Boolean(list?.canEdit) });
   const asSaved = (lines: readonly ArticleListLineView[]) => lines.map((line) => ({ id: line.id, quantity: line.quantity, ...(line.article ? {} : { name: line.name, unit: line.unit }) }));
 
   if (error) return <div className="space-y-3"><BackRow onBack={onBack} /><p role="alert" className="notice text-destructive">{error}</p></div>;
   if (!list) return <div className="space-y-3"><BackRow onBack={onBack} /><RowsSkeleton /></div>;
   const lines = list.lines;
-  const move = (index: number, step: number) => { const next = [...lines]; const [moved] = next.splice(index, 1); next.splice(index + step, 0, moved); void saveLines(asSaved(next)); };
-  const remove = async (line: ArticleListLineView) => { if (await saveLines(asSaved(lines.filter((item) => item.id !== line.id)))) announce(`${line.name} är borttagen ur listan.`); };
+  const removeMarked = async () => {
+    const count = marked.length;
+    const name = lineName(marked[0]!);
+    if (await confirm(count === 1 ? { title: `Ta bort ${name}?`, message: "Raden försvinner ur listan för alla i företaget.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${count} rader?`, message: "Raderna försvinner ur listan för alla i företaget.", list: markedNames(marked.map(lineName)), confirmLabel: "Ta bort", tone: "danger" })
+      && await saveLines(asSaved(lines.filter((line) => !marks.selected.includes(line.id))))) announce(count === 1 ? `${name} är borttagen ur listan.` : `${count} rader är borttagna ur listan.`);
+  };
+  const marksHead = listMarksHead({ marks, testId: "article-list", cards: true, actions: <MarkedButton danger reason={marked.length ? null : markFirst("rader")} busy={saving} onClick={() => void removeMarked()} testId="article-list-remove-marked">Ta bort</MarkedButton> });
   const changeQuantity = (line: ArticleListLineView) => {
     const typed = quantities[line.id];
     if (typed === undefined || typed.trim() === line.quantity) return;
@@ -356,22 +369,23 @@ function ArticleListScreen({ id, collections, controls, docName, onBack }: { id:
       ]} /> : null}
     </div>
     {!lines.length ? <p className="notice">Listan är tom. Lägg till artiklar med Lägg i lista vid en sökträff{list.canEdit ? ", eller skriv en fritextrad nedan" : ""}.</p>
-      : <ul className="divide-y rounded-lg border bg-card" data-testid="article-list-lines">{lines.map((line, index) => <li key={line.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="article-list-line">
+      : <div>{marksHead}<SortableRows testId="article-list-lines" id={`article-list-${list.id}`} items={lines.map((line) => line.id)} disabled={!list.canEdit || saving}
+        name={(id) => { const line = lines.find((item) => item.id === id); return line ? lineName(line) : "Raden"; }}
+        onMove={(order) => void saveLines(asSaved(order.map((id) => lines.find((line) => line.id === id)!)))}>{lines.map((line) => <SortableItem key={line.id} id={line.id} disabled={!list.canEdit || saving} className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-card px-3 py-2.5" testId="article-list-line">{(handle) => <>
+        {list.canEdit ? <span className="-ml-1.5 -mr-2 flex shrink-0 items-center">
+          <DragHandle handle={handle} disabled={saving} label={`Flytta ${lineName(line)}`} testId="article-list-drag" />
+          <MarkBox marks={marks} id={line.id} name={lineName(line)} />
+        </span> : null}
         {line.article?.hit ? <HitThumb hit={line.article.hit} /> : null}
-        <span className="min-w-0 flex-1 basis-48"><span className="block font-medium [overflow-wrap:anywhere]">{line.article?.hit?.name ?? line.name}</span>
+        <span className="min-w-0 flex-1 basis-40"><span className="block font-medium [overflow-wrap:anywhere]">{lineName(line)}</span>
           <span className="block truncate text-xs text-muted-foreground">{lineMeta(line, list.pricesHidden)}</span></span>
         {list.canEdit
           ? <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><Input className="h-9 w-20" inputMode="decimal" aria-label={`Antal ${line.name}`} value={quantities[line.id] ?? line.quantity} disabled={saving}
               onChange={(event) => setQuantities((current) => ({ ...current, [line.id]: event.target.value }))} onBlur={() => changeQuantity(line)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); changeQuantity(line); } }} data-testid="article-list-quantity" />{line.article?.hit?.unit || line.unit}</label>
           : <span className="text-sm tabular-nums">{line.quantity} {line.article?.hit?.unit || line.unit}</span>}
-        {list.canEdit ? <span className="flex items-center">
-          <IconButton label={`Flytta upp ${line.name}`} title="Flytta upp" className="size-9" disabled={saving || index === 0} onClick={() => move(index, -1)}><ArrowUp /></IconButton>
-          <IconButton label={`Flytta ned ${line.name}`} title="Flytta ned" className="size-9" disabled={saving || index === lines.length - 1} onClick={() => move(index, 1)}><ArrowDown /></IconButton>
-          <RemoveButton label={`Ta bort ${line.name}`} title="Ta bort" className="size-9" disabled={saving} onClick={() => void remove(line)} data-testid="article-list-remove" />
-        </span> : null}
-        {controls.stepper(`line:${line.id}`, line.article?.hit?.name ?? line.name, line.article?.hit?.unit || line.unit, (quantity) => void controls.run(`line:${line.id}`, rowOfListLine(quantity ? { ...line, quantity } : line, crypto.randomUUID())), "article-list-line-stepper")}
+        {controls.stepper(`line:${line.id}`, lineName(line), line.article?.hit?.unit || line.unit, (quantity) => void controls.run(`line:${line.id}`, rowOfListLine(quantity ? { ...line, quantity } : line, crypto.randomUUID())), "article-list-line-stepper")}
         {line.article?.hit ? <HitInfo hit={line.article.hit} /> : null}
-      </li>)}</ul>}
+      </>}</SortableItem>)}</SortableRows></div>}
     {list.canEdit ? <form className="field-group grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_auto] sm:items-end" onSubmit={(event) => { event.preventDefault(); addFree(); }} data-testid="article-list-free">
       <label className="grid min-w-0 gap-1.5 text-xs font-medium">Fritextrad<Input value={free.name} onChange={(event) => setFree((current) => ({ ...current, name: event.target.value }))} placeholder="Till exempel Kabelstege, kapas på plats" data-testid="article-list-free-name" /></label>
       <label className="grid gap-1.5 text-xs font-medium">Antal<Input inputMode="decimal" value={free.quantity} onChange={(event) => setFree((current) => ({ ...current, quantity: event.target.value }))} /></label>

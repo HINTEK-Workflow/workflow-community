@@ -10,8 +10,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { checkboxOffsetFor } from "@/lib/ui/checkbox-offset";
 import { Input } from "@/components/ui/input";
+import { listMarksHead, MarkBox, MarkedButton, markFirst } from "@/components/list-marks";
 import { CollapsibleSection, Empty, Panel, ShowMore } from "@/features/kfid/ui";
 import { useConfirm } from "@/features/kfid/confirm";
+import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
+import { removeEach } from "@/lib/kfid/bulk-selection";
 import { api } from "@/features/kfid/api";
 import { cn } from "@/lib/utils";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -399,7 +402,7 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
               const details = Object.entries(item.data).filter(([key, value]) => !["name", "title", "projectId", "customerId", "assignedToUserId", "responsibleUserId"].includes(key) && value !== "" && value !== null && value !== undefined).slice(0, 5).map(([key, value]) => `${fieldLabel(item.kind, key)}: ${String(value).slice(0, 60)}`).join(" · ");
               return <tr key={item.index} className={cn("border-b last:border-b-0", item.skip && "text-muted-foreground")} data-testid="import-row">
                 <td className="px-2 py-1.5 align-top"><Checkbox style={{ marginTop: checkboxOffsetFor("sm") }} aria-label={`Importera ${item.title}`} checked={!item.skip} disabled={done} onCheckedChange={(value) => onItem(item.index, { skip: value !== true })} /></td>
-                <td className="px-3 py-1.5 align-top"><span className="font-medium">{item.title}</span><span className="block text-[11px] text-muted-foreground">{KIND_LABEL[item.kind]} · rad {item.index + 2}</span></td>
+                <td className="px-3 py-1.5 align-top"><span className="font-medium">{item.title}</span><span className="block text-xs text-muted-foreground">{KIND_LABEL[item.kind]} · rad {item.index + 2}</span></td>
                 <td className="px-3 py-1.5 align-top text-xs text-muted-foreground">{details || "–"}</td>
                 <td className="px-3 py-1.5 align-top text-xs">
                   {item.duplicateOf ? <span className="block"><span className={cn("rounded-full px-2 py-0.5", indicatorBadge("warning"))}>Finns redan: {item.duplicateOf.name}</span>{!done ? <span className="ml-2 inline-flex gap-1"><button type="button" className={cn("rounded-md border px-1.5 py-0.5", item.skip && "bg-secondary font-medium")} onClick={() => onItem(item.index, { skip: true })}>Hoppa över</button><button type="button" className={cn("rounded-md border px-1.5 py-0.5", !item.skip && "bg-secondary font-medium")} onClick={() => onItem(item.index, { skip: false })}>Skapa ändå</button></span> : null}</span> : null}
@@ -418,46 +421,40 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
 
 const sizeText = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} kB`);
 
-/** The person's own saved files that have no task yet (2026-10-02: the file is saved first, the person chooses where later). */
+/** The person's own saved files that have no task yet (2026-10-02: the file is saved first, the person chooses where later). Lägg på uppgift and Ta bort stand once, for the marked (2026-12-21). */
 function SavedFiles({ files, onChanged }: { files: SavedFile[]; onChanged: () => Promise<void> }) {
   const [confirm, confirmElement] = useConfirm();
-  const [open, setOpen] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
   const [picked, setPicked] = useState<SearchHit | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  if (!files.length && !message) return null;
-  const attach = async (file: SavedFile) => {
+  const list = useListMarks({ items: files, idOf: (file) => file.id, nameOf: (file) => file.filename });
+  const { marks, marked, busy } = list;
+  if (!files.length) return null;
+  const send = (body: Record<string, unknown>) => api("/api/import", { method: "POST", body: JSON.stringify(body) });
+  const attach = async () => {
     if (!picked) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const result = await api<{ taskTitle: string }>("/api/import", { method: "POST", body: JSON.stringify({ action: "attach", id: file.id, taskId: picked.id }) });
-      setMessage(`${file.filename} ligger nu som bilaga på ${result.taskTitle}.`); setOpen(null); setPicked(null);
-      await onChanged();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Bilagan kunde inte läggas på uppgiften."); } finally { setBusy(false); }
+    if (await list.run({ confirm, noun: ["fil", "filer"], done: [`lagd på ${picked.title}`, `lagda på ${picked.title}`], after: onChanged, work: (ids) => removeEach(ids, (id) => send({ action: "attach", id, taskId: picked.id })) })) { setAttaching(false); setPicked(null); }
   };
-  const discard = async (file: SavedFile) => {
-    if (!(await confirm({ title: "Ta bort filen?", message: `${file.filename} tas bort för gott. Den ligger inte på någon uppgift.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
-    setBusy(true); setError(""); setMessage("");
-    try { await api("/api/import", { method: "POST", body: JSON.stringify({ action: "discard", id: file.id }) }); await onChanged(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Filen kunde inte tas bort."); } finally { setBusy(false); }
-  };
+  const discard = () => list.run({ confirm, noun: ["fil", "filer"], after: onChanged, work: (ids) => removeEach(ids, (id) => send({ action: "discard", id })),
+    question: marked.length === 1 ? { title: "Ta bort filen?", message: `${marked[0]!.filename} tas bort för gott. Den ligger inte på någon uppgift.`, confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} filer?`, message: "Filerna tas bort för gott. De ligger inte på någon uppgift.", list: markedNames(marked.map((file) => file.filename)), confirmLabel: "Ta bort", tone: "danger" } });
+  const nothing = marked.length ? null : markFirst("filer");
   return <div data-testid="import-saved-files"><Panel icon={FileStack} title="Importerade filer" collapsible foldKey="import-saved-files" count={files.length} description="Filer som inte ligger på någon uppgift än. Bara du ser dem.">
     <div className="space-y-3">
-      {message ? <p role="status" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("success"))}>{message}</p> : null}
-      {error ? <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("danger"))}>{error}</p> : null}
-      <ul className="divide-y rounded-lg border">
-        {files.map((file) => <li key={file.id} className="p-3" data-testid="import-saved-file">
-          <div className="flex flex-wrap items-center gap-2">
-            <Paperclip className="size-4 text-primary" />
+      <div className="overflow-hidden rounded-lg border">
+        {listMarksHead({ marks, testId: "import-saved-files", actions: <>
+          <MarkedButton icon={Paperclip} reason={nothing} busy={busy} onClick={() => { setAttaching(!attaching); setPicked(null); }} testId="import-saved-files-attach-marked">Lägg på uppgift</MarkedButton>
+          <MarkedButton danger reason={nothing} busy={busy} onClick={() => void discard()} testId="import-saved-files-remove-marked">Ta bort</MarkedButton>
+        </> })}
+        {attaching && marked.length ? <div className="border-b p-3" data-testid="import-saved-files-attach"><TaskPicker picked={picked} onPick={setPicked} busy={busy} actionLabel="Lägg som bilaga" onAction={() => void attach()} /></div> : null}
+        <ul className="divide-y">
+          {files.map((file) => <li key={file.id} className="flex items-center gap-2 pr-3" data-marked={marks.selected.includes(file.id) || undefined} data-testid="import-saved-file">
+            <MarkBox marks={marks} id={file.id} name={file.filename} />
+            <Paperclip className="size-4 shrink-0 text-primary" />
             <a href={`/api/import?file=${encodeURIComponent(file.id)}`} className="min-w-0 flex-1 truncate font-medium underline-offset-4 hover:underline">{file.filename}</a>
             <span className="text-xs text-muted-foreground">{sizeText(file.size)}</span>
-            <Button type="button" size="sm" variant={open === file.id ? "secondary" : "default"} disabled={busy} onClick={() => { setOpen(open === file.id ? null : file.id); setPicked(null); }}>Lägg på uppgift</Button>
-            <RemoveButton size="icon-sm" label={`Ta bort ${file.filename}`} disabled={busy} onClick={() => void discard(file)} />
-          </div>
-          {open === file.id ? <TaskPicker picked={picked} onPick={setPicked} busy={busy} actionLabel="Lägg som bilaga" onAction={() => void attach(file)} /> : null}
-        </li>)}
-      </ul>
+          </li>)}
+        </ul>
+      </div>
       <ShowMore shown={files.length} noun="filer" />
     </div>
     {confirmElement}

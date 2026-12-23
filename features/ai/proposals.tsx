@@ -157,13 +157,13 @@ export function PlanningProposal({ projectId, disabled, onApplied }: { projectId
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
-  const [proposal, setProposal] = useState<Proposal<{ activities: PlannedDraft[]; note: string }> | null>(null);
+  const [proposal, setProposal] = useState<Proposal<{ activities: PlannedDraft[]; note: string; leftOut?: string[] }> | null>(null);
   const [chosen, setChosen] = useState<number[]>([]);
   if (!available) return null;
   async function ask() {
     setOpen(true); setBusy(true); setReason(""); setProposal(null);
     try {
-      const answer = await proposalRequest<{ activities: PlannedDraft[]; note: string }>({ action: "create", kind: "PROJECT_PLANNING", projectId });
+      const answer = await proposalRequest<{ activities: PlannedDraft[]; note: string; leftOut?: string[] }>({ action: "create", kind: "PROJECT_PLANNING", projectId });
       if (!answer.proposal) { setReason(answer.reason || `${AI_NAME} kunde inte göra ett förslag nu.`); return; }
       setProposal(answer.proposal);
       setChosen(answer.proposal.payload.activities.map((_, index) => index));
@@ -197,6 +197,7 @@ export function PlanningProposal({ projectId, disabled, onApplied }: { projectId
             <CheckboxRow variant="card" checked={chosen.includes(index)} onCheckedChange={(value) => setChosen(value === true ? [...chosen, index] : chosen.filter((other) => other !== index))} labelClassName="truncate font-medium" label={item.title}
                   after={<span className="shrink-0 text-xs text-muted-foreground">{dayText.format(new Date(item.startsAt))} · {timeText.format(new Date(item.startsAt))}–{timeText.format(new Date(item.endsAt))}</span>} />
           </li>)}</ul>
+          {proposal.payload.leftOut?.length ? <div className="text-sm leading-6 text-muted-foreground" data-testid="planning-proposal-left-out"><p>Inte med i förslaget:</p><ul className="list-disc pl-5">{proposal.payload.leftOut.map((text) => <li key={text} className="break-words">{text}</li>)}</ul></div> : null}
         </> : null}
         {reason ? <p role="alert" className="text-sm leading-6">{reason}</p> : null}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4">

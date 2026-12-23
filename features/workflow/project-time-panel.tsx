@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Clock3, Pause, Play } from "lucide-react";
+import { Clock, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useRunningTimers } from "@/components/workspace-actions";
 import { api } from "@/features/kfid/api";
@@ -48,7 +48,7 @@ export function ProjectTimePanel({ project, workOrderSeconds, locked, local, onC
     } catch (issue) { announce((issue as Error).message, true); }
     finally { setBusy(false); }
   }
-  return <div data-testid="project-time"><Panel icon={Clock3} title="Projekttid" description="Tid på projektet utan arbetsorder, till exempel projektledning och möten."
+  return <div data-testid="project-time"><Panel icon={Clock} title="Projekttid" description="Tid på projektet utan arbetsorder, till exempel projektledning och möten."
     actions={<>
       <Button type="button" variant="outline" disabled={busy || (locked && !running)} disabledReason={locked && !running ? "Projektet är avslutat eller arkiverat." : ""} aria-pressed={Boolean(running)} onClick={() => void toggle()} data-testid="project-time-toggle">
         {running ? <Pause /> : <Play />}{running ? "Pausa projekttid" : "Starta projekttid"}

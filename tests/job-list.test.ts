@@ -12,7 +12,9 @@ import { summarizeProjectStatus } from "../lib/workflow/project-status";
 test("B3: the type filter is Alla · Arbetsordrar · Uppgifter and maps to the server's kind", () => {
   assert.deepEqual([...WORK_ITEM_TYPES], ["all", "work_orders", "tasks"]);
   assert.deepEqual(WORK_ITEM_TYPES.map((type) => WORK_ITEM_TYPE_LABEL[type]), ["Alla", "Arbetsordrar", "Uppgifter"]);
-  assert.deepEqual([...WORK_ITEM_KINDS], ["WORK_ORDER", "TASK"]);
+  // The customer page's Uppgifter also asks for one kind of protocol (2026-12-21); TASK is still every kind that is not a work order.
+  assert.deepEqual([...WORK_ITEM_KINDS], ["WORK_ORDER", "TASK", "RISK_ASSESSMENT", "FORM"]);
+  assert.ok(workItemKindMatches("FORM", "TASK") && workItemKindMatches("FORM", "FORM") && !workItemKindMatches("FORM", "RISK_ASSESSMENT") && !workItemKindMatches("WORK_ORDER", "FORM"));
   assert.equal(workItemTypeKind("all"), undefined, "Alla sends no kind: the server lists every readable kind");
   assert.equal(workItemTypeKind("work_orders"), "WORK_ORDER");
   assert.equal(workItemTypeKind("tasks"), "TASK");

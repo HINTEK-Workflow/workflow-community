@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { connectionAreaHref } from "../lib/integrations/connection-areas";
 import { absenceDaysInMonth, monthGap, remindRefusal, shownStatus, submitWarning, TIME_PERIOD_LABELS, timePeriodRemindSchema } from "../lib/workflow/time-periods";
-import { payrollPartHref, payrollPartOf, payrollPartsFor, timeTabDenied, timeTabHref, timeTabOf, timeTabsFor } from "../lib/workflow/time-tabs";
+import { payrollOpened, payrollPartHref, payrollPartOf, payrollPartsFor, payrollRowHref, payrollRowInPart, timeTabDenied, timeTabHref, timeTabOf, timeTabsFor } from "../lib/workflow/time-tabs";
 
 test("Tid's tabs: Medarbetaren has only Min tid, Teamet right and admin all three, Local only Min tid", () => {
   assert.deepEqual(timeTabsFor({ local: false, team: false, admin: false }), ["mine"]);
@@ -90,4 +91,26 @@ test("The warning before Skicka in (PL8): hours against the month's, workdays so
   assert.equal(submitWarning(8, { expectedHours: 168, emptyDays: 0 }), null, "nothing missing: no question");
   assert.equal(monthGap({ period: "2026-10", today: "2026-10-31", weeklyMinutes: null, entryDays, absences: [] }), null, "no fixed hours: nothing to compare");
   assert.equal(submitWarning(0, null), null);
+});
+
+test("Förhandsvisning in Lön och export: a row's address is its part's own with the id, and only that part keeps it open", () => {
+  const person = payrollRowHref("person", "u 1"), template = payrollRowHref("template", "preset-csv"), run = payrollRowHref("run", "r1");
+  assert.deepEqual([person, template, run].map(payrollOpened), [{ kind: "person", id: "u 1" }, { kind: "template", id: "preset-csv" }, { kind: "run", id: "r1" }]);
+  assert.equal(payrollOpened(payrollPartHref("mallar")), null);
+  assert.equal(payrollRowInPart(person, "export"), true);
+  assert.equal(payrollRowInPart(template, "mallar"), true);
+  assert.equal(payrollRowInPart(template, "historik"), false, "a template is not kept beside Historik");
+  assert.equal(payrollRowInPart(payrollPartHref("export"), "export"), false);
+});
+
+test("Lön och export's rows are pressed as a whole, also with Förhandsvisning off (2026-12-21)", () => {
+  const panel = readFileSync("features/payroll/payroll-panel.tsx", "utf8"), tab = readFileSync("features/payroll/time-payroll-tab.tsx", "utf8"), split = readFileSync("components/list-split.tsx", "utf8");
+  // The name's link covers the row; what else can be pressed lies over it.
+  assert.match(panel, /className="stretched-link [^"]*" data-testid=\{`payroll-\$\{kind\}-open`\}/);
+  assert.match(panel, /const ROW_PRESS = "tap-card /);
+  assert.match(panel, /<MarkBox marks=\{list\.marks\} id=\{template\.id\} name=\{template\.name\} \/>/, "the box is pressed over the row's link; no button on the row (2026-12-21)");
+  // The rows have no page of their own: a press turns Förhandsvisning on.
+  assert.match(tab, /<ListSplit list="payroll" listAway=\{!listed\} paneOnly /);
+  assert.match(split, /!\(preview \|\| paneOnly \|\| onDemand\)/);
+  assert.match(split, /if \(!preview && !onDemand\) setPreview\(true\);/);
 });

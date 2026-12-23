@@ -81,3 +81,10 @@ test("the profile carries the kind; a profile from before is a company; masking 
   assert.equal(mergeCompanyDetails({}, { companyType: "soleTrader", organizationNumber: "121212-1212" }).companyType, "soleTrader");
   assert.throws(() => mergeCompanyDetails({}, { companyType: "x" }));
 });
+
+test("the example companies' number is never valid, and the form knows it as the example (2026-12-22)", async () => {
+  const { EXAMPLE_ORGANIZATION_NUMBER, isExampleOrganizationNumber, normalizePartyNumber } = await import("../lib/kfid/org-number");
+  assert.equal(normalizePartyNumber(EXAMPLE_ORGANIZATION_NUMBER, "company"), null);
+  assert.equal(isExampleOrganizationNumber("5560000000"), true);
+  assert.equal(isExampleOrganizationNumber("556000-0001"), false);
+});

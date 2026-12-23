@@ -13,7 +13,11 @@ export type InPageTab<K extends string> = { key: K; label: string; icon: LucideI
   badge?: string;
   /** The name the row is measured with when it differs from the label: a count still on its way keeps its room ("Ronder (0)"), so the
    *  tabs after it do not move under Mer when it comes (2026-12-16, Bildkarta jumped). */
-  measure?: string };
+  measure?: string;
+  /** The tab's own figure after its name (Notiser, 2026-12-21), as Översikt's chips: a slot of one width from the start, hidden until the
+   *  figure is known (null) or nothing (0), so the tabs never move when it comes. Over 99 it says 99+. */
+  count?: number | null };
+const countText = (count: number) => count > 99 ? "99+" : String(count);
 
 /**
  * One look for every row of tabs (2026-12-14, replaces the button corners of 2026-12-12): plain text, the open tab in the brand
@@ -95,7 +99,8 @@ export function InPageTabs<K extends string>({ label, tabs, current, onSelect, i
   const under = tabs.filter((_, index) => !inRow.includes(index));
   const content = (tab: InPageTab<K>, measured = false) => <>
     <tab.icon className={TAB_ICON_CLASS} aria-hidden="true" /><span>{measured ? tab.measure ?? tab.label : tab.label}</span>
-    {tab.badge ? <span className={cn("shrink-0 rounded-full px-1.5 text-[10px] font-medium leading-4", indicatorBadge("warning"))}>{tab.badge}</span> : null}
+    {tab.badge ? <span className={cn("shrink-0 rounded-full px-1.5 text-xs font-medium leading-4", indicatorBadge("warning"))}>{tab.badge}</span> : null}
+    {tab.count === undefined ? null : <span className={cn("inline-block min-w-[2.25rem] shrink-0 rounded-full bg-muted px-1.5 text-center text-xs tabular-nums", !tab.count && "invisible")} title={tab.count ? String(tab.count) : undefined} aria-hidden={tab.count ? undefined : true}>{countText(tab.count ?? 0)}</span>}
   </>;
   const moreTab = (props: Record<string, unknown> = {}) => <button type="button" className={cn(tabClass(false), "shrink-0")} {...props}>
     <span>Mer</span><ChevronDown className="size-4 shrink-0" aria-hidden="true" />
@@ -105,10 +110,10 @@ export function InPageTabs<K extends string>({ label, tabs, current, onSelect, i
     <label className="block sm:hidden">
       <span className="sr-only">{label}</span>
       <select className="form-select" aria-label={label} value={current} onChange={(event) => onSelect(event.target.value as K)}>
-        {tabs.map((tab) => <option key={tab.key} value={tab.key}>{tab.badge ? `${tab.label} (${tab.badge.toLowerCase()})` : tab.label}</option>)}
+        {tabs.map((tab) => <option key={tab.key} value={tab.key}>{tab.badge ? `${tab.label} (${tab.badge.toLowerCase()})` : tab.count ? `${tab.label} (${countText(tab.count)})` : tab.label}</option>)}
       </select>
     </label>
-    <div ref={row} className="relative hidden min-w-0 items-center gap-1 sm:flex">
+    <div ref={row} className="relative hidden min-w-0 flex-1 items-center gap-1 sm:flex">
       {/* The hidden copy the widths are read from: every tab whole, and Mer. It has no size of its own and clips what it holds, so
           it never makes the page wider than the screen (N3 0.99.2: "runs out sideways"); the tabs inside keep their own widths. */}
       <div ref={measure} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex h-0 w-0 gap-1 overflow-hidden" data-tabs-measure="" data-testid={testId ? `${testId}-measure` : undefined}>

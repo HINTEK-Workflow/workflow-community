@@ -31,19 +31,26 @@ export type OperatorAppProps = {
   niva: string | null;
   /** The public demo answers in the browser (features/demo/demo-operator.ts). */
   api?: OperatorApi;
+  /** Felanmälan is turned off in the company (operatorPageOff): this line stands instead of the sign-in and the form. */
+  off?: string;
   demoHint?: string;
 };
 
-export function OperatorApp({ pageKey, company, initial, microsoft, error, machine, niva, api = serverOperatorApi, demoHint }: OperatorAppProps) {
+export function OperatorApp({ pageKey, company, initial, microsoft, error, machine, niva, api = serverOperatorApi, off = "", demoHint }: OperatorAppProps) {
   const level = useStandaloneLevel(niva);
   const [data, setData] = useState<OperatorPageData | null>(initial);
   const [message, setMessage] = useState(error);
+  const [offText, setOffText] = useState(off);
   const width = level === 1 ? "max-w-[560px]" : "max-w-7xl"; // room for the machine tree column (2026-10-31)
 
   const loggedOut = useCallback((text: string) => { setData(null); setMessage(text); }, []);
   const reload = useCallback(async (poll = false) => {
     try { setData(await api.load(poll)); }
-    catch (failure) { if (failure instanceof OperatorApiError && failure.status === 401) loggedOut("Du har loggats ut. Logga in igen."); }
+    catch (failure) {
+      if (failure instanceof OperatorApiError && failure.status === 401) loggedOut("Du har loggats ut. Logga in igen.");
+      // Turned off while the page was open: the same notice as when it is opened.
+      else if (failure instanceof OperatorApiError && failure.status === 409) { setData(null); setOffText(failure.message); }
+    }
   }, [api, loggedOut]);
   const logOut = useCallback(async (text = "") => {
     await api.logOut().catch(() => undefined);
@@ -76,7 +83,10 @@ export function OperatorApp({ pageKey, company, initial, microsoft, error, machi
       </div>
     </header>
     <main className={cn("mx-auto w-full flex-1 px-4 py-5", width)}>
-      {data ? <>
+      {offText ? <>
+        <h1 className="mb-3 text-xl font-semibold">Felanmälan</h1>
+        <p className="notice" role="status" data-testid="operator-off">{offText}</p>
+      </> : data ? <>
         <h1 className="mb-1 text-xl font-semibold">Felanmälan</h1>
         <p className="mb-4 text-xs text-muted-foreground">Loggas ut efter {inactivityText(data.inactivityMinutes)} utan aktivitet.</p>
         <ReportView api={api} data={data} level={level} initialMachine={machine} onReload={reload} onLoggedOut={loggedOut} />

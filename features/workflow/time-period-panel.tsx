@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, CalendarCheck, CalendarOff, Check, Clock3, RotateCcw, Send, Undo2, User } from "lucide-react";
+import { BellRing, CalendarCheck, CalendarOff, Check, Clock, RotateCcw, Send, Undo2, User } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { ListCard, ListCardGrid, ListFilterBar, useListPrefs } from "@/components/list-filter-bar";
 import { listSearchMatches } from "@/lib/list-filter";
@@ -165,7 +165,7 @@ export function TimePeriodPanel({ native = false, part, onChanged }: { native?: 
     const totalHours = people.reduce((sum, person) => sum + person.hours, 0);
     const totalAbsence = people.reduce((sum, person) => sum + person.absenceDays, 0);
     const tiles = [
-      { label: "Rapporterad tid", value: hours(totalHours), detail: `${people.length} medarbetare`, icon: Clock3, tone: "sky", testId: "time-team-kpi-hours" },
+      { label: "Rapporterad tid", value: hours(totalHours), detail: `${people.length} medarbetare`, icon: Clock, tone: "sky", testId: "time-team-kpi-hours" },
       { label: "Frånvaro", value: totalAbsence ? days(totalAbsence) : "0 dagar", detail: "Godkänd frånvaro i månaden", icon: CalendarOff, tone: "violet", testId: "time-team-kpi-absence" },
       { label: "Ej inskickat", value: String(open), detail: open ? "Påminn i listan nedan" : "Alla har skickat in", icon: Send, tone: "amber", testId: "time-team-kpi-open", warn: open > 0 },
       { label: "Ej godkänt", value: String(waiting), detail: waiting ? "Väntar på godkännande" : "Inget väntar", icon: CalendarCheck, tone: "emerald", testId: "time-team-kpi-waiting", warn: waiting > 0 },
@@ -210,7 +210,7 @@ export function TimePeriodPanel({ native = false, part, onChanged }: { native?: 
             : !shown.length ? <p className="text-sm text-muted-foreground">Ingen medarbetare matchar urvalet.</p>
             : view === "cards" ? <ListCardGrid testId="time-period-cards">{shown.map((person) => <ListCard key={person.userId} testId={`time-period-person-${person.userId}`} icon={<AreaIcon area="time" icon={User} />} title={person.name}
               badges={<StatusPill status={person.status} />}
-              facts={[{ icon: Clock3, label: "Timmar", value: hours(person.hours) }, { icon: CalendarOff, label: "Frånvaro", value: days(person.absenceDays) }]}
+              facts={[{ icon: Clock, label: "Timmar", value: hours(person.hours) }, { icon: CalendarOff, label: "Frånvaro", value: days(person.absenceDays) }]}
               footer={<span className="flex flex-wrap items-center gap-1.5">{personActions(person)}</span>} />)}</ListCardGrid>
             // The shared table, in its card; from a wide card one row per person, in a narrow one (a phone) each row on three lines.
             : <div className="@container"><table className="data-table block overflow-hidden rounded-lg border @3xl:table" data-testid="time-period-table" data-list-table="">

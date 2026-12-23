@@ -11,7 +11,7 @@ import type { RunEventView, RunView } from "../lib/agent-runs/store";
 const event = (seq: number, action: string, data: unknown = {}): RunEventView => ({ seq, action, data, createdAt: "2026-12-13T08:00:00.000Z" });
 const view = (over: Partial<RunView> = {}): RunView => ({
   id: "run1", conversationId: "c1", startMessageId: "u1", status: "running", goal: "Gör en arbetsorder", plan: null, waitingFor: null, chargedCredits: 0, creditCap: 30,
-  left: { toolCalls: 40, activeMs: 600_000, credits: 30 }, draftText: null, message: null, stopRequested: false, events: [], lastSeq: 0, messages: [], createdAt: "2026-12-13T08:00:00.000Z", finishedAt: null, ...over,
+  left: { toolCalls: 40, activeMs: 600_000, credits: 30 }, draftText: null, message: null, doing: null, stopRequested: false, events: [], lastSeq: 0, messages: [], createdAt: "2026-12-13T08:00:00.000Z", finishedAt: null, ...over,
 });
 
 test("the panel asks every 1.5 seconds while the run works, every ten while it waits, and never when nobody looks", () => {

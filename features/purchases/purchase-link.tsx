@@ -9,6 +9,7 @@ import { api } from "@/features/kfid/api";
 import { DialogActions, Modal } from "@/features/kfid/ui";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { cn } from "@/lib/utils";
+import { useModuleOn } from "@/features/workflow/use-modules";
 import { purchaseLineFromRow, type PurchaseSourceKind, type PurchaseStatus, type PurchaseView } from "@/lib/purchases/model";
 import type { PurchaseRef } from "@/lib/purchases/ref";
 import type { CatalogueSnapshot } from "@/lib/catalogue/snapshot";
@@ -37,6 +38,8 @@ const DOC_WORD: Record<PurchaseSourceKind, { the: string; a: string }> = { quote
 export function usePurchaseQuickPick({ disabled, kind, documentId, projectId, workOrderId, title }: {
   disabled: boolean; kind: PurchaseSourceKind; documentId: string | null; projectId: string | null; workOrderId?: string | null; title: string;
 }) {
+  // With Projekt off a quote's purchase is not tied to the quote's project (the server refuses it); a work order's follows the order.
+  const projectsOn = useModuleOn("projects");
   const [asking, setAsking] = useState<{ drafts: Draft[]; resolve: (choice: Choice) => void } | null>(null);
   const [choice, setChoice] = useState<string>("new");
   const off = useRef(false);
@@ -51,7 +54,7 @@ export function usePurchaseQuickPick({ disabled, kind, documentId, projectId, wo
     try {
       const result = await api<{ id: string; label: string; revision: number; lineIds: string[] }>("/api/purchases", { method: "POST", body: JSON.stringify({
         action: "add_lines", id: purchaseId, lines: [purchaseLineFromRow(row)],
-        create: { title: doc.title.trim() ? `Material – ${doc.title.trim()}`.slice(0, 200) : "", projectId: doc.projectId, workOrderId: kind === "work_order" ? doc.documentId ?? doc.workOrderId ?? null : doc.workOrderId ?? null },
+        create: { title: doc.title.trim() ? `Material – ${doc.title.trim()}`.slice(0, 200) : "", projectId: projectsOn || kind === "work_order" ? doc.projectId : null, workOrderId: kind === "work_order" ? doc.documentId ?? doc.workOrderId ?? null : doc.workOrderId ?? null },
         source: doc.documentId ? { kind, id: doc.documentId } : null,
       }) });
       const lineId = result.lineIds[0];
@@ -65,7 +68,7 @@ export function usePurchaseQuickPick({ disabled, kind, documentId, projectId, wo
       announce(`Artikeln kom inte med i inköpet: ${(cause as Error).message}`, true);
       return null;
     }
-  }, [kind]);
+  }, [kind, projectsOn]);
 
   /** After a row got an article: to the document's purchase, or the one question on the document's first pick. */
   const onPicked = useCallback(async (row: PickedRow, rows: readonly PickedRow[], apply: (rowId: string, ref: PurchaseRef | undefined) => void, onCancel?: () => void): Promise<void> => {

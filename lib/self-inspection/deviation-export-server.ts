@@ -1,3 +1,4 @@
+import { withElectrician } from "@/lib/self-inspection/electrician";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import type { Context } from "@/lib/kfid/server";
@@ -25,7 +26,7 @@ export type DeviationExportRequest = z.infer<typeof deviationExportRequestSchema
 
 export async function cloudDeviationExport(ctx: Context, input: DeviationExportRequest) {
   // The ids asked for, read with the read rule in the query (Visa fler 2026-12-05: an entry on a later page is exported too).
-  const entries = exportableDeviations(await cloudDeviationsById(ctx, input.ids), input.ids, deviationViewerOf(ctx));
+  const entries = exportableDeviations(await cloudDeviationsById(ctx, input.ids), input.ids, (await withElectrician(deviationViewerOf(ctx), ctx.organizationId)));
   if (!entries.length) throw new SelfInspectionError(404, "Det finns inget att exportera.");
   const filename = deviationExportFilename(entries, input.format);
   if (input.format === "csv") return { bytes: new TextEncoder().encode(deviationsCsv(entries, input.sections)), filename, mimeType: "text/csv; charset=utf-8", count: entries.length };

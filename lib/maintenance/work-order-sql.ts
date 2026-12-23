@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { sqlColumn } from "@/lib/security/sql";
 
 /**
  * Underhåll (2026-10-30) in the work lists' SQL: a work order's priority is the highest priority of the open
@@ -15,6 +16,6 @@ export const workOrderPrioritySql = Prisma.sql`coalesce((select case min(case i.
 /** The work list's filters (Mina arbetsordrar): an item the order holds has the type, and one has the priority. */
 export function workOrderItemFilterSql(filter: { mtype?: string; priority?: string }) {
   const item = (column: "type" | "priority", value: string) =>
-    Prisma.sql`and exists (select 1 from "MaintenanceItem" i where i."organizationId" = t."organizationId" and i."workOrderId" = t.id and i.${Prisma.raw(`"${column}"`)} = ${value})`;
+    Prisma.sql`and exists (select 1 from "MaintenanceItem" i where i."organizationId" = t."organizationId" and i."workOrderId" = t.id and ${sqlColumn("i", column)} = ${value})`;
   return Prisma.sql`${filter.mtype ? item("type", filter.mtype) : Prisma.empty} ${filter.priority ? item("priority", filter.priority) : Prisma.empty}`;
 }

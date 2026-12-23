@@ -25,6 +25,7 @@
  * The upload's session address is a secret too (whoever has it may send bytes): it is sealed where it is stored.
  */
 import { createHash } from "node:crypto";
+import { outbound, OutboundError, type OutboundBody, type OutboundSender } from "@/lib/integrations/engine/outbound";
 
 export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube";
 export const SCOPES = [YOUTUBE_SCOPE] as const;
@@ -132,41 +133,39 @@ const TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 3 * 60_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 
-/** The real transport: fetch to Google's hosts only, no redirects (a 308 is the upload's own answer), a time and a size limit. */
-export const fetchTransport: YouTubeTransport = async (request) => {
+/** The request as it leaves: only to Google's hosts (or the stand-in), the token in the Authorization header, one kind of body. */
+export function youTubeWire(request: YouTubeRequest): { url: URL; method: YouTubeRequest["method"]; headers: Record<string, string>; body?: OutboundBody; standIn: boolean; timeoutMs: number } {
   const url = googleUrl(request.url);
   if (!url) throw new YouTubeError("Ogiltig adress till Google.", "other", 400);
   const headers: Record<string, string> = { "user-agent": "Workflow", ...(request.headers ?? {}) };
   if (request.token) headers.authorization = `Bearer ${request.token}`;
-  let body: BodyInit | undefined;
+  let body: OutboundBody | undefined;
   if (request.form) { body = new URLSearchParams(request.form); headers["content-type"] = "application/x-www-form-urlencoded"; }
   else if (request.json !== undefined) { body = JSON.stringify(request.json); headers["content-type"] = "application/json; charset=UTF-8"; }
-  else if (request.bytes) { body = new Blob([new Uint8Array(request.bytes.data)], { type: request.bytes.type }); headers["content-type"] = request.bytes.type; }
-  let response: Response;
-  try {
-    response = await fetch(url, { method: request.method, body, headers, redirect: "manual", signal: AbortSignal.timeout(request.bytes ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS) });
-  } catch (error) {
-    const timeout = (error as Error)?.name === "TimeoutError";
-    throw new YouTubeError(timeout ? "YouTube svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med YouTube.", "network", 504);
+  else if (request.bytes) { body = new Uint8Array(request.bytes.data); headers["content-type"] = request.bytes.type; }
+  const local = localBase();
+  return { url, method: request.method, headers, ...(body !== undefined ? { body } : {}), standIn: Boolean(local && url.origin === local), timeoutMs: request.bytes ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS };
+}
+
+/**
+ * The real transport (flytt M1, 2026-12-20): the request above sent through the engine's shared way out
+ * (lib/integrations/engine/outbound.ts) – no redirects (a 308 is the upload's own answer), a time and a size limit, and the
+ * address checked when the connection is made. `send` is for the tests alone.
+ */
+export const transportWith = (send?: OutboundSender): YouTubeTransport => async (request) => {
+  const wire = youTubeWire(request);
+  let answer;
+  try { answer = await outbound({ ...wire, maxBytes: MAX_BYTES }, send); } catch (error) {
+    if (!(error instanceof OutboundError)) throw error;
+    if (error.kind === "too-large") throw new YouTubeError("Svaret från YouTube är för stort.", "other", 502);
+    throw new YouTubeError(error.kind === "timeout" ? "YouTube svarar inte (tidsgränsen gick ut)." : "Ingen kontakt med YouTube.", "network", 504);
   }
-  if (response.status >= 300 && response.status < 400 && response.status !== 308) throw new YouTubeError("Google svarade med en omdirigering, som inte följs.", "other", 502);
-  const reader = response.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  if (reader) for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { await reader.cancel().catch(() => undefined); throw new YouTubeError("Svaret från YouTube är för stort.", "other", 502); }
-    chunks.push(value);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
+  if (answer.status >= 300 && answer.status < 400 && answer.status !== 308) throw new YouTubeError("Google svarade med en omdirigering, som inte följs.", "other", 502);
   let parsed: unknown = null;
-  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
-  const out: Record<string, string> = {};
-  response.headers.forEach((value, key) => { out[key.toLowerCase()] = value; });
-  return { status: response.status, headers: out, body: parsed };
+  try { parsed = answer.text ? JSON.parse(answer.text) : null; } catch { parsed = null; }
+  return { status: answer.status, headers: answer.headers, body: parsed };
 };
+export const fetchTransport: YouTubeTransport = transportWith();
 
 async function call(transport: YouTubeTransport, request: YouTubeRequest, where: "oauth" | "api" | "upload" = "api"): Promise<YouTubeAnswer> {
   const answer = await transport(request);
@@ -295,13 +294,14 @@ export async function videoCategories(transport: YouTubeTransport, token: string
 
 // ---------- the film ----------
 
-export type VideoMetadata = { title: string; description: string; tags: string[]; categoryId: string | null; privacy: string; madeForKids: boolean };
+export type VideoMetadata = { title: string; description: string; tags: string[]; categoryId: string | null; privacy: string; madeForKids: boolean; aiGenerated: boolean };
 /** A video resource's snippet and status as YouTube wants them (snippet.categoryId is required on update; 22 is People & Blogs). Pure. */
 export function videoResource(meta: VideoMetadata) {
   return {
     // The films are Swedish (2026-12-10): YouTube then knows the film's and the sound's language, also for its automatic captions.
     snippet: { title: meta.title.trim(), description: meta.description, tags: meta.tags, categoryId: meta.categoryId ?? "22", defaultLanguage: "sv", defaultAudioLanguage: "sv" },
-    status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.madeForKids, embeddable: true },
+    // AI-made sound or picture (2026-12-20): YouTube labels the film as altered or synthetic content.
+    status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.madeForKids, containsSyntheticMedia: meta.aiGenerated, embeddable: true },
   };
 }
 

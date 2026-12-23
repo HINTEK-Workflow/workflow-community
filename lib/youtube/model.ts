@@ -11,13 +11,6 @@ export const VIDEO_STATUSES = ["draft", "uploading", "published", "failed"] as c
 export type VideoStatus = (typeof VIDEO_STATUSES)[number];
 /** What the list shows: the stored status, and Schemalagd while an active schedule item waits. */
 export type VideoListStatus = VideoStatus | "scheduled";
-export const VIDEO_STATUS_LABEL: Record<VideoListStatus, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }> = {
-  draft: { label: "Utkast", tone: "neutral" },
-  scheduled: { label: "Schemalagd", tone: "info" },
-  uploading: { label: "Laddas upp", tone: "info" },
-  published: { label: "Publicerad", tone: "success" },
-  failed: { label: "Fel", tone: "danger" },
-};
 
 export const PRIVACY_OPTIONS = [
   { key: "private", label: "Privat", hint: "Bara du och de du bjuder in kan se filmen." },
@@ -137,7 +130,7 @@ export function sizeText(bytes: number): string {
 /** One film as the page shows it (no token, no session address). */
 export type VideoView = {
   id: string; status: VideoStatus; listStatus: VideoListStatus;
-  title: string; description: string; tags: string[]; categoryId: string | null; privacy: VideoPrivacy; madeForKids: boolean | null;
+  title: string; description: string; tags: string[]; categoryId: string | null; privacy: VideoPrivacy; madeForKids: boolean | null; aiGenerated: boolean;
   playlistId: string | null; playlistName: string | null;
   file: { name: string | null; type: string | null; size: number | null; received: number; ready: boolean; upload: string | null };
   thumbnail: { source: string | null; version: string | null } | null;
@@ -145,22 +138,7 @@ export type VideoView = {
   upload: { sent: number; total: number; attempts: number; nextAt: string | null; error: string | null; startedAt: string | null; running: boolean } | null;
   thumbnailPending: boolean; playlistPending: boolean;
   publishedAt: string | null; createdAt: string; updatedAt: string;
+  /** Grupper av filmer (2026-12-20): the film's group, or null. */
+  groupId: string | null;
 };
 
-/** The filters of the list, as the page's chips. */
-export const VIDEO_FILTERS = [
-  { key: "all", label: "Alla" },
-  { key: "draft", label: "Utkast" },
-  { key: "scheduled", label: "Schemalagda" },
-  { key: "uploading", label: "Laddas upp" },
-  { key: "published", label: "Publicerade" },
-  { key: "failed", label: "Fel" },
-] as const;
-export type VideoFilter = (typeof VIDEO_FILTERS)[number]["key"];
-
-/** The films a filter and a search show: the search looks in the title, the description and the tags. Pure. */
-export function filterVideos<T extends Pick<VideoView, "listStatus" | "title" | "description" | "tags">>(videos: readonly T[], filter: VideoFilter, query: string): T[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return videos.filter((video) => (filter === "all" || video.listStatus === filter)
-    && words.every((word) => `${video.title}\n${video.description}\n${video.tags.join(" ")}`.toLowerCase().includes(word)));
-}

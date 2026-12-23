@@ -17,6 +17,7 @@ import {
 } from "@/lib/auth/invitations";
 import { serverExtensions } from "@/lib/extensions/server";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
+import { switchCompany } from "@/lib/auth/company-switch";
 import { LOGIN_RULE_REFUSAL, loginRuleAllows } from "@/lib/auth/access";
 import { noWorkflowPermissionProfile, workflowPermissionProfileSchema } from "@/lib/workflow/permissions";
 import { nextWorkViewSetting, readWorkView, withWorkView, WORK_VIEWS } from "@/lib/workflow/work-view";
@@ -146,23 +147,8 @@ export async function POST(request: Request) {
       ])
       .parse(input.action);
     if (action === "switch") {
-      const organizationId = id.parse(input.organizationId);
-      const member = await prisma.organizationMember.findFirst({
-        where: {
-          organizationId,
-          userId: user.id,
-          isActive: true,
-        },
-      });
-      if (!member)
-        throw new ApiError(
-          403,
-          "Du måste vara medlem i företaget för att öppna arbetsytan.",
-        );
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { activeOrganizationId: organizationId },
-      });
+      // The same rule as the profile menu's Byt företag (lib/auth/company-switch.ts).
+      await switchCompany(user.id, id.parse(input.organizationId));
       return NextResponse.json({ ok: true });
     }
     const organizationId = input.organizationId

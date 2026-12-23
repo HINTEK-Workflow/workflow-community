@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { checkedHost, type HostResolver } from "@/lib/integrations/engine/address";
 import type { SftpSettings } from "./sftp-settings";
 
 export { isBlockedHost, sftpReady, sftpSettingsSchema, SFTP_UNAVAILABLE, type SftpSettings } from "./sftp-settings";
@@ -13,6 +14,9 @@ export { isBlockedHost, sftpReady, sftpSettingsSchema, SFTP_UNAVAILABLE, type Sf
  * - a handled file is moved to a sub-folder; if the move fails, the hash still stops a second import;
  * - only CSV/TSV/TXT/Excel files of at most 10 MB, at most 20 per run;
  * - the host must be a public name or address (never localhost or a private network) and its host key fingerprint is required.
+ *   Since flytt M2 (2026-12-20) that is the engine's own address check (lib/integrations/engine/address.ts): the name is resolved
+ *   on the server and every address it gives is checked – when the settings are saved, and again by `sftpAddress` below, whose
+ *   answer is the only address a client may connect to. The text rule (isBlockedHost) alone let a name that pointed inward pass.
  * The password or private key is a company key (IntegrationKey, sealed per company) and is never in these settings.
  */
 export const SFTP_DONE_FOLDER = "hintek-klar";
@@ -30,7 +34,29 @@ export interface FileTransport {
   close(): Promise<void>;
 }
 
-/** The real SFTP client: not installed (see above). */
+/**
+ * Why the SFTP host may not be used, or null: the engine's address check, always for public addresses only (the host is the
+ * company's own text). Asked when the settings are saved.
+ */
+export async function sftpHostProblem(host: string, resolver?: HostResolver): Promise<string | null> {
+  if (!host.trim()) return null;
+  const checked = await checkedHost(host, { allowLocal: false }, resolver);
+  // A name that cannot be resolved right now says nothing yet: the check is made again at the connection, where it decides.
+  return checked.ok || checked.reason === "dns" ? null : checked.problem;
+}
+
+/**
+ * The address an SFTP client connects to: the host resolved and checked now, at the connection. A client must connect to THIS
+ * address and no other (never the name again), so a name that changes after the check leads nowhere else. Throws when the host
+ * must not be reached or cannot be resolved.
+ */
+export async function sftpAddress(settings: Pick<SftpSettings, "host" | "port">, resolver?: HostResolver): Promise<{ address: string; family: 4 | 6; port: number }> {
+  const checked = await checkedHost(settings.host, { allowLocal: false }, resolver);
+  if (!checked.ok) throw new Error(checked.problem);
+  return { address: checked.address, family: checked.family, port: settings.port };
+}
+
+/** The real SFTP client: not installed (see above). When one is, it connects to `sftpAddress(settings)` – never to the name. */
 export function createSftpTransport(settings: SftpSettings, secret: string): FileTransport | null {
   void settings; void secret;
   return null;

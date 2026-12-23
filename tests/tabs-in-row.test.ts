@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countedTabLabel, countedTabMeasure, TAB_GAP, tabsInRow } from "../lib/workflow/tabs-in-row";
+import { countedTabLabel, countedTabMeasure, LINE_GAP, placeLine, SEARCH_MIN, TAB_GAP, tabsFit, tabsInRow } from "../lib/workflow/tabs-in-row";
 
 // Flikraden med Mer (2026-12-05): whole names, as many as fit, the rest under Mer; the open tab always in the row.
 
@@ -33,4 +33,31 @@ test("a count on its way keeps its room: the measured name is the same before an
     assert.equal(countedTabMeasure("Ronder", count).length, countedTabMeasure("Ronder", null).length);
   }
   assert.equal(countedTabMeasure("Arbetsordrar", 12), "Arbetsordrar (12)");
+});
+// Mer tar alla filter (2026-12-23): when the chips need Mer the list's filters go under it too, all at once.
+test("the chips say whether they fit without Mer", () => {
+  assert.equal(tabsFit(widths, span(5)), true);
+  assert.equal(tabsFit(widths, span(5) - 1), false, "one pixel short: the chips need Mer");
+  assert.equal(tabsFit([], 0), true, "no chips need no room");
+});
+
+test("Mer that stands anyway (the list's filters under it) takes its room from the tabs", () => {
+  const room = span(5);
+  assert.deepEqual(tabsInRow(widths, room, 70, 0), [0, 1, 2, 3, 4]);
+  assert.deepEqual(tabsInRow(widths, room, 70, 0, true), [0, 1, 2, 3], "one tab goes under Mer to give Mer its place");
+  assert.deepEqual(tabsInRow(widths, room + TAB_GAP + 70, 70, 0, true), [0, 1, 2, 3, 4], "room for all and Mer");
+});
+
+// Sökraden i alla bredder (2026-12-22, "se till att knappar och fält hamnar på ett snyggt sätt"): the filters go under Mer first,
+// all at once (2026-12-23), then the views lose their names, and only on a phone do the views take a line of their own.
+test("the search line: named views, then icons, then stacked; the filters stand all or none", () => {
+  const base = { named: 200, icons: 80, widths: [100, 100], search: true };
+  const wide = SEARCH_MIN + 2 * (100 + LINE_GAP) + LINE_GAP + 200;
+  assert.deepEqual(placeLine({ ...base, line: wide }), { fit: true, mode: "named" });
+  assert.deepEqual(placeLine({ ...base, line: wide - 1 }), { fit: false, mode: "named" }, "one filter short: all of them go under Mer, before the views lose their names");
+  assert.deepEqual(placeLine({ ...base, line: SEARCH_MIN + LINE_GAP + 200 }), { fit: false, mode: "named" });
+  assert.equal(placeLine({ ...base, line: SEARCH_MIN + LINE_GAP + 199 }).mode, "icons", "then the views show icons alone");
+  assert.equal(placeLine({ ...base, line: 160 + LINE_GAP + 80 }).mode, "icons");
+  assert.equal(placeLine({ ...base, line: 160 + LINE_GAP + 79 }).mode, "stacked", "only a phone stacks the views under the search");
+  assert.equal(placeLine({ ...base, named: 0, icons: 0, line: 300 }).mode, "named", "a list without views keeps one line");
 });

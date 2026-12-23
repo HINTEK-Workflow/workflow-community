@@ -48,13 +48,13 @@ export function ProductThumb({ info, size = "md", className, name = "", zoom = f
 export function ProductFacts({ info, source = false, extra = [], className }: { info?: ProductInfo | null; source?: boolean; extra?: string[]; className?: string }) {
   const facts = [...(source && info ? [PRODUCT_SOURCE_LABELS[info.source]] : []), ...productFacts(info), ...extra.filter(Boolean)];
   if (!facts.length) return null;
-  return <span className={cn("block truncate text-[11px] text-muted-foreground", className)} data-testid="product-facts">{facts.join(" · ")}</span>;
+  return <span className={cn("block truncate text-xs text-muted-foreground", className)} data-testid="product-facts">{facts.join(" · ")}</span>;
 }
 
 /** The supplier's status in words ("Utgången hos Solar"), as a small warning; nothing for a current product. */
 export function ProductStatus({ info }: { info?: ProductInfo | null }) {
   if (!info?.statusText) return null;
-  return <span className={cn("w-fit rounded-full border px-2 py-0.5 text-[11px]", indicatorBadge("warning"))} data-testid="product-status">{info.statusText}</span>;
+  return <span className={cn("w-fit rounded-full border px-2 py-0.5 text-xs", indicatorBadge("warning"))} data-testid="product-status">{info.statusText}</span>;
 }
 
 /**

@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { Dialog } from "radix-ui";
 import Link from "next/link";
+import { ActionIcon } from "@/components/action-icon";
 import { ArrowLeft, X, Inbox, ChevronDown, ChevronUp, Loader2, Minus, Plus, SearchX, ShieldOff, Trash2, type LucideIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
 import { useFlowHint } from "@/features/workflow/flow-hint-store";
-import { foldsTaskPanels, TaskPageFold, useAppForm, useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
+import { foldsTaskPanels, TaskPageFold, TaskPanelSteps, useAppForm, useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 import { useFoldMemory } from "@/features/workflow/use-fold-memory";
 import { foldIsShut } from "@/lib/workflow/fold-memory";
 import { DISCARD_QUESTION, useConfirm } from "./confirm";
@@ -150,7 +152,8 @@ export function Panel({
   const [foldsAtStart] = useState(defaultCollapsed);
   const foldMemory = useFoldMemory(foldKey);
   const folded = foldIsShut({ now: foldNow, remembered: foldMemory.remembered, start: foldsAtStart });
-  const [openedByPerson, setOpenedByPerson] = useState(false);
+  // The person's own fold on a task page (null: none yet), kept until the flow comes to this panel again.
+  const [personFold, setPersonFold] = useState<boolean | null>(null);
   // Adjusted while rendering (not in an effect): the change from false to true opens the panel once.
   const [wasOpenWhen, setWasOpenWhen] = useState(openWhen);
   if (openWhen !== wasOpenWhen) {
@@ -160,18 +163,28 @@ export function Panel({
   // On a task page at display level 1 or 2 only the panel of the current step starts open (2026-10-02, level 2 since
   // 2026-10-08). The job and safety are never in a folded panel: the task page shows them above the panels.
   const inTaskPage = useContext(TaskPageFold);
-  const foldLow = foldsTaskPanels(useDetailLevel()) && inTaskPage && !keepOpen;
+  // A step's card on a work order folds at every level (2026-12-21), also one that otherwise is kept open.
+  const steps = useContext(TaskPanelSteps);
+  const step = steps && Object.hasOwn(steps.states, title) ? steps.states[title] : undefined;
+  const foldsByLevel = foldsTaskPanels(useDetailLevel()) && !keepOpen;
+  const foldLow = inTaskPage && (Boolean(step) || foldsByLevel);
   // Only a collapsible panel can be folded: a panel that takes the place of a folded one in the same spot (a work
   // order opened from a control, 2026-10-02) must never inherit the fold and lose its content.
   // The progress line's current step, when it is done in this panel (2026-10-01).
   const flowHint = useFlowHint(title);
+  // The page knows the current step before the line has found its card, so the card is open in its first drawing.
+  const isCurrent = Boolean(flowHint) || Boolean(step?.current);
   // Levels 1–2: every panel but the current step's is folded until the person opens it.
   // A panel that has been the current step's stays open when the step moves on (QA 2026-10-10: the RCD panel folded
   // while its row was being filled in), so nothing folds under the person's fingers.
-  const [wasCurrent, setWasCurrent] = useState(false);
-  if (flowHint && !wasCurrent) setWasCurrent(true);
+  const [wasCurrent, setWasCurrent] = useState(isCurrent);
+  const [currentBefore, setCurrentBefore] = useState(isCurrent);
+  if (isCurrent !== currentBefore) {
+    setCurrentBefore(isCurrent);
+    if (isCurrent) { setWasCurrent(true); setPersonFold(null); }
+  }
   // Also there a card the person opened before stays open (the fold memory); nothing else changes at levels 1–2.
-  const collapsed = foldLow ? !flowHint && !openedByPerson && !wasCurrent && foldMemory.remembered !== false : collapsible && (controlledCollapsed ?? folded);
+  const collapsed = foldLow ? personFold ?? (!isCurrent && !wasCurrent && foldMemory.remembered !== false) : collapsible && (controlledCollapsed ?? folded);
   const foldable = collapsible || foldLow;
   // A busy panel (opening) counts as asked for, so its click takes the wish back instead of asking twice.
   // Only the person's own click is remembered: a link that leads to something in the card (guideTo) opens it with a script's
@@ -180,10 +193,16 @@ export function Panel({
     const byPerson = event?.isTrusted !== false;
     if (!foldLow && controlledCollapsed !== undefined) { onCollapsedChange?.(!foldWishAfterClick({ asked: !controlledCollapsed || opening, ready: !opening })); return; }
     if (!foldLow) { setCollapsed(!folded); if (byPerson) foldMemory.remember(!folded); return; }
-    setOpenedByPerson(collapsed);
-    if (!collapsed) setWasCurrent(false);
+    setPersonFold(!collapsed);
     if (byPerson) foldMemory.remember(!collapsed);
   };
+  // A folded step never hides that something in it is not saved: the person changed the card while the page has unsaved changes.
+  const [touched, setTouched] = useState(false);
+  if (touched && !steps?.unsaved) setTouched(false);
+  const touch = step ? () => setTouched(true) : undefined;
+  const stateShown = step && collapsed && !flowHint ? step : undefined;
+  const unsavedShown = Boolean(step && collapsed && touched);
+  const stateId = useId();
   const contentId = useId();
   const headingId = useId();
   // The lead panel of a screen at level 1 on a phone (NativeLead): the top bar names the screen, so the heading is for
@@ -243,6 +262,10 @@ export function Panel({
           <span aria-hidden="true" className="mt-1 block size-[11px] shrink-0 rounded-full border-2 border-primary bg-card ring-4 ring-primary/20 max-sm:order-first" />
         </div> : null}
         <div className="panel-actions flex shrink-0 flex-wrap items-center gap-2">
+          {stateShown || unsavedShown ? <span id={stateId} className="flex flex-wrap items-center justify-end gap-1.5">
+            {unsavedShown ? <Badge variant="outline" className={indicatorBadge("warning")} data-testid="panel-step-unsaved">Inte sparat</Badge> : null}
+            {stateShown ? <Badge variant="outline" className={indicatorBadge(stateShown.tone)} data-testid="panel-step-state">{stateShown.text}</Badge> : null}
+          </span> : null}
           {actions}
           {foldable && (
             // Visa/Dölj is not a form control (QA 2026-10-10): a locked page (a finished job's <fieldset disabled>) still
@@ -256,6 +279,7 @@ export function Panel({
               aria-expanded={!collapsed}
               aria-controls={contentId}
               aria-busy={opening || undefined}
+              aria-describedby={stateShown || unsavedShown ? stateId : undefined}
               data-opening={opening ? "" : undefined}
               // The header's handler skips the arrow (isOwnControl), so a click on it folds once.
               onClick={toggleFold}
@@ -285,6 +309,8 @@ export function Panel({
       <div
         id={contentId}
         hidden={collapsed}
+        onInputCapture={touch}
+        onClickCapture={touch}
         className={cn("panel-content px-4 pb-4", persistentContent || bareHeader || banded ? "pt-4" : "pt-0", persistentContent && "border-t")}
       >
         {lead ? <NativeLeadPanel.Provider value={false}>{children}</NativeLeadPanel.Provider> : children}
@@ -297,11 +323,12 @@ export function Panel({
  * (Statistik). `ready` is true once there is something whole to show (the answer, or its error). Pass `collapsed`,
  * `onCollapsedChange` and `opening` to `Panel collapsible`; `asked` starts the reading. Rules: lib/workflow/fold-when-ready.ts.
  */
-export function useOpenWhenReady(ready: boolean, foldKey?: string) {
+export function useOpenWhenReady(ready: boolean, foldKey?: string, openFirst = false) {
   // With a key the person's fold is remembered (lib/workflow/fold-memory.ts): one they left open is read and opens by itself.
   const memory = useFoldMemory(foldKey);
   const [askedNow, setAsked] = useState<boolean | null>(null);
-  const asked = askedNow ?? memory.remembered === false;
+  // openFirst: open when the person has never folded it (a card that is the whole point of its page, as Statistik's).
+  const asked = askedNow ?? (memory.remembered === null ? openFirst : !memory.remembered);
   const { open, opening } = foldShown({ asked, ready });
   return { asked, open, opening, collapsed: !open, onCollapsedChange: (collapsed: boolean) => { setAsked(!collapsed); memory.remember(collapsed); } };
 }
@@ -738,9 +765,9 @@ export function DialogActions({ cancel, back, primary, children, className }: {
   }, [register, hasPrimary, primaryLabel, primaryDisabled, primaryBlocked, primaryBusy, busyLabel, cancelLabel]);
   const buttons = <>
     {children}
-    {cancel ? <Button ref={cancelRef} type="button" variant="outline" onClick={() => void runCancel()} data-dialog-role="cancel">{cancelLabel}</Button> : null}
+    {cancel ? <Button ref={cancelRef} type="button" variant="outline" onClick={() => void runCancel()} data-dialog-role="cancel"><ActionIcon label={cancelLabel} />{cancelLabel}</Button> : null}
     {back ? <Button type="button" variant="outline" onClick={back.onClick} data-step-back="" data-testid={back.testId ?? "dialog-step-back"}><ArrowLeft />{back.label ?? "Tillbaka"}</Button> : null}
-    {primary ? <Button ref={primaryRef} data-dialog-role="primary" type={primary.type ?? "button"} form={primary.form ?? (page && primary.type === "submit" ? enclosingForm : undefined)} variant={primary.variant ?? "default"} disabled={primaryDisabled || primaryBusy} disabledReason={primary.disabledReason} aria-describedby={primary.describedBy} onClick={primary.onClick} data-testid={primary.testId}>{primary.icon}{primaryBusy && primary.busyLabel ? primary.busyLabel : primaryLabel}</Button> : null}
+    {primary ? <Button ref={primaryRef} data-dialog-role="primary" type={primary.type ?? "button"} form={primary.form ?? (page && primary.type === "submit" ? enclosingForm : undefined)} variant={primary.variant ?? "default"} disabled={primaryDisabled || primaryBusy} disabledReason={primary.disabledReason} aria-describedby={primary.describedBy} onClick={primary.onClick} data-testid={primary.testId}>{primary.icon ?? <ActionIcon label={primaryLabel} />}{primaryBusy && primary.busyLabel ? primary.busyLabel : primaryLabel}</Button> : null}
   </>;
   // The header's slot is there after the first render; until then nothing is drawn, so the row never flashes below.
   if (page) return <><span ref={markerRef} hidden />{page.slot ? createPortal(<div className="dialog-actions contents" data-in-header="" data-testid="dialog-actions">{buttons}</div>, page.slot) : null}</>;
@@ -1378,6 +1405,8 @@ function PageStatusBox({ icon: Icon, title, text, testId, className, page }: { i
  * A setting that is on or off and saved at once (UX-granskningen C4, 2026-10-22: "brytare med en rad text"): the
  * title, one short line under it and the switch at the right. The whole row is the touch target (44 px high). `reason`
  * says why it cannot be changed now; it replaces the line while the switch is disabled.
+ * Fasta platser i korten (2026-12-21): the switch always stands on the title's own line, 8 px from the row's top, whether the
+ * text under the title is none, one line or five – centred it stood in the middle of the text, at another height in every card.
  */
 export function SwitchRow({ id, title, text, note, checked, disabled, reason, onCheckedChange, testId, className }: {
   /** The title; an icon may stand before the words (Notiser's channels). */
@@ -1387,10 +1416,10 @@ export function SwitchRow({ id, title, text, note, checked, disabled, reason, on
   onCheckedChange: (checked: boolean) => void; testId?: string; className?: string;
 }) {
   const line = disabled && reason ? reason : text;
-  return <div className={cn("flex min-h-11 items-center justify-between gap-4 py-2", className)} data-testid={testId ? `row-${testId}` : undefined}>
+  return <div className={cn("flex min-h-11 items-start justify-between gap-4 pb-1 pt-2", className)} data-testid={testId ? `row-${testId}` : undefined}>
     <div className="min-w-0">
       <label htmlFor={id} className={cn("min-w-0 cursor-pointer", disabled && "cursor-default")}>
-        <span className="flex items-center gap-1.5 text-sm font-medium">{title}</span>
+        <span className="flex min-h-6 items-center gap-1.5 text-sm font-medium">{title}</span>
         {line ? <span className="block text-xs leading-5 text-muted-foreground">{line}</span> : null}
       </label>
       {note}

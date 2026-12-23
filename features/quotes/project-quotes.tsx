@@ -40,7 +40,7 @@ export function ProjectQuotes({ projectId }: { projectId: string }) {
   const comparison = summary.comparison;
   const newHref = `/?view=quote&projectId=${encodeURIComponent(projectId)}`;
   // The same header as the project's other panels (Material i projektet): no icon, the buttons to the right of a short description.
-  return <Panel icon={FileText} title="Offerter och utfall" collapsible foldKey="project-quotes" description="Projektets offerter jämförda med det som har använts. Belopp exklusive moms."
+  return <Panel icon={FileText} area="quote" title="Offerter och utfall" collapsible foldKey="project-quotes" description="Projektets offerter jämförda med det som har använts. Belopp exklusive moms."
     actions={summary.canCreate && !native ? <div className="flex flex-wrap gap-2">
       <Button asChild variant="outline"><Link href={subPage(`${newHref}&from=project`)} data-testid="project-quote-from-materials"><PackageOpen />Offert från materialet</Link></Button>
       <Button asChild variant="outline"><Link href={subPage(newHref)} data-testid="project-quote-new"><Plus />Ny offert</Link></Button>
