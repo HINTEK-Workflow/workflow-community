@@ -1,6 +1,7 @@
 import type { AiTaskKind } from "@/lib/ai/model-catalog";
 
-const PROPOSAL_PATTERN = /\b(skapa|lägg till|fyll i|uppdatera|ändra|rätta|skriv in|registrera)\b/i;
+// (?<![a-zåäö]) instead of \b: a JavaScript word boundary does not see "ä" as a letter, so "ändra" never matched (tests/ai-swedish-word-edges.test.ts).
+const PROPOSAL_PATTERN = /(?<![a-zåäö])(skapa|lägg till|fyll i|uppdatera|ändra|rätta|skriv in|registrera)(?![a-zåäö])/i;
 const DOCUMENT_PATTERN = /\b(dokument|pdf|bilaga|avtal|villkor|rapport|fil)\b/i;
 const SEARCH_PATTERN = /\b(sök|hitta|visa|vilka|vilken|var finns|leta|mätvärde|isolationsvärde|riso)\b/i;
 

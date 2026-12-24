@@ -92,7 +92,7 @@ export const voltageDropToolModule: CalcModule = defineCalculator({
   },
   help: [
     "Spänningsfallet räknas som ΔU = k × I × (R × cos φ + X × sin φ). Faktorn k är √3 vid trefas och 2 vid enfas (ut och tillbaka).",
-    "Procenten räknas mot huvudspänningen vid trefas och mot fasspänningen vid enfas. Ange därför huvudspänningen (t.ex. 400 V) vid trefas och fasspänningen (230 V) vid enfas.",
+    "Procenten räknas mot huvudspänningen vid trefas och mot fasspänningen vid enfas. Ange därför huvudspänningen (till exempel 400 V) vid trefas och fasspänningen (230 V) vid enfas.",
     "Resistansen räknas från ledarens resistans per km enligt databladet när den är ifylld, annars från materialets resistivitet vid 20 °C (fysikaliskt värde du kan ändra), och rättas till ledartemperaturen. Temperaturen är din egen eller företagets; utan värde används 20 °C, och det står i resultatet. Reaktansen är kabelns egen, företagets eller ett typiskt värde.",
     "Flera kabelavsnitt läggs ihop: varje avsnitt räknas med sin kabel och sin ström, och med samma cos φ och temperatur. Parallella ledare delar resistansen och reaktansen med antalet. Företagets kabeltyper fyller i area, material, resistans och reaktans.",
     "Fyll i ett tillåtet spänningsfall så visas jämförelsen och den största längden. Med flera avsnitt är det längden på det sista avsnittet. Workflow anger ingen gräns.",

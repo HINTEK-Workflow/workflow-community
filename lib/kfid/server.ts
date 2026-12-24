@@ -271,7 +271,7 @@ export async function requireCloudWriteAccess(ctx: Context, now = new Date()) {
       // Provperiodens slut (0.99.3): only ee/ gives this reason.
       : access.reason === "TRIAL_ENDED"
         ? "Provperioden är slut. Ni kan läsa och exportera allt, men inte lägga till eller ändra något. Beställ Cloud under Abonnemang och fakturor, så fortsätter ni direkt."
-        : "Organisationen saknar en giltig Cloud-rättighet för att skriva data. Läsning och export fungerar fortfarande, även personalliggarens kontrollvy.",
+        : "Företaget har ingen aktiv åtkomst till Cloud, så det går inte att spara. Läsning och export fungerar fortfarande, även personalliggarens kontrollvy.",
   );
 }
 
@@ -294,5 +294,5 @@ export function requireControlDelete(ctx: Context) {
 
 export function requireWorkflowPermission(ctx: Context, subject: WorkflowPermissionSubject, action: WorkflowPermissionAction) {
   if (ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, subject, action)) return;
-  throw new ApiError(403, `Du saknar behörighet att ${action === "read" ? "visa" : action === "create" ? "skapa" : action === "edit" ? "redigera" : action === "complete" ? "slutföra" : action === "reopen" ? "återöppna" : action === "report" ? "exportera" : action === "publish" ? "publicera" : "arkivera"} den här delen av Workflow.`);
+  throw new ApiError(403, `Du saknar behörighet att ${action === "read" ? "visa" : action === "create" ? "skapa" : action === "edit" ? "redigera" : action === "complete" ? "färdigställa" : action === "reopen" ? "återöppna" : action === "report" ? "exportera" : action === "publish" ? "publicera" : "arkivera"} den här delen av Workflow.`);
 }

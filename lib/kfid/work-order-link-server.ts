@@ -36,7 +36,7 @@ export async function linkWorkOrder(organizationId: string, input: WorkOrderLink
   // A work order not found in the company is left to the "hittades inte" below, so another company's is never told apart.
   if (changed && input.workOrderId && workOrder && !canReadWorkOrders) {
     const own = userId ? await prisma.workflowTask.findFirst({ where: { id: workOrder.id, organizationId, ...ownWorkOrderWhere(userId) }, select: { id: true } }) : null;
-    if (!own) throw new ApiError(403, "Du kan bara lägga uppgiften i en arbetsorder som du är ansvarig för eller tilldelad.");
+    if (!own) throw new ApiError(403, "Du kan bara lägga uppgiften i en arbetsorder som du ansvarar för eller är tilldelad.");
   }
   const inherited = inheritFromWorkOrder(input, workOrder, { isNew: !input.id });
   input.projectId = inherited.projectId;

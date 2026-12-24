@@ -346,7 +346,7 @@ test("the phone's quickest steps: Avvikelse and Frånvaro under Ny, Teamet in Me
 
   const plain = nativeLayoutAllowed(member([]));
   assert.ok(plain.allowedTabs.includes("new"), "Ny holds Avvikelse for everyone");
-  assert.ok(!plain.allowedHome.includes("new"), "the tile Nytt jobb is about jobs");
+  assert.ok(!plain.allowedHome.includes("new"), "the tile Ny arbetsorder is about jobs");
   assert.ok(plain.allowedHome.includes("absence"));
   assert.ok(!plain.allowedHome.includes("team") && !plain.allowedTabs.includes("team"), "Teamet by the right");
   assert.ok(!plain.allowedHome.includes("maintenance"));
@@ -450,7 +450,7 @@ test("the first steps follow the profile and only what the person may use", () =
     assert.ok(step.title.length <= 22, `${profile}: ${step.title} must fit on one line`);
     assert.ok(step.text.length <= 60, `${profile}: ${step.text} is short`);
   }
-  assert.deepEqual(setupStartLinks(false, null, { admin: false, steps: workProfileFirstSteps("caretaker", owner) }).map((link) => link.title), ["Öppna dina jobb", "Gå en driftrond", "Rapportera avvikelse"]);
+  assert.deepEqual(setupStartLinks(false, null, { admin: false, steps: workProfileFirstSteps("caretaker", owner) }).map((link) => link.title), ["Dina arbetsordrar", "Gå en driftrond", "Rapportera avvikelse"]);
   assert.equal(setupStartLinks(false, null, { admin: true, steps: workProfileFirstSteps("caretaker", owner) })[0].title, "Bjud in kollegor", "an admin sets up the company first");
   assert.deepEqual(setupStartLinks(false, null, { admin: true, steps: [] }).map((link) => link.title), setupStartLinks(false).map((link) => link.title), "no profile: as before");
   assert.equal(setupStartLinks(true, null, { admin: false, steps: workProfileFirstSteps("caretaker", owner) })[0].title, setupStartLinks(true)[0].title, "Local: as before");

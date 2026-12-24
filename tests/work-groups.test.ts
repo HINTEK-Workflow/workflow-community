@@ -58,7 +58,7 @@ test("Jag tar den: only an open job of a group the person is in", () => {
   assert.match(takeRefusal(open, "u1", false) ?? "", /inte med i gruppen/);
   assert.match(takeRefusal({ ...open, assignedToUserId: "u2" }, "u1", true) ?? "", /redan tagit/);
   assert.equal(takeRefusal({ ...open, assignedToUserId: "u1" }, "u1", true), null, "taking one's own again changes nothing");
-  assert.match(takeRefusal({ ...open, assignedGroupId: null }, "u1", true) ?? "", /inte en grupps/);
+  assert.match(takeRefusal({ ...open, assignedGroupId: null }, "u1", true) ?? "", /inte tilldelat en grupp/);
   assert.match(takeRefusal({ ...open, status: "COMPLETED" }, "u1", true) ?? "", /avslutat/);
 });
 

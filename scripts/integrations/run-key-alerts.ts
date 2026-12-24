@@ -103,9 +103,9 @@ async function main() {
     });
     const lines = items.map(({ key, stage }) => keyAlertLine({ ...key, expiresAt: key.expiresAt! }, stage));
     const link = absoluteUrl("/?view=advanced");
-    const text = `${lines.join("\n")}\n\nSkapa en ny nyckel och byt i det system som använder den, under Inställningar → Kopplingar:\n${link}`;
+    const text = `${lines.join("\n")}\n\nSkapa en ny nyckel och byt i det system som använder den, under Inställningar › Kopplingar:\n${link}`;
     for (const admin of admins) {
-      await sendSystemEmail({ to: admin.user.email, subject: `[${name}] Nycklar som går ut`, text, html: `<p>${lines.map(escape).join("<br>")}</p><p>Skapa en ny nyckel och byt i det system som använder den, under <a href="${link}">Inställningar → Kopplingar</a>.</p>` });
+      await sendSystemEmail({ to: admin.user.email, subject: `[${name}] Nycklar som går ut`, text, html: `<p>${lines.map(escape).join("<br>")}</p><p>Skapa en ny nyckel och byt i det system som använder den, under <a href="${link}">Inställningar › Kopplingar</a>.</p>` });
       mails++;
     }
     await prisma.administrationEvent.createMany({ data: items.map(({ key, stage }) => ({ actorId: "system:key-alerts", organizationId, action: keyAlertAction(key.id, stage), detail: `Larm skickat: ${keyAlertLine({ ...key, expiresAt: key.expiresAt! }, stage)}` })) });
@@ -134,7 +134,7 @@ async function main() {
     const failed = checked.filter((item) => !item.ok);
     if (failed.length && config.delivery.alerts && config.alertEmail) {
       const reasons = failed.map((item) => `${item.profiles}: ${item.message}`).join("\n");
-      const text = `Azure nekar ${AI_NAME}:\n${reasons}\nKontrollera under Produktadministration → Tjänster och nycklar → ${AI_NAME} (Azure):\n${absoluteUrl("/?view=server_keys&section=ai-azure")}\nMejlet kommer varje morgon så länge felet finns.`;
+      const text = `Azure nekar ${AI_NAME}:\n${reasons}\nKontrollera under Produktadministration › Tjänster och nycklar › ${AI_NAME} (Azure):\n${absoluteUrl("/?view=server_keys&section=ai-azure")}\nMejlet kommer varje morgon så länge felet finns.`;
       await sendSystemEmail({ to: config.alertEmail, subject: `[${name}] ${AI_NAME} svarar inte (Azure)`, text, html: `<pre style="font-family:monospace">${escape(text)}</pre>` });
       mails++;
     }
@@ -146,7 +146,7 @@ async function main() {
       const check = await checkOpenAiKey(ai.apiKey);
       openAi = check.ok ? "godtas" : check.message;
       if (!check.ok && config.delivery.alerts && config.alertEmail) {
-        const text = `${AI_NAME}:s OpenAI-nyckel fungerar inte: ${check.message}\n${AI_NAME} svarar inte förrän nyckeln är bytt under Produktadministration → Tjänster och nycklar → AI:\n${absoluteUrl("/?view=server_keys&section=keys-ai")}`;
+        const text = `${AI_NAME}:s OpenAI-nyckel fungerar inte: ${check.message}\n${AI_NAME} svarar inte förrän nyckeln är bytt under Produktadministration › Tjänster och nycklar › AI:\n${absoluteUrl("/?view=server_keys&section=keys-ai")}`;
         await sendSystemEmail({ to: config.alertEmail, subject: `[${name}] OpenAI-nyckeln fungerar inte`, text, html: `<pre style="font-family:monospace">${escape(text)}</pre>` });
         mails++;
       }
@@ -187,7 +187,7 @@ async function main() {
     map = check.ok ? "fungerar" : check.message;
     const due = await mapAlarmDue(now);
     if (due && config.delivery.alerts && config.alertEmail) {
-      const text = `Kartan från Lantmäteriet fungerar inte: ${due.message}\nKartan visas inte förrän inloggningen fungerar. Kontrollera behörigheten i Geotorget och inloggningen under Produktadministration → Tjänster och nycklar:\n${absoluteUrl("/?view=server_keys&section=map")}\nAllt annat i Workflow fungerar som vanligt.`;
+      const text = `Kartan från Lantmäteriet fungerar inte: ${due.message}\nKartan visas inte förrän inloggningen fungerar. Kontrollera behörigheten i Geotorget och inloggningen under Produktadministration › Tjänster och nycklar:\n${absoluteUrl("/?view=server_keys&section=map")}\nAllt annat i Workflow fungerar som vanligt.`;
       await sendSystemEmail({ to: config.alertEmail, subject: `[${name}] Kartan från Lantmäteriet fungerar inte`, text, html: `<pre style="font-family:monospace">${escape(text)}</pre>` });
       await markMapAlarmSent();
       mails++;
@@ -196,7 +196,7 @@ async function main() {
   // ---------- The servers (2026-10-26): updates, restart, automatic updates, a fresh status – daily while it lasts ----------
   const serverLines = serverAlarmLines(await readServerViews(now));
   if (serverLines.length && config.delivery.alerts && config.alertEmail) {
-    const text = `${serverLines.join("\n")}\n\nSe Produktadministration → Drift och säkerhet → Servrar och uppdateringar:\n${absoluteUrl(SERVER_UPDATES_HREF)}\nSå uppdaterar och startar du om: docs/drift/SERVERUPPDATERINGAR.md. Mejlet kommer varje morgon tills det är åtgärdat.`;
+    const text = `${serverLines.join("\n")}\n\nSe Produktadministration › Drift och säkerhet › Servrar och uppdateringar:\n${absoluteUrl(SERVER_UPDATES_HREF)}\nSå uppdaterar och startar du om: docs/drift/SERVERUPPDATERINGAR.md. Mejlet kommer varje morgon tills det är åtgärdat.`;
     await sendSystemEmail({ to: config.alertEmail, subject: `[${name}] Servrarna behöver åtgärd (${serverLines.length})`, text, html: `<pre style="font-family:monospace">${escape(text)}</pre>` });
     mails++;
   }

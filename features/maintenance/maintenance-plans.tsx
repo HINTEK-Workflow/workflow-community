@@ -139,7 +139,7 @@ export function PartPlans({ partId }: { partId: string }) {
           <Button asChild size="icon-sm" variant="ghost" aria-label={`Öppna tillfället ${dayText(occurrence.due)}`} title="Öppna"><Link href={occurrenceHref(occurrence)}><RowChevron /></Link></Button>
         </span>
       </li>)}</ol> : null}
-      {plan.coming.length > 4 ? <p className="text-xs text-muted-foreground">{plan.coming.length - 4} till i Planering → Kalender.</p> : null}
+      {plan.coming.length > 4 ? <p className="text-xs text-muted-foreground">{plan.coming.length - 4} till i Planering › Kalender.</p> : null}
       {plan.last ? <p className="text-xs text-muted-foreground">Senast: <Link className="underline-offset-2 hover:underline" href={occurrenceHref(plan.last)}>{PLAN_STATE_LABELS[plan.last.state]} {dayText(plan.last.due)}</Link></p> : null}
       {/* Ändringshistorik (K3.2, 2026-11-27): who changed the plan and how, read when asked for. */}
       <ChangeHistorySection type="MAINTENANCE_PLAN" id={plan.id} compact />

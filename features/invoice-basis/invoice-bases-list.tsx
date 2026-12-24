@@ -33,7 +33,7 @@ import { listMarksHead, MarkBox, MarkedButton, markFirst, MarkRow } from "@/comp
 import { useConfirm } from "@/features/kfid/confirm";
 import { markedNames, useListMarks } from "@/features/kfid/use-list-marks";
 import { removeEach } from "@/lib/kfid/bulk-selection";
-import { createStandalone, InvoicingSwitch, useInvoicingState } from "@/features/customer-invoice/invoicing-state";
+import { standaloneRequest, InvoicingSwitch, useInvoicingState } from "@/features/customer-invoice/invoicing-state";
 
 const { CustomerInvoicesLink } = clientExtensions;
 
@@ -86,7 +86,7 @@ export function InvoiceBasesList({ personId = "", projects = [] }: { personId?: 
   const native = useNativeMode();
   const invoicing = useInvoicingState();
   useNativeTopBar(native ? { title: "Fakturaunderlag",
-    add: invoicing.on && invoicing.canEdit ? { label: "Nytt fakturaunderlag", onClick: () => setTarget({ blank: { create: createStandalone } }), testId: "invoice-bases-new" } : null } : null);
+    add: invoicing.on && invoicing.canEdit ? { label: "Nytt fakturaunderlag", onClick: () => setTarget({ blank: { request: standaloneRequest } }), testId: "invoice-bases-new" } : null } : null);
   const more = async () => {
     setMoreBusy(true);
     try {

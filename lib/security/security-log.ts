@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import { keyRing } from "@/lib/security/key-ring";
 import { clientIp } from "@/lib/security/client-ip";
 import { coarseClient, ipHash, type SecurityEventType } from "@/lib/security/security-log-core";
+import { sendSecurityNotice } from "@/lib/security/security-notice";
 import { pruneSecurityEvents } from "@/lib/traceability/retention-server";
 import { ACTIVITY_PAGE, activitySince, activityWords, actorName, EMPTY_ACTIVITY_QUERY, hasWord, type ActivityPage, type ActivityQuery } from "@/lib/activity-log/model";
 import { securityDetailText, securityMatches, securityTypeLabel } from "@/lib/activity-log/security-words";
@@ -39,8 +40,12 @@ export type SecurityEventInput = {
   headers?: HeaderSource | null;
 };
 
-/** Writes one event. Never throws: a log that cannot be written must not stop a sign-in. */
+/**
+ * Writes one event. Never throws: a log that cannot be written must not stop a sign-in. A change of the person's own ways to sign
+ * in is also told by e-mail (lib/security/security-notice.ts); the answer never waits for the mail server.
+ */
 export async function recordSecurityEvent(input: SecurityEventInput) {
+  void sendSecurityNotice({ type: input.type, userId: input.userId, actorId: input.actorId, client: requestFingerprint(input.headers).client, at: new Date() });
   try {
     const platform = input.platform ?? (input.userId
       ? (await prisma.user.findUnique({ where: { id: input.userId }, select: { role: true } }))?.role === "SUPERADMIN"

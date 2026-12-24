@@ -85,7 +85,7 @@ export function MicrosoftSignInSettings({ notify }: { notify: (text: string, err
     more={settings ? <>
       <p>Knappen på inloggningssidan kräver också att Fortsätt med Microsoft är på i översikten.{settings.configured && !settings.enabled ? " Den är av nu." : ""}</p>
       {/* Microsofts tvåsteg (2026-11-27): Microsoft says it only when the app registration asks for the amr claim. */}
-      <p data-testid="microsoft-mfa-help">Microsofts tvåsteg räknas som tvåsteg i Workflow{settings.mfaAsSecondStep ? "" : " när det är påslaget under Inloggning (nu av)"}. Då behövs ingen kod från Workflow efter Microsoft. Det kräver att appregistreringen skickar anspråket amr: Token configuration → Add optional claim → ID → amr. Utan det frågar Workflow efter sin kod som vanligt.</p>
+      <p data-testid="microsoft-mfa-help">Microsofts tvåsteg räknas som tvåsteg i Workflow{settings.mfaAsSecondStep ? "" : " när det är påslaget under Inloggning (nu av)"}. Då behövs ingen kod från Workflow efter Microsoft. Det kräver att appregistreringen skickar anspråket amr: Token configuration › Add optional claim › ID › amr. Utan det frågar Workflow efter sin kod som vanligt.</p>
       <p className="font-medium text-foreground">Omdirigerings-URI för appregistreringen (plattform Webb)</p>
       <p className="flex flex-wrap items-center gap-2"><code className="break-all rounded bg-muted px-1.5 py-0.5" data-testid="microsoft-redirect">{settings.redirectUri}</code>
         <CopyButton variant="ghost" size="sm" value={settings.redirectUri} onCopied={() => notify("Adressen är kopierad.")} /></p>

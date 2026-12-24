@@ -141,7 +141,7 @@ async function serverKeys(organizationId: string) {
         ...status, configured: !local, mode: local ? ("test" as const) : null, formatOk: local ? true : !user || Boolean(password),
         switches: [
           { label: "Inbjudningar", on: mail.delivery.invitations }, { label: "Påminnelser om ronder", on: mail.delivery.roundReminders },
-          { label: "Driftlarm", on: mail.delivery.alerts }, { label: "Faktura-e-post", on: Boolean(env.BILLING_EMAIL_DELIVERY_ENABLED) },
+          { label: "Driftvarningar", on: mail.delivery.alerts }, { label: "Faktura-e-post", on: Boolean(env.BILLING_EMAIL_DELIVERY_ENABLED) },
           { label: "Krypterad anslutning", on: secure },
         ],
         note: local ? "Lokal testserver – ingen e-post lämnar datorn." : "Servern som skickar e-post och avsändaren.",
@@ -444,7 +444,7 @@ export async function POST(request: Request) {
       if (await activeCount(command.kind) >= MAX_ACTIVE_KEYS_PER_KIND) throw new ApiError(409, `Företaget har redan ${MAX_ACTIVE_KEYS_PER_KIND} aktiva nycklar av den här typen. Återkalla en först.`);
       const actingUserId = command.actingUserId && command.actingUserId !== ctx.user.id ? command.actingUserId : null;
       const actsFor = actingUserId ? await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: actingUserId, isActive: true, user: { isActive: true } }, select: { user: { select: { name: true, email: true } } } }) : null;
-      if (actingUserId && !actsFor) throw new ApiError(400, "Välj en aktiv medlem i företaget.");
+      if (actingUserId && !actsFor) throw new ApiError(400, "Välj en aktiv medarbetare i företaget.");
       const id = randomBytes(12).toString("hex");
       const issued = newIssuedToken(command.kind, id);
       const expiresAt = command.expiresInDays ? new Date(Date.now() + command.expiresInDays * 86_400_000) : null;

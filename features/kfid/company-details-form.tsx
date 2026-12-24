@@ -5,6 +5,7 @@ import { AddressSearchField, useAddressLookupStatus } from "@/features/workflow/
 import { isExampleOrganizationNumber, isMaskedNumber, looksLikePersonalNumber, normalizePartyNumber, partyNumberLabel, type CompanyType } from "@/lib/kfid/org-number";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { vatNumberHint, companyProfileSchema } from "@/lib/kfid/company";
+import { CHECKED_COMPANY_KEYS, companyNumberProblem, type CheckedCompanyKey } from "@/lib/kfid/company-numbers";
 import { cn } from "@/lib/utils";
 import { CheckField, Field } from "./ui";
 import { ScbLookupButton } from "./scb-lookup";
@@ -91,10 +92,14 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
     : typed >= 10 && !digits && !isExampleOrganizationNumber(value.organizationNumber) ? <span className="text-destructive">Numret stämmer inte. Kontrollera siffrorna.</span>
     : undefined;
   const [vatShown, setVatShown] = useState(false);
+  // A number that cannot be right says so when its field is left, not while it is being written.
+  const [writing, setWriting] = useState<string | null>(null);
+  const checked = (key: CheckedCompanyKey) => { const problem = writing === key ? "" : companyNumberProblem(key, value[key]); return problem ? <span className="text-destructive" data-testid={`${idPrefix}-${key}-problem`}>{problem}</span> : undefined; };
+  const writingAt = (target: EventTarget) => CHECKED_COMPANY_KEYS.find((key) => (target as HTMLElement).id === `${idPrefix}-${key}`) ?? null;
   const id = (key: string) => `${idPrefix}-${key}`;
   const has = (group: CompanyDetailsGroup) => groups.includes(group);
   const hint = digits ? vatNumberHint(digits) : "";
-  return <div className={cn("grid gap-4 sm:grid-cols-2", className)} data-testid={testId ?? `${idPrefix}-details`}>
+  return <div className={cn("grid gap-4 sm:grid-cols-2", className)} onFocus={(event) => setWriting(writingAt(event.target))} onBlur={() => setWriting(null)} data-testid={testId ?? `${idPrefix}-details`}>
     {has("company") ? <>
       {typeChoice && typeAsField ? <div className="min-w-0" data-testid={`${idPrefix}-type`}><Field id={id("type")} label="Företagsform" options={["company", "soleTrader"]} optionLabels={{ company: "Aktiebolag eller annat företag", soleTrader: "Enskild firma" }}
         value={value.companyType} onChange={(next) => set("companyType", next === "soleTrader" ? "soleTrader" : "company")} disabled={disabled} /></div>
@@ -117,7 +122,7 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
         ? <StreetField id={id("address")} label="Adress" value={value.address} onChange={(next) => set("address", next)} onPick={(choice) => onChange({ ...value, address: choice.address, postalCode: choice.postalCode, city: choice.city })} />
         : <Field id={id("address")} label="Adress" value={value.address} onChange={(next) => set("address", next)} autoComplete="street-address" disabled={disabled} />}
       <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-4 sm:col-span-1">
-        <Field id={id("postalCode")} label="Postnummer" value={value.postalCode} onChange={(next) => set("postalCode", next)} autoComplete="postal-code" disabled={disabled} />
+        <Field id={id("postalCode")} label="Postnummer" value={value.postalCode} onChange={(next) => set("postalCode", next)} autoComplete="postal-code" disabled={disabled} help={checked("postalCode")} />
         <Field id={id("city")} label="Ort" value={value.city} onChange={(next) => set("city", next)} autoComplete="address-level2" disabled={disabled} />
       </div>
     </> : null}
@@ -130,11 +135,11 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
     {has("documents") ? <>
       <Field id={id("registeredOffice")} label="Säte" value={value.registeredOffice} onChange={(next) => set("registeredOffice", next)} disabled={disabled} help="Kommunen där företaget har sitt säte. Står på offerter och fakturor." />
       <div className="grid min-w-0 content-start gap-1.5">
-        <Field className={SHORT_FIELD} id={id("vatNumber")} label="Momsregistreringsnummer" value={value.vatNumber} onChange={(next) => set("vatNumber", next)} disabled={disabled} />
+        <Field className={SHORT_FIELD} id={id("vatNumber")} label="Momsregistreringsnummer" value={value.vatNumber} onChange={(next) => set("vatNumber", next)} disabled={disabled} help={checked("vatNumber")} />
         {hint && !value.vatNumber && !vatShown ? <button type="button" className="w-fit text-xs font-medium text-primary underline underline-offset-4" onClick={() => { set("vatNumber", hint); setVatShown(true); }} data-testid={`${idPrefix}-vat-hint`}>Använd {hint}</button> : null}
       </div>
-      <Field className={SHORT_FIELD} id={id("bankgiro")} label="Bankgiro" value={value.bankgiro} onChange={(next) => set("bankgiro", next)} placeholder="Till exempel 123-4567" disabled={disabled} />
-      <Field className={SHORT_FIELD} id={id("plusgiro")} label="Plusgiro" value={value.plusgiro} onChange={(next) => set("plusgiro", next)} placeholder="Till exempel 12 34 56-7" disabled={disabled} />
+      <Field className={SHORT_FIELD} id={id("bankgiro")} label="Bankgiro" value={value.bankgiro} onChange={(next) => set("bankgiro", next)} placeholder="Till exempel 123-4566" disabled={disabled} help={checked("bankgiro")} />
+      <Field className={SHORT_FIELD} id={id("plusgiro")} label="Plusgiro" value={value.plusgiro} onChange={(next) => set("plusgiro", next)} placeholder="Till exempel 12 34 56-6" disabled={disabled} help={checked("plusgiro")} />
       <CheckField className="col-span-full" id={id("fSkatt")} label="Godkänd för F-skatt" description="Står i avsändarrutan på offerter, protokoll och andra kunddokument." checked={value.fSkatt} onChange={(next) => set("fSkatt", next)} disabled={disabled} testId={`${idPrefix}-fskatt`} />
     </> : null}
     {children}

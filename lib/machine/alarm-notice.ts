@@ -59,7 +59,7 @@ export function claimDecision(task: ClaimFacts, userId: string): ClaimDecision {
 }
 
 export const claimTakenText = (by: string) => `${by} hann före och tar ordern. Du behöver inte göra något.`;
-export const claimClosedText = "Ordern är redan färdig eller utgången.";
+export const claimClosedText = "Ordern är redan färdigställd eller utgången.";
 export const claimNote = (name: string) => `${name || "En kollega"} kvitterade larmet (Jag tar den) och blev ansvarig.`;
 
 export const SIMULATED_LABEL = "Simulerat";

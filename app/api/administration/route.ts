@@ -35,6 +35,7 @@ const workViewInput = z.enum(WORK_VIEWS).nullable().optional();
 // A page opened before a row was merged may still send its old key; it means the row that took its place.
 const workProfileInput = z.preprocess(currentWorkProfile, z.enum(WORK_PROFILES).nullable().optional());
 import { companyProfileSchema as profile } from "@/lib/kfid/company";
+import { checkCompanyNumbers } from "@/lib/kfid/company-numbers";
 import { formatOrgNumber, looksLikePersonalNumber, normalizeOrgNumber, normalizePersonalNumber } from "@/lib/kfid/org-number";
 async function administratorContext() {
   const ctx = await context();
@@ -240,6 +241,7 @@ export async function POST(request: Request) {
         // The number as its kind needs (2026-11-04): a sole trader's personal number is checked and one company per number;
         // an organisation number is only kept from being a personal number. The refusals never repeat the number.
         const compact = (value: string) => value.replace(/[^a-z0-9]/gi, "").toLowerCase();
+        checkCompanyNumbers(stored?.profile, details);
         const before = profile.safeParse(stored?.profile ?? {});
         const soleTrader = details.companyType === "soleTrader";
         if (details.organizationNumber.trim() && (!before.success || compact(before.data.organizationNumber) !== compact(details.organizationNumber) || before.data.companyType !== details.companyType)) {
@@ -334,7 +336,7 @@ export async function POST(request: Request) {
             select: { id: true, role: true },
           });
           if (existing?.id === user.id)
-            throw new ApiError(409, "Du är redan medlem i företaget.");
+            throw new ApiError(409, "Du är redan medarbetare i företaget.");
           if (existing?.role === "SUPERADMIN")
             throw new ApiError(
               403,
@@ -351,7 +353,7 @@ export async function POST(request: Request) {
               },
             }))
           )
-            throw new ApiError(409, "Adressen är redan medlem i företaget.");
+            throw new ApiError(409, "Adressen tillhör redan en medarbetare i företaget.");
           const activeKey = invitationActiveKey(organizationId, email);
           const current = await tx.organizationInvitation.findUnique({
             where: { activeKey },
@@ -513,7 +515,7 @@ export async function POST(request: Request) {
       if (existing?.role === "SUPERADMIN")
         throw new ApiError(
           403,
-          "Systemadministratörer hanteras inte som vanliga medlemmar.",
+          "Superadmin hanteras inte som en vanlig medarbetare.",
         );
       const membership = existing
         ? await tx.organizationMember.findUnique({
@@ -569,7 +571,7 @@ export async function POST(request: Request) {
       )
         throw new ApiError(409, "Företaget måste ha minst en aktiv administratör.");
       if (action === "member_status") {
-        if (!membership) throw new ApiError(404, "Medlemmen hittades inte.");
+        if (!membership) throw new ApiError(404, "Medarbetaren hittades inte.");
         const isActive = z.boolean().parse(input.isActive);
         if (
           !isActive &&
@@ -603,7 +605,7 @@ export async function POST(request: Request) {
           });
         }
       } else if (action === "member_remove") {
-        if (!membership) throw new ApiError(404, "Medlemmen hittades inte.");
+        if (!membership) throw new ApiError(404, "Medarbetaren hittades inte.");
         await tx.organizationMember.delete({ where: { id: membership.id } });
         await tx.user.updateMany({
           where: {
@@ -625,7 +627,7 @@ export async function POST(request: Request) {
         if (!existing || !membership)
           throw new ApiError(
             409,
-            "Personen är inte medlem ännu. Skapa en inbjudan i stället.",
+            "Personen är inte medarbetare ännu. Skapa en inbjudan i stället.",
           );
         // Arbetsvy (2026-10-08): display only and never a permission. A new stamp only when the view changes or the admin
         // resets the person's own choices; the record keeps the view when only the permissions change, and vice versa.
@@ -647,7 +649,7 @@ export async function POST(request: Request) {
           actorId: user.id,
           organizationId,
           action,
-          detail: `${action === "member_remove" ? "Tog bort medlem" : action === "member_status" ? (input.isActive ? "Aktiverade medlemskap" : "Pausade medlemskap") : "Sparade medlemsroll"}: ${email}${role ? ` (${role})` : ""}`,
+          detail: `${action === "member_remove" ? "Tog bort medarbetare" : action === "member_status" ? (input.isActive ? "Aktiverade medarbetare" : "Pausade medarbetare") : "Sparade roll"}: ${email}${role ? ` (${role})` : ""}`,
         },
       });
     });

@@ -87,7 +87,7 @@ async function saveFile(ctx: Context, file: File) {
 }
 
 const TOOL_OF = { customer: "create_customer", project: "create_project", work_order: "create_work_order", planned_activity: "create_planned_activity" } as const;
-const KIND_LABEL = { customer: "kund", project: "projekt", work_order: "arbetsorder", planned_activity: "planerad aktivitet", competence: "kompetens" } as const;
+const KIND_LABEL = { customer: "kund", project: "projekt", work_order: "arbetsorder", planned_activity: "bokning", competence: "kompetens" } as const;
 
 /**
  * Kompetens (kompetenskort v2, 2026-10-08): a row names a person by name or e-mail; only the company's active
@@ -104,7 +104,7 @@ async function resolveCompetence(ctx: Context | undefined, items: PlanItem[]): P
   return limited.map((item) => {
     const next: PlanItem = { ...item, data: { ...item.data }, issues: [...item.issues], duplicateOf: null };
     const person = item.refs.person ? find(item.refs.person) : undefined;
-    if (item.refs.person && !person) { next.issues.push(`”${item.refs.person}” är inte en aktiv medlem i företaget – raden hoppas över`); next.skip = true; }
+    if (item.refs.person && !person) { next.issues.push(`”${item.refs.person}” är inte en aktiv medarbetare i företaget – raden hoppas över`); next.skip = true; }
     if (person) {
       next.data.personId = person.userId;
       const twin = existing.find((line) => line.userId === person.userId && same(line.title, item.data.title) && (line.issuedAt ?? "") === String(item.data.issuedAt ?? ""));
@@ -164,7 +164,7 @@ async function resolvePlan(items: PlanItem[]): Promise<PlanItem[]> {
       const name = item.refs[ref];
       if (!name) continue;
       const person = people.find((member) => same(member.name, name) || same(member.email, name));
-      if (person) next.data[field] = person.id; else next.issues.push(`”${name}” är inte medlem i företaget – lämnas tom`);
+      if (person) next.data[field] = person.id; else next.issues.push(`”${name}” är inte medarbetare i företaget – lämnas tom`);
     }
     if (item.kind === "customer" && (item.data.name || item.data.email)) {
       const existing = await findCustomer(String(item.data.email || item.data.name));
@@ -413,7 +413,7 @@ export async function POST(request: Request) {
       const task = await prisma.workflowTask.findFirst({ where: { id: input.taskId, organizationId: ctx.organizationId } });
       if (!task) throw new ApiError(404, "Uppgiften hittades inte.");
       requireWorkflowPermission(ctx, workflowSubjectForTask(task.kind, task.formArea), "edit");
-      if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ApiError(409, task.status === "CANCELLED" ? "Jobbet har utgått. Återuppta det innan du ändrar det." : "En slutförd uppgift kan inte ändras.");
+      if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ApiError(409, task.status === "CANCELLED" ? "Det här har utgått. Återuppta det innan du ändrar det." : "En färdigställd uppgift kan inte ändras.");
       const limit = workflowTaskAttachmentLimit(task.kind);
       if (await prisma.workflowTaskAttachment.count({ where: { taskId: task.id, organizationId: ctx.organizationId } }) >= limit) throw new ApiError(400, `Max ${limit} bilagor per uppgift.`);
       // The stored file is handed over, not copied: the attachment takes the path, the saved-file row goes.

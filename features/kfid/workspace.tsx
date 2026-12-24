@@ -999,7 +999,12 @@ export function Workspace({
       onTourSeen={async () => { await action({ action: "tour", tour: "formBuilder" }); setPreferences((current) => ({ ...current, tours: { ...current.tours, formBuilder: new Date().toISOString() } })); }} /> : null;
   else if (view === "import")
     // Import (2026-10-01) writes through the same tools as the API; a Local workspace keeps its data in the file.
-    content = ImportPage && overview?.organization.storageMode !== "LOCAL" ? <ImportPage canBuildForms={shownBuildForms}
+    content = ImportPage && overview?.organization.storageMode !== "LOCAL" ? <ImportPage canBuildForms={shownBuildForms} mayNot={(() => {
+        const rights = normalizeWorkflowPermissionProfile(user?.workflowPermissions);
+        if (overview?.admin) return undefined;
+        const jobs = hasWorkflowPermission(rights, "work-order", "create") ? {} : { work_orders: "arbetsordrar", work_order_text: "arbetsordrar" };
+        return { ...jobs, ...(hasWorkflowPermission(rights, "customers", "create") ? {} : { customers: "kunder" }), ...(hasWorkflowPermission(rights, "projects", "create") ? {} : { projects: "projekt" }), competence: "kompetenser" };
+      })()}
       // Prisfilerna bara för den som får importera artiklar (2026-10-24); servern nekar de andra.
       canImportArticles={Boolean(overview?.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "catalogue", "edit")} />
       : <Panel icon={Upload} title="Import"><p className="text-sm text-muted-foreground">Import finns i serverlagring. I Local ligger dina data i den egna filen. Använd Lagring för att öppna eller läsa in en fil.</p></Panel>;
@@ -1189,7 +1194,8 @@ export function Workspace({
   // that customer's card – as screens at level 1, as a page in the normal width otherwise. The register is the list.
   else if (view === "customers" && customerId && overview && user)
     content = <CustomerCard key={`${customerId}-${refreshCount}`} customerId={customerId} personId={user.id} onEdit={customerModal} canDelete={Boolean(overview.admin)} canEdit={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "customers", "edit")}
-      canCreateProject={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "projects", "create")} />;
+      canCreateProject={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "projects", "create")}
+      canCreateWorkOrder={Boolean(overview.admin) || hasWorkflowPermission(normalizeWorkflowPermissionProfile(user?.workflowPermissions), "work-order", "create")} />;
   else if (view === "customers" && overview && user)
     content = (
       // Alla objekt under Kundregister (Underhåll, 2026-10-06, B5) when the company uses the module.
@@ -1493,7 +1499,7 @@ export function Workspace({
         {/* Nivå 1 på mobil (2026-10-10): Hjälp is a menu of rows and each panel a screen of its own (`&step=`). */}
         <NativeScreen show={[]}>{heading(
           "Hjälp",
-          "Så hänger uppgifter, tid, slutförande och projekt ihop.",
+          "Så hänger uppgifter, tid, färdigställande och projekt ihop.",
         )}</NativeScreen>
         <NativeHelpMenu ai={helpAi} chapters={helpChapters} />
         <HelpContents ai={helpAi} step={searchParams.get("step")} />

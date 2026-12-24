@@ -33,10 +33,10 @@ export function plannedActivityWriteRefusal(profile: WorkflowPermissionProfile, 
   if (admin) return null;
   const task = activity.workflowTask;
   if (task && !hasWorkflowPermission(profile, workflowSubjectForTask(task.kind, task.formArea), "edit"))
-    return "Du saknar behörighet att ändra jobbet och kan därför inte boka det.";
+    return "Du saknar behörighet att ändra arbetsordern och kan därför inte boka den.";
   if (!task || plannedActivityProjectId(activity)) {
     if (!hasWorkflowPermission(profile, "projects", isNew ? "create" : "edit"))
-      return task ? "Jobbet hör till ett projekt, och du saknar behörighet att planera i projekt." : "Du saknar behörighet att planera i projekt. Välj en arbetsorder utan projekt som du får ändra.";
+      return task ? "Arbetsordern hör till ett projekt, och du saknar behörighet att planera i projekt." : "Du saknar behörighet att planera i projekt. Välj en arbetsorder utan projekt som du får ändra.";
   }
   return null;
 }

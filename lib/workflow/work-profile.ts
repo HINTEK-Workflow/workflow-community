@@ -133,18 +133,18 @@ const FIELD_MAINTENANCE = ["Utföra arbete", "Underhåll"] as const;
 const OFFICE = ["Kunder", "Offerter", "Ekonomi", "Läsa projekt och arbetsordrar"] as const;
 
 // ---------- The first things to do, in plain Swedish; titles are short, they stand side by side on a wide screen ----------
-const STEP_JOBS: WorkProfileStep = { menu: "work_orders", href: "/?view=work_orders", title: "Öppna dina jobb", text: "Det du är bokad på står här. Starta tiden på jobbet." };
+const STEP_JOBS: WorkProfileStep = { menu: "work_orders", href: "/?view=work_orders", title: "Dina arbetsordrar", text: "Det du är bokad på står här. Starta tiden på arbetsordern." };
 const STEP_TIME: WorkProfileStep = { menu: "time", href: "/?view=time", title: "Se din tid", text: "Veckans timmar, och det du behöver rätta." };
 const STEP_DEVIATION: WorkProfileStep = { menu: "deviations", href: "/?view=deviations&new=1", title: "Rapportera avvikelse", text: "Är något fel på plats? Skriv det här." };
 const STEP_ROUNDS: WorkProfileStep = { menu: "rounds", href: "/?view=rounds", title: "Gå en driftrond", text: "Ronderna som väntar står här." };
 const STEP_MACHINES: WorkProfileStep = { menu: "maintenance", href: "/?view=maintenance", title: "Se maskinerna", text: "Maskinträdet, förrådet och det som är på tur." };
-const STEP_CUSTOMERS: WorkProfileStep = { menu: "customers", href: "/?view=customers", title: "Hitta kunden", text: "Kundkortet visar platser och tidigare jobb." };
+const STEP_CUSTOMERS: WorkProfileStep = { menu: "customers", href: "/?view=customers", title: "Hitta kunden", text: "Kundkortet visar platser och tidigare arbetsordrar." };
 const STEP_SELF_INSPECTION: WorkProfileStep = { menu: "self_inspection", href: "/?view=self_inspection", title: "Öppna egenkontrollen", text: "Programmet, krävd nivå och brister." };
 const STEP_PURCHASES: WorkProfileStep = { menu: "purchases", href: "/?view=purchases", title: "Beställ material", text: "Inköp och artiklar samlade." };
 const STEP_PROJECTS: WorkProfileStep = { menu: "projects", href: "/?view=projects", title: "Öppna projekten", text: "Börja här. Nytt projekt står uppe till höger." };
 const STEP_PLANNING: WorkProfileStep = { menu: "planning", href: "/?view=planning", title: "Öppna planeringen", text: "Kalender, tidplan och kapacitet." };
 const STEP_QUOTES: WorkProfileStep = { menu: "quotes", href: "/?view=quotes", title: "Skriv en offert", text: "Offerterna och deras status samlade." };
-const STEP_REPORTS: WorkProfileStep = { menu: "report_archive", href: "/?view=report_archive", title: "Läs rapporterna", text: "Färdiga rapporter att läsa och ladda ned." };
+const STEP_REPORTS: WorkProfileStep = { menu: "report_archive", href: "/?view=report_archive", title: "Läs rapporterna", text: "Färdiga rapporter att läsa och ladda ner." };
 const STEP_INSTRUMENTS: WorkProfileStep = { menu: "instruments", href: "/?view=instruments", title: "Se instrumenten", text: "Företagets instrument och deras kalibrering." };
 
 // ---------- Hem and the tab bar ----------
@@ -171,61 +171,61 @@ const WORK_LEAD_ROW = { workView: "supervisor", grants: MAINTENANCE_LEAD_GRANTS,
 
 export const WORK_PROFILE: Record<WorkProfile, WorkProfileDefinition> = {
   // ----- El och service: installation and service at the customer's -----
-  electrician: { ...FIELD_ROW, label: "Elektriker", area: "electric", description: "Dagens jobb, tid och material först.",
+  electrician: { ...FIELD_ROW, label: "Elektriker", area: "electric", description: "Dagens arbetsordrar, tid och material först.",
     alternativeNames: ["Installationselektriker", "Montör", "Solcellsmontör", "Tekniker", "Kollektivanställd"],
     menuFirst: ["work_orders", "time", "purchases"], menuHidden: ["maintenance", "rounds", "quotes"], home: HOME_JOBS, tabs: TABS_JOBS,
     newFirst: ["work-order", "deviation", "absence", "purchase"], firstSteps: [STEP_JOBS, STEP_TIME, STEP_DEVIATION] },
-  service_electrician: { ...FIELD_ROW, label: "Servicetekniker", area: "electric", description: "Dagens jobb, kunder och tid först.",
+  service_electrician: { ...FIELD_ROW, label: "Servicetekniker", area: "electric", description: "Dagens arbetsordrar, kunder och tid först.",
     alternativeNames: ["Serviceelektriker", "VVS-montör", "Kyltekniker"],
     menuFirst: ["work_orders", "customers", "time"], menuHidden: ["maintenance", "rounds"], home: HOME_JOBS, tabs: ["home", "jobs", "customers", "new"],
     newFirst: ["work-order", "customer", "deviation", "absence"], firstSteps: [STEP_JOBS, STEP_CUSTOMERS, STEP_TIME] },
-  lead_electrician: { ...FIELD_ROW, workView: "lead", label: "Ledande montör", area: "electric", description: "Jobb, egenkontroll och tid först.",
+  lead_electrician: { ...FIELD_ROW, workView: "lead", label: "Ledande montör", area: "electric", description: "Arbetsordrar, egenkontroll och tid först.",
     alternativeNames: ["Ledande elektriker"],
     menuFirst: ["work_orders", "self_inspection", "time"], menuHidden: ["maintenance", "rounds"], home: HOME_LEAD_JOBS, tabs: TABS_JOBS,
     newFirst: ["work-order", "task", "deviation", "absence"], firstSteps: [STEP_JOBS, STEP_SELF_INSPECTION, STEP_DEVIATION] },
   // Elinstallatör (2026-12-18: "rollen elinstallatör skall finnas med som ett val"): the authorised installer who answers for the
   // work and the self-inspection. Display only, like every profile: what the person may do is the rights and the self-inspection roles.
-  electrical_installer: { ...FIELD_ROW, workView: "lead", label: "Elinstallatör", area: "electric", description: "Egenkontroll, jobb och avvikelser först.",
+  electrical_installer: { ...FIELD_ROW, workView: "lead", label: "Elinstallatör", area: "electric", description: "Egenkontroll, arbetsordrar och avvikelser först.",
     alternativeNames: ["Auktoriserad elinstallatör", "Elinstallatör för regelefterlevnad", "Behörig elinstallatör"],
     menuFirst: ["self_inspection", "work_orders", "time"], menuHidden: ["maintenance", "rounds"], home: HOME_LEAD_JOBS, tabs: TABS_JOBS,
     newFirst: ["work-order", "deviation", "task", "absence"], firstSteps: [STEP_SELF_INSPECTION, STEP_JOBS, STEP_DEVIATION] },
 
   // ----- Elkraft och elnät: building and running the grid -----
-  grid_fitter: { ...FIELD_ROW, label: "Montör, elnät", area: "power", description: "Jobb, ronder och tid först.",
+  grid_fitter: { ...FIELD_ROW, label: "Montör, elnät", area: "power", description: "Arbetsordrar, ronder och tid först.",
     alternativeNames: ["Distributionselektriker", "Linjemontör", "Kabelmontör", "Stationstekniker"],
     menuFirst: ["work_orders", "rounds", "time"], menuHidden: ["maintenance", "quotes"], home: HOME_ROUNDS, tabs: TABS_ROUNDS_TIME,
     newFirst: ["work-order", "deviation", "round", "absence"], firstSteps: [STEP_JOBS, STEP_ROUNDS, STEP_TIME] },
-  power_technician: { ...FIELD_ROW, workView: "lead", label: "Elkrafttekniker", area: "power", description: "Jobb, ronder och egenkontroll först.",
+  power_technician: { ...FIELD_ROW, workView: "lead", label: "Elkrafttekniker", area: "power", description: "Arbetsordrar, ronder och egenkontroll först.",
     alternativeNames: ["Elkraftstekniker"],
     menuFirst: ["work_orders", "rounds", "self_inspection"], menuHidden: ["maintenance", "quotes"], home: ["jobs", "rounds", "time", "new", "absence", "continue", "deviations", "notices"], tabs: TABS_ROUNDS_TIME,
     newFirst: ["work-order", "round", "deviation", "absence"], firstSteps: [STEP_JOBS, STEP_ROUNDS, STEP_SELF_INSPECTION] },
 
   // ----- Automation: control systems and instruments -----
-  automation_technician: { ...FIELD_MAINTENANCE_ROW, label: "Automationstekniker", area: "automation", description: "Underhåll, jobb och instrument först.",
+  automation_technician: { ...FIELD_MAINTENANCE_ROW, label: "Automationstekniker", area: "automation", description: "Underhåll, arbetsordrar och instrument först.",
     alternativeNames: ["Automationselektriker", "Styr- och reglertekniker", "Instrumenttekniker"],
     menuFirst: ["maintenance", "work_orders", "instruments"], menuHidden: ["quotes", "rounds"], home: ["maintenance", "jobs", "new", "time", "absence", "continue", "notices"], tabs: TABS_MAINTENANCE,
     newFirst: ["work-order", "deviation", "purchase", "absence"], firstSteps: [STEP_MACHINES, STEP_JOBS, STEP_INSTRUMENTS] },
 
   // ----- Industri och underhåll: the company's own machines -----
-  maintenance_technician: { ...FIELD_MAINTENANCE_ROW, label: "Underhållstekniker", area: "industry", description: "Underhåll, jobb och ronder först.",
+  maintenance_technician: { ...FIELD_MAINTENANCE_ROW, label: "Underhållstekniker", area: "industry", description: "Underhåll, arbetsordrar och ronder först.",
     alternativeNames: ["Underhållsmekaniker", "Reparatör"],
     menuFirst: ["maintenance", "work_orders", "rounds"], menuHidden: ["quotes"], home: HOME_MAINTENANCE, tabs: TABS_MAINTENANCE,
     newFirst: ["work-order", "deviation", "round", "absence"], firstSteps: [STEP_MACHINES, STEP_JOBS, STEP_ROUNDS] },
-  maintenance_electrician: { ...FIELD_MAINTENANCE_ROW, label: "Underhållselektriker", area: "industry", description: "Underhåll, jobb och egenkontroll först.",
+  maintenance_electrician: { ...FIELD_MAINTENANCE_ROW, label: "Underhållselektriker", area: "industry", description: "Underhåll, arbetsordrar och egenkontroll först.",
     alternativeNames: ["Driftelektriker", "Industrielektriker"],
     menuFirst: ["maintenance", "work_orders", "self_inspection"], menuHidden: ["quotes", "rounds"], home: ["maintenance", "jobs", "deviations", "new", "time", "absence", "continue", "notices"], tabs: ["home", "maintenance", "jobs", "time"],
     newFirst: ["work-order", "deviation", "absence", "purchase"], firstSteps: [STEP_MACHINES, STEP_JOBS, STEP_SELF_INSPECTION] },
-  operator: { ...FIELD_ROW, grants: [...FIELD_GRANTS, "maintenance:read"], rights: ["Utföra arbete", "Läsa underhåll"], label: "Operatör", area: "industry", description: "Avvikelser, underhåll och jobb först.",
+  operator: { ...FIELD_ROW, grants: [...FIELD_GRANTS, "maintenance:read"], rights: ["Utföra arbete", "Läsa underhåll"], label: "Operatör", area: "industry", description: "Avvikelser, underhåll och arbetsordrar först.",
     alternativeNames: ["Processoperatör", "Maskinoperatör"],
     menuFirst: ["deviations", "maintenance", "work_orders"], menuHidden: ["quotes", "projects", "customers"], home: ["maintenance", "jobs", "deviations", "new", "time", "absence", "continue", "notices"], tabs: TABS_MAINTENANCE,
     newFirst: ["deviation", "absence", "work-order"], firstSteps: [STEP_DEVIATION, STEP_MACHINES, STEP_JOBS] },
 
   // ----- Fastighet och drift -----
-  caretaker: { ...FIELD_ROW, label: "Vaktmästare", area: "property", description: "Jobb, ronder och avvikelser först.",
+  caretaker: { ...FIELD_ROW, label: "Vaktmästare", area: "property", description: "Arbetsordrar, ronder och avvikelser först.",
     alternativeNames: ["Fastighetstekniker", "Fastighetsskötare"],
     menuFirst: ["work_orders", "rounds", "deviations"], menuHidden: ["quotes", "maintenance"], home: HOME_ROUNDS, tabs: TABS_ROUNDS,
     newFirst: ["deviation", "work-order", "absence", "round"], firstSteps: [STEP_JOBS, STEP_ROUNDS, STEP_DEVIATION] },
-  property_operations_technician: { ...FIELD_ROW, label: "Drifttekniker", area: "property", description: "Ronder, jobb och avvikelser först.",
+  property_operations_technician: { ...FIELD_ROW, label: "Drifttekniker", area: "property", description: "Ronder, arbetsordrar och avvikelser först.",
     alternativeNames: ["Drifttekniker, elnät", "Drifttekniker, fastighet"],
     menuFirst: ["rounds", "work_orders", "deviations"], menuHidden: ["quotes", "maintenance"], home: HOME_ROUNDS_FIRST, tabs: TABS_ROUNDS_FIRST,
     newFirst: ["round", "deviation", "work-order", "absence"], firstSteps: [STEP_ROUNDS, STEP_JOBS, STEP_DEVIATION] },

@@ -13,7 +13,7 @@ const day = z.iso.date();
 const scope = z.enum(["mine", "all"]).optional().describe("mine (förval): bara egna. all: allt personen får läsa i Workflow (listan Alla, Teamet).");
 
 export const AGGREGATE_TOOL_CATALOG = {
-  count_work: { title: "Räkna jobb", effect: "read", apiScope: "tasks:read",
+  count_work: { title: "Räkna uppgifter", effect: "read", apiScope: "tasks:read",
     description: "Räkna arbetsordrar och uppgifter som de står i Workflows listor just nu och gruppera dem: per status, kund, ansvarig, projekt, typ, plats, prioritet eller vecka/månad för klart senast. Räknar alla rader (upp till 2 000), inte bara en sida. Svaret har total, late (förfallna), groups (största först, högst 20) och rest. filter som listorna: open (förval), active, planned, action, blocked, overdue, late_start, done, cancelled eller all.",
     input: z.object({
       filter: z.enum(WORK_ITEM_FILTERS).optional().describe("Urval som i listorna: open (förval), active, planned, action, blocked, overdue, late_start, done, cancelled eller all."),
@@ -22,9 +22,9 @@ export const AGGREGATE_TOOL_CATALOG = {
       origin: z.enum(["rounds", "other"]).optional().describe("rounds bara rondordrar, other alla utom rondordrar."),
       groupBy: z.enum(WORK_GROUPS).optional().describe("Gruppering: status (förval), customer, responsible, project, kind, place, priority, due_week eller due_month."),
       query: z.string().trim().max(100).optional().describe("Sökord i rubrik, projekt, kund eller ansvarig."),
-      dueFrom: day.optional().describe("Bara jobb med klart senast från och med den dagen, ÅÅÅÅ-MM-DD."),
-      dueTo: day.optional().describe("Bara jobb med klart senast till och med den dagen, ÅÅÅÅ-MM-DD."),
-      completedFrom: day.optional().describe("För färdigställda jobb: bara de som blev klara från och med den dagen, ÅÅÅÅ-MM-DD."),
+      dueFrom: day.optional().describe("Bara uppgifter med klart senast från och med den dagen, ÅÅÅÅ-MM-DD."),
+      dueTo: day.optional().describe("Bara uppgifter med klart senast till och med den dagen, ÅÅÅÅ-MM-DD."),
+      completedFrom: day.optional().describe("För färdigställda uppgifter: bara de som blev klara från och med den dagen, ÅÅÅÅ-MM-DD."),
     }) },
   count_work_period: { title: "Skapat och klart per period", effect: "read", apiScope: "tasks:read",
     description: "Hur många arbetsordrar, uppgifter i arbetsordrar och rondtillfällen som skapades, blev klara och utgick under en period, per dag, vecka eller månad, och (för den som får se Teamet) per utförare. Samma räkning som Översikt → Statistik. Utan datum de senaste 30 dagarna. scope all kräver att personen får se Teamet.",

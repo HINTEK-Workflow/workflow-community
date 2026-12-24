@@ -46,14 +46,14 @@ export const SERIES_THEMES: readonly SeriesTheme[] = [
     "Kostnad och stillestånd per maskin räknas ut från arbetsordrarna.",
   ] },
   { id: "planning", title: "Planering och tid", facts: [
-    "Du planerar i kalendern och startar tiden på jobbet.",
+    "Du planerar i kalendern och startar tiden på arbetsordern.",
     "Du ser planerad tid mot rapporterad tid.",
     "Personalliggaren förs på de projekt som kräver det.",
   ] },
   { id: "quotes", title: "Offerter och fakturaunderlag", facts: [
     "Offerter har material och arbete, och offerten kan bli en arbetsorder.",
     "Inköp kan göras från flera leverantörer.",
-    "Fakturaunderlaget görs av tid och material och är klart när jobbet är det.",
+    "Fakturaunderlaget görs av tid och material och är klart när arbetsordern är det.",
   ] },
   { id: "work-orders", title: "Arbetsorder och riskbedömning", facts: [
     "Arbetsordern samlar material, utfört arbete, tid och signering.",
@@ -82,7 +82,7 @@ export const SERIES_THEMES: readonly SeriesTheme[] = [
   { id: "modules", title: "Välj vad ni använder", facts: [
     "Guiden Kom igång tar företaget steg för steg genom villkor, yrkesprofil, visning, företag, säkerhet och AI.",
     "Det som företaget inte behöver stängs av, och inget raderas.",
-    "Varje person väljer en yrkesprofil som styr vad som visas först, inte vad man får göra.",
+    "Varje person väljer en yrkesprofil som styr vad som visas först, inte vad personen får göra.",
   ] },
   // The operator's own website's themes, last (none in the community edition).
   ...(OPERATOR_SITE?.themes ?? []),

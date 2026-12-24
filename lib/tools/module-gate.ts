@@ -37,7 +37,7 @@ export function moduleHoldingBack(name: ToolName, kind: IntegrationPrincipal["ki
 }
 
 export const assistantModuleOffText = (key: ModuleKey) =>
-  `${moduleTitle(key)} är avstängt för företaget, så ${AI_NAME} läser inte det som finns där. En administratör kan slå på det under Inställningar → Arbetssätt.`;
+  `${moduleTitle(key)} är avstängt för företaget, så ${AI_NAME} läser inte det som finns där. En administratör kan slå på det under Inställningar › Arbetssätt.`;
 
 /** Before a tool runs: 409 when the assistant asks for a module that is off. The company is the principal's, never the input's. */
 export async function requireToolModule(name: ToolName) {

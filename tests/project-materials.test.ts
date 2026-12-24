@@ -64,7 +64,7 @@ test("Local and demo tasks: only work orders give material sources", () => {
 test("the CSV has the row's own column names and guards against spreadsheet formulas", () => {
   const csv = projectMaterialsCsv(summarizeProjectMaterials([{ id: "a", title: "=Jobb", materials: [row("=HYPERLINK(\"x\")", "-2", "st")] }]));
   const [header, line] = csv.split("\r\n");
-  assert.equal(header, "\"Benämning\";\"Antal\";\"Enhet\";\"Rader\";\"Jobb\"");
+  assert.equal(header, "\"Benämning\";\"Antal\";\"Enhet\";\"Rader\";\"Arbetsorder\"");
   assert.equal(line, "\"'=HYPERLINK(\"\"x\"\")\";\"-2\";\"st\";\"1\";\"'=Jobb\"");
 });
 

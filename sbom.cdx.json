@@ -10,9 +10,9 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "workflow-community@0.99.28",
+      "bom-ref": "workflow-community@0.99.29",
       "name": "workflow-community",
-      "version": "0.99.28",
+      "version": "0.99.29",
       "licenses": [
         {
           "license": {
@@ -9311,27 +9311,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "cssesc@3.0.0",
-      "name": "cssesc",
-      "version": "3.0.0",
-      "scope": "excluded",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "purl": "pkg:npm/cssesc@3.0.0",
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "fd36ff25c8cad75d67352706a1be4c36db27b4d3356823540e2a41fd39306458720ebac4e3b48ec7fd7cc05d9b6e381cdd9cc248a5b54f99ede446c5a00cff56"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "csstype@3.2.3",
       "name": "csstype",
       "version": "3.2.3",
@@ -17140,9 +17119,9 @@
     },
     {
       "type": "library",
-      "bom-ref": "postcss-selector-parser@7.1.6",
+      "bom-ref": "postcss-selector-parser@7.2.1",
       "name": "postcss-selector-parser",
-      "version": "7.1.6",
+      "version": "7.2.1",
       "scope": "excluded",
       "licenses": [
         {
@@ -17151,11 +17130,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/postcss-selector-parser@7.1.6",
+      "purl": "pkg:npm/postcss-selector-parser@7.2.1",
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "eea0123f384a17697628b6e8459bb1f0209344c746895d3cbd69b22b33f3db6a99ed98d004e798eeb37336808b49489fb49ec752ad061111e6c70fedd1d09d33"
+          "content": "1b0c653204d35f02289be79b0bb6a7de4e916890f09254504277e25ec2cf1a272ef05615fe4ffed7ff58636394dbeafddfc1f6b785f44c3c6889ff873f6ae3cd"
         }
       ]
     },
@@ -20995,7 +20974,7 @@
   ],
   "dependencies": [
     {
-      "ref": "workflow-community@0.99.28",
+      "ref": "workflow-community@0.99.29",
       "dependsOn": [
         "@dnd-kit/core@6.3.1",
         "@dnd-kit/sortable@10.0.0",
@@ -24315,10 +24294,6 @@
       ]
     },
     {
-      "ref": "cssesc@3.0.0",
-      "dependsOn": []
-    },
-    {
       "ref": "csstype@3.2.3",
       "dependsOn": []
     },
@@ -26603,9 +26578,8 @@
       "dependsOn": []
     },
     {
-      "ref": "postcss-selector-parser@7.1.6",
+      "ref": "postcss-selector-parser@7.2.1",
       "dependsOn": [
-        "cssesc@3.0.0",
         "util-deprecate@1.0.2"
       ]
     },
@@ -27167,7 +27141,7 @@
         "kleur@4.1.5",
         "open@11.0.4",
         "ora@8.2.0",
-        "postcss-selector-parser@7.1.6",
+        "postcss-selector-parser@7.2.1",
         "postcss@8.5.23",
         "prompts@2.4.2",
         "recast@0.23.21",

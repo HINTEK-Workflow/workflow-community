@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { PHONE_LYING } from "@/lib/use-film-fullscreen";
 
 const watch = (query: string) => ({
   subscribe: (notify: () => void) => {
@@ -16,7 +17,7 @@ const phoneQuery = watch("(max-width: 767px)");
 const computerQuery = watch("(min-width: 1024px)");
 
 // A phone on its side: low and wide, the same break as the landing film player's (app/globals.css, .landing-film-dialog).
-const lyingQuery = watch("(orientation: landscape) and (max-height: 520px)");
+const lyingQuery = watch(PHONE_LYING);
 
 /** A phone-wide screen (under 768 px). The PLC simulator is a computer's tool (2026-11-08): on a phone the demo says so instead of opening it. */
 export const PHONE_SIMULATOR_TEXT = "PLC-simulatorn behöver en större skärm. Öppna demot på en dator för att prova den.";

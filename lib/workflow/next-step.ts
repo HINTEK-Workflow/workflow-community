@@ -52,7 +52,7 @@ export function nextStepLine(input: {
  * its primary: a block on the work, or the job's basics (the title, the first save) still to do.
  */
 const NEXT_STEP_ACTION: Record<string, string> = {
-  plan: "Planera jobbet", risk: "Gör riskbedömningen", work: "Skriv utfört arbete", moments: "Välj moment", fill: "Fyll i protokollet",
+  plan: "Planera arbetsordern", risk: "Gör riskbedömningen", work: "Skriv utfört arbete", moments: "Välj moment", fill: "Fyll i protokollet",
   sign: "Signera", risks: "Lägg till risker", approval: "Godkänn bedömningen", missing: "Visa vad som saknas",
 };
 /** The finished document on the button ("Färdigställ arbetsordern"); the bare word stays the Färdigställ panel's own button. */
@@ -60,7 +60,7 @@ const DOC_NOUN: Record<string, string> = { WORK_ORDER: "arbetsordern", RISK_ASSE
 
 export function nextStepAction(next: NextStepLine | null | undefined, kind: string): string | null {
   if (!next || next.kind === "blocked" || !next.key) return null;
-  if (next.key === "complete") return `Färdigställ ${DOC_NOUN[kind] ?? "jobbet"}`;
+  if (next.key === "complete") return `Färdigställ ${DOC_NOUN[kind] ?? "uppgiften"}`;
   return NEXT_STEP_ACTION[next.key] ?? null;
 }
 

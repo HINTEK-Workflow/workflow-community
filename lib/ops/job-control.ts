@@ -19,7 +19,7 @@ export type JobStore = {
 export type JobRun = () => Promise<{ code: number; stdout: string; stderr: string }>;
 export type ControlledResult = { code: number; outcome: "ran" | "paused" | "busy" | "uncontrolled" };
 
-export const PAUSED_LINE = (key: string) => `${key} – pausat under Installation → Drift och säkerhet; kördes inte`;
+export const PAUSED_LINE = (key: string) => `${key} – pausat under Installation › Drift och säkerhet; kördes inte`;
 export const BUSY_LINE = (key: string) => `${key} – körs redan; den här körningen hoppas över`;
 
 export async function runControlledJob(key: string, run: JobRun, store: JobStore, options: { trigger?: string; now?: () => Date; log?: (line: string) => void; warn?: (line: string) => void } = {}): Promise<ControlledResult> {

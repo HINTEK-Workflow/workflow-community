@@ -359,7 +359,7 @@ function NativeWorkList<F extends string, V extends WorkOrderView>(props: WorkLi
   const router = useRouter();
   const createHref = props.create?.href;
   // "Jobb", the tab's own word (mobilresan 2026-11-18: "Mina jobb" stood over the list while Alla was chosen).
-  useNativeTopBar({ title: props.list === "tasks" ? "Jobb" : props.title, back: props.list === "tasks" ? null : { label: "Hem" },
+  useNativeTopBar({ title: props.list === "tasks" ? "Arbetsordrar" : props.title, back: props.list === "tasks" ? null : { label: "Hem" },
     // The Jobb tab has no Ny of its own: the tab bar's Ny right below offers the same choices everywhere (2026-10-13).
     save: createHref && props.list !== "tasks" ? { label: "Ny", onClick: () => router.push(createHref) } : null });
   // A list of "Mina" with nothing in it says why and offers Alla (2026-10-12), when the person may read all.
@@ -367,7 +367,7 @@ function NativeWorkList<F extends string, V extends WorkOrderView>(props: WorkLi
   const filterText = (filter: WorkListFilter<F>) => filter.count === null ? filter.label : `${filter.label} (${filter.count})`;
   return <NativePage testId={`${props.testId}-list`}>
     <div data-view="native" data-scope={props.scope} className="contents">
-      <NativeLargeTitle inBar>{props.list === "tasks" ? "Jobb" : props.title}</NativeLargeTitle>
+      <NativeLargeTitle inBar>{props.list === "tasks" ? "Arbetsordrar" : props.title}</NativeLargeTitle>
       <NativeSearch value={props.query} onChange={props.onQuery} label={props.searchLabel} placeholder="Sök" />
       {/* Mina | Alla as the phone's segmented control, full width; the filter as a field that opens the phone's own list. */}
       {props.scopes.length > 1 ? <NativeSegmented label="Mina eller alla" testId={`${props.testId}-scope`} value={props.scope} onChange={props.onScope} options={props.scopes.map((value) => [value, WORK_LIST_SCOPE_LABEL[value]] as const)} /> : null}
@@ -378,7 +378,7 @@ function NativeWorkList<F extends string, V extends WorkOrderView>(props: WorkLi
       {/* The rows' own grey shape while the first page is read, so nothing jumps when they come (ListSkeleton, 2026-10-15). */}
       {!items ? <DelayedSkeleton><ListSkeleton rows={6} testId={`${props.testId}-native-loading`} /></DelayedSkeleton>
         : (props.isEmpty || !items.length) && canShowAll ? <ListGroup testId="native-mine-empty">
-          <ListEmpty>Du har inga jobb just nu. Jobb som är tilldelade eller bokade på dig visas här.</ListEmpty>
+          <ListEmpty>Du har inga arbetsordrar just nu. Arbetsordrar som är tilldelade eller bokade på dig visas här.</ListEmpty>
           <div role="listitem" className="p-3"><Button type="button" variant="outline" className="w-full" onClick={() => props.onScope("all")} data-testid="native-show-all">Visa alla</Button><WorkProfileNextSteps here="work_orders" className="mt-3" /></div>
         </ListGroup>
         : props.isEmpty ? <div className="pt-3 [&>*]:rounded-[.875rem] [&>*]:border-0 [&>*]:bg-card">{props.empty}</div>

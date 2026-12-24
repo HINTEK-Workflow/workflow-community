@@ -23,7 +23,7 @@ export function LegalDocumentContent({ content, page = false }: { content: strin
   const blocks = content.replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
   const versionLine = page ? legalVersionLine(content) : null;
   return (
-    <div className={page ? "space-y-4 text-base leading-[1.65] text-foreground" : "space-y-3 text-sm leading-7 text-foreground"} data-testid={page ? "legal-text" : undefined}>
+    <div className={page ? "space-y-4 text-base leading-[1.65] text-foreground [overflow-wrap:anywhere]" : "space-y-3 text-sm leading-7 text-foreground"} data-testid={page ? "legal-text" : undefined}>
       {blocks.map((block, index) => {
         const text = block.replace(/\n/g, " ").trim();
         // The machine-readable price block (<!-- hintek-prisblock … -->) is part of the hashed text but not shown.

@@ -31,11 +31,11 @@ export async function runLinkedInAlerts(options: { now?: Date; link: string; bra
       select: { user: { select: { email: true } } },
     });
     const { subject, line } = linkedInAlertText(state, row);
-    const help = "Tryck Koppla LinkedIn under Inställningar → Kopplingar → Webb och sociala medier:";
+    const help = "Tryck Koppla LinkedIn under Inställningar › Kopplingar › Webb och sociala medier:";
     for (const admin of admins) {
       if (!admin.user.email) continue;
       await options.send({ to: admin.user.email, subject: `[${options.brand}] ${subject}`, text: `${line}\n\n${help}\n${options.link}`,
-        html: `<p>${escape(line)}</p><p>Tryck Koppla LinkedIn under <a href="${escape(options.link)}">Inställningar → Kopplingar → Webb och sociala medier</a>.</p>` });
+        html: `<p>${escape(line)}</p><p>Tryck Koppla LinkedIn under <a href="${escape(options.link)}">Inställningar › Kopplingar › Webb och sociala medier</a>.</p>` });
       mails++;
     }
     await prisma.administrationEvent.create({ data: { actorId: "system:linkedin-alerts", organizationId, action, detail: `Larm skickat: ${line}`.slice(0, 500) } });

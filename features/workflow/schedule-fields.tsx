@@ -231,7 +231,7 @@ export function ScheduleFields({ rule, onChange, today, holder = null, config = 
       {extra ? extra.details : null}
       {/* Vid användning (2026-12-07): before each use, or once per day of use (per arbetsskift is left out by decision). */}
       {usage ? <Segmented label="När kontrollen görs" value={usage} testId={`${id}-usage`} options={USAGE_MODES.map((mode) => ({ value: mode, label: USAGE_MODE_LABEL[mode] }))} onChange={(mode) => change({ usage: mode })} /> : null}
-      {usage ? <span className={cn("flex items-center text-sm text-muted-foreground", ROW)} data-testid={`${id}-usage-help`}>{usage === "PER_USE_DAY" ? "En godkänd kontroll gäller resten av dagen. Inget blir försenat de dagar utrustningen inte används." : "Varje kontroll gäller den användning den görs inför. En ny kontroll kan alltid startas."}</span> : null}
+      {usage ? <span className={cn("flex items-center text-sm text-muted-foreground", ROW)} data-testid={`${id}-usage-help`}>{usage === "PER_USE_DAY" ? "En godkänd kontroll gäller resten av dagen. Inget förfaller de dagar utrustningen inte används." : "Varje kontroll gäller den användning den görs inför. En ny kontroll kan alltid startas."}</span> : null}
       {!extra && !usage && preset === "custom" ? <span className={cn("flex items-center gap-2 text-sm text-foreground", ROW)} data-testid={`${id}-custom`}>Var
         <Input className="w-20" type="number" min={1} max={intervalMax} value={rule.interval} aria-label={`Var … ${unit}`} data-testid={`${id}-interval`}
           onChange={(event) => change({ interval: Math.max(1, Math.min(intervalMax, Number(event.target.value) || 1)) })} />

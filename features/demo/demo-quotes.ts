@@ -53,7 +53,7 @@ export type DemoQuoteContext = {
 type DemoQuoteRequest = { method: string; url: URL; body: unknown };
 
 const stores = new WeakMap<DemoDatabase, Store>();
-const NOT_IN_DEMO = "Rapporter och filer skapas inte i demot. I Workflow laddas offerten ned som PDF eller CSV.";
+const NOT_IN_DEMO = "Rapporter och filer skapas inte i demot. I Workflow laddas offerten ner som PDF eller CSV.";
 
 /** The invented quotes, dated relative to today like the rest of the demo. */
 function seed(db: DemoDatabase, now: Date): Store {

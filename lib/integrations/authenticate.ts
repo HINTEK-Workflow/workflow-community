@@ -44,7 +44,7 @@ export async function integrationKeyRefusal(token: string, kind: "API" | "MCP", 
 }
 
 /** Where a company admin issues API and MCP keys (the area page of Kopplingar). */
-export const API_KEYS_PLACE = "Inställningar → Kopplingar → API och MCP";
+export const API_KEYS_PLACE = "Inställningar › Kopplingar › API och MCP";
 
 /** The 401 text for a refused key; short, Swedish, and no more than the sender is entitled to know. */
 export function keyRefusalMessage(refusal: KeyRefusal, kind: "API" | "MCP"): string {

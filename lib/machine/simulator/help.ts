@@ -93,7 +93,7 @@ export const ALARM_PARTS: readonly HelpPart[] = [
     lines: ["Ett statiskt larm följer en regel som ni själva bestämmer. Samma sak händer varje gång.", "Regeln kan finnas på två ställen:"],
     list: [
       "I PLC:n: programmet sätter en larmutgång, till exempel när ett värde har varit för högt en viss tid. Utgångens namn blir larmtexten, och nivån väljer du i Egenskaper.",
-      "I Workflow: en regel på en signal under Kopplingar → Maskiner → Signaler, till exempel att värdet är större än en gräns eller att signalen har tystnat.",
+      "I Workflow: en regel på en signal under Kopplingar › Maskiner › Signaler, till exempel att värdet är större än en gräns eller att signalen har tystnat.",
     ],
   },
   {
@@ -132,7 +132,7 @@ export const ALARM_PARTS: readonly HelpPart[] = [
       "Skapas ingen arbetsorder säger notisen varför, till exempel att källan står på Av.",
       "Ett förslag som väntar på godkännande går bara till administratörerna.",
       "Den som trycker Jag tar den blir ansvarig för arbetsordern.",
-      "Under Maskiner → Larmansvar ställer företaget in vem som får larmet först.",
+      "Under Maskiner › Larmansvar ställer företaget in vem som får larmet först.",
     ],
   },
   {
@@ -184,7 +184,7 @@ export const API_PARTS: readonly HelpPart[] = [
   {
     id: "steg", title: "Så kommer en händelse in",
     steps: [
-      "Skapa en källa under Kopplingar → Maskiner. En källa är ett system som får skicka till Workflow.",
+      "Skapa en källa under Kopplingar › Maskiner. En källa är ett system som får skicka till Workflow.",
       "Spara nyckeln. Den visas en gång och hör till just den källan.",
       "Systemet skickar händelser till Workflow över HTTPS och har med nyckeln i anropet.",
       "Workflow svarar för varje händelse: mottagen, dubblett eller nekad.",

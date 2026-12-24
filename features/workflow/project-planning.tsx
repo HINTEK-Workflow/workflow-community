@@ -110,7 +110,7 @@ function BookingsPanel({ projectId, bookings }: { projectId: string; bookings: R
 /** The project's facts in one place: status, whether the frame is followed, completion, dates, customer and responsible. */
 function ProjectFacts({ row }: { row: PortfolioRow }) {
   const dates = row.startDate || row.endDate ? `${row.startDate ? shortDay(row.startDate) : "–"} – ${row.endDate ? shortDay(row.endDate) : "–"}` : "Ingen tidsram";
-  return <Panel icon={FolderKanban} title="Projektet" description="Uppskattat är den tid jobben beräknas ta, Bokat är personalens bokningar och Rapporterat är den tid som faktiskt har rapporterats.">
+  return <Panel icon={FolderKanban} title="Projektet" description="Uppskattat är den tid arbetsordrarna beräknas ta, Bokat är personalens bokningar och Rapporterat är den tid som faktiskt har rapporterats.">
     <div className="space-y-3" data-testid="planning-project">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
         <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold", indicatorBadge(statusTone(row)))} data-testid="planning-status">{row.overdue ? "Förfallet" : row.statusLabel}</span>
@@ -140,7 +140,9 @@ export function ProjectPlanningPage({ personId = "", projectId, expectedProjects
   const [filter, setFilter] = useEntryState<"ongoing" | "closed">("project-planning.portfolio", "ongoing");
   // The address wins (a link from the project page), then the last choice, else Alla projekt.
   const wanted = projectId || remembered || ALL;
-  useEffect(() => { if (projectId && remembered !== projectId) remember(projectId); }, [projectId, remembered]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only a new address is remembered: with the memory as a dependency, choosing Alla projekt was undone at once by the address that
+  // was still the old project's (granskningen 2026-12-23).
+  useEffect(() => { if (projectId) remember(projectId); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const options = useMemo(() => (portfolio?.rows ?? []).slice().sort((a, b) => Number(b.ongoing) - Number(a.ongoing) || a.name.localeCompare(b.name, "sv-SE")), [portfolio]);
   const row = wanted === ALL ? null : options.find((item) => item.id === wanted) ?? null;
   // A remembered project that is gone (archived, no longer readable) falls back to Alla projekt.

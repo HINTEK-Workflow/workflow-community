@@ -128,7 +128,7 @@ export function isAllowedPrivateEmail(email: string | null | undefined): boolean
 }
 
 /** The clear answer when an invitation or a new account names an address that may not sign in. */
-export const LOGIN_RULE_REFUSAL = "Den här e-postadressen får inte logga in i Workflow enligt inloggningsreglerna, så den kan inte bjudas in eller få ett konto. Systemadministratören ändrar det under Installation → Inloggning och säkerhet.";
+export const LOGIN_RULE_REFUSAL = "Den här e-postadressen får inte logga in i Workflow enligt inloggningsreglerna, så den kan inte bjudas in eller få ett konto. Systemadministratören ändrar det under Installation › Inloggning och säkerhet.";
 
 export function canAccessTest(user: { email: string; isActive: boolean } | null | undefined): boolean {
   return Boolean(user?.isActive && isAllowedPrivateEmail(user.email));

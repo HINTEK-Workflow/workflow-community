@@ -36,7 +36,7 @@ export function TempPlaceField({ value, onChange, disabled = false }: { value: T
       {!open && !empty ? <span className="min-w-0 truncate text-sm text-muted-foreground" data-testid="temp-place-summary">{summary}</span> : null}
     </div>
     {open ? <fieldset id="temp-place-fields" className="space-y-3" disabled={disabled}>
-      <p className="text-xs text-muted-foreground">Gäller bara det här jobbet, till exempel en tillfällig adress. Den läggs inte till i kundregistret.</p>
+      <p className="text-xs text-muted-foreground">Gäller bara här, till exempel en tillfällig adress. Den läggs inte till i kundregistret.</p>
       {addressFields}
       {positionFieldset}
     </fieldset> : null}

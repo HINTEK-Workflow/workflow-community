@@ -7,7 +7,7 @@
  * under Inställningar → Arbetssätt → Värden och referenser, and they are filled in on new rows where they can be changed.
  */
 /** The help on every limit the person fills in, in every built-in form. */
-export const LIMIT_HELP = "Gränsen står på raden. I protokollformuläret fylls den i från företagets värden (Inställningar → Arbetssätt → Värden och referenser) när de finns.";
+export const LIMIT_HELP = "Gränsen står på raden. I protokollformuläret fylls den i från företagets värden (Inställningar › Arbetssätt › Värden och referenser) när de finns.";
 /** A measured row whose limit is not filled in (2026-10-06): not judged – neither approved nor a deviation. */
 export const NEEDS_LIMIT_TEXT = "Ej bedömd – ange gräns";
 

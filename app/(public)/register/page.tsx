@@ -7,6 +7,7 @@ import { googleKeysConfigured, googleSignInAllowed } from "@/lib/auth/login-sett
 import { registrationOpen } from "@/lib/auth/registration";
 import { anyCompanyInviteOpen } from "@/lib/beta-server";
 import { publicInstance } from "@/lib/instance";
+import { startHref } from "@/lib/public-site";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +25,12 @@ export default async function RegisterPage({ searchParams }: { searchParams: Sea
   if (!open && !inviteOnly)
     return <AuthShell title="Skapa konto" description="Nya konton kan inte skapas just nu.">
       <p className="text-sm text-muted-foreground">Har du fått en inbjudan? Följ länken i inbjudan. Annars kan du <Link href="/login" className="font-medium text-primary underline underline-offset-4">logga in</Link>.</p>
+      {/* The way on while Cloud is not open (granskningen 2026-12-23): the newsletter on the start page tells when it opens. */}
+      {publicInstance().community ? null : <p className="mt-3 text-sm"><a href={`${startHref().replace(/\/$/, "")}/#nyhetsbrev`} className="font-medium text-primary underline underline-offset-4" data-testid="register-notify">Säg till när Cloud öppnar</a></p>}
     </AuthShell>;
   const googleEnabled = publicInstance().features.googleSignIn && await googleSignInAllowed() && await googleKeysConfigured();
   const known: Record<string, string> = { google_unverified_email: "Google-kontot måste ha en verifierad e-postadress." };
-  return <AuthShell title="Skapa konto" description={inviteOnly ? "Just nu kan bara inbjudna skapa konto. Skriv e-postadressen som inbjudan skickades till." : `Kom igång med ${publicInstance().name} gratis. Konton är för företag, både aktiebolag och enskilda firmor, inte för privatpersoner.`}>
+  return <AuthShell title="Skapa konto" description={inviteOnly ? "Just nu kan bara inbjudna skapa konto. Skriv e-postadressen som inbjudan skickades till." : `Kom igång med ${publicInstance().name}. Konton är för företag, både aktiebolag och enskilda firmor, inte för privatpersoner.`}>
     <RegisterForm googleEnabled={googleEnabled} inviteOnly={inviteOnly} initialError={error ? known[error] ?? error : undefined} />
   </AuthShell>;
 }

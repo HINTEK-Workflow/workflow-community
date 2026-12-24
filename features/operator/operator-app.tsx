@@ -130,7 +130,7 @@ function SignIn({ api, pageKey, microsoft, message, level, onSignedIn }: { api: 
       </Button>
       <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />eller med operatörskonto<span className="h-px flex-1 bg-border" /></div>
     </> : null}
-    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form method="post" className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <Field id="operator-user" label="Användarnamn" value={username} onChange={setUsername} autoComplete="username" help="E-post eller ett namn, till exempel Press 4." />
       <Field id="operator-password" label="Lösenord" type="password" value={password} onChange={setPassword} autoComplete="current-password" help={`Minst ${OPERATOR_PASSWORD_MIN} tecken.`} />
       <p className={cn("min-h-5 text-sm", error ? "text-destructive" : "text-muted-foreground")} role={error ? "alert" : undefined} data-testid="operator-sign-in-error">{error}</p>

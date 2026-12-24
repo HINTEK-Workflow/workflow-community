@@ -50,7 +50,7 @@ export const branchLengthModule: CalcModule = defineCalculator({
     { kind: "number", id: "len", label: "Verklig längd att kontrollera", dimension: "length", min: 0, group: "cable", help: "Valfritt. Visar om just den längden klarar kravet." },
     temperatureInput("temperature", "Ledartemperatur (minsta ström)", "smallest", "conditions"),
     reactanceInput("conditions", { typeId: "cableType" }),
-    cFactorInput("c", "Spänningsfaktor c", "smallest", "conditions", "Minsta ström, t.ex. enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0."),
+    cFactorInput("c", "Spänningsfaktor c", "smallest", "conditions", "Minsta ström, till exempel enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0."),
     ...materialDataInputs(),
   ],
   outputs: [

@@ -15,7 +15,7 @@ export type RunPerson = { organizationId: string; userId: string };
 type StartDeps = Pick<EngineDeps, "now" | "notReady" | "pricing"> & { wake: () => void };
 const startDeps = (given: Partial<StartDeps> = {}): StartDeps => ({ now: defaultEngineDeps.now, notReady: defaultEngineDeps.notReady, pricing: defaultEngineDeps.pricing, wake: wakeAgentRunWorker, ...given });
 
-export const BACKGROUND_OFF_TEXT = "Arbete i bakgrunden är avstängt för företaget. Företagets admin slår på det under Inställningar → Arbetssätt.";
+export const BACKGROUND_OFF_TEXT = "Arbete i bakgrunden är avstängt för företaget. Företagets admin slår på det under Inställningar › Arbetssätt.";
 
 /** May this company's people start runs that work in the background? The admin's switch, off from the start. */
 export async function backgroundRunsAllowed(organizationId: string): Promise<boolean> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { QUOTE_VAT_PERCENT, parseShare, type QuoteCustomerType } from "@/lib/quotes/model";
-import { blankInvoiceBasisView, invoiceBasisRot, invoiceTaxFromInput, NO_INVOICE_TAX, type InvoiceBasisTax } from "@/lib/invoice-basis/model";
+import { QUOTE_VAT_PERCENT, parseShare, quoteLabel, type QuoteCustomerType } from "@/lib/quotes/model";
+import { blankInvoiceBasisView, invoiceBasisRot, invoiceTaxFromInput, invoiceTaxFromQuote, NO_INVOICE_TAX, type InvoiceBasisTax } from "@/lib/invoice-basis/model";
 import { workflowSubjectForTask, type WorkflowPermissionAction, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
 import {
   INVOICE_BASIS_LIST_LIMIT, INVOICE_BASIS_PAGE_SIZE, invoiceBasisInputSchema, invoiceBasisListQuery, invoiceBasisNumberSearch, invoiceBasisLabel, invoiceBasisTotals, invoiceProposalKey, invoiceReadyProblem, invoiceSourceKeys, linesFromWork, materialsFromData,
@@ -8,7 +8,8 @@ import {
   type InvoiceBasisLine, type InvoiceBasisListItem, type InvoiceBasisPage, type InvoiceBasisRow, type InvoiceBasisStatus, type InvoiceBasisSummary, type InvoiceBasisView, type InvoicePriceDefaults, type InvoiceSourceJob,
 } from "@/lib/invoice-basis/model";
 import { DEMO_ADMIN_ID, type DemoDatabase, type DemoTask } from "./demo-data";
-import { demoHourlyRate, demoMarkupPercent } from "./demo-quotes";
+import { demoHourlyRate, demoMarkupPercent, demoQuoteRecords } from "./demo-quotes";
+import { BASIS_CHOICES, basisChoiceView, byQuoteNote, linesByQuote, quoteNumbersIn, quotesToInvoice, type AcceptedQuote, type BasisChoice } from "@/lib/invoice-basis/by-quote";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { quoteCustomerDetails } from "@/lib/quotes/customer-details";
 import { demoTimeBilling } from "./demo-time-types";
@@ -36,14 +37,16 @@ export type DemoBasis = {
   createdById?: string; vatPercent: number; note: string; tax?: InvoiceBasisTax; lines: InvoiceBasisLine[]; invoicedAt: string | null; invoicedByName: string; revision: number; createdAt: string; updatedAt: string;
 };
 /** Ny faktura in the demo: a basis without a job or project. */
-export function createDemoStandaloneBasis(ctx: DemoInvoiceContext, input: { customerId?: string | null; title: string }): { id: string; label: string } {
+export function createDemoStandaloneBasis(ctx: DemoInvoiceContext, input: { customerId?: string | null; title: string; basis?: unknown }): { id: string; label: string; revision: number } {
+  const content = input.basis === undefined ? null : invoiceBasisInputSchema.parse(input.basis);
   const store = storeOf(ctx.db);
   const stamp = ctx.now.toISOString();
   const number = Math.max(store.issued, ...store.bases.map((basis) => basis.number)) + 1;
   store.issued = number;
   const basis: DemoBasis = { id: `demo-invoice-basis-${++store.sequence}`, number, taskId: null, projectId: null, customerId: input.customerId ?? null, createdById: ctx.user.id, title: input.title.trim() || "Faktura", status: "DRAFT", vatPercent: QUOTE_VAT_PERCENT, note: "", tax: NO_INVOICE_TAX, lines: [], invoicedAt: null, invoicedByName: "", revision: 1, createdAt: stamp, updatedAt: stamp };
   store.bases.push(basis);
-  return { id: basis.id, label: invoiceBasisLabel(number) };
+  if (content) write(ctx, store, { action: "save", id: basis.id, revision: basis.revision, basis: input.basis });
+  return { id: basis.id, label: invoiceBasisLabel(number), revision: basis.revision };
 }
 
 /** `issued`: the highest number ever given, so a deleted draft's number never comes back. */
@@ -54,7 +57,7 @@ const stores = new WeakMap<DemoDatabase, Store>();
 const storeOf = (db: DemoDatabase) => { let store = stores.get(db); if (!store) { store = { bases: [], sources: new Map(), sequence: 0, issued: 0 }; stores.set(db, store); } return store; };
 
 const customerTypeIn = (ctx: DemoInvoiceContext, customerId: string | null): QuoteCustomerType => ctx.db.customers.find((item) => item.id === customerId)?.customerType === "PRIVATE" ? "PRIVATE" : "COMPANY";
-const NOT_IN_DEMO = "Rapporter och filer skapas inte i demot. I Workflow laddas underlaget ned som CSV, och som SIE när det är fakturerat.";
+const NOT_IN_DEMO = "Rapporter och filer skapas inte i demot. I Workflow laddas underlaget ner som CSV, och som SIE när det är fakturerat.";
 const PROPOSAL_CHANGED = "Det som kan faktureras har ändrats sedan förslaget visades (ny tid, nytt material eller ett annat underlag). Förslaget har lästs in igen – granska det och skapa underlaget.";
 
 // ---------- the same rules as the server ----------
@@ -70,7 +73,7 @@ type Subject = { kind: "task"; task: DemoTask } | { kind: "project"; project: De
 function subjectOf(ctx: DemoInvoiceContext, ref: { taskId?: string | null; projectId?: string | null }): Subject {
   if (ref.taskId) {
     const task = ctx.db.tasks.find((item) => item.id === ref.taskId);
-    if (!task || !readable(ctx, task)) throw new DemoInvoiceBasisError(404, "Jobbet hittades inte.");
+    if (!task || !readable(ctx, task)) throw new DemoInvoiceBasisError(404, "Arbetsordern hittades inte.");
     if (task.workOrderId) throw new DemoInvoiceBasisError(409, "Uppgiften hör till en arbetsorder. Tid och material faktureras på arbetsordern.");
     return { kind: "task", task };
   }
@@ -80,7 +83,7 @@ function subjectOf(ctx: DemoInvoiceContext, ref: { taskId?: string | null; proje
     if (!project) throw new DemoInvoiceBasisError(404, "Projektet hittades inte.");
     return { kind: "project", project };
   }
-  throw new DemoInvoiceBasisError(400, "Ange ett jobb eller ett projekt.");
+  throw new DemoInvoiceBasisError(400, "Ange en arbetsorder eller ett projekt.");
 }
 
 function workOf(ctx: DemoInvoiceContext, subject: Subject) {
@@ -99,6 +102,21 @@ function workOf(ctx: DemoInvoiceContext, subject: Subject) {
   const completed = all.filter((job) => job.status === "COMPLETED");
   return { all, completed, notCompleted: all.filter((job) => job.status !== "COMPLETED" && job.status !== "CANCELLED").length };
 }
+
+/** The accepted quotes the work comes from, the newest accepted version of each number, as the server reads them. */
+function acceptedQuotesOf(ctx: DemoInvoiceContext, subject: Subject, work: ReturnType<typeof workOf>): AcceptedQuote[] {
+  const accepted = demoQuoteRecords(ctx).filter((quote) => quote.status === "ACCEPTED");
+  const quoteIds = new Set(work.all.flatMap((job) => job.materials.flatMap((row) => row.quoteRef?.quoteId ? [row.quoteRef.quoteId] : [])));
+  const orderIds = new Set(work.all.map((job) => job.id));
+  const mine = accepted.filter((quote) => quoteIds.has(quote.id) || (quote.workOrderId && orderIds.has(quote.workOrderId)) || (subject.kind === "project" && quote.projectId === subject.project.id));
+  return [...new Set(mine.map((quote) => quote.number))].sort((left, right) => left - right).map((number) => {
+    const versions = accepted.filter((quote) => quote.number === number).sort((left, right) => right.version - left.version);
+    const ids = new Set(versions.map((quote) => quote.id));
+    const orders = ctx.db.tasks.filter((task) => task.kind === "WORK_ORDER" && (versions.some((quote) => quote.workOrderId === task.id) || materialsFromData(task.data).some((row) => row.quoteRef && ids.has(row.quoteRef.quoteId))));
+    return { number, label: quoteLabel(versions[0]), lines: versions[0].lines, orders: orders.map((order) => ({ id: order.id, status: order.status })) };
+  });
+}
+const quoteLabelsFor = (quotes: readonly AcceptedQuote[], jobs: Parameters<typeof quoteLabelsOf>[0]) => [...new Set([...quoteLabelsOf(jobs), ...quotes.map((quote) => quote.label)])].sort();
 
 const basisById = (store: Store, id: string) => store.bases.find((basis) => basis.id === id);
 const takenBasis = (store: Store, key: string) => { const id = store.sources.get(key); return id ? basisById(store, id) ?? null : null; };
@@ -122,7 +140,9 @@ function summary(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string |
   const work = workOf(ctx, subject);
   const allKeys = invoiceSourceKeys(work.all);
   const completedKeys = invoiceSourceKeys(work.completed);
-  const available = completedKeys.filter((key) => !store.sources.has(key)).length;
+  const quotes = acceptedQuotesOf(ctx, subject, work);
+  const following = quotesToInvoice(quotes, work, new Set(store.sources.keys())).length;
+  const available = completedKeys.filter((key) => !store.sources.has(key)).length + following;
   const takenBy = [...new Set(completedKeys.flatMap((key) => { const basis = takenBasis(store, key); return basis ? [invoiceBasisLabel(basis.number)] : []; }))];
   const takenIds = new Set(allKeys.flatMap((key) => { const id = store.sources.get(key); return id ? [id] : []; }));
   const jobIds = new Set(work.all.map((job) => job.id));
@@ -140,9 +160,9 @@ function summary(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string |
   const project = subject.kind === "project";
   return {
     bases, canEdit: access(ctx).edit, available, marked,
-    newReason: newBasisReason({ project, completedJobs: work.completed.length, candidates: completedKeys.length, available, takenBy }),
+    newReason: newBasisReason({ project, completedJobs: work.completed.length, candidates: completedKeys.length + following, available, takenBy }),
     notCompleted: project ? notCompletedText(work.notCompleted) : "",
-    quoteNote: quoteNoteText(quoteLabelsOf(work.all), project),
+    quoteNote: quoteNoteText(quoteLabelsFor(quotes, work.all), project),
   };
 }
 
@@ -151,6 +171,7 @@ const placeOf = (ctx: DemoInvoiceContext, id: string | null) => { const place = 
 function view(ctx: DemoInvoiceContext, basis: DemoBasis): InvoiceBasisView {
   const task = basis.taskId ? ctx.db.tasks.find((item) => item.id === basis.taskId) ?? null : null;
   const project = basis.projectId ? ctx.db.projects.find((item) => item.id === basis.projectId) ?? null : null;
+  const followed = quoteNumbersIn([...storeOf(ctx.db).sources].flatMap(([key, owner]) => owner === basis.id ? [key] : []));
   const orders = task ? [task] : project ? ctx.db.tasks.filter((item) => item.projectId === project.id && item.kind === "WORK_ORDER") : [];
   return {
     id: basis.id, number: basis.number, label: invoiceBasisLabel(basis.number), revision: basis.revision, title: basis.title, status: basis.status, vatPercent: basis.vatPercent, note: basis.note,
@@ -161,41 +182,56 @@ function view(ctx: DemoInvoiceContext, basis: DemoBasis): InvoiceBasisView {
     facility: placeOf(ctx, basis.facilityId ?? null),
     projectLocked: Boolean(basis.taskId) || [...storeOf(ctx.db).sources.values()].includes(basis.id),
     canEdit: access(ctx).edit && basis.status === "DRAFT",
-    quoteNote: quoteNoteText(quoteLabelsOf(orders.map((order) => ({ materials: materialsFromData(order.data) }))), Boolean(project)),
+    quoteNote: followed.length ? byQuoteNote(followed.map((number) => quoteLabel({ number, version: 1 }))) : quoteNoteText(quoteLabelsOf(orders.map((order) => ({ materials: materialsFromData(order.data) }))), Boolean(project)),
     priceDefaults: priceDefaults(ctx),
   };
 }
 
 /** What a new basis would take now, or 409 with the reason none can be made (the server's buildNew). */
-function buildNew(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string | null; projectId?: string | null }) {
+function buildNew(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string | null; projectId?: string | null }, wanted?: BasisChoice) {
   const subject = subjectOf(ctx, ref);
   const work = workOf(ctx, subject);
-  const built = linesFromWork(work.completed, { taken: new Set(store.sources.keys()), hourlyRate: demoHourlyRate(ctx), perJob: subject.kind === "project", timeBilling: demoTimeBilling(ctx.db) });
+  const options = { taken: new Set(store.sources.keys()), hourlyRate: demoHourlyRate(ctx), perJob: subject.kind === "project", timeBilling: demoTimeBilling(ctx.db) };
+  const reported = linesFromWork(work.completed, options);
+  const quotes = acceptedQuotesOf(ctx, subject, work);
+  const following = quotesToInvoice(quotes, work, options.taken);
+  if (wanted === "quote" && !following.length) throw new DemoInvoiceBasisError(409, "Offerten kan inte längre faktureras härifrån. Läs in sidan igen.");
+  const by: BasisChoice = wanted ?? (following.length ? "quote" : "work");
+  const byQuote = following.length ? linesByQuote(following, work, options) : null;
+  const built = by === "quote" && byQuote ? byQuote : reported;
+  const choice = byQuote && reported.lines.length ? basisChoiceView(by, following, byQuote.lines, reported.lines) : undefined;
+  const quoteNote = by === "quote" ? byQuoteNote(following.map((quote) => quote.label)) : quoteNoteText(quoteLabelsFor(quotes, work.all), subject.kind === "project");
+  // Moms, omvänd byggmoms and ROT follow the quote (the demo's quotes have no omvänd byggmoms).
+  const last = by === "quote" ? following.at(-1) : undefined;
+  const source = last ? demoQuoteRecords(ctx).filter((quote) => quote.status === "ACCEPTED" && quote.number === last.number).sort((left, right) => right.version - left.version)[0] : undefined;
+  const carried = source ? invoiceTaxFromQuote({ vatPercent: source.vatPercent, reverse: null, rotEnabled: source.rotEnabled, rotPercent: source.rotPercent, rotCap: source.rotCap }, customerTypeIn(ctx, subject.kind === "task" ? subject.task.customerId : subject.project.customerId ?? null)) : null;
   if (!built.lines.length) {
     const takenBy = [...new Set(invoiceSourceKeys(work.completed).flatMap((key) => { const basis = takenBasis(store, key); return basis ? [invoiceBasisLabel(basis.number)] : []; }))];
     throw new DemoInvoiceBasisError(409, newBasisReason({ project: subject.kind === "project", completedJobs: work.completed.length, candidates: built.candidates, available: 0, takenBy }));
   }
-  return { subject, work, built };
+  return { subject, built, choice, quoteNote, carried };
 }
 
 /** Nytt fakturaunderlag: the proposal, nothing saved and nothing taken. */
-function proposal(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string | null; projectId?: string | null }): InvoiceBasisView {
+function proposal(ctx: DemoInvoiceContext, store: Store, ref: { taskId?: string | null; projectId?: string | null }, wanted?: BasisChoice): InvoiceBasisView {
   requireAccess(ctx, "edit");
-  const { subject, work, built } = buildNew(ctx, store, ref);
+  const { subject, built, choice, quoteNote, carried } = buildNew(ctx, store, ref, wanted);
+  const tax = carried?.tax ?? NO_INVOICE_TAX;
+  const vatPercent = carried?.vatPercent ?? QUOTE_VAT_PERCENT;
   const customerId = subject.kind === "task" ? subject.task.customerId : subject.project.customerId ?? null;
   const stamp = ctx.now.toISOString();
   return {
     id: "", number: 0, label: "", revision: 0, title: (subject.kind === "task" ? subject.task.title : subject.project.name).slice(0, 200) || "Fakturaunderlag",
-    status: "DRAFT", vatPercent: QUOTE_VAT_PERCENT, note: "", lines: built.lines, totals: invoiceBasisTotals(built.lines), invoicedAt: null, invoicedByName: "", createdAt: stamp, updatedAt: stamp,
+    status: "DRAFT", vatPercent, note: "", tax, customerType: customerTypeIn(ctx, customerId), lines: built.lines, totals: invoiceBasisTotals(built.lines, vatPercent, invoiceBasisRot(tax, customerTypeIn(ctx, customerId))), invoicedAt: null, invoicedByName: "", createdAt: stamp, updatedAt: stamp,
     task: subject.kind === "task" ? { id: subject.task.id, title: subject.task.title } : null, project: subject.kind === "project" ? { id: subject.project.id, name: subject.project.name } : null,
     customer: customerId ? customerOf(ctx, customerId) : null,
-    canEdit: true, quoteNote: quoteNoteText(quoteLabelsOf(work.all), subject.kind === "project"), priceDefaults: priceDefaults(ctx), proposal: invoiceProposalKey(built.sources),
+    canEdit: true, quoteNote, priceDefaults: priceDefaults(ctx), proposal: invoiceProposalKey(built.sources), ...(choice ? { choice } : {}),
   };
 }
 
 const id = z.string().trim().min(1).max(100);
 const bodySchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create"), taskId: id.optional(), projectId: id.optional(), proposal: z.string().trim().min(1).max(100), basis: z.unknown() }),
+  z.object({ action: z.literal("create"), taskId: id.optional(), projectId: id.optional(), proposal: z.string().trim().min(1).max(100), by: z.enum(BASIS_CHOICES).optional(), basis: z.unknown() }),
   z.object({ action: z.literal("save"), id, revision: z.number().int().min(1), basis: z.unknown() }),
   z.object({ action: z.literal("invoice"), id, revision: z.number().int().min(1) }),
   z.object({ action: z.literal("delete"), id }),
@@ -207,7 +243,7 @@ function write(ctx: DemoInvoiceContext, store: Store, raw: unknown) {
   const stamp = ctx.now.toISOString();
   if (input.action === "create") {
     const values = invoiceBasisInputSchema.parse(input.basis);
-    const { subject, built } = buildNew(ctx, store, input);
+    const { subject, built } = buildNew(ctx, store, input, input.by);
     if (invoiceProposalKey(built.sources) !== input.proposal) throw new DemoInvoiceBasisError(409, PROPOSAL_CHANGED);
     const number = Math.max(store.issued, ...store.bases.map((basis) => basis.number)) + 1;
     store.issued = number;
@@ -332,7 +368,7 @@ export function demoInvoiceBases(ctx: DemoInvoiceContext, request: DemoRequest, 
   const one = params.get("id");
   if (one !== null) { requireAccess(ctx, "read"); return { basis: view(ctx, readableBasis(ctx, store, one)) }; }
   const ref = { taskId: params.get("taskId"), projectId: params.get("projectId") };
-  if (params.get("proposal") === "1") return { basis: proposal(ctx, store, ref) };
+  if (params.get("proposal") === "1") return { basis: proposal(ctx, store, ref, z.enum(BASIS_CHOICES).optional().parse(params.get("by") ?? undefined)) };
   if (params.get("blank") === "1") { requireAccess(ctx, "edit"); return { basis: blankInvoiceBasisView(priceDefaults(ctx), ctx.now.toISOString()) }; }
   return summary(ctx, store, ref);
 }

@@ -1,24 +1,36 @@
 "use client";
 
 import { Info } from "lucide-react";
+import { Popover } from "radix-ui";
+import { cn } from "@/lib/utils";
 
 /**
- * The (i) beside a choice that opens a short explanation – the control's moment help, shared by the forms. `side="top"` opens
- * it upward (the machine's Nyckeltal, 2026-12-07): the last rows of a phone's group, which clips what hangs below it.
+ * The (i) beside a choice that opens a short explanation – the control's moment help, shared by the forms, the machine's Nyckeltal
+ * (`side="top"`, 2026-12-07) and Formulärbyggaren (2026-12-23). A click beside it or Escape closes it, and it is drawn on top of
+ * the page, so no panel clips it and nothing on the page moves. Errors and warnings never go in here: they are always shown.
  */
-export function ContextHelp({ label, text, align = "right", side = "bottom" }: { label: string; text: string; align?: "left" | "right"; side?: "bottom" | "top" }) {
+export function ContextHelp({ label, text, align = "right", side = "bottom", className }: { label: string; text: string; align?: "left" | "right"; side?: "bottom" | "top"; className?: string }) {
   return (
-    <details className="context-help group relative shrink-0" data-side={side}>
-      <summary
-        className="flex size-7 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+    <Popover.Root>
+      <Popover.Trigger
+        type="button"
+        className={cn("context-help flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
         aria-label={`Läs mer om ${label}`}
         title={`Läs mer om ${label}`}
       >
         <Info className="size-4" />
-      </summary>
-      <div className={`absolute ${side === "top" ? "bottom-8" : "top-8"} z-20 w-72 rounded-lg border bg-popover p-3 text-xs leading-5 text-popover-foreground shadow-lg ${align === "left" ? "right-0 sm:left-0 sm:right-auto" : "right-0"}`}>
-        {text}
-      </div>
-    </details>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content side={side} align={align === "left" ? "start" : "end"} sideOffset={4} collisionPadding={8} aria-label={label} data-testid="context-help-text"
+          className="z-[70] w-72 max-w-[calc(100vw-1rem)] rounded-lg border bg-popover p-3 text-xs leading-5 text-popover-foreground shadow-lg focus:outline-none">
+          {text}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
+}
+
+/** A field's label with its explanation behind the (i). The (i) stands outside the label, so the field is still named by the label alone. */
+export function HelpLabel({ htmlFor, label, help }: { htmlFor: string; label: string; help?: string }) {
+  return <span className="flex min-w-0 items-center gap-1"><label htmlFor={htmlFor}>{label}</label>{help ? <ContextHelp label={label} text={help} align="left" className="lg:-my-1.5" /> : null}</span>;
 }

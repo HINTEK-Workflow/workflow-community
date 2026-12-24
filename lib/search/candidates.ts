@@ -119,7 +119,7 @@ export function invoiceBasisCandidate(basis: InvoiceBasisSearchInput, me: string
     href,
     fields: [
       field("Rubrik", basis.title, "title"), field("Nummer", `${number} fakturaunderlag ${basis.number}`, "code"), field("Typ", "fakturaunderlag faktura", "meta"),
-      field("Kund", basis.customerName, "meta"), field("Jobb", basis.taskTitle, "meta"), field("Projekt", basis.projectName, "meta"),
+      field("Kund", basis.customerName, "meta"), field("Arbetsorder", basis.taskTitle, "meta"), field("Projekt", basis.projectName, "meta"),
     ],
     updatedAt: basis.updatedAt, state: invoiced ? "done" : "open", statusKeys: [invoiced ? "done" : "open"],
     mine: Boolean(me && basis.createdBy === me),

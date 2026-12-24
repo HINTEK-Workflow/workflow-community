@@ -183,6 +183,9 @@ export function PostsPage({ post: chosen }: { post: string | null }) {
   const mayLeave = async () => !dirtyRef.current || (await confirm(DISCARD_QUESTION)) === true;
   const create = async (group?: GroupView) => {
     if (!(await mayLeave())) return;
+    // An untouched draft is opened again: every press on Nytt inlägg left one more "Utan rubrik" in the list (granskningen 2026-12-23).
+    const untouched = group ? null : posts?.find((item) => item.status === "draft" && !item.groupId && !item.heading.trim() && !item.body.trim() && !item.caption.trim() && !item.images.length && !item.video && !item.assignment && item.source !== "api");
+    if (untouched) { router.push(postHref(untouched.id), { scroll: false }); return; }
     setCreating(true);
     try {
       // A new post goes where publishing works: Facebook (and Instagram when the page has it) unless only LinkedIn is ready, and LinkedIn when it is.

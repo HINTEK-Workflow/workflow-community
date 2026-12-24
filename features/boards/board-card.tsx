@@ -230,10 +230,11 @@ function ChartBody({ card, data }: { card: BoardCard; data: SeriesShape }) {
   const caption = `${cardHeading(card) || "Diagram"}: ${data.series.map((series) => series.name).join(", ")}`;
   // The words for a screen reader come first, so the hidden table never reaches below the card (it would count as overflow).
   return <div className="relative h-full min-h-0" ref={box}>
-    <table className="sr-only"><caption>{caption}</caption>
+    {/* In a box: a table never gets narrower than its words, so sr-only on the table itself would widen the card. */}
+    <div className="sr-only"><table><caption>{caption}</caption>
       <thead><tr><th scope="col">Etikett</th>{data.series.map((series) => <th key={series.name} scope="col">{series.name}</th>)}</tr></thead>
       <tbody>{data.labels.map((label, index) => <tr key={`${label}-${index}`}><th scope="row">{label}</th>{data.series.map((series) => <td key={series.name}>{formatNumber(series.values[index], 2)}</td>)}</tr>)}</tbody>
-    </table>
+    </table></div>
     <div className="h-full" aria-hidden="true">
       <ResponsiveContainer width="100%" height="100%">
         {kind === "line" ? <LineChart data={rows} margin={margin}>{children}{data.series.map((series, s) => <Line key={s} name={series.name} dataKey={`s${s}`} stroke={colors[s % colors.length]} strokeWidth={stroke} dot={false} isAnimationActive={false} />)}</LineChart>

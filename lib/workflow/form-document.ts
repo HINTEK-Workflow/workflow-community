@@ -1487,7 +1487,7 @@ export function formCompletion(document: FormDocument, values: FormValues, optio
       // opens with – is not a requirement; only rows with content need their required columns (2026-09-26, field use).
       const rows = block.rowMode === "fixed" ? real : started;
       if (block.required) add(block.id, `${block.label}: fyll i minst en rad.`, started.length > 0);
-      if (block.allowExample) add(block.id, `${block.label}: ta bort exempelraden före slutförande.`, !all.some((row) => row.example));
+      if (block.allowExample) add(block.id, `${block.label}: ta bort exempelraden före färdigställande.`, !all.some((row) => row.example));
       const columns = formRequiredColumns(block, values);
       // Not judged (R2-KTR-03): said as what is missing.
       for (const row of started) for (const column of block.columns) {

@@ -82,9 +82,9 @@ export function CustomerCompanyInlineEdit({ company, billing, onClose, onSaved }
             options={billing && company.storageMode === "LOCAL" ? ["LOCAL"] : ["LOCAL", "HINTEK_CLOUD"]} optionLabels={{ LOCAL: "Lokal lagring", HINTEK_CLOUD: billing ? "serverlagring" : "Lagring på servern" }}
             help={`${billing ? "Cloud kräver verifierad betalning. " : ""}Byte till lokal lagring kräver export.`} />
           <Field id="customer-company-machine-cap" label="Maskinlarm: arbetsordrar per dygn" type="number" value={cap} onChange={changed(setCap)} help="Högst så många automatiska arbetsordrar från maskinlarm per dygn. Förval 20." />
-          <Field id="customer-company-maintenance-machines" label="Underhåll: högst antal maskiner" type="number" value={machineCap} placeholder={MACHINE_CAP_DEFAULT.toLocaleString("sv-SE")} onChange={changed(setMachineCap)}
+          <Field id="customer-company-maintenance-machines" label="Underhåll: högsta antal maskiner" type="number" value={machineCap} placeholder={MACHINE_CAP_DEFAULT.toLocaleString("sv-SE")} onChange={changed(setMachineCap)}
             help={`Tomt betyder förvalet, ${MACHINE_CAP_DEFAULT.toLocaleString("sv-SE")}. Ett lägre tak stoppar bara nya maskiner; de som finns blir kvar.`} />
-          <Field id="customer-company-maintenance-places" label="Underhåll: högst antal platser" type="number" value={placeCap} placeholder={PLACE_CAP_DEFAULT.toLocaleString("sv-SE")} onChange={changed(setPlaceCap)}
+          <Field id="customer-company-maintenance-places" label="Underhåll: högsta antal platser" type="number" value={placeCap} placeholder={PLACE_CAP_DEFAULT.toLocaleString("sv-SE")} onChange={changed(setPlaceCap)}
             help={`Tomt betyder förvalet, ${PLACE_CAP_DEFAULT.toLocaleString("sv-SE")}. Ett lägre tak stoppar bara nya platser; de som finns blir kvar.`} />
         </div>
       </fieldset>

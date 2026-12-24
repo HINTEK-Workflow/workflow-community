@@ -22,7 +22,7 @@ export const HELP_GROUPS: { title?: string; rows: HelpScreen[] }[] = [
   { rows: [{ key: "nytt", title: "Nytt i versionen", icon: Sparkles, type: "project", words: "version nyheter ändringar uppdatering" },
     { key: "versioner", title: "Tidigare versioner", icon: History, type: "neutral", words: "version nyheter ändringar äldre historik" }] },
   { title: "Så fungerar Workflow", rows: [
-    { key: "modell", title: "Så hänger det ihop", subtitle: "Projekt, jobb, steg, tid och riskbedömning", icon: Network, type: "project", words: "arbetsorder uppgift kund plats" },
+    { key: "modell", title: "Så hänger det ihop", subtitle: "Projekt, arbetsorder, steg, tid och riskbedömning", icon: Network, type: "project", words: "arbetsorder uppgift kund plats" },
     { key: "arbetsflode", title: "Så fungerar arbetsflödet", subtitle: "Stegen i en arbetsorder", icon: BookOpen, type: "work-order", words: "arbetsorder steg beställning utförande slutförande material" },
     { key: "riskbedomning", title: "Riskbedömning", icon: ShieldAlert, type: "risk", words: "risk säkerhet frågor åtgärder" },
     { key: "protokoll", title: "Kontroll och protokoll", icon: ClipboardCheck, type: "control", words: "mätning mätvärden formulär rapport pdf" },

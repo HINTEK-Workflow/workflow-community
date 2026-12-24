@@ -96,7 +96,7 @@ function NowCard({ data, absence, onChanged }: { data: NonNullable<TeamTabData["
           {person.running ? <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">i dag {hours(person.todayMinutes)}</span> : null}
         </div>
       </li>)}
-    </ul> : <Calm text="Teamet har inga aktiva medlemmar" />}
+    </ul> : <Calm text="Teamet har inga aktiva medarbetare" />}
   </Box>;
 }
 
@@ -372,7 +372,7 @@ function Load({ data, level, absenceCounted }: { data: TeamTabData["load"]; leve
           </li>;
         })}
       </ul>
-    </div> : <div className="mt-4"><Calm text="Teamet har inga aktiva medlemmar" /></div>}
+    </div> : <div className="mt-4"><Calm text="Teamet har inga aktiva medarbetare" /></div>}
     <SrTable caption="Planerad tid per person och vecka" head={["Person", ...data.weeks.map((item) => `Vecka ${item.week}`)]}
       rows={data.people.map((person) => [person.name, ...person.weeks.map((item) => `${hours(item.plannedMinutes)} av ${hours(item.capacityMinutes)}`)])} />
     {/* Absence lowers the capacity when the Tid module is on (lib/overview/team-server.ts); without it the figures say so. */}
@@ -385,7 +385,7 @@ function RoundsSafety({ rounds, safety, level }: { rounds: TeamTabData["rounds"]
   return <Box title="Ronder och säkerhet" area="round" icon={RotateCcw}>
     <RowList testId="team-rounds-safety">
       {/* Försenade like Driftronder counts them (kundresa 2026-11-07, M28: "Alla ronder är utförda" while 88 were missed). */}
-      {rounds?.late ? <Row columns pillColumn={false} area="round" icon={RotateCcw} row={{ id: "late", title: "Försenade rondtillfällen", detail: "Inte utförda i tid", href: rounds.href, late: true }}
+      {rounds?.late ? <Row columns pillColumn={false} area="round" icon={RotateCcw} row={{ id: "late", title: "Förfallna rondtillfällen", detail: "Inte utförda i tid", href: rounds.href, late: true }}
         action={<Pill tone="danger" className="min-w-10 justify-center tabular-nums" data-testid="team-rounds-late">{rounds.late}</Pill>} /> : null}
       {rounds?.notDone ? <Row columns pillColumn={false} area="round" icon={RotateCcw} row={{ id: "not-done", title: "Ej utförda rondtillfällen", detail: "Senaste 30 dagarna", href: rounds.href, late: true }}
         action={<Pill tone="warning" className="min-w-10 justify-center tabular-nums" data-testid="team-rounds-not-done">{rounds.notDone}</Pill>} /> : null}

@@ -21,7 +21,7 @@ export function ViewAsPanel({ current, asked = false, notify }: { current: ViewA
     setBusy(true);
     try {
       const response = await fetch("/api/view-as", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
-      if (!response.ok) throw new Error("Visa som kunde inte ändras.");
+      if (!response.ok) throw new Error("”Visa som” kunde inte ändras.");
       // Visa som is a scope of its own in the tab's memory (stabil sidladdning steg 7): nothing kept carries over.
       clearWorkspaceCache();
       router.push("/?view=stats");

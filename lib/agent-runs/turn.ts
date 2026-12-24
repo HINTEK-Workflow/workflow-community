@@ -3,6 +3,7 @@
 // the state between the calls, so that an interrupted run goes on from the last saved call. Pure: no provider, no database – the
 // adapter gives the model call itself (`ToolTurnModel`), and everything around it is the same for every adapter and for the tests.
 import { toolChoiceFor, withinTokenBudget, type ProviderUsage, type ToolLoopRequest, type ToolLoopResult } from "@/lib/ai/structured-provider";
+import { CHAT_PARALLEL_CALLS } from "@/lib/agent-runs/limits";
 
 /** A tool call the model asked for: the tool, its input as the model wrote it and the provider's id of the call. */
 export type PendingToolCall = { name: string; argumentsJson: string; callId: string };
@@ -107,7 +108,13 @@ export function makeToolTurn(model: ToolTurnModel): ToolTurn {
     usage.cachedInputTokens += made.usage.cachedInputTokens;
     usage.outputTokens += made.usage.outputTokens;
     const before = state?.called ?? 0;
-    if (!made.calls.length) return { state: { input, called: before, turns, usage }, result: { providerResponseId: made.providerResponseId, output: made.answer() }, calls: 0 };
+    if (!made.calls.length) {
+      let output: T;
+      // An answer that cannot be read (2026-12-23: an empty text from the model failed the whole answer) goes with what the call used,
+      // so the loop can count it and ask once more.
+      try { output = made.answer(); } catch (error) { throw error instanceof Error && !("code" in error) ? Object.assign(error, { unreadableAnswer: true, usage: made.usage }) : error; }
+      return { state: { input, called: before, turns, usage }, result: { providerResponseId: made.providerResponseId, output }, calls: 0 };
+    }
     // Text streamed in a turn that then called a tool is not the answer: the chat clears it.
     if (made.streamed) request.onTextReset?.();
     // The model's reasoning and its calls go back as they came; nothing else can appear before a tool call.
@@ -126,13 +133,63 @@ export async function runToolLoop<T>(turn: ToolTurn, request: ToolLoopRequest<T>
   let state: ToolTurnState | null = null;
   const started = Date.now();
   let lastInput = 0;
+  // What a turn that was cut off used (below): paid for, so it is part of the answer's usage and of what the budget has left.
+  const lost = emptyUsage();
+  const withLost = (usage: ProviderUsage): ProviderUsage => ({ inputTokens: usage.inputTokens + lost.inputTokens, cachedInputTokens: usage.cachedInputTokens + lost.cachedInputTokens, outputTokens: usage.outputTokens + lost.outputTokens });
+  let retried = false;
+  let corrected = false;
   for (let count = 1; count <= request.maxToolCalls + 1; count += 1) {
-    const before = state?.usage ?? emptyUsage();
+    const before = withLost(state?.usage ?? emptyUsage());
     const toolChoice = withinTokenBudget(request.tokenBudget, before, lastInput) ? toolChoiceFor(state?.called ?? 0, request.maxToolCalls, Date.now() - started, request.loopBudgetMs) : "none";
-    const step: ToolTurnStep<T> = await turn(request, state, { toolChoice });
+    // The model may ask for several tools in one call (2026-12-23, kostnad): three reads are then one turn instead of three, and every
+    // turn sends the whole question again. The calls are still run one at a time, in the order the model asked, each with its own check.
+    const options: ToolTurnOptions = { toolChoice, parallel: CHAT_PARALLEL_CALLS };
+    let step: ToolTurnStep<T>;
+    try { step = await turn(request, state, options); } catch (error) {
+      // En tur som slog i taket (2026-12-23: "Svaret blev för långt och avbröts" on one card of three). The limit holds the
+      // model's reasoning too, and at a higher effort one turn's reasoning is sometimes longer than its share. The turn is made once
+      // more with low effort – within what the answer has left, counted with what the cut turn cost – instead of failing the answer.
+      // The same for an answer that could not be read – an empty text, or JSON that is not the answer's: asked once more as it was.
+      const cut = cutOffUsage(error);
+      const unread = cut ? null : unreadableUsage(error);
+      const spent = cut ?? unread;
+      const after = spent ? { inputTokens: before.inputTokens + spent.inputTokens, cachedInputTokens: before.cachedInputTokens + spent.cachedInputTokens, outputTokens: before.outputTokens + spent.outputTokens } : null;
+      const lowAlready = request.reasoningEffort === "low" || request.reasoningEffort === "none";
+      if (!spent || !after || retried || (cut && lowAlready) || !request.tokenBudget || !withinTokenBudget(request.tokenBudget, after, spent.inputTokens)) throw error;
+      retried = true;
+      lost.inputTokens += spent.inputTokens; lost.cachedInputTokens += spent.cachedInputTokens; lost.outputTokens += spent.outputTokens;
+      request.onTextReset?.();
+      step = await turn(cut ? { ...request, reasoningEffort: "low" } : request, state, options);
+    }
     state = step.state;
-    lastInput = state.usage.inputTokens - before.inputTokens;
-    if (step.result) return { ...step.result, usage: state.usage, turns: count };
+    lastInput = withLost(state.usage).inputTokens - before.inputTokens;
+    if (!step.result) continue;
+    // Det som sägs ska vara gjort (2026-12-23: an answer said "kortet väntar på ditt Godkänn" without having proposed anything). The
+    // caller may look at the finished answer and say what is wrong with it; the model then gets that as a line of the conversation and
+    // goes on once – with its tools, so it can do what it said. Only while two more model calls fit: the tool and the answer after it.
+    const wrong = !corrected && request.verifyAnswer ? request.verifyAnswer(step.result.output) : null;
+    if (wrong && count < request.maxToolCalls && state.called < request.maxToolCalls && withinTokenBudget(request.tokenBudget, withLost(state.usage), lastInput)) {
+      corrected = true;
+      request.onTextReset?.();
+      state = { ...state, input: [...state.input, { role: "user", content: wrong }] };
+      continue;
+    }
+    return { ...step.result, usage: withLost(state.usage), turns: count };
   }
   throw new Error("AI-leverantören gav inget slutligt svar inom tillåtet antal steg.");
+}
+
+const usageOn = (usage: Partial<ProviderUsage>): ProviderUsage => {
+  const count = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+  return { inputTokens: count(usage.inputTokens), cachedInputTokens: count(usage.cachedInputTokens), outputTokens: count(usage.outputTokens) };
+};
+/** What a model call used before it was cut off by the output limit (the adapter puts it on the error), or null for any other error. */
+export function cutOffUsage(error: unknown): ProviderUsage | null {
+  const failure = (error ?? {}) as { code?: unknown; usage?: Partial<ProviderUsage> };
+  return failure.code === "incomplete_max_output_tokens" && failure.usage ? usageOn(failure.usage) : null;
+}
+/** What a model call used when its finished answer could not be read (the turn puts it on the error), or null for any other error. */
+export function unreadableUsage(error: unknown): ProviderUsage | null {
+  const failure = (error ?? {}) as { unreadableAnswer?: unknown; usage?: Partial<ProviderUsage> };
+  return failure.unreadableAnswer === true && failure.usage ? usageOn(failure.usage) : null;
 }

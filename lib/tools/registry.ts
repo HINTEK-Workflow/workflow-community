@@ -243,7 +243,7 @@ const runners: Record<ToolName, Runner> = {
   // API and MCP are refused alike when it is off.
   list_team_work: async ({ filter = "open", query = "" }) => {
     const ctx = await context();
-    if (!aiMay(await getAiSharingPolicy(ctx.organizationId), "teamOverview")) throw new ToolError(403, `Lagöversikten är avstängd av företagets admin (Inställningar → Arbetssätt → ${AI_NAME}).`);
+    if (!aiMay(await getAiSharingPolicy(ctx.organizationId), "teamOverview")) throw new ToolError(403, `Lagöversikten är avstängd av företagets admin (Inställningar › Arbetssätt › ${AI_NAME}).`);
     const result = await callRoute(workItemsRoute.GET, "GET", `/api/work-items?filter=open&scope=all&sort=due&limit=48&q=${q(query)}`);
     const items = (result.items as Input[] | undefined) ?? [];
     return teamWorkView(items, filter as TeamWorkFilter, swedishDayKey(new Date()), Number(result.total ?? 0) > items.length);
@@ -303,7 +303,7 @@ const runners: Record<ToolName, Runner> = {
   add_material_rows: async (input) => {
     const task = await readTask(String(input.taskId));
     if (task.kind !== "WORK_ORDER") throw new ToolError(409, "Materialrader finns bara på arbetsordrar.");
-    if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ToolError(409, "En slutförd eller utgången arbetsorder ändras inte via nyckel.");
+    if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ToolError(409, "En färdigställd eller utgången arbetsorder ändras inte via nyckel.");
     const data = task.data as { kind: string; details: Input };
     const added = appendMaterialRows((data.details.materials as Input[] | undefined) ?? [], input.rows as { name: string; quantity: string; unit: string }[]);
     const saved = await callRoute(tasksRoute.POST, "POST", "/api/workflow-tasks", { action: "save", task: { ...savedTaskShape(task), data: { ...data, details: { ...data.details, materials: added.materials } } } });
@@ -313,8 +313,8 @@ const runners: Record<ToolName, Runner> = {
   // ---------- update ----------
   update_task: async (input) => {
     const task = await readTask(String(input.taskId));
-    if (task.status === "COMPLETED") throw new ToolError(409, "En slutförd uppgift ändras inte via nyckel. Återöppna den i Workflow först.");
-    if (task.status === "CANCELLED") throw new ToolError(409, "Jobbet har utgått och ändras inte via nyckel. Återuppta det i Workflow först.");
+    if (task.status === "COMPLETED") throw new ToolError(409, "En färdigställd uppgift ändras inte via nyckel. Återöppna den i Workflow först.");
+    if (task.status === "CANCELLED") throw new ToolError(409, "Uppgiften har utgått och ändras inte via nyckel. Återuppta den i Workflow först.");
     const data = task.data as { kind: string; details: Input };
     let details = data.kind === "WORK_ORDER" && typeof input.executionNotes === "string" ? { ...data.details, executionNotes: input.executionNotes } : data.details;
     // What the paused order waits for (Underhåll); left out keeps it.
@@ -441,7 +441,7 @@ const runners: Record<ToolName, Runner> = {
 function invoiceRef(input: Input) {
   if (input.taskId) return `taskId=${q(input.taskId)}`;
   if (input.projectId) return `projectId=${q(input.projectId)}`;
-  throw new ToolError(400, "Ange ett jobb (taskId) eller ett projekt (projectId).");
+  throw new ToolError(400, "Ange en arbetsorder (taskId) eller ett projekt (projectId).");
 }
 const invoiceProposal = async (input: Input) => (await callRoute(invoiceBasesRoute.GET, "GET", `/api/invoice-bases?${invoiceRef(input)}&proposal=1`)).basis as InvoiceBasisView;
 

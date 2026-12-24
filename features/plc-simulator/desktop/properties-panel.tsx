@@ -49,6 +49,6 @@ export function PropertiesPanel() {
       {many.devices.length ? <ChromeButton onClick={() => desk.surface?.duplicate()} data-testid="plc-many-duplicate"><Copy aria-hidden="true" />Duplicera</ChromeButton> : null}
       <ChromeButton tone="danger" onClick={() => runtime.removeSelected()} title="Delete eller Backspace tar också bort" data-testid="plc-many-remove"><Trash2 aria-hidden="true" />Ta bort markeringen</ChromeButton>
     </div> : propertiesOf === "regulator" ? <RegulatorProperties />
-      : <p className="plc-help">Klicka en apparat eller ledning på ritytan. Dubbelklicka Regulator (PID) i projektet för regulatorns inställningar.</p>}
+      : <p className="plc-help">Klicka på en apparat eller ledning på ritytan. Dubbelklicka på Regulator (PID) i projektet för regulatorns inställningar.</p>}
   </div>;
 }

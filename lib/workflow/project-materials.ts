@@ -123,7 +123,7 @@ export function projectMaterialsCsv(summary: ProjectMaterialSummary): string {
   const priced = Boolean(summary.prices);
   const money = (value: number | undefined) => value === undefined ? "" : value.toFixed(2).replace(".", ",");
   const rows = [
-    ["Benämning", "Antal", "Enhet", "Rader", "Jobb", ...(priced ? ["Inköp (kr exkl. moms)", "Med påslag (kr exkl. moms)", "Rader utan pris"] : [])],
+    ["Benämning", "Antal", "Enhet", "Rader", "Arbetsorder", ...(priced ? ["Inköp (kr exkl. moms)", "Med påslag (kr exkl. moms)", "Rader utan pris"] : [])],
     ...summary.lines.map((line) => [line.name, line.quantity, line.unit, String(line.rows), line.jobs.map((job) => job.title || "Utan rubrik").join(", "),
       ...(priced ? [money(line.price?.purchase), money(line.price?.sale), String(line.price?.unpriced ?? 0)] : [])]),
   ];

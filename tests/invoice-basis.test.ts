@@ -112,14 +112,14 @@ test("a project's basis: one Arbete line per job named after it, then material a
 });
 
 test("why no new basis can be made", () => {
-  assert.equal(newBasisReason({ project: false, completedJobs: 0, candidates: 0, available: 0, takenBy: [] }), "Färdigställ jobbet först.");
-  assert.equal(newBasisReason({ project: true, completedJobs: 0, candidates: 0, available: 0, takenBy: [] }), "Inget jobb i projektet är färdigställt än.");
-  assert.match(newBasisReason({ project: false, completedJobs: 1, candidates: 0, available: 0, takenBy: [] }), /^Det finns inget att fakturera på jobbet/);
-  assert.equal(newBasisReason({ project: false, completedJobs: 1, candidates: 4, available: 0, takenBy: ["F-0003"] }), "Allt på jobbet finns redan i F-0003.");
-  assert.equal(newBasisReason({ project: true, completedJobs: 2, candidates: 4, available: 0, takenBy: ["F-0004", "F-0003"] }), "Allt i projektets färdigställda jobb finns redan i F-0003 och F-0004.");
+  assert.equal(newBasisReason({ project: false, completedJobs: 0, candidates: 0, available: 0, takenBy: [] }), "Färdigställ arbetsordern först.");
+  assert.equal(newBasisReason({ project: true, completedJobs: 0, candidates: 0, available: 0, takenBy: [] }), "Ingen arbetsorder i projektet är färdigställd än.");
+  assert.match(newBasisReason({ project: false, completedJobs: 1, candidates: 0, available: 0, takenBy: [] }), /^Det finns inget att fakturera på arbetsordern/);
+  assert.equal(newBasisReason({ project: false, completedJobs: 1, candidates: 4, available: 0, takenBy: ["F-0003"] }), "Allt på arbetsordern finns redan i F-0003.");
+  assert.equal(newBasisReason({ project: true, completedJobs: 2, candidates: 4, available: 0, takenBy: ["F-0004", "F-0003"] }), "Allt i projektets färdigställda arbetsordrar finns redan i F-0003 och F-0004.");
   assert.equal(newBasisReason({ project: false, completedJobs: 1, candidates: 4, available: 2, takenBy: ["F-0003"] }), "");
-  assert.equal(notCompletedText(2), "2 jobb är inte färdigställda och tas inte med.");
-  assert.equal(notCompletedText(1), "1 jobb är inte färdigställt och tas inte med.");
+  assert.equal(notCompletedText(2), "2 arbetsordrar är inte färdigställda och tas inte med.");
+  assert.equal(notCompletedText(1), "1 arbetsorder är inte färdigställd och tas inte med.");
   assert.equal(notCompletedText(0), "");
   assert.equal(markedText({ invoiced: ["F-0002"], draft: ["F-0003"] }), "Fakturerat: F-0002 · Utkast: F-0003");
   assert.equal(markedText({ invoiced: [], draft: [] }), "");

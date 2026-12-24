@@ -60,6 +60,20 @@ export async function storeIdempotentAnswer(tx: Prisma.TransactionClient, claim:
     WHERE "organizationId" = ${claim.organizationId} AND "scope" = ${claim.scope} AND "key" = ${claim.key}`;
 }
 
+/**
+ * A create that is made once per key: the stored answer when the key was used before, else `make` – which claims the key first in its
+ * own transaction and stores its answer last (claimIdempotencyKey, storeIdempotentAnswer).
+ */
+export async function answerOnce(claim: IdempotencyClaim | null, make: (claim: IdempotencyClaim | null) => Promise<Record<string, unknown>>): Promise<NextResponse> {
+  const replay = await replayedAnswer(claim);
+  if (replay) return replay;
+  try { return NextResponse.json(await make(claim)); }
+  catch (error) {
+    if (error instanceof IdempotencyTaken && claim) return answerAfterTaken(claim);
+    throw error;
+  }
+}
+
 /** After IdempotencyTaken: the first request's answer, or a refusal. */
 export async function answerAfterTaken(claim: IdempotencyClaim): Promise<NextResponse> {
   const answer = await replayedAnswer(claim);

@@ -129,7 +129,7 @@ export function MachineSourcesPanel({ notify, simulator = false }: { notify: (te
     try { await send({ action: "revoke", id: source.id }); notify("Nyckeln är återkallad."); await load(); } catch (cause) { notify((cause as Error).message, true); }
   };
   const remove = async (source: Source) => {
-    if (!(await confirm({ title: "Ta bort källan?", message: `”${source.name}” och alla dess händelser raderas. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
+    if (!(await confirm({ title: "Ta bort källan?", message: `”${source.name}” och alla dess händelser tas bort. Det går inte att ångra.`, confirmLabel: "Ta bort", tone: "danger" }))) return;
     try { await send({ action: "remove", id: source.id }); notify("Källan är borttagen."); if (open === source.id) setOpen(null); await load(); } catch (cause) { notify((cause as Error).message, true); }
   };
   // The source card's settings (Spara-regeln, 2026-12-02: the key cards' rule – the choices in a card wait for its one Spara):

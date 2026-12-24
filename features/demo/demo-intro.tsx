@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard } from "@/components/ui/choice-card";
 import { DialogActions, Modal } from "@/features/kfid/ui";
+import { holdCookieNotice } from "@/lib/analytics/consent-client";
+import { useFilmFullscreen } from "@/lib/use-film-fullscreen";
 import { cn } from "@/lib/utils";
 import { demoDatabase } from "./demo-backend";
 import { DEMO_ADMIN_ID, type DemoUserId } from "./demo-data";
@@ -66,6 +68,8 @@ export const useDemoIntroOpen = () => useSyncExternalStore(subscribe, () => stor
 
 export function DemoIntro({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) => void; onSkip: () => void }) {
   const open = useDemoIntroOpen();
+  // One question at a time: the cookie card lay over the introduction's buttons. It comes when the box is closed; nothing is set before it is answered.
+  useEffect(() => open ? holdCookieNotice() : undefined, [open]);
   return <Modal open={open} onOpenChange={(next) => { if (!next) closeDemoIntro(); }} title="Välkommen till demot" nativeScreen={false} fullOnPhone wide>
     {/* Nytt innehåll varje gång rutan öppnas: steg 1 och filmen från början. */}
     {open ? <IntroSteps onChoose={onChoose} onSkip={onSkip} /> : null}
@@ -101,7 +105,7 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
     </section>
     : step === 1 ? <section className="space-y-3" aria-labelledby="demo-intro-heading">
       <h2 id="demo-intro-heading" ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">Vill du ha guidning?</h2>
-      <p className="text-sm leading-6 text-muted-foreground">Rundturen visar Översikt, Uppgifter, ett projekt, Planering, Tid, ett kundkort och Användare. Du går vidare med Nästa i rutan nere till höger.</p>
+      <p className="text-sm leading-6 text-muted-foreground">Rundturen visar Översikt, Uppgifter, ett projekt, Planering, Tid, ett kundkort och Användare. Du går vidare med Nästa i rutan längst ner.</p>
       <div className="grid gap-2" role="radiogroup" aria-label="Vill du ha guidning?" data-testid="demo-intro-guide">
         <ChoiceCard name="demo-intro-guide" value="yes" checked={guide} onChange={() => setGuide(true)} title="Ja, visa rundturen" description="Sju korta steg genom de viktigaste sidorna." />
         <ChoiceCard name="demo-intro-guide" value="no" checked={!guide} onChange={() => setGuide(false)} title="Nej, jag klickar runt själv" description="Menyn har allt. Rundturen finns kvar på sidan Demo." />
@@ -137,40 +141,47 @@ function IntroSteps({ onChoose, onSkip }: { onChoose: (choice: DemoIntroChoice) 
  * The film (2026-12-02: "fel storlek", "följer inte med när man vänder telefonen"). Always as wide as the box, in the film's own
  * proportions, so there are no black edges: an upright phone plays its own 4:5 version, every other screen the wide one. A phone
  * turned on its side gets the film over the whole screen (the browser's full screen when it allows it, else the film covers the
- * screen, .demo-intro-film in app/globals.css), as decided 2026-11-30; turned back it is in the box again. Moving between
- * the two versions keeps the second and the sound. Muted from the start, so that it may start by itself; the controls turn the sound on.
+ * screen, .demo-intro-film in app/globals.css), as decided 2026-11-30; turned back it is in the box again (2026-12-23: the same rule as
+ * the landing pages' player, lib/use-film-fullscreen.ts). Moving between the two versions keeps the second, the sound and whether it
+ * plays. It is the same video element for both: full screen is lost when the element goes, and so is the visitor's tap that lets it
+ * play with sound. Muted from the start, so that it may start by itself; the controls turn the sound on.
  */
 function IntroFilm() {
   const phone = usePhoneScreen();
   const lying = usePhoneLying();
   const upright = phone && !lying;
   const video = useRef<HTMLVideoElement>(null);
-  const played = useRef({ at: 0, muted: true });
-  useEffect(() => {
+  const { whenInPage } = useFilmFullscreen(video);
+  /** The version the element has loaded, and where the film was when the other one was chosen. */
+  const loaded = useRef(upright);
+  const kept = useRef<{ at: number; paused: boolean } | null>(null);
+  useEffect(() => whenInPage(() => {
     const element = video.current;
-    if (!element || typeof document === "undefined") return;
-    if (lying) { if (!document.fullscreenElement && element.requestFullscreen) void element.requestFullscreen().catch(() => undefined); }
-    else if (document.fullscreenElement === element) void document.exitFullscreen().catch(() => undefined);
-  }, [lying, upright]);
+    if (!element || loaded.current === upright) return;
+    loaded.current = upright;
+    // Turned again before the last version was loaded: the place it was to go to still holds.
+    if (!kept.current && element.currentTime > 0) kept.current = { at: element.currentTime, paused: element.paused };
+    // New <source> elements are not read until the element is told to load.
+    element.load();
+  }), [upright, whenInPage]);
   const resume = (element: HTMLVideoElement) => {
-    const { at, muted } = played.current;
-    if (!at) return;
-    if (!Number.isFinite(element.duration) || at < element.duration) element.currentTime = at;
-    element.muted = muted;
+    const place = kept.current;
+    if (!place) return;
+    kept.current = null;
+    if (!Number.isFinite(element.duration) || place.at < element.duration) element.currentTime = place.at;
+    if (place.paused) { element.pause(); return; }
     // A film with sound may not start by itself everywhere: it then goes on without sound.
-    void element.play().catch(() => { element.muted = true; void element.play().catch(() => undefined); });
+    void element.play().catch((cause: unknown) => {
+      if ((cause as Error)?.name !== "NotAllowedError") return;
+      element.muted = true;
+      void element.play().catch(() => undefined);
+    });
   };
-  const common = {
-    ref: video, muted: true, autoPlay: true, controls: true, playsInline: true, preload: "metadata", "aria-label": "Film: så fungerar Workflow", "data-testid": "demo-intro-film",
-    "data-version": upright ? "upright" : "wide", "data-lying": lying || undefined,
-    onLoadedMetadata: (event: SyntheticEvent<HTMLVideoElement>) => resume(event.currentTarget),
-    onTimeUpdate: (event: SyntheticEvent<HTMLVideoElement>) => { played.current.at = event.currentTarget.currentTime; },
-    onVolumeChange: (event: SyntheticEvent<HTMLVideoElement>) => { played.current.muted = event.currentTarget.muted; },
-  } as const;
   // When the phone's own version is missing, the wide film plays in its place.
-  return upright
-    ? <video key="upright" {...common} poster={DEMO_INTRO_POSTER_PHONE} className="demo-intro-film demo-intro-film-upright">
-      <source src={DEMO_INTRO_FILM_PHONE} type="video/mp4" /><source src={DEMO_INTRO_FILM} type="video/mp4" />
-    </video>
-    : <video key="wide" {...common} src={DEMO_INTRO_FILM} poster={DEMO_INTRO_POSTER} className="demo-intro-film demo-intro-film-wide" />;
+  const files = upright ? [DEMO_INTRO_FILM_PHONE, DEMO_INTRO_FILM] : [DEMO_INTRO_FILM];
+  return <video ref={video} muted autoPlay controls playsInline preload="metadata" aria-label="Film: så fungerar Workflow" data-testid="demo-intro-film"
+    data-version={upright ? "upright" : "wide"} data-lying={lying || undefined} poster={upright ? DEMO_INTRO_POSTER_PHONE : DEMO_INTRO_POSTER}
+    className={cn("demo-intro-film", upright ? "demo-intro-film-upright" : "demo-intro-film-wide")} onLoadedMetadata={(event) => resume(event.currentTarget)}>
+    {files.map((src) => <source key={src} src={src} type="video/mp4" />)}
+  </video>;
 }

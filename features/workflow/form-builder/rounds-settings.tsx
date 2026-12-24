@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { CONDITION_OPS, formLeafBlocks, type FormCondition, type FormFieldBlock, type FormLimit } from "@/lib/workflow/form-document";
 import type { EditorDocument } from "@/lib/workflow/form-editor";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { ContextHelp, HelpLabel } from "../context-help";
 
 const OP_LABEL: Record<FormCondition["op"], string> = { eq: "är", neq: "är inte", filled: "är ifyllt", empty: "är tomt", gt: "är större än", gte: "är minst", lt: "är mindre än", lte: "är högst" };
 const label = "grid gap-1.5 text-xs font-medium text-muted-foreground";
@@ -19,14 +20,15 @@ const numberText = (value: number | null) => value === null ? "" : String(value)
  * field's options or free text – so the author never types an internal code.
  */
 export function ConditionSetting({ document, ownKey, condition, onChange }: { document: EditorDocument; ownKey?: string; condition: FormCondition; onChange: (condition: FormCondition) => void }) {
+  const id = useId();
   const fields = formLeafBlocks(document).filter((block): block is FormFieldBlock => block.type === "field" && block.key !== ownKey);
   const field = fields.find((item) => item.key === condition.key);
   const needsValue = !["filled", "empty"].includes(condition.op);
   const numeric = field?.input === "number";
   const ops = CONDITION_OPS.filter((op) => numeric || !["gt", "gte", "lt", "lte"].includes(op));
   return <div className="grid gap-2" data-testid="condition-setting">
-    <label className={label}>Visa bara när<select className="form-select" value={condition.key} onChange={(event) => onChange({ key: event.target.value, op: "eq", value: "" })}>
-      <option value="">Alltid (inget villkor)</option>{fields.map((item) => <option key={item.id} value={item.key}>{item.label}</option>)}</select></label>
+    <div className={label}><HelpLabel htmlFor={id} label="Visa bara när" help="Dolda delar kräver inget, räknas som tomma och skrivs inte ut." /><select id={id} className="form-select" value={condition.key} onChange={(event) => onChange({ key: event.target.value, op: "eq", value: "" })}>
+      <option value="">Alltid (inget villkor)</option>{fields.map((item) => <option key={item.id} value={item.key}>{item.label}</option>)}</select></div>
     {condition.key ? <div className="grid grid-cols-2 gap-2">
       <select aria-label="Villkor" className="form-select" value={condition.op} onChange={(event) => onChange({ ...condition, op: event.target.value as FormCondition["op"] })}>{ops.map((op) => <option key={op} value={op}>{OP_LABEL[op]}</option>)}</select>
       {!needsValue ? <span /> : field?.input === "yesno"
@@ -34,7 +36,6 @@ export function ConditionSetting({ document, ownKey, condition, onChange }: { do
         : field?.input === "choice" ? <select aria-label="Värde" className="form-select" value={condition.value} onChange={(event) => onChange({ ...condition, value: event.target.value })}><option value="">Välj</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select>
         : <Input aria-label="Värde" inputMode={numeric ? "decimal" : undefined} value={condition.value} maxLength={200} onChange={(event) => onChange({ ...condition, value: event.target.value })} />}
     </div> : null}
-    <p className="text-xs text-muted-foreground">Dolda delar kräver inget, räknas som tomma och skrivs inte ut.</p>
   </div>;
 }
 
@@ -86,8 +87,8 @@ export function LimitsEditor({ document, onChange }: { document: EditorDocument;
   const textFields = formLeafBlocks(document).filter((block): block is FormFieldBlock => block.type === "field" && (block.input === "text" || block.input === "choice"));
   return <div className="grid gap-3" data-testid="limits-editor">
     {/* The button stays at the top, where it was clicked; the new limit appears below it (2026-10-07). */}
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="min-w-0 flex-1 basis-64 text-xs leading-4 text-muted-foreground">Ange vad som mäts. Lämna nivåerna tomma: värdet anges under Inställningar → Arbetssätt → Värden och referenser eller i protokollet.</p>
+    <div className="flex items-center justify-end gap-1">
+      <ContextHelp label="Gränsvärden och larmnivåer" text="Ange vad som mäts. Lämna nivåerna tomma: värdet anges under Inställningar › Arbetssätt › Värden och referenser eller i protokollet." />
       <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={add} data-testid="limit-add"><Plus />Gränsvärde</Button>
     </div>
     {/* Two columns from 768 px (2026-10-07), so a form with many limits takes half as many rows. */}
@@ -101,11 +102,11 @@ export function LimitsEditor({ document, onChange }: { document: EditorDocument;
         {([["low", "Larm lägst"], ["warnLow", "Varn. lägst"], ["warnHigh", "Varn. högst"], ["high", "Larm högst"]] as const).map(([field, text]) =>
           <label key={field} className="grid gap-1 text-xs text-muted-foreground">{text}<Input className="h-9 px-2" inputMode="decimal" aria-label={`${text}: ${limit.label}`} value={numberText(limit[field])} onChange={(event) => update(index, { [field]: numberOrNull(event.target.value) })} /></label>)}
       </div>
-      <Input aria-label="Källa" placeholder="Var värdet hämtas, t.ex. Vattendom, Tillverkarens anvisning" value={limit.source} maxLength={300} onChange={(event) => update(index, { source: event.target.value })} />
+      <Input aria-label="Källa" placeholder="Var värdet hämtas, till exempel Vattendom, Tillverkarens anvisning" value={limit.source} maxLength={300} onChange={(event) => update(index, { source: event.target.value })} />
       <div className="flex items-center justify-between gap-2"><Input aria-label="Intern kod" className="h-8 font-mono text-xs" value={limit.key} maxLength={40} onChange={(event) => update(index, { key: event.target.value.toLowerCase() })} />
         <RemoveButton label={`Ta bort ${limit.label}`} onClick={() => set(limits.filter((_, position) => position !== index))} /></div>
     </fieldset>)}</div>
-    {limits.length ? <label className={label}>Gränsvärden per objekt (t.ex. aggregat)<select className="form-select" value={document.limitObjectKey} onChange={(event) => onChange({ limits, limitObjectKey: event.target.value })}>
+    {limits.length ? <label className={label}>Gränsvärden per objekt (till exempel aggregat)<select className="form-select" value={document.limitObjectKey} onChange={(event) => onChange({ limits, limitObjectKey: event.target.value })}>
       <option value="">Nej – samma för hela anläggningen</option>{textFields.map((field) => <option key={field.id} value={field.key}>Per värde i {field.label}</option>)}</select></label> : null}
   </div>;
 }

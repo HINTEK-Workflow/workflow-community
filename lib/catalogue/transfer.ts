@@ -19,7 +19,7 @@ import { buildCatalogueTransfer, CATALOGUE_TRANSFER_LIMITS, decimalText, isoDay 
  */
 export { parseCatalogueTransfer, catalogueTransferCounts, catalogueTransferRows, type CatalogueTransfer } from "@/lib/catalogue/transfer-format";
 
-const tooLarge = () => new ApiError(413, "Artiklar och priser är för stora för en Cloud-kopia. Ta bort äldre prisimporter under Import → Artiklar och priser och exportera igen. Ingen ofullständig export skapades.");
+const tooLarge = () => new ApiError(413, "Artiklar och priser är för stora för en Cloud-kopia. Ta bort äldre prisimporter under Import › Artiklar och priser och exportera igen. Ingen ofullständig export skapades.");
 
 /** The article numbers of a bit list, grouped by wholesaler: the register's articles whose running number is in the list. */
 async function seenArticleNumbers(seen: Uint8Array): Promise<Map<string, string[]>> {

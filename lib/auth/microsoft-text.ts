@@ -17,7 +17,7 @@ export const MICROSOFT_TENANT_LABELS: Record<MicrosoftTenantMode | "single", str
 export const MICROSOFT_ERRORS = {
   microsoft_disabled: "Inloggning med Microsoft är inte påslagen. Logga in på annat sätt.",
   microsoft_identity: "Microsoft gav inte ett fullständigt konto-id. Försök igen eller logga in på annat sätt.",
-  microsoft_not_linked: "Det här Microsoft-kontot är inte kopplat till något konto i Workflow. Logga in på annat sätt och koppla det under Mina inställningar → Ditt konto.",
+  microsoft_not_linked: "Det här Microsoft-kontot är inte kopplat till något konto i Workflow. Logga in på annat sätt och koppla det under Mina inställningar › Ditt konto.",
   microsoft_tenant: "Microsoft-konton från den här katalogen får inte logga in här.",
   microsoft_tenant_locked: "Ditt företag tillåter bara Microsoft-konton från företagets egen katalog.",
   microsoft_linked_elsewhere: "Det Microsoft-kontot är redan kopplat till ett annat konto i Workflow.",

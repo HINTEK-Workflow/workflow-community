@@ -16,14 +16,14 @@ export function AiRulesHelp() {
           <Rule ok text={`Svarar på frågor i ${AI_NAME}-chatten.`} />
           <Rule ok text="Analyserar en fil på sidan Import, när personen själv bockar i AI-analys." />
           <Rule ok text={`Resonerar kring nästa steg när någon trycker på Fråga ${AI_NAME} vid ett tips i arbetsflödet.`} />
-          <Rule ok text="Föreslår arbetsordrar, materialrader, tid, planering, offerter, skyddsåtgärder och sammanfattningar när någon ber om det – även i chatten. Inget skapas förrän personen har bekräftat, och det går att ångra." />
+          <Rule ok text="Föreslår arbetsordrar, materialrader, tid, planering, offerter, skyddsåtgärder och sammanfattningar när någon ber om det – även i chatten. Inget sparas förrän personen har klickat på Godkänn, om personen inte själv har valt Tillåt alltid för den sortens ändring. Det mesta går att ångra." />
           <Rule ok text="Granskar ett sparat protokoll när någon trycker på Granska med AI, och pekar på det som bör kontrolleras." />
           <Rule ok text="Tipsen under progressionslinjen bygger på regler i Workflow och använder ingen AI." />
         </ul>
         <ul className="space-y-2 text-sm">
-          <Rule text="Skapar, ändrar, slutför eller signerar aldrig något på egen hand – det gör alltid en person." />
+          <Rule text="Färdigställer eller signerar aldrig något – det gör alltid en person." />
           <Rule text="Avgör aldrig om något är säkert, godkänt eller klart att ta i drift – det gör en behörig person." />
-          <Rule text="Arbetar aldrig i bakgrunden, utom dagsammanställningen om företaget har valt den." />
+          <Rule text="Arbetar aldrig i bakgrunden utan att någon har slagit på det: dagsammanställningen eller en agent." />
           <Rule text="Ser aldrig hela sidan, bara det servern hämtar inom personens behörighet." />
           <Rule text="Får aldrig ett annat företags uppgifter." />
           <Rule text="Workflow ber leverantören att inte spara svaren. Leverantören kan ändå spara dem en begränsad tid för att upptäcka missbruk." />

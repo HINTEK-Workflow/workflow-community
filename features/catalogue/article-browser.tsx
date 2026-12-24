@@ -203,9 +203,9 @@ export function ArticleBrowser({ onAdd, onAdjust, toolbar, docName, autoFocus = 
       : <div className="space-y-2"><ArticleColumns /><ul className="space-y-3" data-testid="articles-results">
         {shownExternal ? <ArticleBareCard name={shownExternal.name} info={externalHit(shownExternal).product} unit={shownExternal.unit} controls={controls} addKey={`solar:${shownExternal.eNumber || shownExternal.gtin}`} onAdd={(quantity) => addExternal(shownExternal, quantity)}
           stockText={solarStockText(stock[shownExternal.eNumber])} actions={externalActions(shownExternal)}
-          note={shownExternal.inPriceFiles ? "Finns också i era prisfiler – se priserna nedan." : "Inget pris: varan finns inte i era prisfiler. Skriv inköpspriset på raden."} /> : null}
+          note={shownExternal.inPriceFiles ? "Finns också i era prisfiler – se priserna nedan." : "Inget pris: artikeln finns inte i era prisfiler. Skriv inköpspriset på raden."} /> : null}
         {shown.map((hit) => <ArticleHitCard key={hit.id} hit={hit} controls={controls} actions={hitActions(hit)}
-          note={hit.catalogOnly ? `${hit.supplierName}: inget pris – varan finns inte i era prisfiler. Skriv inköpspriset på raden.` : undefined} />)}
+          note={hit.catalogOnly ? `${hit.supplierName}: inget pris – artikeln finns inte i era prisfiler. Skriv inköpspriset på raden.` : undefined} />)}
       </ul></div>}
   </div></ArticleSyncContext.Provider>;
 }

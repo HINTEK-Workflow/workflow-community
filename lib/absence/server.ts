@@ -286,14 +286,14 @@ async function handle(ctx: Context, input: z.infer<typeof handleSchema>) {
   const [absences, members] = await Promise.all([loadAbsences(ctx.organizationId, today), activeMembers(ctx.organizationId)]);
   const approved = absences.filter((absence) => (absence.status ?? "APPROVED") === "APPROVED");
   const row = (await loadAffected(ctx, now, approved, members)).find((item) => item.key === input.key);
-  if (!row) throw new ApiError(409, "Jobbet påverkas inte längre – läs in sidan igen.");
+  if (!row) throw new ApiError(409, "Det här påverkas inte längre – läs in sidan igen.");
   const absence = approved.find((item) => item.id === row.absenceId)!;
   if (input.choice === "wait") {
     await prisma.$transaction([
       prisma.absence.update({ where: { id: absence.id }, data: { handled: { push: row.key } } }),
       prisma.absenceEvent.create({ data: { organizationId: ctx.organizationId, absenceId: absence.id, userId: absence.userId, actorId: ctx.user.id, action: "handled", detail: "Låt vänta" } }),
     ]);
-    return { ok: true, message: "Jobbet ligger kvar som det är." };
+    return { ok: true, message: "Det ligger kvar som det är." };
   }
   const to = input.choice === "reassign" ? members.find((member) => member.userId === input.toUserId) : null;
   if (input.choice === "reassign" && !to) throw new ApiError(400, "Välj vem som tar över.");

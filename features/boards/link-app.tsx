@@ -59,7 +59,7 @@ export function LinkApp() {
     <KeyRound className="size-10 text-primary" aria-hidden="true" />
     <h1 className="text-xl font-bold">Skriv koden</h1>
     <p className="text-muted-foreground">Den som delade tavlan har gett dig en kod.</p>
-    <form className="flex w-full max-w-xs flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (secret) void open(secret, code); }}>
+    <form method="post" className="flex w-full max-w-xs flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (secret) void open(secret, code); }}>
       <label htmlFor="link-code" className="sr-only">Kod</label>
       <Input id="link-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 10))} className="text-center text-lg tracking-widest" data-testid="link-code" />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

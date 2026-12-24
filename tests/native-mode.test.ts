@@ -381,7 +381,7 @@ test("native mode: Mer and Sök leave the hidden pages out, and Mer has Kalkylat
   const pair = [{ rows: [{ key: "work_orders", label: "Arbetsordrar", type: "work-order" as const, href: "/?view=work_orders" }] }];
   assert.deepEqual(nativeMoreTiles(pair).sections, [], "with the Jobb tab the list is not repeated in Mer");
   const noTab = nativeMoreTiles(pair, { jobsTab: false });
-  assert.deepEqual(noTab.sections[0]?.rows.map((row) => [row.key, row.label, row.href]), [["jobs", "Jobb", "/?view=tasks"]], "without a Jobb button one row Jobb leads to the one list");
+  assert.deepEqual(noTab.sections[0]?.rows.map((row) => [row.key, row.label, row.href]), [["jobs", "Arbetsordrar", "/?view=tasks"]], "without a Jobb button one row Jobb leads to the one list");
   const createOnly = nativeMoreTiles([{ rows: [{ key: "work_orders", label: "Arbetsordrar", type: "work-order", href: "/?view=workflow_task&taskType=WORK_ORDER" }] }]);
   assert.deepEqual(createOnly.sections[0]?.rows.map((row) => row.key), ["work_orders"], "a row that only creates (no right to read the list) stays");
   assert.deepEqual([...NATIVE_TIME_HIDDEN], ["team", "schedule"]);

@@ -150,8 +150,8 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
   };
   // Återkalla, Ta bort and Koppla från: the questions and the calls of the lists' marked rows (MarkedRows).
   const removeKeys = { label: "Ta bort", name: "remove", send: (id: string) => send({ action: "revoke", id }),
-    one: (key: KeyRow) => ({ title: "Ta bort nyckeln?", message: `”${key.name}” raderas. Tjänster som använder den slutar fungera tills en ny nyckel läggs in.` }),
-    many: (count: number) => ({ title: `Ta bort ${count} nycklar?`, message: "Nycklarna raderas. Tjänster som använder dem slutar fungera tills nya nycklar läggs in." }) };
+    one: (key: KeyRow) => ({ title: "Ta bort nyckeln?", message: `”${key.name}” tas bort. Tjänster som använder den slutar fungera tills en ny nyckel läggs in.` }),
+    many: (count: number) => ({ title: `Ta bort ${count} nycklar?`, message: "Nycklarna tas bort. Tjänster som använder dem slutar fungera tills nya nycklar läggs in." }) };
   const revokeKeys = { label: "Återkalla", name: "revoke", done: ["återkallad", "återkallade"] as BulkDone, send: removeKeys.send,
     one: (key: KeyRow) => ({ title: "Återkalla nyckeln?", message: `”${key.name}” slutar fungera direkt för alla som använder den. Det går inte att ångra.` }),
     many: (count: number) => ({ title: `Återkalla ${count} nycklar?`, message: "Nycklarna slutar fungera direkt för alla som använder dem. Det går inte att ångra." }) };
@@ -220,8 +220,8 @@ export function IntegrationKeys({ notify, part = "api", providers, title = "Nyck
           text="Data som hämtas via MCP lämnar Workflow och behandlas hos den AI-tjänst ni väljer, under ert eget avtal. Av: MCP-nycklar och anslutna appar fungerar inte." />
         <div className="space-y-1 text-xs text-muted-foreground" data-testid="mcp-responsibility">
           <p>Tjänsten kan ligga utanför EU. Den ser riktiga namn och värden, så långt personen själv får se dem. Ert företag ansvarar för vad som delas och för avtalet med tjänsten.</p>
-          <p>Läsa ingår alltid. Skapa och ändra, fakturaunderlag och ta bort eller arkivera väljs för varje nyckel och app. Slutföra, signera och radera för gott går aldrig.</p>
-          <p>Var och en kopplar från sina appar under Mina inställningar → Anslutna appar. Här kopplar du från alla. Allt loggas.</p>
+          <p>Läsa ingår alltid. Skapa och ändra, fakturaunderlag och ta bort eller arkivera väljs för varje nyckel och app. Färdigställa, signera och radera för gott går aldrig.</p>
+          <p>Var och en kopplar från sina appar under Mina inställningar › Anslutna appar. Här kopplar du från alla. Allt loggas.</p>
           <p><HelpInDialog topic="own-ai" title="Din egen AI-app" testId="mcp-guide-link">Så kopplar ni ChatGPT, Claude eller Copilot</HelpInDialog></p>
         </div>
       </div>
@@ -491,7 +491,7 @@ export function ServerKeysAdministration({ notify, parts, payments, extras, afte
       {shown.map((group) => { const rows = [...keysOfGroup(group, keys ?? []).map((key) => key.id), ...group.parts]; return <section key={group.id} aria-label={openName ?? group.title} hidden={!open || !(rows.some((row) => !hiddenRow(row)) || (group.id === "security" && openId === "security"))} className="space-y-6" data-testid="server-keys-group" data-group={group.id}>
           {/* Larmen nämns bara när de inte når fram. */}
           {group.id === "ai" && !hiddenRow(aiService) && alerts && (alerts.blocked || !alerts.on || !alerts.email) ? <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="key-alerts">
-            {alerts.blocked ? `Inga larm om nycklar skickas: ${alerts.blocked}` : "Larm om nycklar skickas inte: slå på driftlarm under Drift och säkerhet."}
+            {alerts.blocked ? `Inga varningar om nycklar skickas: ${alerts.blocked}` : "Varningar om nycklar skickas inte: slå på driftvarningar under Drift och säkerhet."}
           </p> : null}
           {/* Två lika breda kort per rad där bredden räcker, ett under annars (2026-11-11: inga kort över hela bredden). */}
           <KeyCardGrid label={group.title} testId="server-keys-grid">
@@ -687,6 +687,6 @@ function ConnectionPanel() {
       <div className="rounded-lg border p-3"><dt className="text-xs font-medium text-muted-foreground">API</dt><dd className="mt-1 break-all font-mono text-xs">{origin}/api/v1</dd>
         <dd className="mt-2 text-xs text-muted-foreground">GET listar verktygen, POST /api/v1/tools/&lt;namn&gt; kör ett. Nyckeln skickas som Authorization: Bearer.</dd></div>
     </dl>
-    <p className="mt-3 text-xs text-muted-foreground">Det går inte att slutföra, signera eller radera något via API eller MCP. Varje ändring loggas med nyckelns namn.</p>
+    <p className="mt-3 text-xs text-muted-foreground">Det går inte att färdigställa, signera eller radera något via API eller MCP. Varje ändring loggas med nyckelns namn.</p>
   </Panel>;
 }

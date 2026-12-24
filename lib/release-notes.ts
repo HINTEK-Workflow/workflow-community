@@ -27,6 +27,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.29",
+    date: "2026-12-24",
+    summary: "Det går snabbare att skapa en arbetsorder, offerten följer med till fakturan och HINTEGO ai förstår dina bilder bättre.",
+    items: [
+      "I Ny arbetsorder fyller du i det viktigaste och trycker Skapa. På kundens sida finns knapparna Ny arbetsorder och Ny offert, och kunden är redan ifylld.",
+      "Har arbetsordern en accepterad offert väljer du om fakturaunderlaget ska göras Enligt offerten eller Enligt tid och material.",
+      "Fotografera till exempel en följesedel eller en skylt på en maskin och skicka bilden till HINTEGO ai. Du får ett förslag, och inget sparas förrän du har godkänt det.",
+      "Du får ett mejl när lösenordet eller något annat i din inloggning ändras. Den som laddar ner hela företagets uppgifter bekräftar först med lösenord, kod eller passkey.",
+    ],
+  },
+  {
     version: "0.99.28",
     date: "2026-12-23",
     summary: "Listornas filter fälls ut som menyer, och Notiser fungerar som en inkorg i e-posten.",

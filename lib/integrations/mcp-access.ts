@@ -10,7 +10,7 @@ import { getAiSharingPolicy, getStoredAiSharingPolicy } from "@/lib/ai/sharing-p
  */
 export const mcpAllowedOf = (policy: { mcpAllowed?: boolean }, community: boolean) => policy.mcpAllowed ?? community;
 
-export const MCP_OFF_REASON = "Företagets admin har inte slagit på egna AI-appar (MCP). Det görs under Inställningar → Kopplingar → API och MCP.";
+export const MCP_OFF_REASON = "Företagets admin har inte slagit på egna AI-appar (MCP). Det görs under Inställningar › Kopplingar › API och MCP.";
 
 export async function companyAllowsMcp(organizationId: string) {
   return mcpAllowedOf(await getAiSharingPolicy(organizationId), publicInstance().community);

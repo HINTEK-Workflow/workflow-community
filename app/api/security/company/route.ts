@@ -104,14 +104,14 @@ export async function POST(request: Request) {
 
     // Only a member of this company, and never a superadmin of the installation (the installation's own rules apply).
     const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: command.userId } }, select: { role: true, user: { select: { id: true, role: true } } } });
-    if (!member) throw new ApiError(404, "Personen är inte medlem i företaget.");
+    if (!member) throw new ApiError(404, "Personen är inte medarbetare i företaget.");
     if (member.user.role === "SUPERADMIN" && ctx.user.role !== "SUPERADMIN") throw new ApiError(403, "Systemadministratörens inloggning hanteras inte här.");
     // Säkerhetsgranskningen 2026-11-24 (G-10): the owner's sign-in is changed only by an owner, and two-factor and sessions belong
     // to the person's whole account – so not for someone who is also in another company. Pausing or removing the person here
     // still ends their access to this company.
     if (member.role === "OWNER" && member.user.id !== ctx.user.id && ctx.memberRole !== "OWNER") throw new ApiError(403, "Bara en ägare kan ändra ägarens inloggning.");
     const elsewhere = member.user.id === ctx.user.id ? 0 : await prisma.organizationMember.count({ where: { userId: member.user.id, isActive: true, organizationId: { not: ctx.organizationId } } });
-    if (elsewhere) throw new ApiError(409, "Personen finns också i ett annat företag, så tvåstegsverifiering och inloggningar hanteras inte här. Pausa eller ta bort personen under Användare om personen inte längre ska komma åt ert företag.");
+    if (elsewhere) throw new ApiError(409, "Personen finns också i ett annat företag, så tvåstegsverifiering och inloggningar hanteras inte här. Pausa eller ta bort personen under Användare om den inte längre ska komma åt ert företag.");
 
     if (command.action === "member_signout") {
       await revokeAllSessions(member.user.id, { actorId: ctx.user.id, organizationId: ctx.organizationId, headers });

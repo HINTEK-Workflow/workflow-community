@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronUp, Compass, Cpu, LogOut, PlayCircle, Users } from "lucide-react";
+import { ChevronUp, Compass, Cpu, LogOut, PlayCircle, Rocket, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-shell";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/features/kfid/ui";
@@ -27,7 +27,7 @@ import { leaveDemoIntro, openDemoIntro } from "./demo-intro";
 const machine = { open: false };
 const startsOpen = () => machine.open || (typeof window !== "undefined" && window.location.hash === "#maskin");
 
-export function DemoPage({ userId, touring, onUser, onTour, onExit }: { userId: string; touring: boolean; onUser: (id: DemoUserId) => void; onTour: () => void; onExit: () => void }) {
+export function DemoPage({ userId, touring, onUser, onTour, onExit, next = null }: { userId: string; touring: boolean; onUser: (id: DemoUserId) => void; onTour: () => void; onExit: () => void; /** What the visitor can do next: Skapa konto, or be told when Cloud opens. */ next?: { label: string; open: boolean; onGo: () => void } | null }) {
   const phone = usePhoneScreen();
   const computer = useComputerScreen();
   const [machineOpen, setOpen] = useState(startsOpen);
@@ -61,6 +61,9 @@ export function DemoPage({ userId, touring, onUser, onTour, onExit }: { userId: 
     {/* Under the heading instead of as its description: a phone hides a page's description, and this has to be read there too. */}
     <p className="text-sm leading-6 text-muted-foreground" data-testid="demo-info">{DEMO_COMPANY}. {/* The side menu says the rest from 1024 px (resa 5, 2026-11-06: the same text three times); a phone has no side menu. */}<span className="lg:hidden">Påhittade uppgifter. Inget sparas, och allt nollställs när sidan laddas om. </span>Ingen e-post skickas. <span data-testid="demo-version">{demoVersionText(currentAppVersion())}.</span></p>
     {users}
+    {next ? <Panel icon={Rocket} title="Vill ni använda Workflow i ert företag?" description={next.open ? "Skapa ett konto och prova med era egna uppgifter." : "Cloud är inte öppet än. Skriv din e-post, så får du veta när det öppnar."}>
+      <Button type="button" onClick={next.onGo} data-testid="demo-next">{next.label}</Button>
+    </Panel> : null}
     {computer ? (machineOpen
       ? <div ref={machineRef} className="scroll-mt-20 space-y-6" data-testid="demo-machine-open">
         <Panel icon={Cpu} title="Testa maskinkoppling i demot" description="Tre fönster som hör ihop: Workflow, en simulerad maskin och en operatörsterminal." actions={<Button type="button" size="sm" variant="ghost" onClick={() => setMachineOpen(false)} data-testid="demo-machine-close"><ChevronUp />Dölj</Button>}>

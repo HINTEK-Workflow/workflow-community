@@ -28,14 +28,14 @@ export type ModuleDefinition = {
 };
 
 export const MODULE_DEFINITIONS: readonly ModuleDefinition[] = [
-  { key: "customers", title: "Kunder", short: "Kundregistret. Av: företagets egna platser finns kvar och jobben fungerar utan kund.", historyHref: "/?view=customers" },
-  { key: "projects", title: "Projekt", short: "Projekt som samlar jobb, tid och beslut. Jobb och tid fungerar utan projekt.", historyHref: "/?view=projects" },
+  { key: "customers", title: "Kunder", short: "Kundregistret. Av: företagets egna platser finns kvar och arbetsordrarna fungerar utan kund.", historyHref: "/?view=customers" },
+  { key: "projects", title: "Projekt", short: "Projekt som samlar arbetsordrar, tid och beslut. Arbetsordrar och tid fungerar utan projekt.", historyHref: "/?view=projects" },
   { key: "planning", title: "Planering", short: "Kalender, Tidplan och Kapacitet.", historyHref: "/?view=planning" },
   { key: "rounds", title: "Driftronder", short: "Återkommande ronder och deras påminnelser.", historyHref: "/?view=rounds" },
   { key: "upkeep", title: "Underhåll", short: "Maskiner, underhållsplaner, förråd och maskinlarm.", historyHref: "/?view=maintenance" },
   { key: "time", title: "Tid och lön", short: "Tidrapport, månadens godkännande, frånvaro och löneunderlag.", historyHref: "/?view=time" },
   { key: "quotes", title: "Offerter", short: "Offerter till kunder och kundens svar.", historyHref: "/?view=quotes" },
-  { key: "invoicing", title: "Fakturaunderlag", short: "Underlag av tid och material från färdiga jobb.", historyHref: "/?view=invoice_bases" },
+  { key: "invoicing", title: "Fakturaunderlag", short: "Underlag av tid och material från färdiga arbetsordrar.", historyHref: "/?view=invoice_bases" },
   { key: "purchasing", title: "Inköp och artiklar", short: "Inköp, artikelregister och prisfiler. Av: materialrader skrivs som fritext.", historyHref: "/?view=purchases" },
   { key: "staff_register", title: "Personalliggare", short: "In- och utcheckning på byggarbetsplats. Kontrollvyn och exporten går alltid att nå.", historyHref: "/?view=projects" },
   { key: "self_inspection", title: "Egenkontroll", short: "Egenkontrollprogram för elinstallationsarbete, roller med nivå och kompetenskort. Avvikelser och Instrument finns alltid.", historyHref: "/?view=self_inspection" },
@@ -44,7 +44,7 @@ export const MODULE_DEFINITIONS: readonly ModuleDefinition[] = [
   // Webb och inlägg (2026-11-20): Inlägg and Min webbsida under Mer, off from the start for a new company (NEW_COMPANY_DISABLED_MODULES).
   { key: "web_posts", title: "Webb och inlägg", short: "Inlägg till sociala medier och företagets egen webbsida.", historyHref: "/?view=company_posts" },
   // Nyheter (2026-11-21): the company's internal news under Mer, on from the start; no line of business decides it (MODULES_OUTSIDE_PACKAGES).
-  { key: "news", title: "Nyheter", short: "Företagets egna nyheter till alla medlemmar, i appen och på tavlor.", historyHref: "/?view=news" },
+  { key: "news", title: "Nyheter", short: "Företagets egna nyheter till alla medarbetare, i appen och på tavlor.", historyHref: "/?view=news" },
 ];
 const DEFINITION = Object.fromEntries(MODULE_DEFINITIONS.map((item) => [item.key, item])) as Record<ModuleKey, ModuleDefinition>;
 export const moduleTitle = (key: ModuleKey) => DEFINITION[key].title;
@@ -65,14 +65,14 @@ export const MODULE_REQUIRES: Partial<Record<ModuleKey, readonly ModuleKey[]>> =
  * module cannot be left without an answer.
  */
 export const MODULE_EFFECTS: Record<ModuleKey, readonly string[]> = {
-  customers: ["Jobb kan sparas utan kund, eller på Eget företag.", "Kunder som redan står på jobb finns kvar där."],
+  customers: ["Arbetsordrar kan sparas utan kund, eller på Eget företag.", "Kunder som redan står på arbetsordrar finns kvar där."],
   projects: ["Arbetsordrar, kontroller och tid fungerar utan projekt.", "Tidplanen i Planering försvinner. Kalender och Kapacitet finns kvar."],
-  planning: ["Jobbens datum finns kvar. Bokningar och Tidplan går inte att ändra."],
+  planning: ["Arbetsordrarnas datum finns kvar. Bokningar och Tidplan går inte att ändra."],
   rounds: ["Påminnelser om ronder slutar. Arbetsordrar som redan har en rond finns kvar och går att avsluta."],
   upkeep: ["Nya maskinlarm tas inte emot. Enheten får ett tydligt svar och behåller larmen i sin kö.", "Underhållsplaner skapar inga nya arbetsordrar. Vilande arbetsordrar väntar tills modulen slås på."],
-  time: ["Jobb kan utföras och färdigställas utan tid.", "Pågående tid kan alltid stoppas. Tid som redan finns kan faktureras."],
+  time: ["Arbetsordrar kan utföras och färdigställas utan tid.", "Pågående tid kan alltid stoppas. Tid som redan finns kan faktureras."],
   quotes: ["Priser på materialrader följer fortfarande personens rätt.", "Kunder kan inte längre svara på skickade offerter."],
-  invoicing: ["Tid och material finns kvar på jobben. Inget räknas som ofakturerat."],
+  invoicing: ["Tid och material finns kvar på arbetsordrarna. Inget räknas som ofakturerat."],
   purchasing: ["Materialrader skrivs som fritext. Rader med vald artikel finns kvar.", "Förrådet kan inte beställa."],
   staff_register: ["Ingen kan checka in. Den som är incheckad kan checka ut, och rader kan rättas.", "Kontrollvyn och exporten går alltid att nå."],
   self_inspection: ["Avvikelser och Instrument finns kvar.", "Roller med nivå slutar gälla: ingen stoppas av krävd nivå."],
@@ -108,8 +108,8 @@ export const moduleInList = (modules: readonly string[] | null | undefined, key:
 export const moduleOnWhere = (key: ModuleKey) => ({ NOT: { disabledModules: { has: key } } });
 
 export const moduleOffText = (key: ModuleKey) => key === "staff_register"
-  ? "Personalliggaren är avstängd för företaget. Kontrollvyn och exporten går alltid att nå. Slå på den under Inställningar → Arbetssätt."
-  : `${moduleTitle(key)} är avstängt för företaget. Det som finns går att läsa. Slå på det under Inställningar → Arbetssätt.`;
+  ? "Personalliggaren är avstängd för företaget. Kontrollvyn och exporten går alltid att nå. Slå på den under Inställningar › Arbetssätt."
+  : `${moduleTitle(key)} är avstängt för företaget. Det som finns går att läsa. Slå på det under Inställningar › Arbetssätt.`;
 
 /**
  * A record's link to a project or a customer while that module is off (2026-12-21): what it already has, or what it follows

@@ -8,8 +8,8 @@ test("The main menu folds in sideways to its icons on a computer; its rows and g
   const shell = read("components/app-shell.tsx");
   const fold = read("components/menu-fold.tsx");
   const css = read("app/globals.css");
-  // The button stands on the Arbetsyta row, level with the sub-menu's (2026-12-18), and only for a signed-in person.
-  assert.match(shell, /<div className="workspace-menu-top flex items-center gap-2 pl-3">\s+<p [^>]*>[\s\S]*?Arbetsyta[\s\S]*?<\/p>\s+\{user \? <span className="workspace-menu-fold-slot shrink-0"><FoldOwnerProvider ownerId=\{user\.id\}><MenuFold \/><\/FoldOwnerProvider><\/span> : null\}/);
+  // The button stands on the company's row, level with the sub-menu's (2026-12-18), and only for a signed-in person.
+  assert.match(shell, /<div className="workspace-menu-top flex items-center gap-2 pl-3">\s+<p [^>]*>[\s\S]*?\{user\?\.organizationName\}\s+<\/p>\s+\{user \? <span className="workspace-menu-fold-slot shrink-0"><FoldOwnerProvider ownerId=\{user\.id\}><MenuFold \/><\/FoldOwnerProvider><\/span> : null\}/);
   // The shared fold button and fold memory (this device, this person): no storage of its own, no request, no server setting.
   assert.match(fold, /const fold = useSideTreeFold\("menu"\);/);
   assert.match(fold, /labels=\{\{ fold: "Fäll in menyn", unfold: "Visa menyn" \}\} testId="menu-fold"/);
@@ -24,7 +24,7 @@ test("The main menu folds in sideways to its icons on a computer; its rows and g
   assert.match(rule, /html\[data-menu="rail"\] \.workspace-aside \.workspace-menu-item > :not\(:first-child\) \{ display: none; \}/, "the icon alone");
   assert.doesNotMatch(rule, /\.workspace-menu-item \{[^}]*height/, "the rows keep their height, so their rhythm is the menu's own");
   assert.match(rule, /\.workspace-menu-label \{ visibility: hidden;/, "the groups keep their room");
-  assert.match(rule, /html\[data-menu="rail"\] \.workspace-aside \.workspace-menu-top > p \{ display: none; \}/, "folded, the Arbetsyta row keeps its height with the button alone");
+  assert.match(rule, /html\[data-menu="rail"\] \.workspace-aside \.workspace-menu-top > p \{ display: none; \}/, "folded, the company's row keeps its height with the button alone");
   assert.equal((css.match(/\[data-menu="rail"\]/g) ?? []).length, (rule.match(/\[data-menu="rail"\]/g) ?? []).length, "nothing about the fold outside the computer rule");
   // Every row is named for the eye when only its icon is drawn.
   assert.match(shell, /title=\{options\.title \?\? options\.label \?\? item\.label\}/);

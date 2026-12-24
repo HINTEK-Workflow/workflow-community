@@ -16,6 +16,7 @@ import {
 } from "./model";
 import { z } from "zod";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { claimIdempotencyKey, storeIdempotentAnswer, type IdempotencyClaim } from "@/lib/security/idempotency-server";
 
 /**
  * Inköp (2026-10-16) on the server. Every query is bound to the caller's company; a line points at its purchase
@@ -230,20 +231,23 @@ function lineData(organizationId: string, purchaseId: string, lines: Awaited<Ret
 }
 
 /** A new purchase (Nytt inköp), empty or with lines; the next number in the company. */
-export async function createPurchase(caller: PurchaseCaller, raw: unknown, source?: { kind: PurchaseSourceKind; id: string } | null): Promise<{ id: string; label: string; revision: number; lineIds: string[] }> {
+export async function createPurchase(caller: PurchaseCaller, raw: unknown, source?: { kind: PurchaseSourceKind; id: string } | null, once: IdempotencyClaim | null = null): Promise<{ id: string; label: string; revision: number; lineIds: string[] }> {
   requirePurchases(caller);
   const input = purchaseInputSchema.parse(raw);
   const lines = await priceLines(caller, input.lines.map((line) => ({ ...line, id: undefined })), []);
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
+        await claimIdempotencyKey(tx, once);
         const links = await checkReferences(tx, caller, input);
         const last = await tx.purchase.aggregate({ where: { organizationId: caller.organizationId }, _max: { number: true } });
         const number = (last._max.number ?? 0) + 1;
         const row = await tx.purchase.create({ data: { organizationId: caller.organizationId, number, title: input.title, notes: input.notes, ...links, createdById: caller.userId, updatedById: caller.userId }, select: { id: true, revision: true } });
         const lineIds: string[] = [];
         for (const data of lineData(caller.organizationId, row.id, lines, source)) lineIds.push((await tx.purchaseLine.create({ data, select: { id: true } })).id);
-        return { id: row.id, label: purchaseNumberText(number), revision: row.revision, lineIds };
+        const answer = { id: row.id, label: purchaseNumberText(number), revision: row.revision, lineIds };
+        await storeIdempotentAnswer(tx, once, answer);
+        return answer;
       });
     } catch (error) {
       // Two purchases made at the same moment got the same number: the second takes the next one.

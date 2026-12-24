@@ -98,6 +98,25 @@ export async function apiFile(url: string, init: RequestInit, retried = false): 
   return { blob: await response.blob(), filename: encoded ? decodeURIComponent(encoded) : plain ?? null };
 }
 /**
+ * A large file that needs a confirmed person (the company's copies, 2026-12-24): asks for the password or a code when it is
+ * needed, then lets the browser download the file itself, so it is never held in the page's memory. False when the person cancels.
+ */
+export async function downloadConfirmed(url: string): Promise<boolean> {
+  try {
+    await api("/api/security", { method: "POST", body: JSON.stringify({ action: "confirm_fresh" }) }, { change: false });
+  } catch (error) {
+    if ((error as { details?: { reauth?: boolean } }).details?.reauth) return false;
+    throw error;
+  }
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  return true;
+}
+/**
  * The workspace's own choices of the person (display levels, menu, tips, a tour seen) change nothing the views read, and
  * the page applies them at once – they never make the next page read the overview again (steg 8b).
  */

@@ -165,10 +165,10 @@ const FORBIDDEN: Record<WholesalerId, RegExp> = {
 };
 
 function identifierIssue(value: string, profile: WholesaleProfile): RowIssue | null {
-  if (FORBIDDEN[profile.id].test(value)) return { code: "unsafe-identifier", message: `Artikelnumret ${value} innehåller ett tecken som ${profile.label} kan läsa som skiljetecken. Ange ett annat nummer eller utesluta raden.` };
-  if (FORMULA_START.test(value)) return { code: "unsafe-identifier", message: `Artikelnumret ${value} börjar med ett tecken som ett kalkylblad kan läsa som formel. Ange ett annat nummer eller utesluta raden.` };
+  if (FORBIDDEN[profile.id].test(value)) return { code: "unsafe-identifier", message: `Artikelnumret ${value} innehåller ett tecken som ${profile.label} kan läsa som skiljetecken. Ange ett annat nummer eller uteslut raden.` };
+  if (FORMULA_START.test(value)) return { code: "unsafe-identifier", message: `Artikelnumret ${value} börjar med ett tecken som ett kalkylblad kan läsa som formel. Ange ett annat nummer eller uteslut raden.` };
   if (/[\u0000-\u001f\u007f]/.test(value)) return { code: "unsafe-identifier", message: "Artikelnumret innehåller styrtecken." };
-  if (profile.asciiOnly && /[^\x20-\x7e]/.test(value)) return { code: "non-ascii", message: `Artikelnumret ${value} har tecken utanför ASCII. Teckenkodningen är inte verifierad hos ${profile.label}; ange ett annat nummer eller utesluta raden.` };
+  if (profile.asciiOnly && /[^\x20-\x7e]/.test(value)) return { code: "non-ascii", message: `Artikelnumret ${value} har tecken utanför ASCII. Teckenkodningen är inte verifierad hos ${profile.label}; ange ett annat nummer eller uteslut raden.` };
   return null;
 }
 

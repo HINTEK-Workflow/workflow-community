@@ -51,7 +51,7 @@ test("the page has no card around the text, a 760 px reading column, an H1 of 32
   const source = readFileSync("app/(public)/legal/[document]/page.tsx", "utf8");
   assert.ok(!source.includes("rounded-2xl border bg-card"), "no card");
   assert.ok(source.includes("max-w-[760px]"));
-  assert.ok(source.includes('<h1 className="text-[2rem] font-bold leading-[1.2] tracking-[-0.01em]">'));
+  assert.ok(source.includes('text-[clamp(1.5rem,7vw,2rem)] font-bold leading-[1.2] tracking-[-0.01em] [overflow-wrap:anywhere]">'));
   assert.ok(source.includes("serverExtensions.publicChrome?.()"), "Workflow's top and footer come from ee/; the community edition has none");
   assert.ok(!source.includes("target="), "every link on the page opens in the same window");
 });

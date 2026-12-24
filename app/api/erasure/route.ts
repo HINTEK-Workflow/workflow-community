@@ -5,6 +5,8 @@ import { verifyPassword } from "@/lib/auth/password";
 import { ErasureError, eraseCompany, erasePersonTx, erasureBlocker, removeMemberDataTx } from "@/lib/auth/erasure";
 import { remove } from "@/lib/kfid/storage";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
+import { assertMayTryApi } from "@/lib/auth/sign-in-limit";
+import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { isHintekOrganization } from "@/lib/branding";
 import { ApiError, body, checkOrigin, context, failure, requireAdmin } from "@/lib/kfid/server";
 
@@ -28,8 +30,15 @@ export async function POST(request: Request) {
     const command = input.parse(await body(request));
 
     if (command.action === "self") {
-      const user = await prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: { passwordHash: true, organizationMemberships: { where: { isActive: true }, select: { organizationId: true } } } });
-      if (user.passwordHash && !(command.password && await verifyPassword(command.password, user.passwordHash))) throw new ApiError(403, "Lösenordet stämmer inte.");
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: ctx.user.id }, select: { email: true, passwordHash: true, organizationMemberships: { where: { isActive: true }, select: { organizationId: true } } } });
+      // Wrong tries count like wrong sign-ins, as when the password is changed (sluttestet 2026-12-23).
+      if (user.passwordHash) {
+        await assertMayTryApi(RATE_RULES.loginAccount, user.email);
+        if (!(command.password && await verifyPassword(command.password, user.passwordHash))) {
+          await hitRateLimit(RATE_RULES.loginAccount, user.email);
+          throw new ApiError(403, "Lösenordet stämmer inte.");
+        }
+      }
       const blocker = await erasureBlocker(ctx.user.id);
       if (blocker) throw new ApiError(409, blocker);
       // A company where the person is the only member goes with the account; the others keep their data.
@@ -55,7 +64,7 @@ export async function POST(request: Request) {
       if (command.organizationId !== ctx.organizationId) throw new ApiError(403, "Byt till företaget först.");
       if (command.userId === ctx.user.id) throw new ApiError(409, "Radera ditt eget konto under Mina inställningar.");
       const membership = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: command.userId } }, select: { id: true, role: true, user: { select: { role: true } } } });
-      if (!membership) throw new ApiError(404, "Personen är inte medlem i företaget.");
+      if (!membership) throw new ApiError(404, "Personen är inte medarbetare i företaget.");
       if (membership.user.role === "SUPERADMIN") throw new ApiError(403, "Installationens superadmin raderas inte här.");
       if (membership.role === "OWNER" && ctx.memberRole !== "OWNER") throw new ApiError(403, "Bara en ägare kan radera en annan ägares uppgifter.");
       // Ny bekräftelse (säkerhetsgranskningen 2026-11-24, G-21): a sign-in or a confirmation within the last ten minutes.

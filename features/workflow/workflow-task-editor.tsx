@@ -1012,14 +1012,17 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // A new job at level 1 (2026-10-09): a form screen of its own with Avbryt and Skapa in the top bar – the job's
   // basic fields (a protocol: the form's first part). Once created it is the job's menu of rows. Not in Local.
   const nativeNew = native && !preview && !task.id && !taskId && !unavailable && !local;
-  // What Skapa said last time ("Skriv en rubrik så kan du skapa jobbet."): taken away once the job is created (QA 2026-10-10).
+  // What Skapa said last time ("Skriv en rubrik så kan du skapa arbetsordern."): taken away once the work order is created (QA 2026-10-10).
   const createReason = useRef("");
   const askTitle = (text: string) => { announce(text, true); focusTarget(titleTarget); };
+  // The simple Ny arbetsorder stays until the created order is read, so its page opens at the right step at once (resan, #81).
+  const [openingNew, setOpeningNew] = useState(false);
   const createNew = () => {
-    const reason = titleMissing ? titleHelpText(`skapa ${task.data.kind === "FORM" ? "protokollet" : "jobbet"}`, titleLabel) : "";
+    const reason = titleMissing ? titleHelpText(`skapa ${task.data.kind === "FORM" ? "protokollet" : "arbetsordern"}`, titleLabel) : "";
     if (reason) { createReason.current = reason; askTitle(reason); return; }
     // Off the browser-back entry first, so the created job takes the form's own entry in the history.
-    void save().then((id) => { if (id && createReason.current) { withdrawAnnouncement(createReason.current); createReason.current = ""; } });
+    setOpeningNew(true);
+    void save().then((id) => { if (id && createReason.current) { withdrawAnnouncement(createReason.current); createReason.current = ""; } }).finally(() => setOpeningNew(false));
   };
   const screen = nativeJob ? parseJobScreen(searchParams.get("step")) : null;
   // Ett formulär på nivå 1 (2026-10-09): Ifyllnad shows one of the form's parts (its sections) per screen,
@@ -1382,7 +1385,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // "Tillbaka till …" (a job opened as a sub-page), never logic of its own.
   useRegisterEditorActions({
     // The page "kan inte visas" offers no Spara (kundresan 2026-11-07, L36).
-    save: () => { void save(); }, canSave: !preview && task.status !== "COMPLETED" && !frozen && !(taskId && !local && unavailable),
+    save: () => { if (kind === "WORK_ORDER" && !task.id && !taskId) createNew(); else void save(); }, canSave: !preview && task.status !== "COMPLETED" && !frozen && !(taskId && !local && unavailable),
     busy, dirty,
     cancel: !native && !preview && !task.id && !taskId && !unavailable ? () => { void cancelNew(); } : undefined,
     back: !native && !preview && task.id && way ? { label: way.label, run: () => { void returnWithJob(); } } : undefined,
@@ -2043,7 +2046,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const barStatus = nativeJob ? {
     save: indicator.label, state: indicator.state, unsaved: dirty,
     error: indicator.tone === "error" ? { reason: autoError, onClick: () => announce(`Sparas inte automatiskt: ${autoError}`, true) } : null,
-    presence: otherEditors.length ? `${listNames(otherEditors.map((editor) => editor.name))} har jobbet öppet` : "",
+    presence: otherEditors.length ? `${listNames(otherEditors.map((editor) => editor.name))} har också den här öppen` : "",
   } : null;
   useNativeTopBar(nativeJob && screen ? {
     status: barStatus,
@@ -2055,7 +2058,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     } : screenEditable ? {
       cancel: { onClick: () => { void cancelScreen(); } },
       save: { busy, onClick: () => { void save().then((id) => { if (id) closeScreen(); }); } },
-    } : { back: { label: "Jobbet" } }),
+    } : { back: { label: task.kind === "WORK_ORDER" ? "Arbetsordern" : "Uppgiften" } }),
   } : nativeJob ? {
     // The job's menu: the bar names the kind of job (the large title under it is the job's own name), back goes to the list.
     title: jobLabel,
@@ -2201,7 +2204,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   const someoneLeftOut = members.some((member) => member.canRead === false);
   // Grupper (2026-12-04): the groups after the people; a group removed since stays shown under its stored name until changed.
   const groupChoices = assigneeGroupChoices(workGroups.groups, task);
-  const assigneeField = members.length ? <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<select id="task-assignee" className="form-select" value={assigneeValue(task)} aria-describedby={someoneLeftOut ? "task-assignee-hint" : undefined} onChange={(e) => chooseResponsible(e.target.value)}><option value="">Inte tilldelad</option>{assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}</option>)}{groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null}{someoneLeftOut ? <span id="task-assignee-hint" className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
+  const assigneeField = members.length ? <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<select id="task-assignee" className="form-select" value={assigneeValue(task)} aria-describedby={someoneLeftOut ? "task-assignee-hint" : undefined} onChange={(e) => chooseResponsible(e.target.value)}><option value="">Inte tilldelad</option>{assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa uppgiften" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}</option>)}{groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}</select>{assigneeBlock ? <span role="note" data-testid="task-assignee-level" className="block text-xs font-normal text-amber-800 dark:text-amber-200">{assigneeBlock}</span> : null}{someoneLeftOut ? <span id="task-assignee-hint" className="block font-normal">Listan visar de som får läsa uppgiften.</span> : null}</label>
     : <label className="space-y-2 text-xs font-medium text-muted-foreground">Ansvarig<Input id="task-assignee" value={task.assignedToName} onChange={(e) => { const name = e.target.value; setTask((current) => prefilled({ ...current, assignedToName: name, assignedToUserId: null }, ["assignee"])); }} /></label>;
   const dueDateField = <label className="space-y-2 text-xs font-medium text-muted-foreground">Klart senast<Input id="task-due-date" type="date" value={task.dueDate} min={selectedProject?.startDate || undefined} max={selectedProject?.startDate ? selectedProject.dueDate || undefined : undefined} aria-invalid={dueDateError ? true : undefined} aria-describedby={dueDateError ? "task-due-date-error" : undefined} onChange={(e) => setTask({ ...task, dueDate: e.target.value })} />{dueDateError ? <span id="task-due-date-error" className="block font-normal text-destructive">{dueDateError}</span> : null}</label>;
   const planningFields = <>
@@ -2426,7 +2429,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     if (isCompletionGate(blockId)) { if (!nativeGo(blockId)) focusTarget(blockId); return; }
     focusRequirement(isForm ? `form-${blockId}` : blockId);
   };
-  const completePanel = controlFoot && !summaryFoot ? <Panel icon={CheckCircle2} title="Färdigställ" description={`Se vad som återstår innan du färdigställer.`}>
+  const completePanel = controlFoot && !summaryFoot ? <Panel icon={CheckCircle2} title="Färdigställ" description={task.status === "COMPLETED" ? undefined : "Se vad som återstår innan du färdigställer."}>
     {/* One text node (ärende #49.7): a reader that trims each node read "Protokolletärfärdigställtoch låst.Öppna …". */}
     {task.status === "COMPLETED" ? <p className="text-sm text-muted-foreground">{`${completedReason}${reopenable ? ` Öppna ${isForm ? "det" : "den"} igen med Återöppna om ${isForm ? "det" : "den"} behöver ändras.` : " Fortsätt i en kopia med Spara som."}`}</p> : <CompletionCard completion={cardCompletion} onFocusIssue={focusCardIssue} />}
     {completeRow}
@@ -2580,7 +2583,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   /** Gör utökad riskbedömning from a task's shared Riskbedömning (2026-10-30): made in the work order, linked to its step. */
   async function createHolderRiskAssessment() {
     if (!holderRecord) return;
-    if (!(await confirm({ title: "Gör utökad riskbedömning?", message: "En ny riskbedömning skapas i arbetsordern och kopplas till dess riskbedömning.", confirmLabel: "Skapa" }))) return;
+    if (!(await confirm({ title: "Gör utökad riskbedömning?", message: "En ny riskbedömning skapas i arbetsordern och kopplas till dess riskbedömningssteg.", confirmLabel: "Skapa" }))) return;
     setBusy(true); setError("");
     try {
       const made = await createExtendedAssessment({ job: holderRecord, forms: !local,
@@ -2876,8 +2879,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
   // Fakturaunderlag first in Nästa steg on a finished order (2026-11-06), for those who may make one; level 1 moves its row here.
   const invoiceRowShown = Boolean(invoiceBases && moduleIsOn("invoicing") && !local && !task.workOrderId && task.id);
   const nextStepsLead = native ? (invoiceRowShown ? <InvoiceBasisNativeRow taskId={task.id} completed button onSummary={(summary) => setInvoiced(summary.marked.invoiced.length > 0)} /> : null)
-    // The same rule and text as the button at the top (förenkling 0.77.0): inactive with its reason, said under the button too.
-    : taskInvoice.button ? <span className="flex min-w-0 flex-col gap-1"><Button type="button" disabledReason={taskInvoice.reason} aria-describedby={taskInvoice.reason ? `${taskInvoice.reasonId}-next` : undefined} onClick={() => taskInvoice.open?.()} data-testid="next-step-invoice"><Receipt />Fakturaunderlag</Button><DisabledReason id={`${taskInvoice.reasonId}-next`} reason={taskInvoice.reason} /></span> : null;
+    // Nästa steg offers only what can be done (resan, #81): with nothing to invoice the button at the top says why, and is not repeated here as the first step.
+    : taskInvoice.button && !taskInvoice.reason ? <Button type="button" onClick={() => taskInvoice.open?.()} data-testid="next-step-invoice"><Receipt />Fakturaunderlag</Button> : null;
   const nextStepsBlock = task.status === "COMPLETED" && task.id && !preview ? <NextSteps task={task} projectName={selectedProject?.name} source={task.data.kind === "WORK_ORDER" ? task.data.details.source ?? null : null} lead={nextStepsLead}
     localTasks={local?.tasks} onCreateWorkOrder={task.kind !== "WORK_ORDER" ? () => void createFollowUp() : undefined} onRepeat={repeatable && (local ? Boolean(local.rounds) : canRepeat) ? () => setRepeatOpen(true) : undefined} /> : null;
   const flowDialogs = <>
@@ -2887,7 +2890,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       onSaved={() => { setRepeatOpen(false); announce("Kontrollen är planerad som rond. Tillfällena syns under Intervall › Driftronder."); }} /> : null}
     {/* The job's booking line is read again when the dialog closes: Färdigställ may have removed the coming bookings. */}
     <CompleteTaskDialog open={completeOpen} onOpenChange={(open) => { setCompleteOpen(open); if (!open) setBookingsRead((value) => value + 1); }} title={inOrder ? "Uppgiften klar" : nativeJob ? "Färdigställ" : `Färdigställ ${docWord.toLowerCase()}`} confirmLabel={inOrder ? "Klar" : "Färdigställ"}
-      lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}`}
+      lockText={`${completion.pendingText ? `${completion.pendingText[0].toUpperCase()}${completion.pendingText.slice(1)} (Ej bedömd). ` : ""}${task.data.kind === "FORM" && !task.data.details.values.finalVerdict ? "Slutomdöme är inte angivet, och det står i protokollet. " : ""}${isForm ? "Protokollet låses för ändringar. Du kan senare skapa en kopia med Spara som." :`${docWord} låses för ändringar och sparas i historiken.${reopenable ? " Återöppna den vid behov." : ""}`}${rowsWithoutOrder ? ` ${rowsWithoutOrder === 1 ? "En rad" : `${rowsWithoutOrder} rader`} som kan följas upp saknar arbetsorder. Skapa den på raden först om den behövs.` : ""}`}
       unregistered={unregisteredPoints.length ? { names: unregisteredPoints.map((point) => point.name), onRegister: () => goToUnregistered(unregisteredPoints[0]) } : undefined}
       totalDurationSec={task.totalDurationSec} timerRunning={task.timerRunning} timerOnWorkOrder={inOrder && Boolean(task.workOrderId)} canReportTime={!preview && !inOrder} onComplete={completeWith}
       taskId={!local && !preview && task.id ? task.id : undefined} openTasks={openTasksText} />
@@ -2940,7 +2943,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       // The bell's `assign=1` leaves the address once the dialog is closed, so a reload does not open it again (kundresan 2026-11-07, M26).
       if (searchParams.get("assign") === "1") { const params = new URLSearchParams(searchParams.toString()); params.delete("assign"); router.replace(`/?${params.toString()}`, { scroll: false }); }
     }} members={assignable} groups={groupChoices} currentId={assigneeValue(task) || null}
-      note={(member) => member.canRead === false ? " – får inte läsa jobbet" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}
+      note={(member) => member.canRead === false ? " – får inte läsa uppgiften" : work.context && assignBlock(work.context, { id: member.id, name: member.name }) ? " – når inte krävd nivå" : ""}
       canBookMore={canBookHere && moduleIsOn("planning")} busy={busy} error={assignError} onConfirm={assignTo} /> : null}
     {task.id && !preview ? <TaskCancelDialog open={cancelOpen} onOpenChange={setCancelOpen} docWord={docWord} busy={busy} onConfirm={cancelJob} /> : null}
     {controlFoot ? <Modal open={sendOpen} onOpenChange={setSendOpen} title="Skicka med e-post" size="form">
@@ -3055,6 +3058,41 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       </div>
     </div></PanelAreaProvider>;
   }
+  // Ny arbetsorder på dator (resan, #81): the phone's way – only what creating it needs, the rest folded, and nothing of the later
+  // steps (risk assessment, work, signing, Färdigställ, step line, percentage) before there is a work order to do them in.
+  if ((newWorkOrderWaits || (openingNew && kind === "WORK_ORDER")) && !native && !preview) {
+    const round = Boolean(task.roundScheduleId);
+    const startField = <TaskScheduleFields part="start" task={task} frame={selectedProject} onChange={(values) => setTask((current) => ({ ...current, ...values }))} />;
+    const laterSummary = [selectedProject?.name, !round && task.plannedStartDate ? `Start ${listDate(task.plannedStartDate)}` : "", task.machinePartId ? "Maskin vald" : "", tempPlace ? "Tillfällig plats" : ""].filter(Boolean).join(" · ");
+    return <PanelAreaProvider area={taskArea}><div className={cn("space-y-6", STANDARD_PAGE_WIDTH)} data-standard-page="" data-testid="work-order-new">
+      {confirmCard}{startTimerGuard}{shortStopGuard}
+      {customerPickerDialog}
+      <EditorHeader title="Ny arbetsorder" detail="Skriv vad som ska göras och för vem. Resten fyller du i när arbetsordern är skapad."
+        facts={headerFacts.filter((fact) => fact.keep)} actions={[]} cancelAction={cancelAction}
+        primaryAction={<Button type="button" disabled={busy} busy={busy} busyLabel="Skapar…" onClick={createNew} data-testid="work-order-create"><Plus />Skapa</Button>} />
+      {messageBlock}
+      {lockNotices}
+      <fieldset disabled={busy} className="min-w-0">
+        <SharedBasicsPanel keepOpen>
+          <SharedBasicsFields value={task} customers={customers} projects={projects} members={members} {...ownBasicsHandlers} hideProject schedule={<>{round ? startField : null}{dueDateField}</>}
+            extras={round ? roundField : null} />
+          <CollapsibleSection title="Fler uppgifter" summary={laterSummary || "Projekt, start, uppskattad tid och status"} open={moreOpen} onOpenChange={setMoreOpen} testId="work-order-new-more">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {projectField}
+              {round ? null : startField}
+              <TaskScheduleFields part="estimate" task={task} frame={selectedProject} onChange={(values) => setTask((current) => ({ ...current, ...values }))} />
+              {task.projectId ? <TaskScheduleFields part="stage" task={task} stageOptions={stageOptions} onChange={(values) => setTask((current) => ({ ...current, ...values }))} /> : null}
+              {machineField}
+              {statusField}
+              {round ? null : roundField}
+            </div>
+            {tempPlaceField}
+          </CollapsibleSection>
+        </SharedBasicsPanel>
+      </fieldset>
+      {flowDialogs}
+    </div></PanelAreaProvider>;
+  }
   // The steps with their state: the rows of the phone's job menu, and on a computer what a folded step's card says.
   const steps = jobStepRows({ kind: task.data.kind, flow,
     materials: task.data.kind === "WORK_ORDER" ? task.data.details.materials.filter((row) => !isExpenseRow(row)).length : 0,
@@ -3100,13 +3138,13 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
             {jobCheckInShown ? <JobCheckIn project={selectedProject!} variant="row" /> : null}
             <ListGroup testId="task-brief">{facts.length ? facts.map(([label, value, testId]) => <ListFact key={label} label={label} testId={testId}>{value}</ListFact>)
               : <ListRow title="Ingen beskrivning ännu" subtitle="Den skrivs under Plats" onClick={() => openScreen("plats")} />}</ListGroup>
-            {requirements ? <ListGroup title="Kundens särskilda krav"><ListFact label="Gäller alla jobb hos kunden" tone="warning" testId="self-inspection-customer-requirements">{requirements}</ListFact></ListGroup> : null}
+            {requirements ? <ListGroup title="Kundens särskilda krav"><ListFact label="Gäller alla arbetsordrar hos kunden" tone="warning" testId="self-inspection-customer-requirements">{requirements}</ListFact></ListGroup> : null}
             {bookingLine}{staffRegisterPanel}
             {/* Uppdraget is the first screen of the job: a clear way on to the first step that is left (2026-10-12). */}
             {onward ? <Button type="button" size="xl" className="mt-4 w-full" onClick={() => openStep(onward.screen)} data-testid="native-job-onward"><span className="truncate">Nästa: {onward.label}</span></Button> : null}
           </>;
         }
-        case "risk": return <>{working(riskStepPanel ? <NativeLead>{riskStepPanel}</NativeLead> : <p className="notice">Jobbet har inget eget steg för riskbedömning.</p>)}</>;
+        case "risk": return <>{working(riskStepPanel ? <NativeLead>{riskStepPanel}</NativeLead> : <p className="notice">Det finns inget eget steg för riskbedömning här.</p>)}</>;
         case "utforande": return task.data.kind === "WORK_ORDER" ? inContent(<NativeLead>{workOrderPart("execution")}</NativeLead>) : inContent(formRenderer);
         case "material": return inContent(<NativeLead>{workOrderPart("material")}</NativeLead>);
         case "signering": return <>{inContent(<NativeLead>{workOrderPart("signing")}</NativeLead>)}{completePanel}</>;
@@ -3134,7 +3172,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
             <ListRow type="time" title={inOrder ? "Rapporterad tid på arbetsordern" : "Rapporterad tid"} value={formatDurationSeconds(task.totalDurationSec)} />
           </ListGroup>
           {/* One timer look in the Tid list, the top bar's pill and here; Stoppa stops and saves (2026-10-12). */}
-          {task.timerRunning ? <ListGroup className="native-timer-group"><div role="listitem" className="native-group"><NativeJobTimerCard taskId={timeOwnerId({ id: task.id, kind: task.kind, workOrderId: task.workOrderId })} title={inOrder ? task.workOrder?.title || "Arbetsordern" : task.title || "Jobbet"} busy={busy} onStop={() => void timer("PAUSE", true)} stopTestId="native-job-timer" /></div></ListGroup>
+          {task.timerRunning ? <ListGroup className="native-timer-group"><div role="listitem" className="native-group"><NativeJobTimerCard taskId={timeOwnerId({ id: task.id, kind: task.kind, workOrderId: task.workOrderId })} title={inOrder ? task.workOrder?.title || "Arbetsordern" : task.title || "Arbetsordern"} busy={busy} onStop={() => void timer("PAUSE", true)} stopTestId="native-job-timer" /></div></ListGroup>
             : <div className="px-4 pt-3">
               {/* A finished or locked job: the button looks off (aria-disabled, dimmed) with the reason under it, and a tap still
                   says why (never a dead button; 2026-10-13). */}
@@ -3151,7 +3189,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
           {projectFactRows(selectedProject, customers).length ? <ListGroup title="Om projektet" footer="Från projektet. Ändras i projektet och skrivs ut i rapporten." testId="task-project-fields">
             {projectFactRows(selectedProject, customers).map(([label, value]) => <ListFact key={label} label={label}>{value}</ListFact>)}
           </ListGroup> : null}
-        </> : <p className="notice">Jobbet hör inte till något projekt.</p>;
+        </> : <p className="notice">Arbetsordern hör inte till något projekt.</p>;
         case "plats": return <>{working(basicsPanel ? <NativeLead>{basicsPanel}</NativeLead> : <div className="space-y-4">{placeField()}{tempPlaceField}<div className="grid gap-4">{planningFields}</div></div>)}{assignmentPanel}</>;
         case "underhall": return <NativeLead>{maintenanceItemsPanel}</NativeLead>;
         case "bilagor": return <NativeLead>{attachmentsPanel}</NativeLead>;
@@ -3181,7 +3219,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     const finishable = task.status !== "COMPLETED" && !cancelled && !frozen;
     const finishHint = finishable ? startBlock || (completion.ready ? undefined : `Kvar före färdigställande: ${completion.issues[0]?.message ?? ""}${completion.issues.length > 1 ? ` (och ${completion.issues.length - 1} till)` : ""}`) : undefined;
     const flowBar = flowAt >= 0 ? <NativeFlowBar steps={flowSteps} index={flowAt} onPrevious={() => goStep(flowSteps[flowAt - 1], true)} onNext={() => goStep(flowSteps[flowAt + 1])}
-      finish={finishable ? { label: doneWord, busy, onClick: () => void complete(), busyLabel: "Arbetar…" } : { label: "Till jobbet", busy, onClick: closeScreen }}
+      finish={finishable ? { label: doneWord, busy, onClick: () => void complete(), busyLabel: "Arbetar…" } : { label: task.kind === "WORK_ORDER" ? "Till arbetsordern" : "Till uppgiften", busy, onClick: closeScreen }}
       nextDisabled={riskWaits} nextHint={riskWaits ? "Bekräfta riskbedömningen för att gå vidare." : flowAt === flowSteps.length - 1 ? finishHint : undefined} /> : null;
     return <PanelAreaProvider area={taskArea}><div onBlur={saveOnLeave} className="min-w-0" data-testid="native-job" data-screen={screen ?? "menu"}>
       {confirmCard}{startTimerGuard}{shortStopGuard}
@@ -3214,7 +3252,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
         {/* A running time stands where Starta tid stood (mobilresan 2026-11-18: the button went and nothing said the time ran):
             the same timer card as under Tid, "Tiden går 0:01:23" with Stoppa. */}
         {!inOrder && !cancelled && task.timerRunning && moduleIsOn("time") ? <ListGroup className="native-timer-group" testId="native-job-running"><div role="listitem" className="native-group">
-          <NativeJobTimerCard taskId={timeOwnerId({ id: task.id, kind: task.kind, workOrderId: task.workOrderId })} title={task.title || "Jobbet"} busy={busy} onStop={() => void timer("PAUSE", true)} stopTestId="native-job-stop-time" compact />
+          <NativeJobTimerCard taskId={timeOwnerId({ id: task.id, kind: task.kind, workOrderId: task.workOrderId })} title={task.title || "Arbetsordern"} busy={busy} onStop={() => void timer("PAUSE", true)} stopTestId="native-job-stop-time" compact />
         </div></ListGroup> : null}
         {!inOrder && !cancelled && !task.timerRunning && !completedReason && !frozenReason && moduleIsOn("time") ? <Button type="button" variant={onward && !startBlock ? "outline" : "default"} size="xl" className="w-full" disabled={busy} busy={busy} busyLabel="Arbetar…"
           onClick={() => { if (titleTimerReason) askTitle(titleTimerReason); else void timer("START"); }} data-testid="native-job-start-time"><Play />Starta tid</Button> : null}
@@ -3254,7 +3292,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     </div></PanelAreaProvider>;
   }
   // Arbetsordern på dator (2026-12-21): the current step open, the other steps folded with their state, as on the phone.
-  // A finished or cancelled order has no step to lead to and is shown whole, to be read.
+  // A finished order folds only Grunduppgifter (said in the header and Uppdraget), so what was done comes first; a cancelled one is shown whole.
+  const finishedOrder = kind === "WORK_ORDER" && task.status === "COMPLETED" && !preview;
   const panelSteps = task.data.kind === "WORK_ORDER" && !native && !preview && !cancelled
     ? workOrderPanelSteps({ flow, rows: steps.rows, remaining: stepRemaining(flow, completion.issues), unsaved: dirty }) : null;
   return <PanelAreaProvider area={taskArea}><TaskPanelSteps.Provider value={panelSteps}><div className={cn("space-y-6", STANDARD_PAGE_WIDTH)} data-standard-page="" onBlur={saveOnLeave}>
@@ -3289,14 +3328,15 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       facts={headerFacts}
       actions={headerActionList}
       cancelAction={cancelAction}
-      primaryAction={nextAction ? <>{saveButton("outline")}{nextAction}</> : saveButton()}
+      // A finished work order has nothing to save (resan, #81): the line under the buttons says it is locked, Återöppna stands beside.
+      primaryAction={nextAction ? <>{saveButton("outline")}{nextAction}</> : finishedOrder ? undefined : saveButton()}
       // One short line under the buttons: why Spara cannot be used, or what to write so it can (it is never greyed out for that).
       primaryReason={saveReason || titleReason}
       // Utgått (2026-10-09): no progress line and no "Nästa: …"; the Utgått notice says what applies.
       flow={cancelled || kind === "WORK_ORDER" ? undefined : flowGuide}
     />
-    {/* A work order is long, so its steps are fixed landmarks under the top bar (2026-12-14). */}
-    {cancelled || kind !== "WORK_ORDER" ? null : cloneElement(flowGuide, { bar: true })}
+    {/* A work order is long, so its steps are fixed landmarks under the top bar (2026-12-14). A finished one has no step left to lead to. */}
+    {cancelled || finishedOrder || kind !== "WORK_ORDER" ? null : cloneElement(flowGuide, { bar: true })}
     {messageBlock}
     {nextStepsBlock}
     {flowDialogs}
@@ -3344,7 +3384,7 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
     {/* Not one fieldset around it: the work buttons in Utförande keep saying why they cannot be used (a finished, cancelled
         or blocked job), so only the fields are locked (contentDisabled). */}
     {task.data.kind === "WORK_ORDER" ? <div className="min-w-0 space-y-6">
-      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={workButtons} contentDisabled={orderLocked} signBlock={roundRunning || inspectionRunning} signHidden={roundPeriodOpen} />
+      <WorkOrderFields docName={task.title.trim() ? `Arbetsorder ${task.title.trim()}` : "Ny arbetsorder"} data={task.data} onChange={(data) => setTask((current) => ({ ...current, data }))} destination={carCostDestination} startPlaces={carCostStarts} local={Boolean(local)} prices={prices} signerName={task.status !== "COMPLETED" && !frozen && !preview ? userName : undefined} quoteable={task.status !== "COMPLETED" && !invoiced} purchase={purchaseQuickPick} makePurchase={makePurchase} workButtons={finishedOrder ? undefined : workButtons} finished={finishedOrder} contentDisabled={orderLocked} signBlock={roundRunning || inspectionRunning} signHidden={roundPeriodOpen} />
       {workFirst ? <fieldset disabled={busy || task.status === "COMPLETED" || frozen} className="min-w-0"><div className="min-w-0 space-y-6">{planningPanels}</div></fieldset> : null}
     </div> : null}
     {summaryFoot ? null : attachmentsPanel}
@@ -3458,7 +3498,7 @@ function HistoryText({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 whitespace-pre-wrap text-sm">{value || "Inte angivet"}</p></div>;
 }
 
-function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled, signBlock = "", signHidden = false }: {
+function WorkOrderFields({ data, onChange, destination, startPlaces, local = false, prices = { visible: false, markupPercent: "" }, part, onOpenItem, signerName, quoteable = true, purchase, makePurchase, docName, workButtons, contentDisabled, finished = false, signBlock = "", signHidden = false }: {
   /** Ronden pågår (issue #12): why the work order cannot be signed yet; the confirmation is grey with the reason under it. */
   signBlock?: string;
   /** Avsluta driftronden (2026-12-03): a round's work order in its period has no Signering och avslut – it is signed when the round is ended. */
@@ -3467,6 +3507,8 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
   makePurchase?: { run: () => void; busy: boolean };
   /** The page's lock of the content (a level that does not reach the job): the fields only, never the work buttons. */
   contentDisabled?: boolean;
+  /** A finished order is read, not worked in: no buttons to add rows (resan, #81). */
+  finished?: boolean;
   /** Utförande's work buttons (Starta tid, Rapportera hinder, Färdigställ, Utgår), first in the panel, to the left (2026-10-30). */
   workButtons?: React.ReactNode;
   /** The work order's name, said on "Lägg till artiklar" so it is clear where the rows go. */
@@ -3594,16 +3636,17 @@ function WorkOrderFields({ data, onChange, destination, startPlaces, local = fal
     {/* Material och utgifter (2026-10-08): the buttons stay where they are; new rows appear under them. */}
     <div className={part ? "flex flex-wrap items-center justify-between gap-2" : "mt-5 flex flex-wrap items-center justify-between gap-2"}>
       {part ? null : <h3 className="text-sm font-semibold">Material och utgifter</h3>}
-      <div className="flex flex-wrap gap-2">
+      {finished ? null : <div className="flex flex-wrap gap-2">
         {articlesOn ? <Button onClick={() => setBrowsing(true)} data-testid="work-order-add-articles"><Search />Lägg till artiklar</Button> : null}
         <Button variant="outline" onClick={() => addRow("material")}><Plus />Lägg till material</Button>
         <Button variant="outline" onClick={() => addRow("expense")}><Plus />Lägg till utgift</Button>
         <Button variant="outline" onClick={() => setCarCostOpen(true)} data-testid="car-cost-open"><Car />Bilkostnad</Button>
         {wholesaleButton("outline")}
         {purchaseButton("outline")}
-      </div>
+      </div>}
     </div>
     <datalist id={unitListId}>{MATERIAL_UNIT_SUGGESTIONS.map((unit) => <option key={unit} value={unit} />)}</datalist>
+    {finished && !data.details.materials.length ? <p className="mt-2 text-sm text-muted-foreground">Inget material och inga utgifter.</p> : null}
     <div className="mt-3 space-y-2" data-testid="material-rows">
       {/* Benämning, Antal, Enhet (2026-10-09). On a phone: Benämning full width, Antal and Enhet side by side,
           then the article search and remove; from 640 px one row. The stored keys stay name, quantity and unit. */}

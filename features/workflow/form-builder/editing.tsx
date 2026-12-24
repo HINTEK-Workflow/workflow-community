@@ -175,7 +175,7 @@ export function useSheetEditing({ document, changeDocument, undo, redo, onSelect
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === "s") { event.preventDefault(); onSave?.(); return; }
       if (editableTarget(event.target)) return;
-      if (event.key === "Escape" && selectedId && !window.document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) { setSelectedId(null); return; }
+      if (event.key === "Escape" && !event.defaultPrevented && selectedId && !window.document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) { setSelectedId(null); return; }
       if (!mod) return;
       if (event.key.toLowerCase() === "z" && !event.shiftKey) { event.preventDefault(); undo(); }
       else if ((event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y") { event.preventDefault(); redo(); }

@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ContactActions } from "@/components/contact-actions";
-import { ClipboardList, FileText, Files, FolderKanban, Mail, Pencil, ShieldAlert, StickyNote, Trash2, MapPinHouse } from "lucide-react";
+import { ClipboardList, FileText, Files, FolderKanban, Mail, Pencil, Plus, ShieldAlert, StickyNote, Trash2, MapPinHouse } from "lucide-react";
 import { ListGroup, ListRow, NativeActions, NativeMenuPage } from "@/components/native";
 import { contactRows, CUSTOMER_SCREEN_TITLE, withScreen, type ContactRow, type CustomerScreen } from "@/lib/workflow/native-mode";
 
@@ -17,7 +17,7 @@ import { contactRows, CUSTOMER_SCREEN_TITLE, withScreen, type ContactRow, type C
  */
 const CONTACT_ICON: Partial<Record<ContactRow["key"], LucideIcon>> = { email: Mail };
 
-export function NativeCustomerMenu({ customer, places, projects, tasks, quotes = null, documents = false, onEdit, onDelete = null, ownCompany = false }: {
+export function NativeCustomerMenu({ customer, places, projects, tasks, quotes = null, documents = false, onEdit, onDelete = null, ownCompany = false, newWorkOrderHref = null, newQuoteHref = null }: {
   customer: { name: string; contactName?: string; company?: string | null; address: string; /** Företag or Privatperson. */ typeLabel?: string; phone?: string | null; mobile?: string | null; email?: string | null; notes?: string | null; specialRequirements?: string | null };
   places: number;
   /** Null when the person may not read projects. */
@@ -32,8 +32,11 @@ export function NativeCustomerMenu({ customer, places, projects, tasks, quotes =
   onDelete?: (() => void) | null;
   /** Eget företag (2026-10-24): the company's own places – no contact rows, it says Företaget. */
   ownCompany?: boolean;
-  /** Accepted for the caller's sake but not shown: no Nytt projekt or Ny offert shortcut on the customer page (2026-10-14, as on the computer). */
+  /** Accepted for the caller's sake but not shown: no Nytt projekt shortcut on the customer page (2026-10-14, as on the computer). */
   newProjectHref?: string | null;
+  /** Ny arbetsorder and Ny offert with the customer filled in (2026-12-23, as in the page's heading on the computer); null without the right. */
+  newWorkOrderHref?: string | null;
+  newQuoteHref?: string | null;
 }) {
   const params = useSearchParams();
   const row = (key: CustomerScreen, icon: LucideIcon, extra: { value?: string; subtitle?: string; type?: "customer" | "project" | "control" | "risk" | "quote" } = {}) =>
@@ -49,6 +52,10 @@ export function NativeCustomerMenu({ customer, places, projects, tasks, quotes =
     ]}>
     <p className="min-w-0 break-words px-1 pb-1 pt-1 text-sm leading-5 text-muted-foreground" data-testid="native-customer-type">{sub}</p>
     {ownCompany ? null : <ContactActions native name={customer.name} phone={customer.phone} mobile={customer.mobile} destination={{ address: customer.address }} testId="native-customer-call" />}
+    {newWorkOrderHref || newQuoteHref ? <ListGroup testId="native-customer-new">
+      {newWorkOrderHref ? <ListRow type="new" icon={Plus} title="Ny arbetsorder" href={newWorkOrderHref} testId="native-customer-new-work-order" /> : null}
+      {newQuoteHref ? <ListRow type="new" icon={Plus} title="Ny offert" href={newQuoteHref} testId="native-customer-new-quote" /> : null}
+    </ListGroup> : null}
     {!ownCompany && (contact.length || customer.notes?.trim()) ? <ListGroup title="Kontakt" testId="native-customer-contact">
       {contact.map((item) => <ListRow key={item.key} type="customer" icon={CONTACT_ICON[item.key] ?? Mail} title={item.value} subtitle={item.label} testId={`native-contact-${item.key}`}
         href={item.href} />)}

@@ -547,7 +547,7 @@ export function SiteMapView({ data }: { data: SitemapData }) {
         <LegendHeading>Rutor</LegendHeading>
         {[["step", "Steg (step=)"], ["section", "Avsnitt (section=)"], ["modal", "Popupar (Modal)"], ["public", "Publika sidor"], ...(s.services ? [["service", "Externa tjänster"]] : [])].map(([kind, label]) =>
           <CheckRow key={kind} checked={kinds[kind] !== false} onChange={(value) => setKinds((current) => ({ ...current, [kind]: value }))}>{label}</CheckRow>)}
-        <CheckRow checked={showItems} onChange={setShowItems} testId="sitemap-items">Visa enskilda poster (ett jobb, en kund …)</CheckRow>
+        <CheckRow checked={showItems} onChange={setShowItems} testId="sitemap-items">Visa enskilda poster (en arbetsorder, en kund …)</CheckRow>
         <CheckRow checked={shared} onChange={setShared}>Delade filers länkar från alla sidor</CheckRow>
         <LegendHeading>Visa som</LegendHeading>
         <p className="text-xs text-muted-foreground">Tänder bara rutor och linjer som rollen når. I koden är Användare en medarbetare med förvalet Utföra arbete (har Kunder); QA:s medarbetare har varken Kunder eller Driftronder.</p>

@@ -69,9 +69,9 @@ async function verifyReferences(ctx: Awaited<ReturnType<typeof context>>, data: 
   const changed = !previous || previous.startsAt.toISOString() !== new Date(data.startsAt).toISOString() || previous.endsAt.toISOString() !== new Date(data.endsAt).toISOString()
     || previous.projectId !== data.projectId || previous.workflowTaskId !== data.workflowTaskId;
   if (active && changed && workflowTask?.status === "COMPLETED")
-    throw new ApiError(409, "Uppgiften är slutförd. Återöppna den innan du planerar mer arbete på den.");
+    throw new ApiError(409, "Uppgiften är färdigställd. Återöppna den innan du planerar mer arbete på den.");
   if (active && changed && workflowTask?.status === "CANCELLED")
-    throw new ApiError(409, "Jobbet har utgått. Återuppta det innan du planerar arbete på det.");
+    throw new ApiError(409, "Det här har utgått. Återuppta det innan du planerar arbete på det.");
   const frameProject = project ?? workflowTask?.project ?? null;
   const frameError = active && changed ? planningFrameError(data, frameProject) : null;
   let frameException = "";
@@ -110,7 +110,7 @@ async function verifyReferences(ctx: Awaited<ReturnType<typeof context>>, data: 
     select: { id: true, userId: true, user: { select: { name: true, email: true } } },
   }) : [];
   if (members.length !== assignedToUserIds.length)
-    throw new ApiError(400, "Varje ansvarig måste vara en aktiv medlem i arbetsytan.");
+    throw new ApiError(400, "Varje ansvarig måste vara en aktiv medarbetare i företaget.");
   // Roller med nivå (2026-10-07): a person newly planned on a task must reach its risk class, or work under supervision of the
   // task's responsible person; people already planned there, and a finished or cancelled planning, are left as they are.
   if (workflowTask && active) {
@@ -155,7 +155,7 @@ async function requireExistingEditPermission(ctx: Awaited<ReturnType<typeof cont
     where: { id, organizationId: ctx.organizationId, deletedAt: null },
     include: { workflowTask: { select: { kind: true, formArea: true, projectId: true } }, assignments: { select: { plannedMinutes: true, startsAt: true, endsAt: true, member: { select: { userId: true } } } } },
   });
-  if (!current) throw new ApiError(404, "Den planerade aktiviteten hittades inte.");
+  if (!current) throw new ApiError(404, "Bokningen hittades inte.");
   // The same rule as a new booking, on the booking as it is now (a standalone job's booking: edit on the job).
   const refusal = plannedActivityWriteRefusal(ctx.workflowPermissions, ctx.admin, current, false);
   if (refusal) throw new ApiError(403, refusal);

@@ -24,5 +24,5 @@ const SUBJECT_WORDS: Partial<Record<WorkflowPermissionSubject, string>> = {
 /** The refusal when the chosen person may not read the job, with what to do about it. */
 export function assigneeReadRefusal(name: string, subject: WorkflowPermissionSubject) {
   const who = name.trim() || "Personen";
-  return `${who} får inte läsa ${SUBJECT_WORDS[subject] ?? "den här typen av jobb"} och kan därför inte vara ansvarig. Välj någon annan, eller ge ${name.trim() ? "personen" : "den"} rätt att läsa under Användare.`;
+  return `${who} får inte läsa ${SUBJECT_WORDS[subject] ?? "den här typen av uppgift"} och kan därför inte vara ansvarig. Välj någon annan, eller ge ${name.trim() ? "personen" : "den"} rätt att läsa under Användare.`;
 }

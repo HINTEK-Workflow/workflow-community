@@ -32,14 +32,14 @@ export function OAuthConsent({ params, app, redirectHost, company, person, scope
       <legend className="font-medium">Appen får</legend>
       {scopes.map((scope) => <CheckboxRow key={scope.key} checked={chosen.includes(scope.key)} disabled={scope.key === "mcp:read" || Boolean(busy)} onCheckedChange={(value) => setChosen((current) => value === true ? [...current, scope.key] : current.filter((item) => item !== scope.key))} label={scope.label} />)}
     </fieldset>
-    <p className="flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-primary" />Appen kan aldrig göra mer än du får göra i Workflow, och aldrig slutföra, signera eller radera för gott.</p>
+    <p className="flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-primary" />Appen kan aldrig göra mer än du får göra i Workflow, och aldrig färdigställa, signera eller radera för gott.</p>
     {/* Var data hamnar (2026-11-21, F6): the company's own AI, its own agreement and responsibility. */}
     <div className="flex gap-2 text-xs text-muted-foreground" data-testid="oauth-consent-data">
       <Globe2 className="size-4 shrink-0 text-primary" />
       <div className="space-y-1">
         <p>Det appen hämtar lämnar Workflow och behandlas hos den AI-tjänst du ansluter, kanske utanför EU. Där gäller tjänstens villkor och ert eget avtal med den.</p>
         <p>Appen ser riktiga namn och värden, så långt du själv får se dem. Ert företag ansvarar för vad som delas med AI-tjänsten.</p>
-        <p>Du kopplar från appen under Mina inställningar → Anslutna appar. Företagets admin kan koppla från alla appar under Inställningar → Kopplingar → API och MCP.</p>
+        <p>Du kopplar från appen under Mina inställningar › Anslutna appar. Företagets admin kan koppla från alla appar under Inställningar › Kopplingar › API och MCP.</p>
       </div>
     </div>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">{error}</p> : null}

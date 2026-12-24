@@ -91,7 +91,7 @@ test("rows that cannot be imported are listed with their row number; warnings do
     { line: 4, message: "saknar artikelnummer och E-nummer" },
     { line: 5, message: "saknar benämning" },
     { line: 6, message: "negativt pris" },
-    { line: 7, message: "prisenheten ”noll” kan inte läsas (ange t.ex. 1, 100 eller 1000)" },
+    { line: 7, message: "prisenheten ”noll” kan inte läsas (ange till exempel 1, 100 eller 1000)" },
     // Prisfiler etapp 1 (2026-10-12): two products under one number are reported as such, with the other name.
     { line: 9, kind: "conflict", message: "samma artikelnummer som rad 8 men en annan produkt (”Dubblett”) – bara rad 8 importeras. Kontrollera numret med leverantören" },
   ]);

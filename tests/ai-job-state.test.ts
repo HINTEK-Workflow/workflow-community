@@ -61,7 +61,7 @@ test("job state: the time of a linked task runs on its work order, so Starta tid
 
 test("job state: the level rule's message, no edit permission and a closed project are blockers", () => {
   const job = state(order({ riskCheck: confirmed }), { level: { work: "Du kan inte arbeta i uppgiften: Arbetsorder kräver nivå 3 och din nivå är 1.", start: "Du kan inte starta uppgiften: nivå.", complete: "Du kan inte slutföra uppgiften: nivå." }, mayEdit: false, projectFrozen: "closed" });
-  assert.deepEqual(job.startTimeBlockedBy, ["Du har inte behörighet att ändra den här sortens jobb.", "Du kan inte starta uppgiften: nivå."]);
+  assert.deepEqual(job.startTimeBlockedBy, ["Du har inte behörighet att ändra den här sortens uppgift.", "Du kan inte starta uppgiften: nivå."]);
   assert.equal(job.completeBlockedBy![0], "Projektet är avslutat. Återöppna projektet först.");
   assert.ok(job.completeBlockedBy!.includes("Du kan inte slutföra uppgiften: nivå."));
   assert.notEqual(job.nextStep?.text, job.completeBlockedBy![0], "a frozen project is not a level block (the page shows its own notice)");
@@ -74,7 +74,7 @@ test("job state: Utgår is named with its reason, and nothing is offered as the 
   assert.equal(job.status, "Utgått");
   assert.equal(job.cancelled?.reason, "Kunden avbokade.");
   assert.equal(job.canStartTime, false);
-  assert.deepEqual(job.completeBlockedBy, ["Jobbet har utgått. Återuppta det först."]);
+  assert.deepEqual(job.completeBlockedBy, ["Det här har utgått. Återuppta det först."]);
   assert.equal(job.nextStep, undefined);
   assert.equal(job.schedule.late, false, "an Utgått job is never late");
 });

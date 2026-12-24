@@ -9,6 +9,7 @@ import { recordPageView } from "@/lib/analytics/record";
 import { AppShell, type View } from "@/components/app-shell";
 import { LazyDemoApp as DemoApp } from "@/features/demo/demo-app-lazy";
 import { DEMO_COOKIE, DEMO_VIEWS } from "@/lib/demo";
+import { registrationOpen } from "@/lib/auth/registration";
 import { isHintekOrganization, shellBranding } from "@/lib/branding";
 import { publicInstance } from "@/lib/instance";
 
@@ -157,7 +158,9 @@ export default async function HomePage({
     const requested = ({ new: "new_task", controls: "tasks", company_settings: "company", facilities: "company", website_editor: "company_website", web_posts: "company_posts" } as Record<string, string>)[params.view] ?? params.view;
     const unavailable = !demoViews.includes(requested) && validViews.includes(requested);
     const missing = !demoViews.includes(requested) && isMissingView(requested, validViews);
-    return <DemoApp report={!publicInstance().community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} missing={missing} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
+    const community = publicInstance().community;
+    const next = community ? null : await registrationOpen() ? "account" as const : "newsletter" as const;
+    return <DemoApp next={next} report={!community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} missing={missing} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
   }
   // The same read as the root layout's first frame (lib/workflow/first-frame-server.ts): one per request.
   const user = await currentUserOnce();

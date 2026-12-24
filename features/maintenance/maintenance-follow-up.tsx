@@ -37,9 +37,9 @@ export function PlanFollowUpCard({ scope, id, compact = false }: { scope: "part"
     {compact ? null : <h3 className="flex items-center gap-1.5 text-sm font-semibold"><CalendarCheck2 className="size-4 text-muted-foreground" aria-hidden="true" />Planerat underhåll</h3>}
     {data.plans ? <dl className="grid grid-cols-2 gap-3 text-sm @2xl:grid-cols-4">
       <FigureBox label="I tid" value={figures.share === null ? "–" : `${figures.share} %`} hint={data.text} testId="maintenance-follow-up-share" />
-      <FigureBox label="Förfallet" value={String(figures.overdue)} hint={figures.overdue ? "Öppna efter sin dag" : "Inget efter sin dag"} testId="maintenance-follow-up-overdue"
+      <FigureBox label="Förfallet" value={String(figures.overdue)} hint={figures.overdue ? "Inte klart i tid" : "Inget förfallet"} testId="maintenance-follow-up-overdue"
         className={figures.overdue ? "border-destructive/40" : undefined} />
-      <FigureBox label="Gjort sent" value={String(figures.doneLate)} hint="Klart efter sin dag" />
+      <FigureBox label="Gjort sent" value={String(figures.doneLate)} hint="Klart efter planerad dag" />
       <FigureBox label="Utgått" value={String(figures.cancelled)} hint="Hoppades över" />
     </dl> : <p className="text-sm text-muted-foreground" data-testid="maintenance-follow-up-empty">Inga underhållsplaner här än. Lägg till en plan på en maskin under fliken Planer.</p>}
     {data.lateCount ? <FoldRow open={!compact} testId="maintenance-follow-up-late" onToggle={(open) => { if (open) setLateOpen(true); }}

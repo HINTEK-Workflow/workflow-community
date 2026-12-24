@@ -13,7 +13,7 @@ const PLANNING_FORM_ID = "hintek-planering-kravbestamning";
  */
 export const WORK_ORDER_FORMS = ["job", "round", "maintenance", "inspection"] as const;
 export type WorkOrderForm = (typeof WORK_ORDER_FORMS)[number];
-export const WORK_ORDER_FORM_LABELS: Record<WorkOrderForm, string> = { job: "Jobb", round: "Driftrond", maintenance: "Underhåll", inspection: "Kontroll" };
+export const WORK_ORDER_FORM_LABELS: Record<WorkOrderForm, string> = { job: "Arbetsorder", round: "Driftrond", maintenance: "Underhåll", inspection: "Kontroll" };
 
 /** Workflow's built-in forms and what each is used as (a company's own version of one has its original's id as family). */
 export const BUILTIN_FORM_USED_AS: Readonly<Record<string, WorkOrderForm>> = {

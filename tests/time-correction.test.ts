@@ -19,7 +19,7 @@ test("members correct only their own time on open tasks without a comment", () =
 
 test("a job that has utgått is named as utgått, never as slutförd (2026-10-09)", () => {
   const cancelled = { status: "CANCELLED", archived: false };
-  rejects(() => assertTimeCorrection({ actorIsAdmin: false, actorOwnsEntry: true, source: cancelled }, "fel"), 409, /^Jobbet har utgått\. Be en administratör/);
+  rejects(() => assertTimeCorrection({ actorIsAdmin: false, actorOwnsEntry: true, source: cancelled }, "fel"), 409, /^Det här har utgått\. Be en administratör/);
   rejects(() => assertTimeCorrection({ actorIsAdmin: false, actorOwnsEntry: true, source: completed, target: cancelled }, "fel"), 409, /utgått/);
   assert.equal(timeCorrectionRequiresReason({ actorIsAdmin: true, actorOwnsEntry: true, source: cancelled }), true);
   assert.equal(assertTimeCorrection({ actorIsAdmin: true, actorOwnsEntry: true, source: cancelled }, "Rättad"), "Rättad");

@@ -136,7 +136,7 @@ export function buildOrganizationInvitationEmail(input: {
     heading: `Inbjudan till ${publicInstance().name}`,
     intro: `Hej ${input.name}, du har blivit inbjuden till ${invitationTarget(input.organizationName)}.`,
     outro:
-      "Följ länken för att verifiera din e-postadress och aktivera medlemskapet.",
+      "Följ länken för att verifiera din e-postadress och få åtkomst till företaget.",
     actionLabel: "Granska inbjudan",
     actionUrl: input.inviteUrl,
     expiresText: `Länken är giltig i ${input.expiresInHours} timmar och kan bara användas en gång.`,

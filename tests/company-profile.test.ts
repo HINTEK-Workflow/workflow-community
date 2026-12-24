@@ -86,8 +86,8 @@ test("the document gaps name what an invoice or quote letter still lacks, and no
 
 test("mergeCompanyDetails changes only the given details and keeps the place, the notes and what the company works with", () => {
   const stored = { organizationNumber: "556000-0000", notes: "internt", workAreas: ["industry"], place: { address: "Platsv. 1", postalCode: "", city: "Stad", latitude: 1, longitude: 2 } };
-  const merged = mergeCompanyDetails(stored, { bankgiro: "123-4567", registeredOffice: "Stad", phone: undefined });
-  assert.equal(merged.bankgiro, "123-4567");
+  const merged = mergeCompanyDetails(stored, { bankgiro: "123-4566", registeredOffice: "Stad", phone: undefined });
+  assert.equal(merged.bankgiro, "123-4566");
   assert.equal(merged.organizationNumber, "556000-0000");
   assert.deepEqual(merged.workAreas, ["industry"]);
   assert.deepEqual(merged.place, stored.place);

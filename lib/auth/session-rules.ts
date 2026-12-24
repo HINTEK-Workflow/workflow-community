@@ -99,4 +99,4 @@ const STRONG_SIGN_IN_METHODS = new Set(["passkey", "microsoft+mfa"]);
 export const strongSignInMethod = (method: string | undefined) => Boolean(method && STRONG_SIGN_IN_METHODS.has(method));
 
 /** The message a work API gives while a required two-step verification is not set up; the workspace shows the setup. */
-export const TWO_FACTOR_SETUP_REQUIRED = "Tvåstegsverifiering krävs. Slå på den under Mina inställningar → Säkerhet innan du fortsätter.";
+export const TWO_FACTOR_SETUP_REQUIRED = "Tvåstegsverifiering krävs. Slå på den under Mina inställningar › Säkerhet innan du fortsätter.";

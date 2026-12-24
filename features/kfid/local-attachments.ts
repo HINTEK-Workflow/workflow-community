@@ -129,7 +129,7 @@ export function createMemoryLocalAttachmentStore(
 export async function stageLocalWorkflowTaskAttachment(store: LocalAttachmentStore, workspace: LocalWorkspaceDocument, input: { taskId: string; file: File; receipt?: boolean }) {
   const task = workspace.workflowTasks.find((item) => item.id === input.taskId);
   if (!task) throw new Error("Uppgiften hittades inte i den lokala arbetsytan.");
-  if (task.status === "COMPLETED") throw new Error("En slutförd uppgift kan inte ändras.");
+  if (task.status === "COMPLETED") throw new Error("En färdigställd uppgift kan inte ändras.");
   const limit = workflowTaskAttachmentLimit(task.kind);
   if (workspace.attachments.filter((item) => item.taskId === task.id).length >= limit) throw new Error(`Max ${limit} bilagor per uppgift.`);
   const prepared = await prepareFile(input.file);

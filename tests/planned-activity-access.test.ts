@@ -28,7 +28,7 @@ test("a standalone job is booked and read with the job's own rights, never the p
   assert.equal(plannedActivityWriteRefusal(worker, false, standaloneOrder, false), null);
   assert.equal(canReadPlannedActivity(worker, false, standaloneOrder), true);
   assert.equal(canReadPlannedActivity(profile("work-order:read"), false, standaloneOrder), true);
-  assert.match(plannedActivityWriteRefusal(profile("work-order:read"), false, standaloneOrder, true) ?? "", /ändra jobbet/);
+  assert.match(plannedActivityWriteRefusal(profile("work-order:read"), false, standaloneOrder, true) ?? "", /ändra arbetsordern/);
   // A protocol follows its form's area.
   const control = { projectId: null, workflowTask: { kind: "FORM", formArea: "kfid", projectId: null } };
   assert.equal(plannedActivityWriteRefusal(profile("kfid:read", "kfid:edit"), false, control, true), null);

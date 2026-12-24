@@ -48,8 +48,8 @@ export const MCP_PROMPTS: PromptDefinition[] = [
     arguments: [{ name: "vecka", description: "Vilken vecka, till exempel nästa vecka eller ett datum (ÅÅÅÅ-MM-DD) i veckan." }], requires: ["list_team_work", "list_planned_activities"],
     steps: (args) => [
       `Planera ${arg(args, "vecka", "den här veckan")} för laget.`,
-      "1. Hämta lagets jobb med list_team_work (filter late, due_soon och waiting) och veckans bokningar med list_planned_activities (from och to för veckan).",
-      "2. Visa vad som är försenat, vad som ska vara klart under veckan, vad som väntar på material, kund eller avställning, och jobb utan bokning.",
+      "1. Hämta lagets uppgifter med list_team_work (filter late, due_soon och waiting) och veckans bokningar med list_planned_activities (from och to för veckan).",
+      "2. Visa vad som är försenat, vad som ska vara klart under veckan, vad som väntar på material, kund eller avställning, och uppgifter utan bokning.",
       "3. Föreslå en ordning med skäl. Boka inget: användaren bokar själv i Planering eller med Boka på arbetsordern. Ge aldrig omdömen om personer.",
     ],
   },
@@ -64,12 +64,12 @@ export const MCP_PROMPTS: PromptDefinition[] = [
     ],
   },
   {
-    name: "vad_saknas_fore_fakturering", title: "Vad saknas före fakturering?", description: "Vad som är klart att fakturera, vad som väntar och vad som saknas på ett jobb innan det kan faktureras.",
-    arguments: [{ name: "jobb", description: "Ett jobbs eller projekts namn eller nummer, om frågan gäller ett." }], requires: ["get_invoicing_overview"],
+    name: "vad_saknas_fore_fakturering", title: "Vad saknas före fakturering?", description: "Vad som är klart att fakturera, vad som väntar och vad som saknas på en uppgift innan den kan faktureras.",
+    arguments: [{ name: "jobb", description: "En arbetsorders eller projekts namn eller nummer, om frågan gäller ett." }], requires: ["get_invoicing_overview"],
     steps: (args) => [
       arg(args, "jobb") ? `Gäller: ${arg(args, "jobb")}` : "Gäller hela företaget.",
       "1. Hämta läget med get_invoicing_overview: färdigt arbete som inte är fakturerat, utkast som väntar och offerter att följa upp.",
-      "2. Gäller frågan ett jobb: hitta det med search, läs det med get_task (job.completeBlockedBy säger vad som saknas för Färdigställ) och list_invoice_bases (newReason säger varför inget underlag kan göras).",
+      "2. Gäller frågan en arbetsorder: hitta den med search, läs den med get_task (job.completeBlockedBy säger vad som saknas för Färdigställ) och list_invoice_bases (newReason säger varför inget underlag kan göras).",
       "3. Sammanfatta vad som saknas, i ordning, med länkar. Beloppen är Workflows egna. Markera aldrig något som fakturerat; det gör en person.",
     ],
   },
@@ -79,7 +79,7 @@ export const MCP_PROMPTS: PromptDefinition[] = [
     steps: (args) => [
       `Kund: ${arg(args, "kund", "(ingen)")}`,
       "1. Hitta kunden med list_customers. Är det flera, fråga vilken.",
-      "2. Läs kunden med get_customer: platser, projekt och arbete. Läs ett enskilt jobb med get_task bara om det behövs för svaret.",
+      "2. Läs kunden med get_customer: platser, projekt och arbete. Läs en enskild uppgift med get_task bara om det behövs för svaret.",
       "3. Sammanfatta det senaste först: vad som gjorts, vad som är öppet eller försenat, och särskilda krav. Ta bara med det verktygen ger.",
     ],
   },

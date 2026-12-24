@@ -111,5 +111,5 @@ export const archiveSizeText = (size: number) => size < 1_000_000 ? `${Math.max(
 
 /** How long a report is kept, in words: the company's chosen history time. */
 export const archiveRetentionText = (months: number | null) =>
-  months === null ? "Rapporterna sparas tills du tar bort dem för hand (Inställningar → Företag → Historik och lagring)."
-    : `Rapporterna sparas i ${months === 12 ? "1 år" : months > 12 && months % 12 === 0 ? `${months / 12} år` : `${months} månader`}, lika länge som företagets historik (Inställningar → Företag → Historik och lagring), och raderas sedan av sig själva.`;
+  months === null ? "Rapporterna sparas tills du tar bort dem för hand (Inställningar › Företag › Historik och lagring)."
+    : `Rapporterna sparas i ${months === 12 ? "1 år" : months > 12 && months % 12 === 0 ? `${months / 12} år` : `${months} månader`}, lika länge som företagets historik (Inställningar › Företag › Historik och lagring), och raderas sedan av sig själva.`;

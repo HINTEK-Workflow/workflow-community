@@ -12,7 +12,7 @@ export const IMPORT_TARGETS = ["customers", "projects", "work_orders", "planning
 export type ImportTarget = (typeof IMPORT_TARGETS)[number];
 
 export const TARGET_LABEL: Record<ImportTarget, string> = {
-  customers: "Kunder till kundregistret", projects: "Projekt", work_orders: "Arbetsordrar", planning: "Planerade aktiviteter", control_points: "Kontrollpunkter till ett formulär",
+  customers: "Kunder till kundregistret", projects: "Projekt", work_orders: "Arbetsordrar", planning: "Bokningar", control_points: "Kontrollpunkter till ett formulär",
   forms_file: "Formulär (fil från Workflow)", hwf_file: "Lokal arbetsyta (.hwf)", work_order_text: "En arbetsorder av texten", catalogue: "Artiklar och priser", competence: "Kompetens (utbildningar per person)",
   absence: "Frånvaro från tid- eller lönesystem", employee_numbers: "Anställningsnummer till medarbetare", attachment: "Bilaga på en uppgift", unknown: "Vet inte – fråga mig",
 };

@@ -36,5 +36,5 @@ export function InvoicingSwitch({ current }: { current: "invoices" | "bases" }) 
 }
 
 /** A basis without a job or project, the start of an invoice from nothing (2026-11-05): the customer and the title may come later. */
-export const createStandalone = (input: { customerId: string | null; title: string }) =>
-  api<{ id: string; label: string }>("/api/customer-invoices", { method: "POST", body: JSON.stringify({ action: "standalone", invoice: input }) });
+export const standaloneRequest = (input: { customerId: string | null; title: string; basis: unknown }) =>
+  ({ url: "/api/customer-invoices", body: { action: "standalone", invoice: input } });

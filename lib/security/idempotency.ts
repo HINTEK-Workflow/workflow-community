@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { IDEMPOTENCY_TEXT } from "./idempotency-text";
 
 /**
  * Idempotensnyckel (granskningen 2026-11-24, G-22): a client may send `Idempotency-Key: <random id>` with a create request.
@@ -15,11 +16,7 @@ export const IDEMPOTENCY_REPLAYED_HEADER = "Idempotent-Replayed";
 export const IDEMPOTENCY_TTL_HOURS = 24;
 const KEY = /^[A-Za-z0-9_-]{8,100}$/;
 
-export const IDEMPOTENCY_TEXT = {
-  invalid: "Idempotency-Key ska vara 8–100 tecken: bokstäver a–z, siffror, - och _.",
-  reused: "Idempotency-Key har redan använts för en annan begäran. Skapa en ny nyckel för varje ny post.",
-  busy: "Samma begäran behandlas redan. Försök igen om en stund.",
-} as const;
+export { IDEMPOTENCY_TEXT };
 
 export type IdempotencyKeyRead = { ok: true; key: string | null } | { ok: false; message: string };
 

@@ -41,7 +41,7 @@ export function featureSettingsOf(source: Partial<Record<FeatureKey, unknown>> |
   return { maintenance: source?.maintenance === true, riskException: source?.riskException !== false };
 }
 
-export const OBJECT_DATA_OFF = "Objektdata är avstängt för företaget. Slå på det under Inställningar → Arbetssätt.";
+export const OBJECT_DATA_OFF = "Objektdata är avstängt för företaget. Slå på det under Inställningar › Arbetssätt.";
 
 /**
  * A place saved while Objektdata is off keeps the object data it has; the fields of the request are left out – all but the

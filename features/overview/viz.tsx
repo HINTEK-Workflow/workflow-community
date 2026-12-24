@@ -22,13 +22,13 @@ import { Panel } from "@/features/kfid/ui";
 export const enter = "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-500 motion-safe:fill-mode-both";
 export const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
-/** A screen-reader table for a graphic (the graphic itself is aria-hidden). */
+/** A screen-reader table for a graphic (the graphic itself is aria-hidden), in a box: sr-only on the table itself would let its words widen the page. */
 export function SrTable({ caption, head, rows }: { caption: string; head: string[]; rows: (string | number)[][] }) {
-  return <table className="sr-only">
+  return <div className="sr-only"><table>
     <caption>{caption}</caption>
     <thead><tr>{head.map((cell) => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => column === 0 ? <th key={column} scope="row">{cell}</th> : <td key={column}>{cell}</td>)}</tr>)}</tbody>
-  </table>;
+  </table></div>;
 }
 
 /** The empty state inside a box: a quiet icon and one short line. */

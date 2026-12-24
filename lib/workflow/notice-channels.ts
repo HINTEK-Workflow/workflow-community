@@ -15,11 +15,11 @@ export const NOTICE_KINDS = [
   // Fas 1B (2026-10-08): a new kind, so it is off for everyone until they choose it (nothing is switched on for them).
   { key: "ASSIGNED", label: "Uppgifter som tilldelas dig", description: "När någon annan gör dig ansvarig för en arbetsorder eller annan uppgift." },
   // Plan 1M (2026-10-11): a new kind, off for everyone until they choose it.
-  { key: "OBSTACLES", label: "Hinder på jobb", description: "När någon rapporterar hinder på ett jobb eller projekt som du ansvarar för." },
+  { key: "OBSTACLES", label: "Hinder i arbetet", description: "När någon rapporterar hinder på en arbetsorder eller ett projekt som du ansvarar för." },
   // Användartest 2026-10-31: a new kind, off for everyone until they choose it.
   { key: "TEAM", label: "Teamet: bokningar, frånvaro och tid", description: "När någon bokar dig eller tar bort dig från en bokning, lägger in eller tar bort frånvaro, eller när en månads tid skickas in, tillbaka eller godkänns." },
   // Kommentarer (beslut 14, 2026-11-01): a new kind, off for everyone until they choose it.
-  { key: "COMMENTS", label: "Kommentarer", description: "När någon nämner dig med @namn, eller skriver på ett jobb du följer." },
+  { key: "COMMENTS", label: "Kommentarer", description: "När någon nämner dig med @namn, eller skriver på något du följer." },
   { key: "URGENT", label: "Akuta arbetsordrar", description: "Öppna arbetsordrar som är markerade Akut." },
   { key: "ROUNDS", label: "Driftronder", description: "Ronder som ska göras i dag eller har missats." },
   { key: "FOLLOW_UP", label: "Uppföljning av avvikelser", description: "När en arbetsorder som skapats från en avvikelse är färdigställd och protokollet ska följas upp." },
@@ -30,7 +30,7 @@ export const NOTICE_KINDS = [
   // S4 (2026-10-20): company admins who never saved their choices get it; for others it is off until they pick it.
   { key: "MACHINE_ALARM", label: "Maskinlarm", description: "När ett maskinlarm gett en automatisk arbetsorder, eller ett förslag väntar på godkännande. Du kan kvittera med Jag tar den." },
   // Nyheter (2026-11-21): a new kind, off for everyone until they choose it; the bell shows the news anyway.
-  { key: "NEWS", label: "Nyheter", description: "När företaget publicerar en nyhet under Mer → Nyheter." },
+  { key: "NEWS", label: "Nyheter", description: "När företaget publicerar en nyhet under Mer › Nyheter." },
   { key: "NEWSLETTER_DRAFT", label: "Veckobrev att godkänna", description: "Bara för systemadministratören: ett veckobrev väntar på godkännande." },
   // Serveruppdateringar (2026-10-25): a new kind, off until chosen; the bell shows it to the superadmin anyway.
   { key: "SERVER_UPDATES", label: "Serveruppdateringar", description: "Bara för systemadministratören: säkerhetsuppdateringar eller omstart som väntat mer än tre dagar, eller avstängda automatiska uppdateringar." },

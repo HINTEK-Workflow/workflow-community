@@ -33,6 +33,7 @@ import { EMPTY_WALLET_VIEW, ensureCreditWallet } from "@/lib/credits/ensure-wall
 import { readCreditSummary } from "@/lib/credits/wallet-summary-server";
 import { formatOrgNumber, normalizePartyNumber } from "@/lib/kfid/org-number";
 import { companyProfileSchema, mergeCompanyDetails, profileWithMaskedNumber } from "@/lib/kfid/company";
+import { checkCompanyNumbers } from "@/lib/kfid/company-numbers";
 import { staffRegisterOf } from "@/lib/workflow/staff-register";
 import { canSeePrices } from "@/lib/workflow/material-prices";
 import { priceSettingsOf } from "@/lib/quotes/settings";
@@ -394,6 +395,7 @@ export async function POST(request: Request) {
         });
         const organization = await tx.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { name: true } });
         // The number is checked as the company's kind needs (organisation number, or personal number for a sole trader); the refusals never repeat it.
+        checkCompanyNumbers(old?.profile, data);
         const storedProfile = companyProfileSchema.safeParse(old?.profile ?? {});
         const storedType = storedProfile.success ? storedProfile.data.companyType : "company";
         const companyType = data.companyType ?? storedType;
@@ -528,7 +530,10 @@ export async function POST(request: Request) {
         // Dokument (0.87.0): the customer's document files go after the row (and its document rows with it).
         const { documentFilesOfCustomers, removeStoredFiles } = await import("@/lib/documents/server");
         const files = await documentFilesOfCustomers(prisma, ctx.organizationId, [id]);
-        await prisma.customer.delete({ where: { id } });
+        await prisma.$transaction([
+          prisma.customer.delete({ where: { id } }),
+          prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: "customers_purged", detail: "Tog bort en kund för gott." } }),
+        ]);
         await removeStoredFiles(files);
       } else
         await prisma.customer.update({

@@ -24,15 +24,15 @@ export const TASK_CANCELLED_LABEL = "Utgått";
 
 /** Why a job cannot be set to Utgår now, or null when it can. */
 export function cancelTaskError(task: { status: string }, reason: string): string | null {
-  if (isTaskCancelled(task.status)) return "Jobbet har redan utgått.";
-  if (task.status === "COMPLETED") return "Ett färdigställt jobb kan inte utgå. Återöppna det först.";
+  if (isTaskCancelled(task.status)) return "Det här har redan utgått.";
+  if (task.status === "COMPLETED") return "Det som är färdigställt kan inte utgå. Återöppna det först.";
   const parsed = cancelReasonSchema.safeParse(reason);
   return parsed.success ? null : parsed.error.issues[0]?.message ?? "Skriv en kort orsak.";
 }
 
 /** Why a job cannot be restored (Återuppta) now, or null when it can. */
 export function restoreTaskError(task: { status: string }): string | null {
-  return isTaskCancelled(task.status) ? null : "Jobbet har inte utgått.";
+  return isTaskCancelled(task.status) ? null : "Det här har inte utgått.";
 }
 
 /**

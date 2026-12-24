@@ -371,7 +371,7 @@ function SiteBlock({ block, api, moving }: { block: BlockNode; api: CanvasApi; m
   const { nodes, children } = useMemo(() => savedTree(block), [block]);
   const type = typeOf(block);
   const tops = elementsOf(nodes).filter((element) => !DROPPED_TAGS.has(element.tag));
-  if (!tops.length) return <div {...blockRootProps(block, api, moving)}><Box icon={Lock} title={blockName(block)} text="Blocket har ingen html att visa. Det sparas som det är." /></div>;
+  if (!tops.length) return <div {...blockRootProps(block, api, moving)}><Box icon={Lock} title={blockName(block)} text="Blocket har ingen HTML att visa. Det sparas som det är." /></div>;
   const extra = new Map<number, string[]>();
   const add = (at: number, names: readonly string[]) => extra.set(at, [...(extra.get(at) ?? []), ...names]);
   const rootOrdinal = ordinalOf(nodes, () => true) ?? 0;

@@ -530,7 +530,7 @@ export function parseSettingsSection(value: string | null | undefined): Settings
 export const PROJECT_SCREENS = ["kommentarer", "jobb", "tidplan", "planering", "tid", "material", "offerter", "personalliggare", "beslut", "historik", "uppgifter", "hantering"] as const;
 export type ProjectScreen = (typeof PROJECT_SCREENS)[number];
 export const PROJECT_SCREEN_TITLE: Record<ProjectScreen, string> = {
-  jobb: "Projektets jobb", tidplan: "Tidplan", planering: "Planering", tid: "Tid", material: "Material", offerter: "Offerter och utfall",
+  jobb: "Projektets arbetsordrar", tidplan: "Tidplan", planering: "Planering", tid: "Tid", material: "Material", offerter: "Offerter och utfall",
   personalliggare: "Personalliggare", beslut: "Beslutslogg", historik: "Historik", uppgifter: "Uppgifter om projektet",
   kommentarer: "Kommentarer",
   hantering: "Rapport och hantering",
@@ -544,7 +544,7 @@ export function parseProjectScreen(value: string | null | undefined): ProjectScr
 // Dokument (0.87.0): the customer's documents, with the place on each row (Cloud).
 export const CUSTOMER_SCREENS = ["platser", "projekt", "jobb", "offerter", "dokument", "krav"] as const;
 export type CustomerScreen = (typeof CUSTOMER_SCREENS)[number];
-export const CUSTOMER_SCREEN_TITLE: Record<CustomerScreen, string> = { platser: "Platser", projekt: "Projekt", jobb: "Uppgifter och jobb", offerter: "Offerter", dokument: "Dokument", krav: "Särskilda krav" };
+export const CUSTOMER_SCREEN_TITLE: Record<CustomerScreen, string> = { platser: "Platser", projekt: "Projekt", jobb: "Uppgifter", offerter: "Offerter", dokument: "Dokument", krav: "Särskilda krav" };
 export function parseCustomerScreen(value: string | null | undefined): CustomerScreen | null {
   return value && (CUSTOMER_SCREENS as readonly string[]).includes(value) ? value as CustomerScreen : null;
 }
@@ -691,7 +691,7 @@ export function entriesByDay<T extends { durationSec: number }>(items: readonly 
 export const NATIVE_MORE_TILES = ["rounds"] as const;
 export const NATIVE_MORE_SAME_AS_TAB: readonly string[] = ["work_orders"];
 const JOBS_LIST_HREF = "/?view=tasks";
-export const NATIVE_MORE_JOBS_ROW: NativeMoreRow = { key: "jobs", label: "Jobb", type: "project", href: JOBS_LIST_HREF, testId: "native-more-jobs" };
+export const NATIVE_MORE_JOBS_ROW: NativeMoreRow = { key: "jobs", label: "Arbetsordrar", type: "project", href: JOBS_LIST_HREF, testId: "native-more-jobs" };
 export function nativeMoreTiles(sections: readonly NativeMoreSection[], options: { jobsTab?: boolean; timeTab?: boolean; aiTab?: boolean } = {}): { tiles: NativeMoreRow[]; sections: NativeMoreSection[] } {
   const jobsTab = options.jobsTab ?? true;
   const timeTab = options.timeTab ?? true;

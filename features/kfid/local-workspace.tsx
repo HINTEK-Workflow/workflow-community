@@ -228,7 +228,7 @@ export function LocalWorkspace({
       });
   }, [organization.id, notify]);
 
-  useRegisterUnsavedWork("local-bundle", bundleDirty ? "Arbetsytefilen har ändringar som inte har laddats ned." : null);
+  useRegisterUnsavedWork("local-bundle", bundleDirty ? "Arbetsytefilen har ändringar som inte har laddats ner." : null);
   useEffect(() => {
     if (!bundleDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -273,7 +273,7 @@ export function LocalWorkspace({
     try {
       if (
         bundleDirty &&
-        !(await confirmCard({ title: "Byta arbetsyta?", message: "Arbetsytefilen har ändringar som inte har laddats ned.", confirmLabel: "Byt ändå", tone: "danger" }))
+        !(await confirmCard({ title: "Byta arbetsyta?", message: "Arbetsytefilen har ändringar som inte har laddats ner.", confirmLabel: "Byt ändå", tone: "danger" }))
       )
         return;
       const handle = await window.showDirectoryPicker?.({
@@ -290,7 +290,7 @@ export function LocalWorkspace({
   async function createBundleWorkspace() {
     if (
       bundleDirty &&
-      !(await confirmCard({ title: "Skapa en ny arbetsyta?", message: "Arbetsytefilen har ändringar som inte har laddats ned.", confirmLabel: "Skapa ny ändå", tone: "danger" }))
+      !(await confirmCard({ title: "Skapa en ny arbetsyta?", message: "Arbetsytefilen har ändringar som inte har laddats ner.", confirmLabel: "Skapa ny ändå", tone: "danger" }))
     )
       return;
     setDirectory(null);
@@ -304,7 +304,7 @@ export function LocalWorkspace({
     void saveLocalWorkspaceRecovery(nextWorkspace, nextStorage)
       .then(() => setRecovery(null))
       .catch(() => notify("Arbetsytan skapades, men återställningskopian kunde inte sparas i webbläsaren.", true));
-    notify("En ny lokal arbetsyta är skapad. Ladda ned filen för att bevara den.");
+    notify("En ny lokal arbetsyta är skapad. Ladda ner filen för att bevara den.");
   }
 
   async function selectBundle(file: File) {
@@ -367,7 +367,7 @@ export function LocalWorkspace({
     setBundleName(localWorkspaceBundleFilename(organization.name));
     setBundleDirty(true);
     setRecovery(null);
-    notify("Den kraschåterställda arbetsytan är öppnad. Ladda ned en ny .hwf-fil.");
+    notify("Den kraschåterställda arbetsytan är öppnad. Ladda ner en ny .hwf-fil.");
   }
 
   async function exportBundle() {
@@ -386,7 +386,7 @@ export function LocalWorkspace({
         await deleteLocalWorkspaceRecovery(organization.id);
         setRecovery(null);
       }
-      notify(`Arbetsytan har laddats ned som ”${filename}”.`);
+      notify(`Arbetsytan har laddats ner som ”${filename}”.`);
     } catch (error) {
       notify((error as Error).message, true);
     } finally {
@@ -679,7 +679,8 @@ export function LocalWorkspace({
             // (app/api/workflow-tasks/snapshot-report; PDF review 2026-11-03, finding 2) – the editor's record carries neither.
             const storedTask = workspace.workflowTasks.find((task) => task.id === input.id);
             const reportWorkOrder = input.workOrderId ? workspace.workflowTasks.find((task) => task.id === input.workOrderId) : undefined;
-            const reportTask: WorkflowReportTask = { ...input, ...(input.kind === "FORM" && input.id ? { protocolNumber: protocolNumberOf(input.id) } : {}), completedAt: storedTask?.completedAt ?? null, customerReceipt: customerReceiptOf(input.data) ?? customerReceiptOf(reportWorkOrder?.data), projectName: reportProject?.name, workOrderTitle: localWorkOrderTitle(workspace, (input as { workOrderId?: string | null }).workOrderId), projectFields: reportProject ? projectFieldRows({ ...reportProject, facility: localFacility(reportProject.facilityId), customer: workspace.customers.find((customer) => customer.id === reportProject.customerId) ?? null }) : undefined, facilityName: localFacility(input.facilityId) ? facilityLabel(localFacility(input.facilityId)!) : (input.kind === "WORK_ORDER" ? storedTask : reportWorkOrder)?.cloudOrigin?.machine?.name, customerName: workspace.customers.find((customer) => customer.id === input.customerId)?.company || workspace.customers.find((customer) => customer.id === input.customerId)?.name, attachments };
+            const reportTask: WorkflowReportTask = { ...input, ...(input.kind === "FORM" && input.id ? { protocolNumber: protocolNumberOf(input.id) } : {}),
+              ...(input.kind === "WORK_ORDER" && input.id ? { protocols: workspace.workflowTasks.filter((task) => task.workOrderId === input.id && task.kind === "FORM" && task.status !== "CANCELLED").map((task) => ({ number: protocolNumberOf(task.id), name: task.title, status: task.status })) } : {}), completedAt: storedTask?.completedAt ?? null, customerReceipt: customerReceiptOf(input.data) ?? customerReceiptOf(reportWorkOrder?.data), projectName: reportProject?.name, workOrderTitle: localWorkOrderTitle(workspace, (input as { workOrderId?: string | null }).workOrderId), projectFields: reportProject ? projectFieldRows({ ...reportProject, facility: localFacility(reportProject.facilityId), customer: workspace.customers.find((customer) => customer.id === reportProject.customerId) ?? null }) : undefined, facilityName: localFacility(input.facilityId) ? facilityLabel(localFacility(input.facilityId)!) : (input.kind === "WORK_ORDER" ? storedTask : reportWorkOrder)?.cloudOrigin?.machine?.name, customerName: workspace.customers.find((customer) => customer.id === input.customerId)?.company || workspace.customers.find((customer) => customer.id === input.customerId)?.name, attachments };
             const fileTitle = input.title.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-");
             // A protocol can also be taken out as Excel or as the empty form, like the control (2026-09-27).
             if ((variant === "xlsx" || variant === "xlsx-blank") && reportTask.data.kind === "FORM") {
@@ -869,7 +870,7 @@ export function LocalWorkspace({
       // The customer card (decision 12B) from the open file, with the same facility rules as Cloud. Redigera kund on the card
       // (2026-10-08) uses the same form as the quick link; the card is read again after a save. On display 2 and 3 the card
       // stands beside the register's list on one page (plan 1R); at level 1 it is screens of its own.
-      const card = (id: string, extras?: { onDeleteCustomer: () => void }) => <CustomerCard key={`${id}-${workspace.customers.find((item) => item.id === id)?.version ?? 0}`} customerId={id} personId={user?.email ?? "local-user"} onEdit={(customer) => setCardCustomerEdit(customer)} canCreateProject onDeleteCustomer={extras?.onDeleteCustomer} customerEditor={{ save: saveLocalCustomerFromField, read: async (customer) => {
+      const card = (id: string, extras?: { onDeleteCustomer: () => void }) => <CustomerCard key={`${id}-${workspace.customers.find((item) => item.id === id)?.version ?? 0}`} customerId={id} personId={user?.email ?? "local-user"} onEdit={(customer) => setCardCustomerEdit(customer)} canCreateProject canCreateWorkOrder onDeleteCustomer={extras?.onDeleteCustomer} customerEditor={{ save: saveLocalCustomerFromField, read: async (customer) => {
           const item = workspace.customers.find((candidate) => candidate.id === customer);
           if (!item) throw new Error("Kunden hittades inte.");
           return { ...localCustomerItem(item), lat: item.lat ?? null, lng: item.lng ?? null, facilities: workspace.customerFacilities.filter((facility) => facility.customerId === customer) };
@@ -1036,7 +1037,7 @@ export function LocalWorkspace({
                     <p className="font-medium">Manuell arbetsytefil</p>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">
                       Fungerar i Firefox, Safari, Chrome och Edge. Efter
-                      ändringar laddar du ned en uppdaterad .hwf-fil.
+                      ändringar laddar du ner en uppdaterad .hwf-fil.
                     </p>
                   </div>
                 </div>
@@ -1090,17 +1091,17 @@ export function LocalWorkspace({
             </div>
             <p className="text-sm leading-6 text-muted-foreground">
               {backend === "bundle"
-                ? "Spara i formulären och ladda sedan ned arbetsytefilen här. Inga kontrolluppgifter skickas till servern."
+                ? "Spara i formulären och ladda sedan ner arbetsytefilen här. Inga kontrolluppgifter skickas till servern."
                 : "Det du sparar i formulären skrivs till den valda mappen. Inga kontrolluppgifter skickas till servern."}
             </p>
             {backend === "bundle" && bundleDirty && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                Ladda ned arbetsytefilen innan du stänger eller laddar om sidan.
+                Ladda ner arbetsytefilen innan du stänger eller laddar om sidan.
               </div>
             )}
             <div className="local-workspace-actions grid gap-2">
               <DownloadButton variant="default" disabled={busy} onClick={() => void exportBundle()}>
-                Ladda ned arbetsytefil
+                Ladda ner arbetsytefil
               </DownloadButton>
               <Button variant="outline" disabled={busy} onClick={() => fileInput.current?.click()}>
                 <FileUp />
@@ -1150,7 +1151,7 @@ export function LocalWorkspace({
             </div>
             {bundleDirty ? (
               <p className="text-sm leading-6 text-amber-700 dark:text-amber-300">
-                Den nu öppna arbetsytan har ändringar som inte har laddats ned.
+                Den nu öppna arbetsytan har ändringar som inte har laddats ner.
                 De ersätts i den här fliken om du fortsätter.
               </p>
             ) : null}

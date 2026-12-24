@@ -33,7 +33,7 @@ export const disconnectionModule: CalcModule = defineCalculator({
     { kind: "number", id: "ik1", label: "Jordslutningsström Ik1", dimension: "current", required: true, min: 0, minExclusive: true, group: "circuit", showIf: (choices) => choices.known === "ik1", example: "650" },
     { kind: "number", id: "u0", label: "Fasspänning U0", dimension: "voltage", initial: "230", required: true, min: 0, minExclusive: true, usual: [50, 1000], group: "circuit" },
     ...deviceInputs("device"),
-    cFactorInput("c", "Spänningsfaktor c", "smallest", "conditions", "Minsta ström, t.ex. enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0."),
+    cFactorInput("c", "Spänningsfaktor c", "smallest", "conditions", "Minsta ström, till exempel enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0."),
   ],
   outputs: [
     { id: "verdict", label: "Resultat" }, { id: "ik1", label: "Ik1", dimension: "current" }, { id: "zsMax", label: "Zs max", dimension: "resistance" },

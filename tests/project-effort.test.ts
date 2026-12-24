@@ -69,10 +69,10 @@ test("bookings move with the job by the same number of workdays, the clock kept"
 test("Börjar efter: same project, not itself, no circle", () => {
   const jobs = [{ id: "a", predecessorIds: [] }, { id: "b", predecessorIds: ["a"] }, { id: "c", predecessorIds: ["b"] }];
   assert.equal(predecessorError("c", ["a", "b"], jobs), null);
-  assert.equal(predecessorError("a", ["a"], jobs), "Ett jobb kan inte börja efter sig självt.");
-  assert.equal(predecessorError("a", ["x"], jobs), "Börjar efter kan bara peka på jobb i samma projekt.");
+  assert.equal(predecessorError("a", ["a"], jobs), "En arbetsorder kan inte börja efter sig själv.");
+  assert.equal(predecessorError("a", ["x"], jobs), "Börjar efter kan bara peka på arbetsordrar i samma projekt.");
   assert.match(predecessorError("a", ["c"], jobs) ?? "", /cirkel/);
-  assert.equal(predecessorError("a", ["b", "b"], jobs), "Samma jobb står två gånger under Börjar efter.");
+  assert.equal(predecessorError("a", ["b", "b"], jobs), "Samma arbetsorder står två gånger under Börjar efter.");
 });
 
 test("a job that starts before its predecessor is done is warned about, and late predecessors mark their successors", () => {

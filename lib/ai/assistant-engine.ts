@@ -17,13 +17,14 @@ const DETAIL_ID = { project: "projectId", customer: "customerId", task: "taskId"
  * Since 2026-10-01 a lookup by name answers with the details of one project, customer or task when the search has
  * one clear match, and otherwise with the search results.
  */
-export async function answerWithRules(plan: Exclude<RulePlan, { kind: "ai" }>, options: { proposals?: boolean } = {}): Promise<RuleAnswer> {
+export async function answerWithRules(plan: Exclude<RulePlan, { kind: "ai" }>, options: { proposals?: boolean; /** The job the person has open, if any. */ openTaskId?: string | null } = {}): Promise<RuleAnswer> {
   if (plan.kind === "help") return { answer: helpAnswer(Boolean(options.proposals)), citations: [] };
   if (plan.kind === "greeting") return { answer: GREETING_ANSWER, citations: [] };
   if (plan.kind === "thanks") return { answer: THANKS_ANSWER, citations: [] };
   if (plan.kind === "outside") return { answer: OUTSIDE_ANSWER, citations: [] };
   if (plan.kind === "today") return { answer: todayAnswer(), citations: [] };
   if (plan.kind === "action") return actionAnswer(plan.what);
+  if (plan.kind === "self") return completeYourself(options.openTaskId ?? null);
   try {
     if (plan.kind === "lookup") return await lookup(plan.query, plan.prefer, plan.heading);
     const result = await runTool(plan.tool, plan.input);
@@ -32,6 +33,27 @@ export async function answerWithRules(plan: Exclude<RulePlan, { kind: "ai" }>, o
     if (error instanceof ToolError) return { answer: error.status === 403 ? "Du har inte behörighet att se det här i Workflow." : error.message, citations: [] };
     throw error;
   }
+}
+
+/**
+ * "Färdigställ och signera min senaste arbetsorder" (2026-12-23: the answer was a list of work orders). Färdigställ and the
+ * signature are always the person's own: said in one line, with the link to the job – the one that is open, otherwise the person's
+ * latest changed open work order. Nothing is changed here, with or without the AI model.
+ */
+export async function completeYourself(openTaskId: string | null): Promise<RuleAnswer> {
+  const text = "Färdigställa och signera gör du alltid själv – det kan jag inte göra åt dig.";
+  const how = "Öppna den, kontrollera att allt är ifyllt och välj Färdigställ; då signerar du också.";
+  const link = (row: Row, title: string): RuleCitation => ({ resourceType: "TASK", resourceId: String(row.id), title, description: "", href: `/?view=workflow_task&taskId=${encodeURIComponent(String(row.id))}&taskType=${String(row.kind ?? "WORK_ORDER")}`, citationLabel: title.slice(0, 60) });
+  try {
+    const open = openTaskId ? await runTool("get_task", { taskId: openTaskId }) as Row : null;
+    if (open?.id) return { answer: `${text} Det gäller ”${String(open.title)}”: ${how.replace("Öppna den, k", "K")}`, citations: [link(open, String(open.title))] };
+    const mine = await runTool("list_my_work", { filter: "open", query: "arbetsorder" }) as Row;
+    const latest = ((mine.items as Row[] | undefined) ?? [])[0];
+    if (latest?.id) return { answer: `${text} Din senast ändrade arbetsorder är ”${String(latest.title)}”. ${how}`, citations: [link(latest, String(latest.title))] };
+  } catch (error) {
+    if (!(error instanceof ToolError)) throw error;
+  }
+  return { answer: `${text} Öppna den under Arbetsordrar och välj Färdigställ.`, citations: [{ resourceType: "VIEW", resourceId: "work-orders", title: "Arbetsordrar", description: "", href: "/?view=work_orders", citationLabel: "Arbetsordrar" }] };
 }
 
 /** One thing by name: the shared search, then the details of the one clear match, otherwise the search results. */
@@ -92,14 +114,14 @@ export async function answerWithoutAi(searchQuery: string | null, reason: string
     const direct = await answerWithRules(nearest);
     return { answer: [intro, direct.answer].join("\n"), citations: direct.citations };
   }
-  if (!searchQuery) return { answer: `${intro} Pröva en kortare fråga, t.ex. ”mina uppgifter”, ”vad är förfallet” eller ”status på <projekt>”. Skriv ”hjälp” för fler.`, citations: [] };
+  if (!searchQuery) return { answer: `${intro} Pröva en kortare fråga, till exempel ”mina uppgifter”, ”vad är förfallet” eller ”status på <projekt>”. Skriv ”hjälp” för fler.`, citations: [] };
   try {
     const found = await lookup(searchQuery, "any", "Det här hittade jag på orden i frågan");
     if (found.citations.length) return { answer: `${intro}\n${found.answer}`, citations: found.citations };
   } catch (error) {
     if (!(error instanceof ToolError)) throw error;
   }
-  return { answer: `${intro} Pröva en kortare fråga, t.ex. ”mina uppgifter”, ”vad är förfallet” eller ”sök …”. Skriv ”hjälp” för fler.`, citations: [] };
+  return { answer: `${intro} Pröva en kortare fråga, till exempel ”mina uppgifter”, ”vad är förfallet” eller ”sök …”. Skriv ”hjälp” för fler.`, citations: [] };
 }
 
 const WORK_KIND: Record<string, string> = { WORK_ORDER: "arbetsorder", RISK_ASSESSMENT: "riskbedömning", FORM: "protokoll" };
@@ -150,7 +172,7 @@ export function answerForPage(page: PageContext, reason: string): RuleAnswer {
   const lines = [
     page.step ? `${page.label ? `${page.label}: d` : "D"}u står i steg ${current + 1} av ${page.steps.length}, ${page.step}.` : `${page.label ? `${page.label}: a` : "A"}lla steg är klara.`,
     ...(page.hint ? [page.hint] : []),
-    ...(page.missing?.length ? ["Kvar innan den kan slutföras:", ...page.missing.slice(0, 8).map((item) => `• ${item}`), ...(page.missing.length > 8 ? [`… och ${page.missing.length - 8} till.`] : [])] : []),
+    ...(page.missing?.length ? ["Kvar innan den kan färdigställas:", ...page.missing.slice(0, 8).map((item) => `• ${item}`), ...(page.missing.length > 8 ? [`… och ${page.missing.length - 8} till.`] : [])] : []),
     ...(page.tip ? [`Tips: ${page.tip}`] : []),
     `Stegen: ${page.steps.map((step) => `${step.label} (${marks[step.state] ?? step.state})`).join(" → ")}.`,
     "Klicka på ett steg på linjen eller på Färdigställ, så leder Workflow dig till det som saknas.",

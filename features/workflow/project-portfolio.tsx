@@ -13,7 +13,7 @@ import { Segmented } from "@/features/workflow/work-list";
 import { GANTT_ROW, GanttFrame } from "@/features/workflow/gantt-frame";
 import { taskHref } from "@/features/workflow/next-steps";
 import { indicatorBadge, indicatorBar, indicatorText, PILL_FIXED_WIDTH, type IndicatorTone } from "@/features/workflow/indicator-tone";
-import { useNativeMode } from "@/features/workflow/use-detail-level";
+import { useNativeMode, useNativeReduced } from "@/features/workflow/use-detail-level";
 import { cn } from "@/lib/utils";
 import { effortHours } from "@/lib/workflow/project-effort";
 import type { Portfolio, PortfolioIssue, PortfolioRow } from "@/lib/workflow/project-portfolio";
@@ -75,8 +75,8 @@ function Table({ rows, today }: { rows: PortfolioRow[]; today: string }) {
           <th scope="col" className="w-28 px-2 py-2">Färdigt</th>
           <th scope="col" className="px-2 py-2 text-right" title="Projektets tidsbudget">Budget</th>
           <th scope="col" className="px-2 py-2 text-right" title="Arbetstimmar i de godkända offertversionerna">Offererat</th>
-          <th scope="col" className="px-2 py-2 text-right" title="Summan av jobbens uppskattade tid">Uppskattat</th>
-          <th scope="col" className="px-2 py-2 text-right" title="Personalens bokningar på jobben">Bokat</th>
+          <th scope="col" className="px-2 py-2 text-right" title="Summan av arbetsordrarnas uppskattade tid">Uppskattat</th>
+          <th scope="col" className="px-2 py-2 text-right" title="Personalens bokningar på arbetsordrarna">Bokat</th>
           <th scope="col" className="px-2 py-2 text-right" title="Faktisk tid">Rapporterat</th>
           <th scope="col" className="px-2 py-2 text-center">Hinder</th>
           <th scope="col" className="px-2 py-2">Nästa milstolpe</th>
@@ -136,7 +136,7 @@ function NativeList({ rows, today }: { rows: PortfolioRow[]; today: string }) {
   const attention = rows.filter((row) => row.overdue || row.lateJobs > 0 || row.obstacles > 0);
   const rest = rows.filter((row) => !attention.includes(row));
   const rowOf = (row: PortfolioRow) => <ListRow key={row.id} type="project" title={row.name} href={projectHref(row.id)} testId="native-portfolio-row"
-    subtitle={[row.customer, `${row.completion} % · ${row.jobsDone} av ${row.jobsTotal} jobb`, row.lateJobs ? `${row.lateJobs} ${row.lateJobs === 1 ? "förfallet jobb" : "förfallna jobb"}` : "", row.obstacles ? `${row.obstacles} hinder` : "", row.endDate ? `slut ${dateText(row.endDate, today)}` : ""].filter(Boolean).join(" · ")}
+    subtitle={[row.customer, `${row.completion} % · ${row.jobsDone} av ${row.jobsTotal} jobb`, row.lateJobs ? `${row.lateJobs} ${row.lateJobs === 1 ? "förfallen arbetsorder" : "förfallna arbetsordrar"}` : "", row.obstacles ? `${row.obstacles} hinder` : "", row.endDate ? `slut ${dateText(row.endDate, today)}` : ""].filter(Boolean).join(" · ")}
     // Red only when the project itself is late; a late job is told in words (audit 2026-10-12: red "52 %" read as a warning).
     subtitleTone={row.overdue ? "danger" : undefined} pill={{ label: statusLabel(row), tone: statusTone(row) }} />;
   return <>
@@ -177,7 +177,7 @@ export function PortfolioIssues({ issues, projectId, title = "Hinder och förfal
     {shown.length ? shown.map((issue) => <ListRow key={issue.key} type="project" icon={issue.kind === "OBSTACLE" ? AlertTriangle : CircleAlert} title={issue.title || "Utan rubrik"} subtitle={`${issue.reason} · ${daysText(issue.days)} · ${line(issue)}`} href={taskHref({ id: issue.taskId, kind: issue.taskKind })} subtitleTone={issue.kind === "LATE" ? "danger" : undefined} />)
       : <ListEmpty>Inga hinder och inget förfallet.</ListEmpty>}
   </ListGroup>;
-  return <Panel title={title} description="Jobb som har ett hinder eller har passerat Klart senast.">
+  return <Panel title={title} description="Arbetsordrar som har ett hinder eller har passerat Klart senast.">
     <div data-testid="portfolio-issues">
       {shown.length ? <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {shown.map((issue) => <li key={issue.key} data-testid="portfolio-issue" data-kind={issue.kind}>
@@ -216,7 +216,8 @@ export function PortfolioGantt({ portfolio, error, expectedRows = 0 }: { portfol
   /** Ongoing projects the workspace already knows (stabil sidladdning): the plan's grey shape has a row for each, so the
    * cards under it do not jump when the portfolio comes (CLS 0,11 on Planering with ten projects, 2026-10-23). */
   expectedRows?: number }) {
-  const native = useNativeMode();
+  // The page's own rule (useNativeReduced): at Allt visat on a phone the plan is what the page shows, as a list.
+  const native = useNativeReduced();
   const [zoom, setZoom] = useState<ScheduleZoom>("month");
   const rows = useMemo(() => (portfolio?.rows ?? []).filter((row) => row.ongoing), [portfolio]);
   const drawn = rows.filter((row) => row.bar);

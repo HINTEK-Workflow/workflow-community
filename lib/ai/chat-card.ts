@@ -19,6 +19,14 @@ export const CARD_TOOL = "propose_card";
 export const CARD_MAX_STEPS = 8;
 /** The tool loop's time for an answer that builds a card: several reads and one larger proposal, on the larger model. */
 export const CARD_LOOP_BUDGET_MS = 75_000;
+/**
+ * How hard the model thinks when it builds a card (2026-12-23, kostnad). The card keeps the larger model's route, but with low
+ * effort: at medium the model's own reasoning was more than half of what a card cost (about 5 000 output tokens for a card of two
+ * steps, against 500–700 at low). Measured on Azure with the same request: three cards of three were laid at low, two of them on
+ * the right place and one without the place (as one of two was at medium). The server checks every step whatever the effort, and
+ * the card names what each step is put on, so a missing place is seen before Godkänn. Raise it again if cards get worse.
+ */
+export const CARD_REASONING_EFFORT = "low" as const;
 /** The loop's time for an answer that searches the web. */
 export const WEB_LOOP_BUDGET_MS = 45_000;
 
@@ -42,6 +50,7 @@ export function cardStepRefs(steps: readonly CardStepShape[], index: number): { 
     if (!isIdKey(key)) return { error: `Steg ${index + 1}: en hänvisning (@${ref}) får bara stå där ett id ska stå.` };
     if (ref > index) return { error: `Steg ${index + 1}: @${ref} pekar på samma eller ett senare steg. Ett steg kan bara peka på ett tidigare steg.` };
     if (steps[ref - 1]!.effect !== "create") return { error: `Steg ${index + 1}: @${ref} pekar på ett steg som inte skapar något.` };
+    if (key === "parentId" && steps[index]!.tool === "create_maintenance_part" && steps[ref - 1]!.tool === "create_maintenance_place") return { error: `Steg ${index + 1}: steg ${ref} skapar en plats. Skriv @${ref} i placeId i stället för parentId.` };
     refs[key] = ref;
   }
   return { refs };
@@ -107,6 +116,31 @@ export async function runCardSteps(
   }
   return { steps: results, failedAt };
 }
+
+/** Read back once per distinct part. Never repeat a write after an uncertain read. */
+export async function verifyCardPlans(result: CardResult, read: (partId: string) => Promise<{ plans?: Row[] }>) {
+  const targets = result.steps.filter((step): step is Extract<CardStepResult, { status: "done" }> =>
+    step.status === "done" && step.tool === "create_maintenance_plan");
+  if (!targets.length) return "";
+  const parts = new Map<string, Row[]>();
+  for (const step of targets) {
+    const partId = step.input.partId;
+    if (typeof partId !== "string" || typeof step.created.id !== "string") return PLAN_UNVERIFIED;
+    if (!parts.has(partId)) {
+      try {
+        const detail = await read(partId);
+        parts.set(partId, detail.plans ?? []);
+      } catch {
+        return PLAN_UNVERIFIED;
+      }
+    }
+    const plan = parts.get(partId)?.find((item) => item.id === step.created.id);
+    if (!plan || plan.intervalText !== intervalText(step.input.every, step.input.unit)) return PLAN_UNVERIFIED;
+  }
+  return "Kopplingen till maskin eller del och intervallet har kontrollerats.";
+}
+
+const PLAN_UNVERIFIED = "Kontrollera planen i Underhåll. Det gick inte att bekräfta kopplingen och intervallet.";
 
 /** What the card says when it is done, or where it stopped. `titles`: each step in Workflow's words. */
 export function cardResultMessage(result: CardResult, titles: readonly string[]): string {
@@ -188,6 +222,15 @@ export function planWordingProblem(input: Row): string | null {
 }
 
 // ---------- Modellval (beslut 2026-12-11, punkt 7) ----------
+/**
+ * Underhålls ord (2026-12-23). A machine, a part of one or its upkeep named in plain words: fläkt, pump, motor, filter, smörjning,
+ * intervall. ONE list for the tools a question gets, what the server reads beforehand and the reads a card needs – before, each of
+ * them had its own, and "lägg upp fläkten … byt filter var tredje månad" got none of Underhåll's tools: the answer spent eight turns
+ * finding them and ran out of calls before it could propose anything.
+ */
+const MACHINERY = /underhåll|maskin|aggregat|turbin|pump|kompressor|fläkt|generator|växel|panna|utrustning|rensare|motor|komponent|ventil|givare|filter|smörj|intervall|\bservice|drifttim|reservdel|kraftstation|\bbyt\w* (olja|filter|rem)/i;
+export const namesMachinery = (text: string) => MACHINERY.test(text);
+
 /** The kinds of record a multi-step setup names. A question that names two or more of them asks for a card. */
 const CARD_NOUNS: RegExp[] = [
   /\b(plats|platsen|byggnad|område|avdelning)|anläggning|station|vattenverk|reningsverk|undercentral/i,

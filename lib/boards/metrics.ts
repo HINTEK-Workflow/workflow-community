@@ -60,9 +60,9 @@ const SPANS: readonly Period[] = ["30d", "week", "month", "year"];
 export const METRICS: readonly MetricDefinition[] = [
   { key: "work_orders_open", label: "Öppna arbetsordrar", description: "Arbetsordrar som inte är klara eller avbrutna.", group: "Arbete", shape: "number", module: null, allowed: (v) => reads(v, "work-order") },
   { key: "work_orders_by_status", label: "Arbetsordrar per status", description: "Bara arbetsordrar: planerade och pågående nu, och de som blev klara under perioden.", group: "Arbete", shape: "series", module: null, periods: SPANS, allowed: (v) => reads(v, "work-order") },
-  { key: "tasks_overdue", label: "Förfallna jobb", description: "Jobb vars Klart senast har passerat.", group: "Arbete", shape: "number", module: null, allowed: readsJobs },
+  { key: "tasks_overdue", label: "Förfallna arbetsordrar", description: "Arbetsordrar vars Klart senast har passerat.", group: "Arbete", shape: "number", module: null, allowed: readsJobs },
   // Only work orders (2026-12-04, betatestrapporten #23): the tile and the chart Arbetsordrar count the same jobs.
-  { key: "tasks_completed_week", label: "Klara jobb", description: "Arbetsordrar som blev klara under perioden.", group: "Arbete", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: (v) => reads(v, "work-order") },
+  { key: "tasks_completed_week", label: "Klara arbetsordrar", description: "Arbetsordrar som blev klara under perioden.", group: "Arbete", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: (v) => reads(v, "work-order") },
   { key: "projects_active", label: "Pågående projekt", description: "Projekt som inte är avslutade eller arkiverade.", group: "Arbete", shape: "number", module: "projects", allowed: (v) => reads(v, "projects") },
   { key: "deviations_open", label: "Öppna avvikelser", description: "Avvikelser som inte är klara.", group: "Avvikelser och ronder", shape: "number", module: null, allowed: () => true },
   { key: "deviations_new", label: "Nya avvikelser", description: "Avvikelser som skrevs under perioden.", group: "Avvikelser och ronder", shape: "number", module: null, periods: CALENDAR, compares: true, allowed: () => true },
@@ -73,7 +73,7 @@ export const METRICS: readonly MetricDefinition[] = [
   { key: "hours_by_week", label: "Rapporterad tid per vecka", description: "Teamets timmar de senaste åtta veckorna.", group: "Tid och frånvaro", shape: "series", unit: "h", module: "time", allowed: team },
   { key: "absence_today_count", label: "Frånvarande i dag", description: "Antal personer med godkänd frånvaro i dag. Aldrig orsaken.", group: "Tid och frånvaro", shape: "number", module: "time", allowed: team },
   { key: "absence_today", label: "Frånvaro i dag", description: "Vilka som är borta i dag. Namnen är dolda utanför appen om du inte väljer annat. Aldrig orsaken.", group: "Tid och frånvaro", shape: "table", module: "time", personal: ["person"], allowed: team },
-  { key: "planning_today", label: "Dagens planering", description: "Bokningar i dag med tid, jobb och vem.", group: "Planering", shape: "table", module: "planning", personal: ["people"], allowed: readsJobs },
+  { key: "planning_today", label: "Dagens planering", description: "Bokningar i dag med tid, arbetsorder och vem.", group: "Planering", shape: "table", module: "planning", personal: ["people"], allowed: readsJobs },
   { key: "quotes_sent", label: "Offerter ute", description: "Skickade offerter som väntar på svar.", group: "Kunder och ekonomi", shape: "number", module: "quotes", allowed: (v) => reads(v, "quotes") },
   { key: "quotes_accepted", label: "Godkända offerter", description: "Offerter som kunden godkände under perioden.", group: "Kunder och ekonomi", shape: "number", module: "quotes", periods: CALENDAR, period: "month", compares: true, allowed: (v) => reads(v, "quotes") },
   { key: "invoiced_amount", label: "Fakturerat", description: "Fakturor och krediteringar utan moms, efter fakturadatum.", group: "Kunder och ekonomi", shape: "number", unit: "kr", module: "invoicing", periods: CALENDAR, period: "month", compares: true, allowed: (v) => reads(v, "invoicing") },

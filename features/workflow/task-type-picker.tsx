@@ -10,14 +10,12 @@ import { ClipboardList, Eye, EyeOff, FilePlus2, GripVertical, RotateCcw, Scale, 
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { FAVORITES, arrangeTaskCards, emptyTaskCardLayout, firstFreeSlot, moveCardToSlot, placeTaskCards, saveableTaskCardLayout, slotId, slotsOfPlacement, type TaskCardLayout } from "@/lib/workflow/task-card-layout";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-shell";
 import { api } from "@/features/kfid/api";
 import { useReturnTo } from "@/features/kfid/use-return-to";
 import { companyValuesHref } from "@/lib/workflow/company-values-view";
 import { WORKFLOW_TASK_TYPES } from "./task-types";
-import { indicatorBadge } from "./indicator-tone";
 import { CardFoot, FormTypeCardContent, type FormCardData } from "./form-card";
 import { FormShareActions } from "./form-share-actions";
 import { FORM_CATEGORIES, formCategory, formCategoryLabel } from "@/lib/workflow/form-publish";
@@ -40,7 +38,7 @@ const plain = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u
 const builtinOrder = (id: string) => { const index = BUILTIN_ORDER.indexOf(id); return index < 0 ? BUILTIN_ORDER.length : index; };
 const categoryOrder = (category: string) => { const index = FORM_CATEGORIES.findIndex(([value]) => value === category); return index < 0 ? FORM_CATEGORIES.length : index; };
 
-const cardClass = "group relative flex min-h-52 flex-col rounded-lg border bg-card p-5 transition-colors hover:border-[var(--workflow-card-border-hover)] hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const cardClass = "group relative flex min-h-28 flex-col rounded-lg border bg-card p-4 transition-colors hover:border-[var(--workflow-card-border-hover)] hover:bg-[var(--surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 export function TaskTypePicker({ projectId, customerId, permissions, admin = false, superadmin = false, canBuildForms = superadmin, canEditValues = false, riskLevels = true, layout = emptyTaskCardLayout, onLayoutChange }: { projectId?: string; customerId?: string; permissions?: WorkflowPermissionProfile; admin?: boolean; superadmin?: boolean; canBuildForms?: boolean;
 /** Whoever may enter the company's values (Värden och referenser) gets the shortcut on a card. */ canEditValues?: boolean; /** Read the server's roles and risk classes; off in Local, whose programme lives in its file (2026-10-07: a 409 in the console). */ riskLevels?: boolean; layout?: TaskCardLayout; onLayoutChange?: (layout: TaskCardLayout) => Promise<void> }) {
@@ -129,12 +127,13 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
       key: `type:${taskType.id}`, name: taskType.label,
       href: taskType.id === "COMMISSIONING_CONTROL" ? `/?view=new${taskContext}` : `/?view=workflow_task&taskType=${taskType.id}${taskContext}`,
       content: <>
-        <div className="flex items-start justify-between gap-3">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-feature-control-soft text-feature-control"><taskType.icon className="size-5" /></span>
-          <Badge variant="outline" className={indicatorBadge("success")}>Inbyggd</Badge>
+        <div className="flex items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-feature-control-soft text-feature-control"><taskType.icon className="size-4" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="section-title truncate group-hover:text-primary" title={taskType.label} data-card-title="">{taskType.label}</h2>
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground" title={taskType.description}>{taskType.description}</p>
+          </div>
         </div>
-        <h2 className="section-title mt-5 truncate group-hover:text-primary" title={taskType.label} data-card-title="">{taskType.label}</h2>
-        <p className="mt-2 line-clamp-3 flex-1 text-sm leading-6 text-muted-foreground" title={taskType.description}>{taskType.description}</p>
       </>,
       linkLabel: "Skapa uppgift",
     })),
@@ -211,9 +210,7 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
             <Button type="button" variant="outline" disabled={saving} onClick={() => setEditing(false)}>Avbryt</Button>
             <Button type="button" onClick={() => void finishEditing()} busy={saving} busyLabel="Sparar…">Klar</Button>
           </>}
-        </> : canArrange || canBuildForms || way ? <>
-          {/* Export and import of forms sit next to Anpassa (2026-09-27), for those who build forms. */}
-          {canBuildForms ? <FormShareActions /> : null}
+        </> : canArrange || way ? <>
           {canArrange ? <Button type="button" variant="outline" onClick={startEditing}><SlidersHorizontal />Anpassa{arranged.hidden.length ? ` (${arranged.hidden.length} dolda)` : ""}</Button> : null}
           {way && !native ? <Button type="button" variant="outline" onClick={way.cancel} data-testid="task-types-cancel">Avbryt</Button> : null}
         </> : null} />
@@ -271,7 +268,7 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4">
         {groupCards.map((card) => card.form ? (
           <div key={card.key} className={cardClass} data-testid="form-type-card">
-            <FormTypeCardContent form={card.form} corner={(superadmin ? !card.form.own : canBuildForms && card.form.own) ? confirming === card.form.id
+            <FormTypeCardContent compact form={card.form} corner={(superadmin ? !card.form.own : canBuildForms && card.form.own) ? confirming === card.form.id
                 ? <span className="flex gap-1"><Button type="button" size="sm" variant="destructive" onClick={() => void unpublish(card.form!)}>Ta bort för alla</Button><Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(null)}>Avbryt</Button></span>
                 : <Button type="button" size="sm" variant="ghost" className="text-destructive" aria-label={`Ta bort ${card.form.name} från Ny uppgift`} onClick={() => setConfirming(card.form!.id)}><Trash2 />Ta bort</Button>
                 : undefined}
@@ -279,19 +276,17 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
               meta={canEditValues && (card.form.limits ?? 0) > 0 ? <Link href={companyValuesHref(card.form.id)} className="relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground hover:text-primary" aria-label="Värden för den här kontrollen" title="Värden för den här kontrollen" data-testid="form-values-link"><Scale className="size-3.5" aria-hidden="true" />Värden</Link> : undefined}>
               {/* Named after the card, so a screen reader hears which protocol – not ten links called Skapa protokoll.
                   The card's own link comes first; the values shortcut on the last line follows it. */}
-              <Link href={card.href} aria-label={`${card.linkLabel}: ${card.name}`} className="mt-5 inline-flex w-fit items-center gap-2 text-sm font-medium text-primary after:absolute after:inset-0 after:content-['']">
-                {card.linkLabel}
+              <Link href={card.href} aria-label={`${card.linkLabel}: ${card.name}`} className="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <span className="sr-only">{card.linkLabel}</span>
               </Link>
             </FormTypeCardContent>
           </div>
         ) : (
           <Link key={card.key} href={card.href} className={cardClass}>
             {card.content}
-            <span className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-primary">
-              {card.linkLabel}
-            </span>
-            {/* The same last line as the form cards, so the links in a row of cards line up; a built-in type is Workflow's own. */}
-            <CardFoot label="HINTEK Original" />
+            <span className="sr-only">{card.linkLabel}</span>
+            {/* The same last line as the form cards; a built-in type is Workflow's own. */}
+            <div className="mt-auto pt-1"><CardFoot label="HINTEK Original" /></div>
           </Link>
         ))}
       </div></section>)}
@@ -302,22 +297,25 @@ export function TaskTypePicker({ projectId, customerId, permissions, admin = fal
             "Publicera som Workflow-original"), so the card says "Endast ert företag" for everyone. */}
         {canBuildForms ? (
           <Link href="/?view=forms&new=1" className={`${cardClass} border-dashed bg-card/60`} data-testid="create-form-card">
-            <div className="flex items-start justify-between gap-3">
-              <span className="flex size-11 items-center justify-center rounded-xl bg-secondary text-primary"><FilePlus2 className="size-5" /></span>
-              <Badge variant="outline">Bara ert företag</Badge>
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><FilePlus2 className="size-4" /></span>
+              <div className="min-w-0 flex-1">
+                <h2 className="section-title truncate group-hover:text-primary" data-card-title="">Ny uppgiftstyp</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Bygg ett formulär. Det blir en egen uppgiftstyp här, bara för ert företag.</p>
+              </div>
             </div>
-            <h2 className="section-title mt-5 truncate group-hover:text-primary" data-card-title="">Ny uppgiftstyp</h2>
-            <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">Bygg ett formulär. När det publiceras blir det en egen uppgiftstyp här.</p>
-            <span className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-primary">Skapa formulär</span>
+            <span className="mt-auto pt-2 text-sm font-medium text-primary">Skapa formulär</span>
           </Link>
         ) : activeTypes.length || shownForms.length ? (
-          <div className="flex min-h-52 flex-col rounded-xl border border-dashed bg-card/45 p-5" data-testid="create-form-card">
-            <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground"><FilePlus2 className="size-5" /></span>
-            <h2 className="section-title mt-5 truncate" data-card-title="">Saknas en uppgiftstyp?</h2>
-            <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">Företagets administratör kan skapa egna formulär. De visas här när de är publicerade och du har behörighet till dem.</p>
+          <div className="flex min-h-28 flex-col rounded-lg border border-dashed bg-card/45 p-4" data-testid="create-form-card">
+            <h2 className="section-title truncate" data-card-title="">Saknas en uppgiftstyp?</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Företagets administratör kan skapa egna formulär. De visas här när de är publicerade och du har behörighet till dem.</p>
           </div>
         ) : null}
       </div>
+      {/* Sharing forms is for those who build them, beside Ny uppgiftstyp at the end of the page (resan, #81): the top of Ny uppgift is
+          only about choosing one. */}
+      {canBuildForms ? <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Dela formulär" data-testid="form-share"><FormShareActions /></div> : null}
       </div>
       </>
       )}

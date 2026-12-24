@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { requireFreshAuth } from "@/lib/auth/fresh-auth";
 import { auditCompanyExport } from "@/lib/kfid/cloud-export-archive";
 import { context, failure, requireAdmin, requireCloudStorage } from "@/lib/kfid/server";
 import { localWorkspaceBundleFilename, LOCAL_WORKSPACE_BUNDLE_MIME } from "@/features/kfid/local-workspace-bundle";
@@ -22,6 +23,8 @@ export async function GET() {
     const ctx = await context();
     requireCloudStorage(ctx);
     requireAdmin(ctx);
+    // The whole company leaves in one file: a password or a code first (2026-12-24).
+    await requireFreshAuth(ctx.user.id, ctx.auth);
     await auditCompanyExport(ctx, "cloud");
     const exportingMember = await prisma.organizationMember.findUniqueOrThrow({
       where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } },

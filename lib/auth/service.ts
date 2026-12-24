@@ -6,6 +6,7 @@ import {
   buildEmailVerificationEmail,
   buildPasswordResetEmail,
 } from "@/lib/mail/templates";
+import { claimUnverifiedAccount } from "@/lib/auth/claim-account";
 import { hashPassword } from "@/lib/auth/password";
 import { recordSecurityEvent } from "@/lib/security/security-log";
 import { canAccessTest, mayAuthenticate } from "@/lib/auth/access";
@@ -283,6 +284,9 @@ export async function resetPasswordWithToken(
       data: { usedAt: now },
     });
     if (claim.count !== 1) return false;
+    // An address nobody has confirmed: the reset is the first proof of who owns it, so earlier ways in go as well.
+    const account = await tx.user.findUnique({ where: { id: token.userId }, select: { emailVerifiedAt: true } });
+    if (account && !account.emailVerifiedAt) await claimUnverifiedAccount(tx, token.userId, { passwordHash, now });
     await tx.user.update({
       where: { id: token.userId },
       data: {

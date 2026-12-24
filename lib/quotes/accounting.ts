@@ -35,8 +35,8 @@ import { csvCell } from "@/lib/csv/cell";
  * Kundnummer i bokföringen, the CSV and the SIE file work without it.
  */
 export const FORTNOX_CONNECTION_READY = false as boolean;
-export const ACCOUNTS_PLACE = "Inställningar → Kopplingar → Bokföring";
-export const FORTNOX_KEY_PLACE = "Inställningar → Kopplingar → Bokföring";
+export const ACCOUNTS_PLACE = "Inställningar › Kopplingar › Bokföring";
+export const FORTNOX_KEY_PLACE = "Inställningar › Kopplingar › Bokföring";
 
 const account = z.string().trim().max(6).refine((value) => !value || /^\d{4,6}$/.test(value), "Ett kontonummer är 4–6 siffror.").default("");
 export const accountingSettingsSchema = z.object({

@@ -271,6 +271,7 @@ const workOrder: PdfDocumentDef = {
       label("total.small", "exkl. moms · arbete, material och utgifter", { when: "Med priser" }),
       label("total.small.no-rate", "exkl. moms, arbetet utan timpris", { when: "Med priser och utan timpris" }),
     ]),
+    { id: "section.protocols", kind: "section", name: "Protokoll", text: "Protokoll", when: "Arbetsordern har protokoll" },
     { id: "section.closing", kind: "section", name: "Avvikelser och avslut", text: "Avvikelser och avslut", required: true },
     ...area("Avvikelser och avslut", [label("closing.deviations", "Avvikelser"), label("closing.comment", "Avslutande kommentar")]),
     { id: "closing.none", kind: "paragraph", name: "Inga avvikelser", text: "Inga avvikelser dokumenterade.", required: true },
@@ -330,7 +331,7 @@ const riskAssessment: PdfDocumentDef = {
       label("sign.participants", "Deltagare – har tagit del"),
     ]),
     ...area("Som steg på en arbetsorder eller ett protokoll", [
-      heading("step.heading", "Riskbedömning före arbetet"), line("step.extended", "Utökad riskbedömning", "En utökad riskbedömning är kopplad till jobbet och följer som eget dokument.", { when: "Utökad riskbedömning" }),
+      heading("step.heading", "Riskbedömning före arbetet"), line("step.extended", "Utökad riskbedömning", "En utökad riskbedömning är kopplad till arbetsordern och följer som eget dokument.", { when: "Utökad riskbedömning" }),
       label("step.level", "Nivå"), label("step.confirmed", "Bekräftad av"), label("step.confirmed.extended", "Se den utökade riskbedömningen", { when: "Utökad riskbedömning" }), label("step.confirmed.none", "Inte bekräftad", { when: "Inte bekräftad" }),
       label("step.time", "Tidpunkt"),
       heading("step.exception", "Riskbedömning ej gjord: arbetet redan utfört", { when: "Undantag" }), label("step.exception.by", "Angivet av", { when: "Undantag" }), label("step.exception.unknown", "Okänd", { when: "Undantag utan namn" }),

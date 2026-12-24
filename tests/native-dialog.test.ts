@@ -23,7 +23,7 @@ test("short action label: the phone's short words, full label kept when it fits"
   assert.equal(shortActionLabel("Spara ändringar"), "Spara");
   assert.equal(shortActionLabel("Skapa planering"), "Skapa");
   assert.equal(shortActionLabel("Spara beslut"), "Spara");
-  assert.equal(shortActionLabel("Flytta jobb och bokningar"), "Flytta");
+  assert.equal(shortActionLabel("Flytta arbetsordrar och bokningar"), "Flytta");
   assert.equal(shortActionLabel("Uppdatera raden"), "Spara");
   assert.equal(shortActionLabel("Lägg till plats"), "Lägg till", "a particle verb keeps its particle");
   assert.equal(shortActionLabel("Ta bort planeringen"), "Ta bort");
@@ -32,5 +32,5 @@ test("short action label: the phone's short words, full label kept when it fits"
   // Färdigställ with written time (simulation 2026-10-10): the bar keeps saying that the tap completes the job.
   assert.equal(shortActionLabel("Färdigställ"), "Färdigställ");
   assert.equal(shortActionLabel("Spara tid och färdigställ"), "Färdigställ");
-  assert.equal(shortActionLabel("Flytta jobb och bokningar"), "Flytta", "only a finishing verb after och wins");
+  assert.equal(shortActionLabel("Flytta arbetsordrar och bokningar"), "Flytta", "only a finishing verb after och wins");
 });

@@ -260,7 +260,7 @@ export class CatalogueRowParser {
     if (perText) {
       const number = /\d+(?:[.,]\d+)?/.exec(perText.replace(/\s/g, ""))?.[0];
       const parsed = number ? parseDecimal(number) : { state: "invalid" as const };
-      if (parsed.state !== "ok" || !Number.isInteger(parsed.value) || parsed.value < 1 || parsed.value > 100_000) return this.fail(line, `prisenheten ”${perText.slice(0, 30)}” kan inte läsas (ange t.ex. 1, 100 eller 1000)`);
+      if (parsed.state !== "ok" || !Number.isInteger(parsed.value) || parsed.value < 1 || parsed.value > 100_000) return this.fail(line, `prisenheten ”${perText.slice(0, 30)}” kan inte läsas (ange till exempel 1, 100 eller 1000)`);
       perQuantity = parsed.value;
     }
 

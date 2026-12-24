@@ -107,7 +107,7 @@ test("Rättade texter: the wholesaler box, the external keys, the refused keys a
   // F3: a company's refused key points to its own page, never to the product owner's.
   for (const refusal of ["revoked", "expired"] as const) {
     const text = keyRefusalMessage(refusal, "API");
-    assert.ok(text.includes("Inställningar → Kopplingar → API och MCP") && !text.includes("Tjänster och nycklar"), text);
+    assert.ok(text.includes("Inställningar › Kopplingar › API och MCP") && !text.includes("Tjänster och nycklar"), text);
   }
   // The intake without a key says that the key is missing; with a wrong one, that it is wrong.
   assert.match(sourceKeyMissingText(), /^Nyckel saknas\./);

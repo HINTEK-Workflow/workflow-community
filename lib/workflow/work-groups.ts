@@ -127,10 +127,10 @@ export function isMineByGroup(job: GroupJob, userId: string, myGroupIds: Readonl
 
 /** "Jag tar den": only on an open job of a group the person is in. Null = allowed. */
 export function takeRefusal(job: GroupJob & { status?: string }, userId: string, inGroup: boolean): string | null {
-  if (job.status === "COMPLETED" || job.status === "CANCELLED") return "Jobbet är redan avslutat.";
-  if (!job.assignedGroupId) return "Jobbet är inte en grupps.";
+  if (job.status === "COMPLETED" || job.status === "CANCELLED") return "Det här är redan avslutat.";
+  if (!job.assignedGroupId) return "Det här är inte tilldelat en grupp.";
   if (job.assignedToUserId === userId) return null;
-  if (job.assignedToUserId) return "Någon annan har redan tagit jobbet.";
+  if (job.assignedToUserId) return "Någon annan har redan tagit uppgiften.";
   if (!inGroup) return "Du är inte med i gruppen.";
   return null;
 }
@@ -140,9 +140,9 @@ export function takeRefusal(job: GroupJob & { status?: string }, userId: string,
  * their own group; the job keeps its group. Null = allowed.
  */
 export function handOutRefusal(input: { job: GroupJob & { status?: string }; admin: boolean; actorIsLead: boolean; targetInGroup: boolean }): string | null {
-  if (input.job.status === "COMPLETED" || input.job.status === "CANCELLED") return "Jobbet är redan avslutat.";
-  if (!input.job.assignedGroupId) return "Jobbet är inte en grupps.";
-  if (!input.admin && !input.actorIsLead) return "Bara gruppansvarig eller en administratör kan dela ut gruppens jobb.";
+  if (input.job.status === "COMPLETED" || input.job.status === "CANCELLED") return "Det här är redan avslutat.";
+  if (!input.job.assignedGroupId) return "Det här är inte tilldelat en grupp.";
+  if (!input.admin && !input.actorIsLead) return "Bara gruppansvarig eller en administratör kan dela ut gruppens uppgifter.";
   if (!input.targetInGroup) return "Personen är inte med i gruppen.";
   return null;
 }

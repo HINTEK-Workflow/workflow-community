@@ -15,7 +15,7 @@ import { ACCOUNTING_FIELDS, accountingSettingsSchema, FORTNOX_CONNECTION_READY, 
  * see it. The same card as every key card (2026-11-12): the label above each field, ONE Spara for the card with
  * "Ej sparade ändringar", and the explanations under Mer (before: each field saved when it was left).
  */
-export function AccountingSettingsPanel({ facts }: { /** More for Mer: what the bookkeeping does here (Kopplingar → Bokföring). */ facts?: React.ReactNode } = {}) {
+export function AccountingSettingsPanel({ facts }: { /** More for Mer: what the bookkeeping does here (Kopplingar › Bokföring). */ facts?: React.ReactNode } = {}) {
   const [saved, setSaved] = useState<AccountingSettings | null>(null);
   const [settings, setSettings] = useState<AccountingSettings | null>(null);
   const [canEdit, setCanEdit] = useState(false);

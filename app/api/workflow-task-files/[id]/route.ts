@@ -61,7 +61,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     const file = await prisma.workflowTaskAttachment.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { task: { select: { status: true, kind: true, formArea: true, version: true } } } });
     if (!file) throw new ApiError(404, "Filen hittades inte.");
     requireWorkflowPermission(ctx, workflowSubjectForTask(file.task.kind, file.task.formArea), "edit");
-    if (file.task.status === "COMPLETED" || file.task.status === "CANCELLED") throw new ApiError(409, file.task.status === "CANCELLED" ? "Jobbet har utgått. Återuppta det innan du ändrar det." : "En slutförd uppgift kan inte ändras.");
+    if (file.task.status === "COMPLETED" || file.task.status === "CANCELLED") throw new ApiError(409, file.task.status === "CANCELLED" ? "Det här har utgått. Återuppta det innan du ändrar det." : "En färdigställd uppgift kan inte ändras.");
     await requireTaskLevelById(ctx.organizationId, file.taskId, ctx.user, "fill");
     await prisma.workflowTaskAttachment.delete({ where: { id: file.id } });
     await remove(file.storagePath);

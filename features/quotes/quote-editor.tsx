@@ -28,6 +28,7 @@ import type { CustomerItem, ProjectItem } from "@/features/kfid/types";
 import { quoteFieldsFromProject, quoteTypeFromCustomer } from "@/lib/quotes/project-defaults";
 import { DealBasicsFields, SharedBasicsPanel } from "@/features/workflow/shared-basics";
 import { adoptCreated, editorKey, FirstChangeSave } from "@/lib/workflow/use-first-change-save";
+import { useCreateOnce } from "@/lib/workflow/create-once";
 import { EditorHeader, type EditorFact } from "@/features/workflow/editor-header";
 import { PriceMark } from "@/features/workflow/catalogue-picker";
 import { ArticleBrowserDialog, type ArticleAdd } from "@/features/catalogue/article-browser";
@@ -52,7 +53,7 @@ import { PurchaseChangedNotice, readPurchase, usePurchaseChanges, usePurchaseQui
 import { purchaseRefsOf, quoteLinesFromPurchase, quoteSumLineFromPurchase, refreshQuoteLines, type QuoteLineFromPurchase } from "@/lib/purchases/model";
 import {
   parseKronor, parseShare, quantityProblem, QUOTE_CUSTOMER_TYPE_LABELS, QUOTE_CUSTOMER_TYPES, QUOTE_LINE_DEFAULT_UNIT, QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, QUOTE_STATUS_LABELS, QUOTE_VAT_PERCENT,
-  ataAmountSummary, quoteDatePassed, quoteLineNumbers, quoteRotOf, quoteSendIssues, quoteTotals, quoteVersionDiff,
+  ataAmountSummary, quoteDatePassed, quoteInputSchema, quoteLineNumbers, quoteRotOf, quoteSendIssues, quoteTotals, quoteVersionDiff,
   type QuoteAction, type QuoteCustomerType, type QuoteLineKind, type QuoteLineView, type QuoteView,
   REVERSE_VAT_LABEL,
 } from "@/lib/quotes/model";
@@ -164,6 +165,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
   const sourceProject = source?.projectId, sourceTask = source?.taskId;
   // Ny … som utkast (2026-11-14): the quote this editor just created, and what was sent; the draft typed meanwhile stays.
   const adopting = useRef<{ id: string; sent: string } | null>(null);
+  const once = useCreateOnce();
   const draftLatest = useRef<Draft | null>(null);
   useEffect(() => { draftLatest.current = draft; });
   // Read when a new quote starts, without reloading the quote each time the list of projects is redrawn.
@@ -380,12 +382,14 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       if (!quote) {
         // Off the browser-back entry first, so the created quote takes the form's own entry in the history.
         await releaseBack();
-        const created = await api<{ id: string }>("/api/quotes", { method: "POST", body: JSON.stringify({ action: "create", quote: payloadOf(current) }) });
+        const { answer: created, repeated } = await once<{ id: string; revision?: number }>("/api/quotes", { action: "create", quote: payloadOf(current) });
+        // The first try had been saved although its answer was lost: what has been typed since follows. Refused, it stays unsaved in the editor.
+        const kept = !repeated || await api("/api/quotes", { method: "POST", body: JSON.stringify({ action: "save", id: created.id, revision: created.revision ?? 1, quote: payloadOf(current) }) }).then(() => true, (cause: Error) => { announce(cause.message, true); return false; });
         void quickPick.syncAfterSave(created.id, current.lines);
         setDirty(false);
-        if (!quiet) announce("Offerten är sparad.");
+        if (!quiet && kept) announce("Offerten är sparad.");
         adoptCreated(created.id, adoptKey);
-        adopting.current = { id: created.id, sent: JSON.stringify(current) };
+        adopting.current = { id: created.id, sent: kept ? JSON.stringify(current) : "" };
         const createdHref = `/?view=quote&quoteId=${encodeURIComponent(created.id)}`;
         router.replace(way ? way.pass(createdHref) : createdHref);
         return created.id;
@@ -792,7 +796,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
   return <div className={cn("space-y-5", STANDARD_PAGE_WIDTH)} data-testid="quote-editor" data-status={status} data-standard-page="">
     {confirmCard}
     {/* Ny offert opens as a draft and is saved by itself at the first change once it has a rubrik (the server asks for one). */}
-    <FirstChangeSave isNew={!quote && !quoteId} dirty={dirty} ready={Boolean(draft.title.trim())} busy={busy} change={draft} save={() => save()} />
+    <FirstChangeSave isNew={!quote && !quoteId} dirty={dirty} ready={!quantityIssueOf(draft) && quoteInputSchema.safeParse(payloadOf(draft)).success} busy={busy} change={draft} save={() => save()} />
     {/* The standard top (plan 1Q, 2026-10-11): all buttons top right – Ta bort utkastet (red) furthest left, the
         secondary ones, the main action Spara furthest right – like every other page. */}
     <EditorHeader

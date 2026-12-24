@@ -114,7 +114,7 @@ export function resolveObstacle<T>(task: { kind: string; status: string; data: T
 
 /** Why a job cannot get an obstacle (or have one resolved) now, or null. */
 export function obstacleBlocked(task: { status: string }): string | null {
-  if (task.status === "COMPLETED") return "Jobbet är färdigställt. Återöppna det om något hindrar.";
-  if (task.status === "CANCELLED") return "Jobbet har utgått.";
+  if (task.status === "COMPLETED") return "Det här är färdigställt. Återöppna det om något hindrar.";
+  if (task.status === "CANCELLED") return "Det här har utgått.";
   return null;
 }

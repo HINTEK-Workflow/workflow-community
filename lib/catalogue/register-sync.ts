@@ -258,7 +258,7 @@ export async function runRegisterSync(kind: RegisterRunKind, options: { maxPages
       skipped += page.skipped;
       // The heartbeat carries the counters for the card's progress line, and answers whether Avbryt was pressed.
       const beat = await prisma.wholesaleRegisterSync.update({ where: { wholesaler }, data: { runHeartbeatAt: use.now(), runPages: pages, runWritten: written }, select: { cancelRequestedAt: true } });
-      if (beat.cancelRequestedAt) return await finish(result(false, "Avbruten av produktägaren. Det som den här körningen lade till är borttaget. Tidigare artiklar är orörda.", { pages, written, skipped, cancelled: true }));
+      if (beat.cancelRequestedAt) return await finish(result(false, "Avbruten av superadmin. Det som den här körningen lade till är borttaget. Tidigare artiklar är orörda.", { pages, written, skipped, cancelled: true }));
       if (!page.nextPage || (trial && pages >= options.maxPages!)) break;
       if (seen.has(page.nextPage)) return await finish(result(false, "Solar gav samma sida två gånger – hämtningen avbröts.", { pages, written, skipped }));
       seen.add(page.nextPage);

@@ -172,8 +172,8 @@ function ConnectorCard({ connector, redirectUri, notify, onChanged }: { connecto
       {connector.description ? <p>{connector.description}</p> : null}
       <p>{CATEGORY_LABEL[connector.category] ?? connector.category} · anropar {connector.baseUrl}{activation ? ` · version ${activation.version}` : ""}</p>
       <p>Nycklarna sparas krypterade med företagets egen nyckel och visas aldrig igen. Workflow anropar bara tjänstens adress över https.</p>
-      {connector.oauthGrant === "authorization_code" ? <p data-testid="connector-oauth-redirect">Tjänsten loggas in med OAuth 2. Registrera den här omdirigeringsadressen hos tjänsten: <span className="font-mono [overflow-wrap:anywhere]">{redirectUri}</span>{activation?.oauth?.connected ? ". Inloggningen förnyas av sig själv." : ""}</p> : null}
-      {connector.oauthGrant === "client_credentials" ? <p data-testid="connector-oauth-client">Tjänsten loggas in med OAuth 2. Workflow hämtar och förnyar åtkomsten själv med ert klient-id och er klienthemlighet.</p> : null}
+      {connector.oauthGrant === "authorization_code" ? <p data-testid="connector-oauth-redirect">Inloggningen hos tjänsten sker med OAuth 2. Registrera den här omdirigeringsadressen hos tjänsten: <span className="font-mono [overflow-wrap:anywhere]">{redirectUri}</span>{activation?.oauth?.connected ? ". Inloggningen förnyas av sig själv." : ""}</p> : null}
+      {connector.oauthGrant === "client_credentials" ? <p data-testid="connector-oauth-client">Inloggningen hos tjänsten sker med OAuth 2. Workflow hämtar och förnyar åtkomsten själv med ert klient-id och er klienthemlighet.</p> : null}
       {activation ? <div className="space-y-2" data-testid="connector-runs">
         <Button type="button" variant="outline" size="sm" onClick={() => void showRuns()} data-testid="connector-runs-show"><History />{runs ? "Uppdatera senaste anrop" : "Visa senaste anrop"}</Button>
         {runs ? runs.length ? <>

@@ -71,7 +71,7 @@ test("the three first things to do have titles that fit one line side by side (c
     }
     assert.equal(new Set(links.map((link) => link.title)).size, 3);
   }
-  assert.deepEqual(setupStartLinks(false).map((link) => link.title), ["Bjud in kollegor", "Skapa ett projekt", "Kontroll eller arbetsorder"]);
+  assert.deepEqual(setupStartLinks(false).map((link) => link.title), ["Bjud in kollegor", "Lägg in en kund", "Kontroll eller arbetsorder"]);
   assert.ok(!setupStartLinks(false).concat(setupStartLinks(true)).some((link) => /Gör en kontroll/.test(link.title)), "the title that broke onto two lines is gone");
 });
 

@@ -21,6 +21,9 @@ const hostOf = (value: string) => { try { return new URL(value).host; } catch { 
 export function GET(request: Request) {
   const url = new URL(request.url);
   const exit = url.searchParams.get("exit") === "1";
+  // The way on from the demo (granskningen 2026-12-23): Skapa konto, or the newsletter on the start page while Cloud is not open. Only these two.
+  const to = url.searchParams.get("to");
+  const leave = to === "konto" ? "/register" : to === "nyhetsbrev" ? `${startHref().replace(/\/$/, "")}/#nyhetsbrev` : startHref();
   // A browser the owner switched off under Beteendeanalys (wf-no-stats, 2026-11-16) is not counted.
   if (!exit && !isAutomatedVisitor(request.headers.get("user-agent")) && !optedOut(request.headers.get("cookie"))) {
     recordDemoEvent(demoStartKey(url.searchParams.get("via")));
@@ -30,7 +33,7 @@ export function GET(request: Request) {
   // A relative Location keeps the visitor on the public host even behind the reverse proxy.
   // Avsluta demon leads to the start page: the public site when there is one (2026-11-06: "/" on the app sent the visitor to the login).
   // A link to one of the demo's pages (/demo?view=work_orders, 2026-11-22) opens that page inside the demo (lib/demo.ts, demoEntryHref).
-  const response = new NextResponse(null, { status: 303, headers: { Location: exit ? startHref() : demoEntryHref(url.searchParams) } });
+  const response = new NextResponse(null, { status: 303, headers: { Location: exit ? leave : demoEntryHref(url.searchParams) } });
   if (exit) response.cookies.delete(DEMO_COOKIE);
   else response.cookies.set(DEMO_COOKIE, "1", { path: "/", sameSite: "lax", httpOnly: true, secure: url.protocol === "https:" });
   return response;

@@ -166,7 +166,7 @@ export async function articleRefOf(organizationId: string, input: ArticleRefInpu
     let key: string | null = null;
     if (productId) {
       const product = await prisma.catalogueProduct.findFirst({ where: { id: productId, organizationId }, select: { numberKind: true, number: true } });
-      if (!product) throw new ApiError(404, "Produkten finns inte i ert register.");
+      if (!product) throw new ApiError(404, "Artikeln finns inte i ert register.");
       key = productRefKey(product);
     } else if (article) key = articleRefKey(article.id);
     if (!key) throw new ApiError(400, "Artikeln kan inte sparas.");
@@ -175,7 +175,7 @@ export async function articleRefOf(organizationId: string, input: ArticleRefInpu
     return { key, snapshot: snapshotOfHit(hit) };
   }
   const key = externalRefKey(input);
-  if (!key) throw new ApiError(400, "Varan saknar E-nummer och EAN.");
+  if (!key) throw new ApiError(400, "Artikeln saknar E-nummer och EAN.");
   const hit = await fromRegister(key);
   if (hit) return { key, snapshot: snapshotOfHit(hit, hit.catalogOnly ? "solar" : "register") };
   const parsed = refSnapshotSchema.safeParse(snapshot);

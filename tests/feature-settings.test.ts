@@ -50,5 +50,5 @@ test("Funktioner is Arbetssätt, one settings page for company admins only, with
   assert.equal(working?.key, "company_features", "the tab opens Funktioner");
   assert.equal(settingsTabs({ ...options, admin: false }).some((tab) => tab.key === "company_features"), false);
   assert.equal(settingsTabs({ ...options, cloud: false }).some((tab) => tab.key === "company_features"), true, "Local companies choose their functions too");
-  assert.match(OBJECT_DATA_OFF, /Inställningar → Arbetssätt\./);
+  assert.match(OBJECT_DATA_OFF, /Inställningar › Arbetssätt\./);
 });

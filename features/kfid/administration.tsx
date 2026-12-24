@@ -258,7 +258,7 @@ function CompanyForm({ company, superadmin, busy, onSave }: { company: Company; 
     <Panel icon={Building2} title="Företagsuppgifter" description="Uppgifterna skrivs på offerter, fakturor och rapporter."><FormSections>
       <FormSection title="Företag" description="Hämta namn och adress med organisationsnumret.">{details(["company"])}</FormSection>
       <FormSection title="Postadress" description="Dit brev och fakturor skickas.">{details(["address"], "tenant-address-fields")}</FormSection>
-      <FormSection title="Kontakt" description="Vem man når och hur.">{details(["contact"], "tenant-contact", <>
+      <FormSection title="Kontakt" description="Vem ni når och hur.">{details(["contact"], "tenant-contact", <>
         <Field id="tenant-installerEmail" label="Installatörens e-post" type="email" value={profile.installerEmail} onChange={(installerEmail) => setProfile({ installerEmail })} />
         <Field id="tenant-website" label="Webbadress" type="url" value={profile.website} onChange={(website) => setProfile({ website })} />
       </>)}</FormSection>
@@ -347,7 +347,7 @@ export function Administration({ notify, places = true, children }: {
     return (
       <Panel icon={Building2} title="Hämtar företag…">
         <p className="page-description" role="status">
-          Läser företagsuppgifter och medlemskap.
+          Läser företagsuppgifter och medarbetare.
         </p>
       </Panel>
     );

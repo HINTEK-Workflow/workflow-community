@@ -91,7 +91,7 @@ async function* zipChunks(source: { organizationId: string; organizationName: st
       "",
       `Skapad ${exportedAt}.`,
       "innehall.json listar alla delar. Varje post är en offertversion eller ett fakturaunderlag med sina rader.",
-      "Kunder, projekt och jobb står med namn. Övrig data finns med serverlagring-kopian och i företagsarkivet.",
+      "Kunder, projekt och arbetsordrar står med namn. Övrig data finns med serverlagring-kopian och i företagsarkivet.",
       "",
     ].join("\r\n")), { compress: true });
     yield zip.finish();

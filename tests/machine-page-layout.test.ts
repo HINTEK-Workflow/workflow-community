@@ -31,8 +31,8 @@ test("the block: the period in its head, each explanation behind its (i), no Ing
   assert.match(figures, /data-testid="part-figures-empty"/);
   assert.match(figures, /<ContextHelp label=\{row\.label\} text=\{row\.hint\} side="top" \/>/, "the explanation in the shared (i), opening upward");
   assert.doesNotMatch(figures, /\{row\.hint\}<\/dd>/, "no long grey line under each figure");
-  assert.match(read("features/workflow/context-help.tsx"), /side === "top" \? "bottom-8" : "top-8"/);
-  assert.match(read("app/globals.css"), /\.context-help\[data-side="top"\] > div \{ top: auto; bottom: 3rem; \}/, "the touch size keeps the upward side");
+  assert.match(read("features/workflow/context-help.tsx"), /<Popover\.Content side=\{side\}/, "drawn on top of the page, on the side asked for");
+  assert.match(read("app/globals.css"), /\.context-help \{ width: 2\.75rem; height: 2\.75rem;/, "44 px to press on touch");
 });
 
 test("the position is a short fact on the card", () => {

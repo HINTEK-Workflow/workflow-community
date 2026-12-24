@@ -1,4 +1,5 @@
 import * as tasksRoute from "@/app/api/workflow-tasks/route";
+import * as inspectionRoute from "@/app/api/self-inspection/route";
 import * as timeRoute from "@/app/api/workflow-time/route";
 import * as planningRoute from "@/app/api/planned-activities/route";
 import * as capacityRoute from "@/app/api/planning-capacity/route";
@@ -90,6 +91,25 @@ export const workRunners: Record<keyof typeof WORK_TOOL_CATALOG, (input: Input) 
   delete_task: async ({ taskId }) => callRoute(tasksRoute.DELETE, "DELETE", `/api/workflow-tasks?id=${q(taskId)}`),
 
   // ---------- time and bookings ----------
+  create_deviation: async ({ title, description, category }) => {
+    const saved = await callRoute(inspectionRoute.POST, "POST", "/api/self-inspection", {
+      action: "save_deviation", deviation: { title, description, category, kind: "DEVIATION", status: "OPEN" },
+    });
+    return { id: saved.createdDeviationId };
+  },
+  correct_time_entry: async ({ timeEntryId, startedAt, endedAt, reason }) => {
+    const own = await callRoute(timeRoute.GET, "GET", "/api/workflow-time");
+    for (const task of rows(own.tasks)) {
+      const current = rows(task.timeEntries).find((entry) => entry.id === timeEntryId && entry.userId === own.currentUserId);
+      if (!current) continue;
+      if (!current.endedAt) throw new ToolError(409, "Pausa tiden innan du rättar den.");
+      const owner = task.kind === "PROJECT" ? { projectId: task.id } : { taskId: task.id };
+      return callRoute(timeRoute.POST, "POST", "/api/workflow-time", {
+        action: "save", reason, entry: { ...owner, id: timeEntryId, startedAt, endedAt, note: current.note },
+      });
+    }
+    throw new ToolError(404, "Tidposten finns inte bland dina senaste egna tider.");
+  },
   delete_time_entry: async ({ timeEntryId, reason }) => callRoute(timeRoute.POST, "POST", "/api/workflow-time", { action: "delete", id: timeEntryId, reason: reason ?? "" }),
   update_planned_activity: async (input) => {
     const result = await callRoute(planningRoute.GET, "GET", `/api/planned-activities?id=${q(input.activityId)}`);

@@ -82,7 +82,7 @@ function StaySignedInSettings({ saved, busy, save, onDirty }: { saved: string[];
   useEffect(() => { onDirty(edited); }, [edited, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   return <FoldRow className="mt-1 border-t pt-1 text-sm" testId="stay-signed-in" summary={<span className="font-medium">Hålls inloggade{saved.length ? ` (${saved.length})` : ""}{edited ? " – inte sparat" : ""}</span>}>
-      <p className="text-xs text-muted-foreground">Konton som bara används ibland, till exempel testagenternas. De loggas ut först efter 30 dagar. Alla andra loggas ut efter några timmar utan användning och efter högst 7 dagar. En produktadministratör loggas alltid ut efter 12 timmar.</p>
+      <p className="text-xs text-muted-foreground">Konton som bara används ibland, till exempel testagenternas. De loggas ut först efter 30 dagar. Alla andra loggas ut efter några timmar utan användning och efter högst 7 dagar. En superadmin loggas alltid ut efter 12 timmar.</p>
     <label className="block space-y-1.5 text-xs font-medium">En hel e-postadress per rad, högst {STAY_SIGNED_IN_MAX}{list.entries.length ? ` (${list.entries.length})` : ""}
       <textarea className="form-textarea min-h-20 bg-card font-mono text-xs" value={text} disabled={busy} spellCheck={false} onChange={(event) => setText(event.target.value)} data-testid="stay-signed-in-list" placeholder="namn@foretag.se" />
     </label>
@@ -179,7 +179,7 @@ function MicrosoftSwitch({ notify }: { notify: (text: string, error?: boolean) =
     <SwitchRow id="login-microsoft-switch" title="Fortsätt med Microsoft" text="Knappen visas på inloggningssidan och var och en kopplar sitt konto under Mina inställningar. Inga nya konton skapas. Av: knappen tas bort och inloggningen vägras."
       checked={settings.enabled} disabled={busy} onCheckedChange={(on) => void save({ enabled: on }, on ? "Inloggning med Microsoft är påslagen." : "Inloggning med Microsoft är avstängd.")} />
     {/* Microsofts tvåsteg räknas som Workflows (2026-11-27): on by default; off means Workflow's own code as before. */}
-    <div data-testid="login-microsoft-mfa"><SwitchRow id="login-microsoft-mfa-switch" title="Microsofts tvåsteg räknas som tvåsteg" text="Godkänner personen inloggningen med Microsofts tvåsteg, till exempel i Microsoft Authenticator, behövs ingen kod från Workflow, inte heller för produktadministratören. Kräver anspråket amr i appregistreringen. Av: Workflow frågar efter sin kod."
+    <div data-testid="login-microsoft-mfa"><SwitchRow id="login-microsoft-mfa-switch" title="Microsofts tvåsteg räknas som tvåsteg" text="Godkänner personen inloggningen med Microsofts tvåsteg, till exempel i Microsoft Authenticator, behövs ingen kod från Workflow, inte heller för superadmin. Kräver anspråket amr i appregistreringen. Av: Workflow frågar efter sin kod."
       checked={settings.mfaAsSecondStep} disabled={busy} onCheckedChange={(on) => void save({ mfaAsSecondStep: on }, on ? "Microsofts tvåsteg räknas nu som tvåsteg i Workflow." : "Workflow frågar nu alltid efter sin egen kod efter Microsoft.")} /></div>
     {missing ? <p className="text-xs text-amber-700 dark:text-amber-300">{missing}</p> : null}
   </div>;
@@ -225,7 +225,7 @@ export function CompanyLookupSettings({ notify }: { notify: (text: string, error
       if (validUntil !== saved) payload.scbValidUntil = validUntil || null;
       await post(payload);
       setScbKey(""); setRemoveKey(false);
-      notify(removeKey ? "SCB-nyckeln är borttagen." : validUntil && validUntil !== saved ? "Sparat. Du får ett driftlarm 30, 14, 7 och 1 dag innan nyckeln går ut." : "SCB-nyckeln är sparad.");
+      notify(removeKey ? "SCB-nyckeln är borttagen." : validUntil && validUntil !== saved ? "Sparat. Du får en driftvarning 30, 14, 7 och 1 dag innan nyckeln går ut." : "SCB-nyckeln är sparad.");
       return true;
     } catch (error) { notify((error as Error).message, true); return false; }
   };

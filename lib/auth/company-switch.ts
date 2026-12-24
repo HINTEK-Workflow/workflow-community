@@ -9,7 +9,7 @@ import { activeAdminSupportGrant, companiesAskingForSupport } from "@/lib/securi
  */
 export type CompanyChoice = { id: string; name: string; paused: boolean; /** Set for a company that asked for support: until when support may open it. */ supportUntil?: string };
 
-export const NOT_A_MEMBER_TEXT = "Du måste vara medlem i företaget för att öppna arbetsytan.";
+export const NOT_A_MEMBER_TEXT = "Du måste tillhöra företaget för att öppna det.";
 
 /** The companies the person is an active member of, by name; a paused company opens in read mode. */
 export async function companiesOf(userId: string): Promise<CompanyChoice[]> {

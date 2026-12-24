@@ -117,7 +117,9 @@ type ChatResult = { error?: string; conversation: { id: string; title: string };
   /** Arbete i bakgrunden (2026-12-13): with mode "RUN" there is no `message`; the answer is the run, which the panel then follows. */
   run?: { id: string; status: string };
   /** "Öppna …" (#71): the page the server chose from its own views and records; opened once, with this answer. */
-  open?: { href: string; label: string } };
+  open?: { href: string; label: string };
+  /** Earlier proposals this answer closed (2026-12-23): replaced by a new one, or called off with "avbryt". Their cards stop offering Godkänn. */
+  closedProposals?: { id: string; status: string }[] };
 
 /** Användning under Inställningar → Arbetssätt → Workflow AI (2026-11-21), where the quota line leads. */
 const USAGE_HREF = "/?view=company_features&section=ai#ai-usage";
@@ -131,7 +133,7 @@ const ANSWER_PAUSE_MS = 700;
 /** Short words on the suggestions, so three fit on one small row (2026-12-12); a tap still asks the whole question. */
 const SUGGESTION_LABELS: Record<string, string> = {
   "Vad är förfallet?": "Förfallet", "Min tid den här veckan": "Min vecka", "Planering i morgon": "I morgon", "Pågående projekt": "Projekt",
-  "Vilka arbetsordrar är öppna?": "Öppna jobb", "Vad har jag i dag?": "Mitt i dag", "Hur gör jag ett fakturaunderlag?": "Fakturaunderlag",
+  "Vilka arbetsordrar är öppna?": "Öppna arbetsordrar", "Vad har jag i dag?": "Mitt i dag", "Hur gör jag ett fakturaunderlag?": "Fakturaunderlag",
 };
 const SUGGESTIONS = ["Mina uppgifter", "Vad är förfallet?", "Min tid den här veckan", "Planering i morgon", "Pågående projekt"];
 /**
@@ -416,7 +418,11 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       // A streamed answer has already been read as it came; only an answer that arrived whole is revealed word by word.
       setFreshId(streamed ? null : result.message.id);
       offerSentPhoto(result.conversation.id, result.message.proposals ?? []);
-      setMessages((current) => [...current.filter((message) => message.id !== pendingId && message.id !== streamId), result.userMessage, result.message]);
+      // What the answer closed is closed on the screen too: the earlier cards get the server's status and are drawn anew.
+      const closed = new Map((result.closedProposals ?? []).map((item) => [item.id, item.status]));
+      setMessages((current) => [...current.filter((message) => message.id !== pendingId && message.id !== streamId).map((message) => closed.size && message.proposals?.some((item) => closed.has(item.id))
+        ? { ...message, proposals: message.proposals.map((item) => closed.has(item.id) ? { ...item, status: closed.get(item.id)! } : item) } : message), result.userMessage, result.message]);
+      if (closed.size) setCardsVersion((value) => value + 1);
       if (result.open) void goTo(result.open);
       setImage(null);
       setOwnProtocol(false);
@@ -456,7 +462,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
     setConversations((current) => current.filter((item) => !gone.includes(item.id)));
     const next = await listConversations().catch(() => null);
     if (activeId && gone.includes(activeId)) { setActiveId(null); setMessages([]); clearRun(); if (next?.[0]) void openConversation(next[0].id); }
-    if (kept.length) setNotice(ids.length === 1 ? "Konversationen kunde inte raderas." : `${kept.length} av ${ids.length} konversationer kunde inte raderas.`);
+    if (kept.length) setNotice(ids.length === 1 ? "Konversationen kunde inte tas bort." : `${kept.length} av ${ids.length} konversationer kunde inte tas bort.`);
   }, [activeId, listConversations, openConversation, clearRun]);
 
   useLoadEffect(load, open && !status && !error);
@@ -570,7 +576,7 @@ export function AssistantPanel({ open, expanded, onOpenChange, onExpandedChange,
       <textarea ref={input} id="ai-message-draft" rows={3} value={draft} maxLength={8_000} onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!photoWaits) submit(draft); } }}
         disabled={!chatOn}
-        placeholder={agentPick ? "Till exempel: Varje måndag kl. 7, lista arbetsordrar utan ansvarig" : formPick && chatOn ? "Till exempel: Egenkontroll för badrum med fuktmätning, foton och signatur" : chatOn ? (run?.status === "waiting" && run.waitingFor?.kind === "question" ? "Skriv ditt svar…" : "Fråga något…") : status?.demo ? `${AI_NAME} går inte att prova i demot` : "Assistenten kräver serverlagring"}
+        placeholder={agentPick ? "Till exempel: Varje måndag kl. 7, lista arbetsordrar utan ansvarig" : formPick && chatOn ? "Till exempel: Egenkontroll för badrum med fuktmätning, foton och signatur" : chatOn ? (run?.status === "waiting" && run.waitingFor?.kind === "question" ? "Skriv ditt svar…" : "Fråga något…") : status?.demo ? `${AI_NAME} går inte att prova i demot` : status ? "Assistenten kräver serverlagring" : "Öppnar chatten…"}
         className={cn(CHAT_FIELD, chatOn && "max-h-44 min-h-[calc(3lh+3.75rem)] pb-12")} style={{ fieldSizing: "content" } as React.CSSProperties} />
       {chatOn ? <ChatMediaBar media={status?.media} className="absolute bottom-1.5 left-1.5" disabled={sending} beforeMic={<>{globeButton}{modePicker}</>} onPickImage={(next) => { setImage(next); setNotice(""); input.current?.focus(); }}
         onTranscript={(text) => { setDraft((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text)); setNotice(""); input.current?.focus(); }} onNotice={setNotice} /> : null}
@@ -803,7 +809,7 @@ function Welcome({ status, hint, cloudLink, form }: { status: AssistantStatus; h
     </p>
     {status.chatAvailable && !status.available && !status.demo ? <p className="mt-4 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-left text-xs leading-5 text-muted-foreground">
       <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span data-testid="assistant-ai-off-notice">{status.sharingPolicy?.pausedByOperator ? "Enkla frågor om ditt arbete fungerar. Workflow har stängt av AI för företaget." : !status.conditions.provider.ready ? `Enkla frågor om ditt arbete fungerar. ${AI_NAME} är inte helt påslaget än.` : status.role === "MEMBER" ? `${AI_NAME} är av för företaget. Administratören kan slå på den.` : <>{AI_NAME} är av för företaget. Slå på den under <Link href="/?view=company_features&section=ai" className="font-medium text-primary underline">Inställningar → Arbetssätt → {AI_NAME}</Link>.</>}</span>
+      <span data-testid="assistant-ai-off-notice">{status.sharingPolicy?.pausedByOperator ? "Enkla frågor om ditt arbete fungerar. Workflow har stängt av AI för företaget." : !status.conditions.provider.ready ? `Enkla frågor om ditt arbete fungerar. ${AI_NAME} är inte helt påslaget än.` : status.role === "MEMBER" ? `${AI_NAME} är av för företaget. Administratören kan slå på den.` : <>{AI_NAME} är av för företaget. Slå på den under <Link href="/?view=company_features&section=ai" className="font-medium text-primary underline">Inställningar › Arbetssätt › {AI_NAME}</Link>.</>}</span>
     </p> : null}
     {/* #83 A2 (2026-12-17): before the first question, in every chat that can answer. */}
     {status.chatAvailable ? <p className="mt-4 max-w-xs text-xs leading-5 text-muted-foreground" data-testid="assistant-answer-note">{AI_ANSWER_NOTE}</p> : null}
@@ -981,7 +987,7 @@ function AssistantMemory() {
   if (!memory) return null;
   return <details className="mt-3 rounded-lg border p-3" data-testid="assistant-memory">
     <summary className="cursor-pointer text-xs font-semibold">Minne – hur du vill ha svar</summary>
-    <p className="mt-2 text-xs leading-5 text-muted-foreground">Korta anteckningar om hur du vill ha svar. Töm rutan och spara för att radera. {AI_NAME} kan föreslå en rad när du ber den komma ihåg något; inget sparas utan att du klickar på Godkänn.</p>
+    <p className="mt-2 text-xs leading-5 text-muted-foreground">Korta anteckningar om hur du vill ha svar. Töm rutan och spara för att ta bort allt. {AI_NAME} kan föreslå en rad när du ber den komma ihåg något; inget sparas utan att du klickar på Godkänn.</p>
     <label className="mt-3 grid gap-1 text-xs font-medium">Mitt minne
       <textarea className="form-textarea min-h-20 text-sm" maxLength={memory.max} value={user} onChange={(event) => setUser(event.target.value)} placeholder="Till exempel: Jag vill ha korta punktlistor och datum först." data-testid="memory-user" />
     </label>

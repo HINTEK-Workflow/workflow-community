@@ -20,7 +20,7 @@ import { companyView, disconnectActivationOAuth, removeActivation, saveActivatio
  */
 /** Where the other system sends the admin's browser back after Anslut: the address the company registers at the other system. */
 export const connectorRedirectUri = () => `${new URL(env.APP_URL).origin}/api/connectors/oauth/callback`;
-export const REFUSED_VIA_KEY = "Kopplingar ändras bara i Workflow, inte via Workflow AI, MCP eller en API-nyckel.";
+export const REFUSED_VIA_KEY = "Kopplingar ändras bara i Workflow, inte via HINTEGO ai, MCP eller en API-nyckel.";
 
 async function companyAdmin(): Promise<Context> {
   const ctx = await context();

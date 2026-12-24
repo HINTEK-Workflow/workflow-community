@@ -2,6 +2,7 @@ import { addSwedishDays, swedishClock, swedishDayKey } from "@/lib/swedish-time"
 import { isLateTask } from "@/lib/workflow/late-tasks";
 import { occurrenceOverdue, roundReminderFor, scheduleOccurrences, type ScheduleOccurrenceState, type ScheduleView } from "@/lib/workflow/form-schedule";
 import { myDayJobHref } from "@/lib/workflow/my-day";
+import { isTaskClosed } from "@/lib/workflow/task-cancel";
 import { ME_ROWS, ROUND_PROTOCOL_LABEL, ROUND_WORK_ORDER_LABEL, PLANNING_HREF, projectHref, ROUNDS_ATTENTION_HREF, TIME_REPORT_HREF, type MeTabData, type PlanItem, type PlanState, type TimeLine } from "./me";
 
 /**
@@ -51,7 +52,7 @@ export function buildPlan(input: {
       const single = first === last;
       items.push({
         id: `activity:${activity.id}:${day}`, date: day, kind: workOrder ? "work-order" : "activity",
-        title: activity.title || task?.title || "Planerad aktivitet",
+        title: activity.title || task?.title || "Bokning",
         href: task ? myDayJobHref(task.id, task.kind) : activity.projectId ? projectHref(activity.projectId) : PLANNING_HREF,
         ...(single ? { start: swedishClock(startsAt), end: swedishClock(endsAt) } : {}),
         state: done ? "done" : "planned",
@@ -102,7 +103,9 @@ export function notDoneSummary(views: readonly ScheduleView[], user: { id: strin
 }
 
 /** A time entry with what it was on: the work order (and the task it was written in) or the project. */
-export type TimeEntryLine = { id: string; startedAt: Date | string; endedAt: Date | string | null; durationSec: number; title: string; kind: string | null; ownerId: string };
+export type TimeEntryLine = { id: string; startedAt: Date | string; endedAt: Date | string | null; durationSec: number; title: string; kind: string | null; ownerId: string;
+  /** The work order's status: a finished or cancelled one takes no more time. */
+  status?: string | null };
 
 /** One entry as a line: a work order's or a project's page, its clock from–to and its minutes (a running one up to now). */
 export function timeLine(entry: TimeEntryLine, now = new Date()): TimeLine {
@@ -111,7 +114,7 @@ export function timeLine(entry: TimeEntryLine, now = new Date()): TimeLine {
   return {
     id: entry.id, title: entry.title, href: !entry.ownerId ? TIME_REPORT_HREF : entry.kind ? myDayJobHref(entry.ownerId, entry.kind) : projectHref(entry.ownerId),
     start: swedishClock(started), end: entry.endedAt ? swedishClock(new Date(entry.endedAt)) : null, minutes: Math.round((entry.durationSec + running) / 60),
-    ...(entry.ownerId ? entry.kind ? { taskId: entry.ownerId } : { projectId: entry.ownerId } : {}),
+    ...(entry.ownerId ? entry.kind ? { taskId: entry.ownerId, ...(isTaskClosed(entry.status) ? { closed: true } : {}) } : { projectId: entry.ownerId } : {}),
   };
 }
 

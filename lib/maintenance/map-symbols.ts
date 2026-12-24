@@ -219,7 +219,7 @@ export function symbolAiPackageFiles(example: { key: string; path: string; name:
     "",
     "1. Ge alla filer i paketet till en AI (till exempel en chatt där du kan bifoga filer) och be den rita de symboler du behöver, enligt instruktioner.md.",
     "2. Kopiera AI:ns JSON-svar.",
-    "3. I Workflow: Underhåll → Bildkarta → Redigera → välj en symbol → Egna symboler → Importera. Klistra in svaret, titta på förhandsvisningen och välj vad som ska läggas till eller ersätta en inbyggd symbol.",
+    "3. I Workflow: Underhåll › Bildkarta › Redigera › välj en symbol › Egna symboler › Importera. Klistra in svaret, titta på förhandsvisningen och välj vad som ska läggas till eller ersätta en inbyggd symbol.",
     "",
     "Svaret kontrolleras innan något sparas: bara path-data tas emot, ingen SVG-kod eller text.",
   ].join("\n");

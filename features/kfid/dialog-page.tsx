@@ -48,6 +48,8 @@ export type DialogPageProps = {
   className?: string;
   /** The page guards the browser's own back step while something is changed; false when the content does it itself. */
   guardBack?: boolean;
+  /** As a popup too the browser's Bakåt asks when something is written (Ny kund). What moves on after a save calls `releaseBackGuard` first. */
+  askOnBack?: boolean;
   /** Nothing typed here is a change to lose (a search that adds at once, Lägg till artiklar 2026-10-16): no question on the way out. */
   untracked?: boolean;
   /**
@@ -89,7 +91,7 @@ function DialogPageBody(props: DialogPageProps) {
   // `untracked` holds in the popup and on the screen too (2026-12-22: Chrome filled in Lösenfras in Läs in nycklar, the box
   // took it for a change and "Kasta ändringarna?" came over it).
   if (presentation === "popup") {
-    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size === "compact" ? "compact" : "form"} nativeScreen={props.nativeScreen} className={props.modalClassName} autosaves={props.untracked}>{props.children}</Modal>;
+    return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size === "compact" ? "compact" : "form"} nativeScreen={props.nativeScreen} className={props.modalClassName} autosaves={props.untracked} askOnBack={props.askOnBack}>{props.children}</Modal>;
   }
   if (presentation === "screen") {
     return <Modal open={props.open} onOpenChange={props.onOpenChange} title={props.title} size={props.size} nativeScreen={props.nativeScreen} nativeBack={props.nativeBack} className={props.modalClassName} autosaves={props.untracked}>{props.children}</Modal>;

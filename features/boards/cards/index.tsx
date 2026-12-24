@@ -22,7 +22,7 @@ export function SourceCardBody({ card, data, onShown }: { card: BoardCard; data:
     case "document": return <PdfBody data={data} source={source?.type === "pdf" ? source : null} />;
     case "calendar": return <CalendarBody data={data} onShown={onShown} />;
     case "machines": return <MachinesBody card={card} data={data} onShown={onShown} />;
-    case "summary": return <SummaryBody data={data} onShown={onShown} empty={card.type === "faults" ? "Inga öppna felanmälningar." : "Inga förfallna eller kommande underhållsjobb."} />;
+    case "summary": return <SummaryBody data={data} onShown={onShown} empty={card.type === "faults" ? "Inga öppna felanmälningar." : "Inga förfallna eller kommande underhållsarbeten."} />;
     case "series": return <Placeholder text={card.type === "machine_signal" ? "Det finns inga mätvärden att visa ännu." : "Inget att visa just nu."} />;
     default: return null;
   }

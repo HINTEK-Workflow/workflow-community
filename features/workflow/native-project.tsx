@@ -95,7 +95,7 @@ export function NativeNewProject({ form, busy, children }: { form: (close: () =>
   if (!native) return <>{children}</>;
   return <div ref={box} className="native-page native-screen pb-4 [&_.dialog-actions]:hidden" data-testid="native-new-project">
     {confirmCard}
-    <p className="px-1 pb-3 text-[0.8125rem] leading-5 text-muted-foreground">Fyll i projektets grunduppgifter. Jobben kopplar du till projektet efteråt.</p>
+    <p className="px-1 pb-3 text-[0.8125rem] leading-5 text-muted-foreground">Fyll i projektets grunduppgifter. Arbetsordrarna kopplar du till projektet efteråt.</p>
     <div className="native-group p-4">{form(close)}</div>
   </div>;
 }
@@ -155,7 +155,7 @@ export function NativeProjectRows(props: NativeProjectProps) {
   const money = [props.rows.material ? row("material", "quote", Package, { value: props.materialRows ? String(props.materialRows) : undefined }) : null,
     props.rows.offerter ? row("offerter", "quote", FileText) : null, props.invoiceRow ?? null].filter(Boolean);
   // M2 (2026-10-12): the two most used choices, Jobb and Tidplan, as big tiles; everything else as rows under them.
-  const jobSubtitle = props.jobs.length ? [`${open.length} ${open.length === 1 ? "öppet" : "öppna"}`, late ? `${late} ${late === 1 ? "förfallet" : "förfallna"}` : ""].filter(Boolean).join(" · ") : "Inga jobb än";
+  const jobSubtitle = props.jobs.length ? [`${open.length} ${open.length === 1 ? "öppet" : "öppna"}`, late ? `${late} ${late === 1 ? "förfallet" : "förfallna"}` : ""].filter(Boolean).join(" · ") : "Inga arbetsordrar än";
   return <NativeMenuPage testId="native-project"
     tiles={[
       { title: PROJECT_SCREEN_TITLE.jobb, subtitle: jobSubtitle, type: "project", icon: ClipboardList, href: href("jobb"), testId: "native-row-jobb" },
@@ -164,7 +164,7 @@ export function NativeProjectRows(props: NativeProjectProps) {
     groups={[]}>
     {/* One entry for the plan (2026-10-12): Tidplan is the tile, Planering the row (its bookings and budget); the office page Planering is on display 2. */}
     <ListGroup title="Tid och planering" testId="native-project-planning">
-      {row("planering", "time", CalendarClock, { subtitle: props.plannedCount ? `${props.plannedCount} ${props.plannedCount === 1 ? "planerad aktivitet" : "planerade aktiviteter"}` : "Inget planerat" })}
+      {row("planering", "time", CalendarClock, { subtitle: props.plannedCount ? `${props.plannedCount} ${props.plannedCount === 1 ? "bokning" : "bokningar"}` : "Inget planerat" })}
       {row("tid", "time", Clock, { value: formatDurationSeconds(reportedSec) })}
     </ListGroup>
     {money.length ? <ListGroup title="Material och offerter" testId="native-project-money">{money}</ListGroup> : null}
@@ -189,7 +189,7 @@ function JobList({ jobs, newJob }: { jobs: NativeProjectJob[]; newJob?: ReactNod
   return <NativePage testId="native-project-job-list">
     {/* Nytt jobb is a row of the list, not a big blue button (audit 2026-10-12). */}
     {newJob ? <NativeActions testId="native-project-new-job-row">{newJob}</NativeActions> : null}
-    {items.length ? <NativeJobGroups items={items} responsible rowTestId="native-project-job" /> : <ListGroup><ListEmpty>Projektet har inga jobb än.</ListEmpty></ListGroup>}
+    {items.length ? <NativeJobGroups items={items} responsible rowTestId="native-project-job" /> : <ListGroup><ListEmpty>Projektet har inga arbetsordrar än.</ListEmpty></ListGroup>}
   </NativePage>;
 }
 
@@ -206,9 +206,9 @@ function ProjectTime({ jobs, timeBudgetMinutes, outsideFrameMinutes, reportedSec
         pill={budget.isOverBudget ? { label: "Över budget", tone: "danger" } : budget.isHighUsage ? { label: `${budget.percentUsed} %`, tone: "warning" } : null} /> : null}
     </ListGroup>
     {outsideFrameMinutes ? <p className="notice mt-3 text-sm" data-testid="native-project-time-outside">{minutes(outsideFrameMinutes)} är rapporterat utanför projektets tidsram. Tiden räknas men bör stämmas av.</p> : null}
-    <ListGroup title="Per jobb">
+    <ListGroup title="Per arbetsorder">
       {withTime.length ? withTime.map((job) => <ListRow key={job.id} type={typeOfTaskKind(job.kind)} title={job.title || "Utan rubrik"} href={`${taskHref(job)}&step=tid`} value={formatDurationSeconds(job.totalDurationSec ?? 0)} />)
-        : <ListEmpty>Ingen tid är rapporterad på projektets jobb än.</ListEmpty>}
+        : <ListEmpty>Ingen tid är rapporterad på projektets arbetsordrar än.</ListEmpty>}
     </ListGroup>
   </NativePage>;
 }

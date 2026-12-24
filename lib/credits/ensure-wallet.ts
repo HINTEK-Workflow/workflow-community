@@ -11,7 +11,7 @@ type WalletClient = Pick<PrismaClient, "creditWallet"> | Prisma.TransactionClien
  * says otherwise), the same row the old read path used to create.
  */
 export async function ensureCreditWallet(organizationId: string, client: WalletClient = prisma) {
-  if (!organizationId) throw new Error("Organisation saknas för kreditplånboken.");
+  if (!organizationId) throw new Error("Företag saknas för kreditplånboken.");
   return client.creditWallet.upsert({ where: { organizationId }, create: { organizationId }, update: {} });
 }
 

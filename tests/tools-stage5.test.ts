@@ -53,6 +53,19 @@ test("every new tool is in the shared catalog with a runner, a Swedish descripti
   assert.ok(!toolsForOwner({ admin: false, rights: ["quotes:read"], modulesOn: ["quotes"] }).includes("create_quote"), "Offerter – läsa does not write");
 });
 
+test("a time correction keeps its owner and a deviation cannot be closed by the model", () => {
+  const change = { timeEntryId: "e1", startedAt: "2026-10-10T07:00:00Z", endedAt: "2026-10-10T11:00:00Z", reason: "Fel starttid" };
+  for (const name of ["correct_time_entry", "create_deviation"] as const) {
+    assert.equal(keyMayRun("MCP", ["mcp:write"], name), false);
+    assert.equal(keyMayRun("API", ["time:write", "tasks:write"], name), false);
+  }
+  assert.ok(parse("correct_time_entry", change).success);
+  assert.equal(parse("correct_time_entry", { ...change, userId: "other" }).success, false);
+  const deviation = { title: "Läckage", description: "Vid pumpen", category: "ROUTINE" };
+  assert.ok(parse("create_deviation", deviation).success);
+  assert.equal(parse("create_deviation", { ...deviation, status: "DONE" }).success, false);
+});
+
 test("nothing on the spärrlista: no send, sign, complete, lock, limit value, purge, role, key, setting or check-in tool", () => {
   for (const name of NEW) assert.doesNotMatch(name, /send|sign|complete|lock|limit|purge|role|permission|key|setting|check_?in|staff|backup|audit/, name);
   assert.equal(parse("set_quote_status", { quoteId: "q1", to: "send" }).success, false, "sending a quote is never a tool");

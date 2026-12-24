@@ -70,6 +70,11 @@ export type ToolLoopRequest<T> = StructuredProviderRequest<T> & {
    * on. Read before every turn; a name already in `tools` is not sent twice.
    */
   moreTools?: () => readonly ProviderTool[];
+  /**
+   * A look at the finished answer before it is given (lib/agent-runs/turn.ts runToolLoop): what is wrong with it, as a line the model
+   * reads, or null. Asked once per answer; the model then goes on with its tools.
+   */
+  verifyAnswer?: (output: T) => string | null;
 };
 
 /** The tools of one turn: the fixed ones first (the prompt cache), then those loaded during the answer, each name once. */

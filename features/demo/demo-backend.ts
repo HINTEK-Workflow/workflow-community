@@ -501,7 +501,7 @@ function formSchedules(ctx: Context, request: Request) {
   const form = ctx.db.forms.find((item) => item.id === schedule.templateId);
   if (!form) throw new DemoError(400, "Formuläret hittades inte.");
   const assignee = schedule.assignedToUserId ? ctx.db.users.find((user) => user.id === schedule.assignedToUserId) : null;
-  if (schedule.assignedToUserId && !assignee) throw new DemoError(400, "Den ansvariga är inte medlem i företaget.");
+  if (schedule.assignedToUserId && !assignee) throw new DemoError(400, "Den ansvariga är inte medarbetare i företaget.");
   if (current && schedule.version !== undefined && current.version !== schedule.version) throw new DemoError(409, "Ronden har ändrats eller tagits bort. Läs in sidan på nytt.");
   // The round is the time rules (2026-10-27 kväll): what an older round stored of its place is kept, a new one has none.
   const saved = {
@@ -703,7 +703,7 @@ function projects(ctx: Context, request: Request) {
     if (project.archivedAt) throw new DemoError(409, "Återställ projektet från arkivet först.");
     const userId = typeof input.userId === "string" && input.userId ? input.userId : null;
     if (userId && userId === project.responsibleUserId) throw new DemoError(400, "Projektansvarig har redan rätten. Välj en annan person som ställföreträdare.");
-    if (userId && !ctx.db.users.some((user) => user.id === userId)) throw new DemoError(400, "Ställföreträdaren måste vara en aktiv medlem i företaget.");
+    if (userId && !ctx.db.users.some((user) => user.id === userId)) throw new DemoError(400, "Ställföreträdaren måste vara en aktiv medarbetare i företaget.");
     const previous = project.planningDelegateUserId ?? null;
     if (previous !== userId) {
       project.planningDelegateUserId = userId;
@@ -767,7 +767,7 @@ function projects(ctx: Context, request: Request) {
     if (project.archivedAt) throw new DemoError(409, "Återställ projektet från arkivet först.");
     const close = input.action === "close";
     if (close && !project.closedAt && projectStatus(ctx, project).state !== "READY_TO_CLOSE")
-      throw new DemoError(409, "Projektet kan avslutas först när alla uppgifter är slutförda och ingen planering är aktiv.");
+      throw new DemoError(409, "Projektet kan avslutas först när alla uppgifter är färdigställda och ingen planering är aktiv.");
     if (Boolean(project.closedAt) !== close) { project.closedAt = close ? ctx.now.toISOString() : null; event(project, close ? "CLOSED" : "REOPENED", close ? "Projektet avslutades" : "Projektet återöppnades"); }
     return { ok: true };
   }
@@ -987,7 +987,7 @@ function workflowTasks(ctx: Context, request: Request) {
     { version: task.version + 1, updatedAt: now, updatedBy: ctx.user.id });
     addRevision(ctx, task);
     const project = ctx.db.projects.find((item) => item.id === task.projectId);
-    project?.events.push({ id: nextId(ctx, "event"), kind: "UPDATED", summary: (cancel ? `Jobbet ${task.title} utgår: ${reason}` : `Jobbet ${task.title} återupptogs`).slice(0, 500), taskId: task.id, actorName: ctx.user.name, createdAt: now });
+    project?.events.push({ id: nextId(ctx, "event"), kind: "UPDATED", summary: (cancel ? `${task.title} utgår: ${reason}` : `${task.title} återupptogs`).slice(0, 500), taskId: task.id, actorName: ctx.user.name, createdAt: now });
     return { ok: true, status, stopped };
   }
   // Rapportera hinder (plan 1M): the same rules as the server (lib/workflow/obstacles.ts); the demo has one person, so no notice.
@@ -1015,8 +1015,8 @@ function workflowTasks(ctx: Context, request: Request) {
     const clicked = find(input.id);
     ctx.require(workflowSubjectForTask(clicked.kind), "edit");
     const task = timeOwner(ctx, clicked);
-    if (isTaskCancelled(task.status)) throw new DemoError(409, task === clicked ? "Jobbet har utgått. Återuppta det för att skriva tid." : "Tiden räknas på arbetsordern " + task.title + ", som har utgått.");
-    if (task.status === "COMPLETED") throw new DemoError(409, task === clicked ? "En slutförd uppgift kan inte tidrapporteras." : "Tiden räknas på arbetsordern " + task.title + ", som är färdigställd. Återöppna den för att skriva tid.");
+    if (isTaskCancelled(task.status)) throw new DemoError(409, task === clicked ? "Det här har utgått. Återuppta det för att skriva tid." : "Tiden räknas på arbetsordern " + task.title + ", som har utgått.");
+    if (task.status === "COMPLETED") throw new DemoError(409, task === clicked ? "En färdigställd uppgift kan inte tidrapporteras." : "Tiden räknas på arbetsordern " + task.title + ", som är färdigställd. Återöppna den för att skriva tid.");
     const start = input.command === "START";
     const startRefusal = start ? demoActionRefusal(ctx.db, ctx.user, task, "start") : null;
     if (startRefusal) throw new DemoError(403, startRefusal);
@@ -1185,7 +1185,7 @@ function workflowTasks(ctx: Context, request: Request) {
     const task = find(data.id);
     if (task.kind !== data.kind) throw new DemoError(409, "Uppgiftstypen kan inte ändras.");
     if (task.status === "COMPLETED") throw new DemoError(409, "Återöppna uppgiften innan du ändrar den.");
-    if (isTaskCancelled(task.status)) throw new DemoError(409, "Jobbet har utgått. Återuppta det innan du ändrar det.");
+    if (isTaskCancelled(task.status)) throw new DemoError(409, "Det här har utgått. Återuppta det innan du ändrar det.");
     if (task.kind === "WORK_ORDER" && task.projectId !== data.projectId) throw new DemoError(409, "Flytta arbetsordern via projektet, så att bytet hamnar i historiken.");
     const before = { ...task };
     if (task.version !== data.version) throw new DemoError(409, "Uppgiften har ändrats. Läs in den senaste versionen.");
@@ -1273,7 +1273,7 @@ function plannedActivities(ctx: Context, request: Request) {
   const requireEdit = (activity: DemoActivity) => requireBooking(activity.projectId, activityTask(ctx, activity), false);
   if (input.action === "delete") {
     const activity = ctx.db.activities.find((item) => item.id === input.id && !item.deletedAt);
-    if (!activity) throw new DemoError(404, "Den planerade aktiviteten hittades inte.");
+    if (!activity) throw new DemoError(404, "Bokningen hittades inte.");
     requireEdit(activity);
     requireBookingRight(bookedUserIds(activity), [], [activity.projectId ?? activityTask(ctx, activity)?.projectId ?? null]);
     if (activity.version !== input.version) throw new DemoError(409, "Planeringen har ändrats. Läs in den senaste versionen.");
@@ -1295,8 +1295,8 @@ function plannedActivities(ctx: Context, request: Request) {
     const previous = data.id ? ctx.db.activities.find((item) => item.id === data.id) : undefined;
     const active = !["COMPLETED", "CANCELED"].includes(data.status);
     const changed = !previous || previous.startsAt !== data.startsAt || previous.endsAt !== data.endsAt || previous.projectId !== data.projectId || previous.workflowTaskId !== data.workflowTaskId;
-    if (active && changed && task?.status === "COMPLETED") throw new DemoError(409, "Uppgiften är slutförd. Återöppna den innan du planerar mer arbete på den.");
-    if (active && changed && task?.status === "CANCELLED") throw new DemoError(409, "Jobbet har utgått. Återuppta det innan du planerar arbete på det.");
+    if (active && changed && task?.status === "COMPLETED") throw new DemoError(409, "Uppgiften är färdigställd. Återöppna den innan du planerar mer arbete på den.");
+    if (active && changed && task?.status === "CANCELLED") throw new DemoError(409, "Det här har utgått. Återuppta det innan du planerar arbete på det.");
     const frameProject = ctx.db.projects.find((item) => item.id === (data.projectId ?? linkedProjectId));
     const frameError = active && changed && frameProject ? planningFrameError(data, { startDate: frameProject.startDate ?? "", dueDate: frameProject.dueDate }) : null;
     if (frameError && !data.frameExceptionReason) throw new DemoError(409, `${frameError} Projektansvarig eller en företagsadministratör kan göra ett undantag med en motivering.`);
@@ -1306,7 +1306,7 @@ function plannedActivities(ctx: Context, request: Request) {
     if (frameError) frameProject!.events.push({ id: nextId(ctx, "event"), kind: "PLANNING_EXCEPTION", summary: `Planeringen ${data.title} fick undantag från projektets tidsram: ${data.frameExceptionReason}`, taskId: null, actorName: ctx.user.name, createdAt: ctx.now.toISOString() });
   }
   const assignments = plannedActivityAssignments(data);
-  if (assignments.some((assignment) => !ctx.db.users.some((user) => user.id === assignment.userId))) throw new DemoError(400, "Varje ansvarig måste vara en aktiv medlem i arbetsytan.");
+  if (assignments.some((assignment) => !ctx.db.users.some((user) => user.id === assignment.userId))) throw new DemoError(400, "Varje ansvarig måste vara en aktiv medarbetare i företaget.");
   {
     const previous = data.id ? ctx.db.activities.find((item) => item.id === data.id && !item.deletedAt) : undefined;
     requireBookingRight(previous ? bookedUserIds(previous) : [], assignments.map((assignment) => assignment.userId),
@@ -1316,7 +1316,7 @@ function plannedActivities(ctx: Context, request: Request) {
     assignments, assignedToName: assignments.length ? assignments.map((assignment) => userName(ctx, assignment.userId)).join(", ") : data.assignedToName };
   if (data.id) {
     const current = ctx.db.activities.find((item) => item.id === data.id && !item.deletedAt);
-    if (!current) throw new DemoError(404, "Den planerade aktiviteten hittades inte.");
+    if (!current) throw new DemoError(404, "Bokningen hittades inte.");
     requireEdit(current);
     if (current.version !== data.version) throw new DemoError(409, "Planeringen har ändrats. Läs in den senaste versionen.");
     Object.assign(current, values, { version: current.version + 1 });
@@ -1374,11 +1374,11 @@ function projectSchedule(ctx: Context, request: Request) {
   }
   const input = scheduleInputSchema.parse(request.body);
   const task = ctx.db.tasks.find((item) => item.id === input.taskId);
-  if (!task) throw new DemoError(404, "Jobbet hittades inte.");
+  if (!task) throw new DemoError(404, "Arbetsordern hittades inte.");
   ctx.require(workflowSubjectForTask(task.kind), "edit");
-  if (task.status === "COMPLETED") throw new DemoError(409, "Jobbet är färdigställt. Återöppna det innan du ändrar tidplanen.");
-  if (task.status === "CANCELLED") throw new DemoError(409, "Jobbet har utgått. Återuppta det innan du ändrar tidplanen.");
-  if (task.version !== input.version) throw new DemoError(409, "Jobbet har ändrats. Läs in den senaste versionen.");
+  if (task.status === "COMPLETED") throw new DemoError(409, "Det här är färdigställt. Återöppna det innan du ändrar tidplanen.");
+  if (task.status === "CANCELLED") throw new DemoError(409, "Det här har utgått. Återuppta det innan du ändrar tidplanen.");
+  if (task.version !== input.version) throw new DemoError(409, "Arbetsordern har ändrats. Läs in den senaste versionen.");
   const project = ctx.db.projects.find((item) => item.id === task.projectId) ?? null;
   if (project?.archivedAt) throw new DemoError(409, "Återställ projektet innan du ändrar tidplanen.");
   if (project?.closedAt) throw new DemoError(409, "Projektet är avslutat. Återöppna projektet innan du ändrar tidplanen.");
@@ -1405,10 +1405,10 @@ function projectSchedule(ctx: Context, request: Request) {
   let predecessorTitles: string[] = [];
   if (input.predecessorIds) {
     const wanted = [...new Set(input.predecessorIds)];
-    if (!project && wanted.length) throw new DemoError(400, "Börjar efter finns bara för jobb i ett projekt.");
+    if (!project && wanted.length) throw new DemoError(400, "Börjar efter finns bara för arbetsordrar i ett projekt.");
     const projectJobs = project ? ctx.db.tasks.filter((item) => item.projectId === project.id) : [];
     const readableIds = new Set(readableTasks(ctx).filter((item) => item.projectId === project?.id).map((item) => item.id));
-    if (wanted.some((id) => !readableIds.has(id))) throw new DemoError(400, "Börjar efter kan bara peka på jobb i samma projekt.");
+    if (wanted.some((id) => !readableIds.has(id))) throw new DemoError(400, "Börjar efter kan bara peka på arbetsordrar i samma projekt.");
     predecessorIds = [...wanted, ...previousPredecessors.filter((id) => projectJobs.some((item) => item.id === id) && !readableIds.has(id) && !wanted.includes(id))];
     const problem = predecessorError(task.id, predecessorIds, projectJobs);
     if (problem) throw new DemoError(400, problem);
@@ -1433,10 +1433,10 @@ function projectSchedule(ctx: Context, request: Request) {
   const followerPlan = input.moveFollowers && periodChanged && project
     ? planFollowerMoves({ jobId: task.id, previous, next, frame, jobs: ctx.db.tasks.filter((item) => item.projectId === project.id).map((item) => ({ ...item, plannedStartDate: effectiveStartDate({ plannedStartDate: item.plannedStartDate ?? "", createdAt: item.createdAt }) })), canEdit: (job) => ctx.can(workflowSubjectForTask(job.kind), "edit") })
     : null;
-  if (followerPlan?.locked.length) throw new DemoError(403, `Efterföljande jobb kan inte flyttas med: ${followerPlan.locked.map((job) => job.title || "Utan rubrik").join(", ")}. Du får inte ändra dem. Välj Flytta bara jobbet, eller be någon med rätt behörighet flytta dem.`);
+  if (followerPlan?.locked.length) throw new DemoError(403, `Efterföljande arbetsordrar kan inte flyttas med: ${followerPlan.locked.map((job) => job.title || "Utan rubrik").join(", ")}. Du får inte ändra dem. Välj Flytta bara arbetsordern, eller be någon med rätt behörighet flytta dem.`);
   if (followerPlan?.invalid) throw new DemoError(400, followerPlan.invalid);
   if (followerPlan?.outsideFrame.length) {
-    if (!input.frameExceptionReason) throw new DemoError(409, `${followerPlan.outsideFrame.length === 1 ? "Ett efterföljande jobb hamnar" : `${followerPlan.outsideFrame.length} efterföljande jobb hamnar`} utanför projektets tidsram (${frame!.startDate}–${frame!.dueDate}). Projektansvarig eller en företagsadministratör kan göra ett undantag med en motivering.`);
+    if (!input.frameExceptionReason) throw new DemoError(409, `${followerPlan.outsideFrame.length === 1 ? "En efterföljande arbetsorder hamnar" : `${followerPlan.outsideFrame.length} efterföljande arbetsordrar hamnar`} utanför projektets tidsram (${frame!.startDate}–${frame!.dueDate}). Projektansvarig eller en företagsadministratör kan göra ett undantag med en motivering.`);
     if (!canManageProjectLifecycle({ admin: ctx.admin, userId: ctx.user.id, responsibleUserId: project?.responsibleUserId, canEditProjects }))
       throw new DemoError(403, "Bara projektansvarig eller en företagsadministratör kan göra undantag från projektets tidsram.");
   }
@@ -1449,16 +1449,16 @@ function projectSchedule(ctx: Context, request: Request) {
     if (!follower) continue;
     Object.assign(follower, { plannedStartDate: move.to.plannedStartDate, dueDate: move.to.dueDate, version: follower.version + 1, updatedBy: ctx.user.id, updatedAt: ctx.now.toISOString() });
     addRevision(ctx, follower);
-    project?.events.push({ id: nextId(ctx, "event"), kind: "TASK_SCHEDULED", summary: `Tidplanen för ${follower.title || "jobbet"} ändrades: start ${move.to.plannedStartDate}${move.to.dueDate ? `, klart senast ${move.to.dueDate}` : ""} (flyttades efter ${task.title})`.slice(0, 500), taskId: follower.id, actorName: ctx.user.name, createdAt: ctx.now.toISOString() });
+    project?.events.push({ id: nextId(ctx, "event"), kind: "TASK_SCHEDULED", summary: `Tidplanen för ${follower.title || "arbetsordern"} ändrades: start ${move.to.plannedStartDate}${move.to.dueDate ? `, klart senast ${move.to.dueDate}` : ""} (flyttades efter ${task.title})`.slice(0, 500), taskId: follower.id, actorName: ctx.user.name, createdAt: ctx.now.toISOString() });
   }
   for (const { activity, to } of moved) {
     Object.assign(activity, { startsAt: to.startsAt.toISOString(), endsAt: to.endsAt.toISOString(), version: activity.version + 1,
       assignments: activity.assignments.map((item) => item.startsAt && item.endsAt ? { ...item, ...Object.fromEntries(Object.entries(shiftBookingTimes({ startsAt: item.startsAt, endsAt: item.endsAt }, shift)).map(([key, value]) => [key, value.toISOString()])) } : item) });
-    activity.events.push({ id: nextId(ctx, "activity-event"), kind: "UPDATED", summary: `Bokningen ${activity.title} flyttades ${Math.abs(shift)} arbetsdagar ${shift > 0 ? "framåt" : "bakåt"} med jobbet ${task.title}`, actorName: ctx.user.name, createdAt: now });
+    activity.events.push({ id: nextId(ctx, "activity-event"), kind: "UPDATED", summary: `Bokningen ${activity.title} flyttades ${Math.abs(shift)} arbetsdagar ${shift > 0 ? "framåt" : "bakåt"} med arbetsordern ${task.title}`, actorName: ctx.user.name, createdAt: now });
   }
   if (project && (periodChanged || next.estimatedMinutes !== previousEstimate))
     project.events.push({ id: nextId(ctx, "event"), kind: "TASK_SCHEDULED", summary: `${scheduleChangeSummary(task.title, next)}${moved.length ? `; ${moved.length === 1 ? "1 bokning flyttades med" : `${moved.length} bokningar flyttades med`}` : ""}`, taskId: task.id, actorName: ctx.user.name, createdAt: now });
-  if (project && predecessorsChanged) project.events.push({ id: nextId(ctx, "event"), kind: "TASK_SCHEDULED", summary: predecessorTitles.length ? `${task.title} börjar efter ${predecessorTitles.join(", ")}` : `${task.title} börjar inte längre efter något annat jobb`, taskId: task.id, actorName: ctx.user.name, createdAt: now });
+  if (project && predecessorsChanged) project.events.push({ id: nextId(ctx, "event"), kind: "TASK_SCHEDULED", summary: predecessorTitles.length ? `${task.title} börjar efter ${predecessorTitles.join(", ")}` : `${task.title} börjar inte längre efter någon annan arbetsorder`, taskId: task.id, actorName: ctx.user.name, createdAt: now });
   if (project && (periodError || outside.length || followerPlan?.outsideFrame.length)) project.events.push({ id: nextId(ctx, "event"), kind: "SCHEDULE_EXCEPTION", summary: `Tidplanen för ${task.title} fick undantag från projektets tidsram: ${input.frameExceptionReason}`, taskId: task.id, actorName: ctx.user.name, createdAt: now });
   return { id: task.id, version: task.version, movedBookings: moved.length, movedFollowers: followerPlan?.moves.length ?? 0 };
 }
@@ -2036,7 +2036,7 @@ function maintenance(ctx: Context, request: Request) {
   if (request.method === "GET" && params.get("part") === "job_card") {
     const partId = params.get("id") ?? "";
     const items = readableTasks(ctx).filter((task) => task.kind === "WORK_ORDER").flatMap((task) => itemsOf(ctx, task.id)).filter((item) => item.partId === partId);
-    if (!items.length) throw new DemoError(403, "Du har inget jobb på maskinen och saknar rätten Underhåll.");
+    if (!items.length) throw new DemoError(403, "Du har ingen arbetsorder på maskinen och saknar rätten Underhåll.");
     return { part: { id: partId, name: items[0].partName, partType: "", marking: "", status: "IN_SERVICE", ownerName: "", path: [] }, history: items.map((item) => ({ id: item.id, status: item.status, type: item.type, fault: item.fault, createdAt: item.createdAt, restoredAt: item.restoredAt })), spares: [] };
   }
   if (params.get("part") !== "work_order") {

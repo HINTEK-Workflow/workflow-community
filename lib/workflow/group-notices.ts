@@ -15,8 +15,8 @@ export function untakenGroupNotifications(rows: readonly { id: string; title: st
     const group = row.assignedToName.replace(/[\r\n*[\]()]+/g, " ").trim().slice(0, 80);
     const late = /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate) && row.dueDate < today;
     return [{
-      id: `${UNTAKEN_PREFIX}${row.id}`, title: row.title, kind: row.kind as TaskNotification["kind"], label: "Ingen har tagit jobbet",
-      detail: `Ingen i ${group ? `gruppen ${group}` : "gruppen"} har tagit jobbet än. Dela ut det eller påminn gruppen.`,
+      id: `${UNTAKEN_PREFIX}${row.id}`, title: row.title, kind: row.kind as TaskNotification["kind"], label: "Ingen har tagit uppgiften",
+      detail: `Ingen i ${group ? `gruppen ${group}` : "gruppen"} har tagit uppgiften än. Dela ut den eller påminn gruppen.`,
       href: `/?view=workflow_task&taskId=${encodeURIComponent(row.id)}&taskType=${encodeURIComponent(row.kind)}`,
       dueDate: /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate) ? row.dueDate : "", deadline: late ? "OVERDUE" : null, needsAction: true,
     }];

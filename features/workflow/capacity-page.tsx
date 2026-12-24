@@ -85,7 +85,7 @@ function WorkingTimeDetails({ member, organizationWeeklyWorkMinutes }: { member:
   if (own === null && !events.length) return null;
   return <details className="text-xs text-muted-foreground @lg:col-span-3" data-testid="capacity-working-time">
     <summary className="w-fit cursor-pointer">Arbetstid och historik</summary>
-    <p className="mt-2">Veckoarbetstid: {formatCapacityHours(member.weeklyWorkMinutes)}. Organisationsstandard: {formatCapacityHours(organizationWeeklyWorkMinutes)}. {own === null ? "Medlemmen följer standarden." : `Personligt undantag: ${formatCapacityHours(own)}.`}</p>
+    <p className="mt-2">Veckoarbetstid: {formatCapacityHours(member.weeklyWorkMinutes)}. Företagets standard: {formatCapacityHours(organizationWeeklyWorkMinutes)}. {own === null ? "Medarbetaren följer standarden." : `Personligt undantag: ${formatCapacityHours(own)}.`}</p>
     {events.length ? <ol className="mt-3 space-y-2 text-xs">{events.map((event) => <li key={event.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1">
       <span className="text-foreground">{event.previousMinutes === null ? "Inget undantag" : formatCapacityHours(event.previousMinutes)} → {event.nextMinutes === null ? "Inget undantag" : formatCapacityHours(event.nextMinutes)} · {event.actorName}</span>
       <span>{formatSwedish(event.createdAt, { dateStyle: "medium", timeStyle: "short" })}</span>

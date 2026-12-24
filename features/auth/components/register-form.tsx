@@ -86,6 +86,15 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
   // invitation, this only lets the button on.
   const optional = Boolean(invite?.optionalNumber);
   const companyReady = (numberOk || (optional && !orgNumber.trim())) && (companyName.trim().length >= 2 || (optional && !companyName.trim())) && accepted;
+  // What is still missing, in the order of the form (granskningen 2026-12-23: the button was only grey).
+  const numberName = soleTrader ? "personnummer" : "organisationsnummer";
+  const companyMissing = [
+    ...(numberOk || (optional && !orgNumber.trim()) ? [] : [orgNumber.trim() ? `rätt ${numberName}` : numberName]),
+    ...(companyName.trim().length >= 2 || (optional && !companyName.trim()) ? [] : ["företagets namn"]),
+    ...(accepted ? [] : ["att du godkänner villkoren"]),
+  ];
+  const personMissing = [...(name.trim() ? [] : ["ditt namn"]), ...(email.trim() ? [] : ["e-post"]), ...(password.length >= 12 ? [] : ["lösenord med minst 12 tecken"])];
+  const listed = (items: readonly string[]) => items.length > 1 ? `${items.slice(0, -1).join(", ")} och ${items.at(-1)}` : items[0] ?? "";
   // Only invited addresses while new accounts are closed: Google is offered once the invited address is typed (the server checks
   // Google's own address again).
   const inviteMissing = inviteOnly && !invite?.invited ? "Skriv e-postadressen som inbjudan skickades till under Du." : null;
@@ -130,7 +139,7 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
     <CheckboxRow variant="card" checked={newsletter} onCheckedChange={(value) => setNewsletter(value === true)} label="Ja, skicka nyheter om Workflow till min e-post" descriptionClassName="text-xs" description="Ändringar och förbättringar. Går att ändra under Mina inställningar." />
 
     {googleEnabled ? <>
-      <Button type="button" variant="outline" className="w-full" disabled={!companyReady || Boolean(busy)} disabledReason={inviteMissing} onClick={() => void withGoogle()} data-testid="register-google">
+      <Button type="button" variant="outline" className="w-full" disabled={!companyReady || Boolean(busy)} disabledReason={inviteMissing ?? (companyMissing.length ? `Fyll i först: ${listed(companyMissing)}.` : null)} onClick={() => void withGoogle()} data-testid="register-google">
         {busy === "google" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto med Google
       </Button>
       <p className="text-center text-xs text-muted-foreground">eller med e-post och lösenord</p>
@@ -143,9 +152,10 @@ export function RegisterForm({ googleEnabled, inviteOnly = false, initialError }
       <div className="space-y-2"><Label htmlFor="register-phone">Telefon (valfritt)</Label><Input id="register-phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></div>
       <div className="space-y-2"><Label htmlFor="register-password">Lösenord</Label><Input id="register-password" type="password" autoComplete="new-password" minLength={12} value={password} onChange={(event) => setPassword(event.target.value)} required /><p className="text-xs text-muted-foreground">Minst 12 tecken.</p></div>
     </fieldset>
-    <Button type="submit" className="w-full" disabled={!companyReady || Boolean(busy)} data-testid="register-submit">{busy === "email" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto</Button>
+    <Button type="submit" className="w-full" disabled={!companyReady || Boolean(busy)} aria-describedby="register-missing" data-testid="register-submit">{busy === "email" ? <LoaderCircle className="animate-spin" /> : null}Skapa konto</Button>
+    {companyMissing.length || personMissing.length ? <p id="register-missing" role="status" className="-mt-2 text-sm text-muted-foreground" data-testid="register-missing">Det här saknas: {listed([...companyMissing, ...personMissing])}.</p> : null}
     {/* A new company starts in Cloud (2026-11-20); the Local note of 2026-11-01 is gone with the Local start. */}
     {invite?.free ? null : RegisterPriceNote ? <RegisterPriceNote /> : null}
-    <p className="text-center text-xs text-muted-foreground">Kontot är gratis. Har du redan ett konto? <Link href="/login" className="font-medium text-primary underline underline-offset-4">Logga in</Link></p>
+    <p className="text-center text-xs text-muted-foreground">Har du redan ett konto? <Link href="/login" className="font-medium text-primary underline underline-offset-4">Logga in</Link></p>
   </form>;
 }

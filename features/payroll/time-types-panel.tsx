@@ -103,7 +103,7 @@ function TimeTypeEditor({ value, busy, error, onClose, onSave }: { value: Draft;
       {draft.policy.billing === "own" ? <Field id="time-type-price" label="Pris, kr/h" hint="Tiden blir en egen rad i fakturaunderlaget. Utan pris står det på raden att pris saknas." value={draft.policy.price} onChange={(price) => setDraft({ ...draft, policy: { ...draft.policy, price: price.slice(0, 20) } })} /> : null}
       <CheckboxRow checked={draft.policy.workingTime} onCheckedChange={(value) => setDraft({ ...draft, policy: { ...draft.policy, workingTime: value === true } })} data-testid="time-type-working" label="Räknas som arbetstid" />
       {value.isDefault ? <p className="text-xs text-muted-foreground">Standardtypen används för tid där ingen typ är vald. Den är alltid på.</p>
-        : <CheckboxRow checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} data-testid="time-type-active" label="Kan väljas när man rapporterar tid" />}
+        : <CheckboxRow checked={draft.active} onCheckedChange={(value) => setDraft({ ...draft, active: value === true })} data-testid="time-type-active" label="Kan väljas när du rapporterar tid" />}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", icon: <Save />, type: "submit", busy, busyLabel: "Sparar…", testId: "time-type-save" }} />
     </form>

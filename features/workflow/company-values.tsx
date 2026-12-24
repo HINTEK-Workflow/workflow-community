@@ -126,7 +126,7 @@ export function CompanyValues({ backend, notify, embedded = false }: { backend: 
     for (const [key, draft] of changed) {
       const numbers = Object.fromEntries(NUMBERS.map(([field]) => [field, parseNumber(draft[field])])) as Record<(typeof NUMBERS)[number][0], number | null>;
       const label = data?.catalog.flatMap((group) => group.rows).find((row) => row.key === key)?.label ?? key;
-      if (Object.values(numbers).some((value) => value !== null && !Number.isFinite(value))) { notify(`${label}: skriv värdena som tal, t.ex. 0,5.`, true); return; }
+      if (Object.values(numbers).some((value) => value !== null && !Number.isFinite(value))) { notify(`${label}: skriv värdena som tal, till exempel 0,5.`, true); return; }
       inputs.push({ key, ...numbers, source: draft.source.trim(), reference: draft.reference.trim(), version: valueOf(key)?.version });
     }
     if (inputs.length) void write(inputs, inputs.length === 1 ? "Värdet är sparat." : `${inputs.length} värden är sparade.`);

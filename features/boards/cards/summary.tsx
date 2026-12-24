@@ -43,7 +43,7 @@ export function UpkeepSettings({ source, onSource }: { source: SourceOf<"upkeep"
     <div className="grid gap-1.5"><span className="field-label text-xs font-medium" id={`${id}-h`}>Kommande</span>
       <EditorSegmented label="Kommande" value={source.horizon ?? "30d"} onChange={(horizon) => onSource({ ...source, horizon })} testId="card-upkeep-horizon"
         options={UPKEEP_HORIZONS.map((value) => ({ value, label: UPKEEP_HORIZON_LABEL[value] }))} /></div>
-    <p className="text-xs text-muted-foreground">Jobben kommer från underhållsplanerna. Förfallna visas först, sedan de som pågår och de kommande.</p>
+    <p className="text-xs text-muted-foreground">Arbetsordrarna kommer från underhållsplanerna. Förfallna visas först, sedan de som pågår och de kommande.</p>
   </div>;
 }
 

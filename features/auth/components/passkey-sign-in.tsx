@@ -20,7 +20,7 @@ export function passkeyErrorText(code: string | undefined) {
   if (code === "RATE_LIMITED") return "För många inloggningsförsök. Vänta en kvart och försök igen.";
   if (code === "TRY_AGAIN_LATER") return "Det gick inte att kontrollera inloggningen just nu. Försök igen om en stund.";
   if (code === "PASSKEY_EXPIRED") return "Det tog för lång tid. Försök igen.";
-  if (code === "PASSKEY_UNKNOWN") return "Den här passkeyn är inte kopplad till något konto här. Logga in på annat sätt och lägg till den under Mina inställningar → Säkerhet.";
+  if (code === "PASSKEY_UNKNOWN") return "Den här passkeyn är inte kopplad till något konto här. Logga in på annat sätt och lägg till den under Mina inställningar › Säkerhet.";
   return "Inloggningen med passkey gick inte igenom. Försök igen eller logga in på annat sätt.";
 }
 

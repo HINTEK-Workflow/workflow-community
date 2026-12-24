@@ -101,13 +101,13 @@ export async function POST(request: Request) {
     requireModule(ctx, "planning");
     const input = scheduleInputSchema.parse(await body(request));
     const current = await prisma.workflowTask.findFirst({ where: { id: input.taskId, organizationId: ctx.organizationId } });
-    if (!current) throw new ApiError(404, "Jobbet hittades inte.");
+    if (!current) throw new ApiError(404, "Arbetsordern hittades inte.");
     if (current.projectId) requireModule(ctx, "projects");
     // The same right as saving the job itself.
     requireWorkflowPermission(ctx, workflowSubjectForTask(current.kind, current.formArea), "edit");
-    if (current.status === "COMPLETED") throw new ApiError(409, "Jobbet är färdigställt. Återöppna det innan du ändrar tidplanen.");
-    if (current.status === "CANCELLED") throw new ApiError(409, "Jobbet har utgått. Återuppta det innan du ändrar tidplanen.");
-    if (current.version !== input.version) throw new ApiError(409, "Jobbet har ändrats. Läs in den senaste versionen.");
+    if (current.status === "COMPLETED") throw new ApiError(409, "Det här är färdigställt. Återöppna det innan du ändrar tidplanen.");
+    if (current.status === "CANCELLED") throw new ApiError(409, "Det här har utgått. Återuppta det innan du ändrar tidplanen.");
+    if (current.version !== input.version) throw new ApiError(409, "Arbetsordern har ändrats. Läs in den senaste versionen.");
     const project = current.projectId ? await prisma.project.findFirst({ where: { id: current.projectId, organizationId: ctx.organizationId }, select: projectSelect }) : null;
     if (project?.archivedAt) throw new ApiError(409, "Återställ projektet innan du ändrar tidplanen.");
     if (project?.closedAt) throw new ApiError(409, "Projektet är avslutat. Återöppna projektet innan du ändrar tidplanen.");
@@ -137,14 +137,14 @@ export async function POST(request: Request) {
     let predecessorTitles: string[] = [];
     if (input.predecessorIds) {
       const wanted = [...new Set(input.predecessorIds)];
-      if (!project && wanted.length) throw new ApiError(400, "Börjar efter finns bara för jobb i ett projekt.");
+      if (!project && wanted.length) throw new ApiError(400, "Börjar efter finns bara för arbetsordrar i ett projekt.");
       const can = canFor(ctx);
       const [projectJobs, readable] = project ? await Promise.all([
         prisma.workflowTask.findMany({ where: { organizationId: ctx.organizationId, projectId: project.id }, select: { id: true, title: true, predecessorIds: true }, take: 1000 }),
         prisma.workflowTask.findMany({ where: { organizationId: ctx.organizationId, projectId: project.id, AND: [readableTaskWhere((subject) => can(subject, "read"))] }, select: { id: true }, take: 1000 }),
       ]) : [[], []];
       const readableIds = new Set(readable.map((job) => job.id));
-      if (wanted.some((id) => !readableIds.has(id))) throw new ApiError(400, "Börjar efter kan bara peka på jobb i samma projekt.");
+      if (wanted.some((id) => !readableIds.has(id))) throw new ApiError(400, "Börjar efter kan bara peka på arbetsordrar i samma projekt.");
       const projectIds = new Set(projectJobs.map((job) => job.id));
       predecessorIds = [...wanted, ...previousPredecessors.filter((id) => projectIds.has(id) && !readableIds.has(id) && !wanted.includes(id))];
       const problem = predecessorError(current.id, predecessorIds, projectJobs);
@@ -195,10 +195,10 @@ export async function POST(request: Request) {
         jobId: current.id, previous: { plannedStartDate: effective, dueDate: current.dueDate }, next, frame,
         jobs: projectJobs.map((job) => ({ ...job, plannedStartDate: effectiveStartDate(job) })), canEdit: (job) => mayEdit(workflowSubjectForTask(job.kind, job.formArea), "edit"),
       });
-      if (plan.locked.length) throw new ApiError(403, `Efterföljande jobb kan inte flyttas med: ${plan.locked.map((job) => job.title || "Utan rubrik").join(", ")}. Du får inte ändra dem. Välj Flytta bara jobbet, eller be någon med rätt behörighet flytta dem.`);
+      if (plan.locked.length) throw new ApiError(403, `Efterföljande arbetsordrar kan inte flyttas med: ${plan.locked.map((job) => job.title || "Utan rubrik").join(", ")}. Du får inte ändra dem. Välj Flytta bara arbetsordern, eller be någon med rätt behörighet flytta dem.`);
       if (plan.invalid) throw new ApiError(400, plan.invalid);
       if (plan.outsideFrame.length) {
-        if (!input.frameExceptionReason) throw new ApiError(409, `${plan.outsideFrame.length === 1 ? "Ett efterföljande jobb hamnar" : `${plan.outsideFrame.length} efterföljande jobb hamnar`} utanför projektets tidsram (${frame!.startDate}–${frame!.dueDate}). Projektansvarig eller en företagsadministratör kan göra ett undantag med en motivering.`);
+        if (!input.frameExceptionReason) throw new ApiError(409, `${plan.outsideFrame.length === 1 ? "En efterföljande arbetsorder hamnar" : `${plan.outsideFrame.length} efterföljande arbetsordrar hamnar`} utanför projektets tidsram (${frame!.startDate}–${frame!.dueDate}). Projektansvarig eller en företagsadministratör kan göra ett undantag med en motivering.`);
         if (!canManageProjectLifecycle({ admin: ctx.admin, userId: ctx.user.id, responsibleUserId: project.responsibleUserId, canEditProjects }))
           throw new ApiError(403, "Bara projektansvarig eller en företagsadministratör kan göra undantag från projektets tidsram.");
         followerException = input.frameExceptionReason;
@@ -214,15 +214,15 @@ export async function POST(request: Request) {
         where: { id: current.id, organizationId: ctx.organizationId, version: current.version, status: { notIn: FINISHED } },
         data: { dueDate: next.dueDate, estimatedMinutes: next.estimatedMinutes, ...(writeStart ? { plannedStartDate: next.plannedStartDate } : {}), predecessorIds, version: { increment: 1 }, updatedBy: ctx.user.id },
       });
-      if (!changed.count) throw new ApiError(409, "Jobbet har ändrats. Läs in den senaste versionen.");
+      if (!changed.count) throw new ApiError(409, "Arbetsordern har ändrats. Läs in den senaste versionen.");
       // The job's own history gets the version; the project's history the line (and the exception, append-only).
       await tx.workflowTaskRevision.create({ data: { taskId: current.id, version: nextVersion, snapshot: json({ ...current, ...next, predecessorIds, version: nextVersion }), createdBy: ctx.user.id } });
       for (const follower of followerMoves) {
         const done = await tx.workflowTask.updateMany({ where: { id: follower.id, organizationId: ctx.organizationId, version: follower.version, status: { notIn: FINISHED } }, data: { plannedStartDate: follower.to.plannedStartDate, dueDate: follower.to.dueDate, version: { increment: 1 }, updatedBy: ctx.user.id } });
-        if (!done.count) throw new ApiError(409, `Jobbet ${follower.title || "Utan rubrik"} har ändrats. Läs in tidplanen igen.`);
+        if (!done.count) throw new ApiError(409, `Arbetsordern ${follower.title || "Utan rubrik"} har ändrats. Läs in tidplanen igen.`);
         const row = await tx.workflowTask.findFirst({ where: { id: follower.id, organizationId: ctx.organizationId } });
         if (row) await tx.workflowTaskRevision.create({ data: { taskId: follower.id, version: follower.version + 1, snapshot: json(row), createdBy: ctx.user.id } });
-        await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project!.id, kind: "TASK_SCHEDULED", summary: `Tidplanen för ${follower.title || "jobbet"} ändrades: start ${follower.to.plannedStartDate}${follower.to.dueDate ? `, klart senast ${follower.to.dueDate}` : ""} (flyttades efter ${current.title})`.slice(0, 500), taskId: follower.id, actorName, createdBy: ctx.user.id } });
+        await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project!.id, kind: "TASK_SCHEDULED", summary: `Tidplanen för ${follower.title || "arbetsordern"} ändrades: start ${follower.to.plannedStartDate}${follower.to.dueDate ? `, klart senast ${follower.to.dueDate}` : ""} (flyttades efter ${current.title})`.slice(0, 500), taskId: follower.id, actorName, createdBy: ctx.user.id } });
       }
       for (const move of moves) {
         const moved = await tx.plannedActivity.updateMany({ where: { id: move.id, organizationId: ctx.organizationId, version: move.version, deletedAt: null }, data: { startsAt: move.to.startsAt, endsAt: move.to.endsAt, version: { increment: 1 }, updatedBy: ctx.user.id } });
@@ -231,7 +231,7 @@ export async function POST(request: Request) {
           await tx.plannedActivityAssignment.updateMany({ where: { id: assignment.id, organizationId: ctx.organizationId, plannedActivityId: move.id }, data: { startsAt: assignment.startsAt, endsAt: assignment.endsAt } });
         await tx.plannedActivityEvent.create({ data: {
           organizationId: ctx.organizationId, plannedActivityId: move.id, kind: "UPDATED", actorName, createdBy: ctx.user.id,
-          summary: `Bokningen ${move.title} flyttades ${Math.abs(shift)} arbetsdagar ${shift > 0 ? "framåt" : "bakåt"} med jobbet ${current.title}${bookingException ? ` (undantag från projektets tidsram: ${bookingException})` : ""}`.slice(0, 500),
+          summary: `Bokningen ${move.title} flyttades ${Math.abs(shift)} arbetsdagar ${shift > 0 ? "framåt" : "bakåt"} med arbetsordern ${current.title}${bookingException ? ` (undantag från projektets tidsram: ${bookingException})` : ""}`.slice(0, 500),
           snapshot: json({ title: move.title, startsAt: move.to.startsAt.toISOString(), endsAt: move.to.endsAt.toISOString(), previousStartsAt: move.from.startsAt.toISOString(), previousEndsAt: move.from.endsAt.toISOString(), version: move.version + 1, movedWithTaskId: current.id }),
         } });
       }
@@ -239,7 +239,7 @@ export async function POST(request: Request) {
         if (periodChanged || next.estimatedMinutes !== current.estimatedMinutes)
           await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: "TASK_SCHEDULED", summary: `${scheduleChangeSummary(current.title, next)}${moves.length ? `; ${moves.length === 1 ? "1 bokning flyttades med" : `${moves.length} bokningar flyttades med`}` : ""}`.slice(0, 500), taskId: current.id, actorName, createdBy: ctx.user.id } });
         if (predecessorsChanged)
-          await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: "TASK_SCHEDULED", summary: (predecessorTitles.length ? `${current.title} börjar efter ${predecessorTitles.join(", ")}` : `${current.title} börjar inte längre efter något annat jobb`).slice(0, 500), taskId: current.id, actorName, createdBy: ctx.user.id } });
+          await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: "TASK_SCHEDULED", summary: (predecessorTitles.length ? `${current.title} börjar efter ${predecessorTitles.join(", ")}` : `${current.title} börjar inte längre efter någon annan arbetsorder`).slice(0, 500), taskId: current.id, actorName, createdBy: ctx.user.id } });
         if (frameException || bookingException || followerException) await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: project.id, kind: "SCHEDULE_EXCEPTION", summary: `Tidplanen för ${current.title} fick undantag från projektets tidsram: ${frameException || bookingException || followerException}`.slice(0, 500), taskId: current.id, actorName, createdBy: ctx.user.id } });
       }
     });

@@ -111,7 +111,7 @@ const PARTS: Readonly<Record<string, readonly SettingsPartDef[]>> = {
       item("operators", "Operatörskonton", "Konton för operatörssidan.", "operatör operatörer felanmälan qr maskin"),
     ] },
     { id: "groups", title: "Grupper", needs: ["cloud", "groups"], items: [
-      item("work-groups", "Grupper", "Vem som får ett jobb, med en gruppansvarig om ni vill.", "grupp grupper gruppansvarig yrkesgrupp team lag"),
+      item("work-groups", "Grupper", "Vem som får en uppgift, med en gruppansvarig om ni vill.", "grupp grupper gruppansvarig yrkesgrupp team lag"),
     ] },
     { id: "security", title: "Säkerhet", needs: ["cloud"], items: [
       item("require-two-step", "Kräv tvåstegsverifiering", "Alla i företaget måste ha en kod från en autentiseringsapp.", "tvåsteg 2fa mfa krav tvinga säkerhet", "Säkerhet"),

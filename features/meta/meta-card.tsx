@@ -42,16 +42,16 @@ export function MetaConnectSteps({ dataDeletionUrl = null }: { dataDeletionUrl?:
         ett Facebookkonto som är administratör för företagets sida och registrera dig som utvecklare.</li>
       <li>Skapa en app av typen Företag (Business) och lägg till Facebook Login for Business.</li>
       <li>Ska inläggen även till Instagram: koppla företagets professionella Instagramkonto till Facebooksidan.</li>
-      <li>Fyll i Appinställningar → Grundläggande: namn, e-postadress för kontakt, kategori, ikon och adresser till företagets integritetspolicy och användarvillkor.
+      <li>Fyll i Appinställningar › Grundläggande: namn, e-postadress för kontakt, kategori, ikon och adresser till företagets integritetspolicy och användarvillkor.
         Appens namn får inte innehålla Facebook, Instagram eller Meta. Under Data Deletion Instructions URL
         {dataDeletionUrl ? <> anger du <span className="break-all font-mono text-foreground" data-testid="meta-data-deletion-url">{dataDeletionUrl}</span>.</> : " anger du adressen till en sida som beskriver hur data raderas."}</li>
       <li>Ställ appläget på Live. I utvecklingsläge syns inläggen bara för appens egna användare.</li>
       <li>Öppna Graph API Explorer, välj appen och User Token, och kryssa i de sex behörigheterna: {SCOPE_LIST}. Tryck Generate Access Token och välj företagets Facebooksida och Instagramkonto.</li>
-      <li>Klistra in appens id, appens hemlighet (Appinställningar → Grundläggande) och token här och tryck Spara. Workflow byter token mot en som gäller längre och hämtar sidans egen token.</li>
+      <li>Klistra in appens id, appens hemlighet (Appinställningar › Grundläggande) och token här och tryck Spara. Workflow byter token mot en som gäller längre och hämtar sidans egen token.</li>
       <li>Tryck Kontrollera och prova sedan Testpublicering under Mer › Webb och inlägg.</li>
     </ol>
     {/* Även som story (2026-11-13): no new permission is needed. */}
-    <p className="text-xs text-muted-foreground" data-testid="meta-guide-story">Stories använder samma behörigheter. Länkar och klistermärken går inte i en story via Meta, och höjdpunkter lägger du till i Instagram-appen.</p>
+    <p className="text-xs text-muted-foreground" data-testid="meta-guide-story">Stories använder samma behörigheter. Länkar och klistermärken går inte att lägga i en story via Meta, och höjdpunkter lägger du till i Instagram-appen.</p>
     {/* 2026-12-02: Meta asks for ads_management and ads_read for Instagram when the person's role on the page comes through Business
         Manager. They are not required here (most have the role directly), so the guide says when to tick them. */}
     <p className="text-xs text-muted-foreground" data-testid="meta-guide-business">Har du din roll på Facebooksidan via Business Manager och Instagram säger att behörighet saknas: kryssa även i ads_management och ads_read när du hämtar token.</p>
@@ -185,7 +185,7 @@ export function MetaCard({ notify, onChanged }: { notify: (text: string, error?:
     </>} moreTestId="meta-more" moreOpenWhen={Boolean(view && !connected)}>
     {!view ? <p className="text-xs text-muted-foreground">Hämtar…</p> : <KeyFields>
       <KeyTextField id="meta-app-id" label="Appens id" inputMode="numeric" value={appId} maxLength={20} onChange={setAppId} placeholder="Siffror från appens sida" testId="meta-app-id" removeLabel="Töm appens id" />
-      <SecretField keepBin id="meta-app-secret" label="Appens hemlighet" value={appSecret} onChange={(value) => { setAppSecret(value); setRemoveSecret(false); }} stored={view.appSecretStored} removed={removeSecret} placeholder="Från Appinställningar → Grundläggande"
+      <SecretField keepBin id="meta-app-secret" label="Appens hemlighet" value={appSecret} onChange={(value) => { setAppSecret(value); setRemoveSecret(false); }} stored={view.appSecretStored} removed={removeSecret} placeholder="Från Appinställningar › Grundläggande"
         removeLabel="Ta bort appens hemlighet" busy={busy} onRemove={() => { setAppSecret(""); setRemoveSecret(true); }} onUndo={() => setRemoveSecret(false)} noManager testId="meta-app-secret" />
       <SecretField keepBin id="meta-user-token" label="Token" value={userToken} onChange={setUserToken} stored={view.userTokenStored} placeholder="Klistra in från Graph API Explorer"
         hint="Workflow byter den mot en token som gäller längre. Klistra in en ny när kortet ber om det." busy={busy} noManager testId="meta-user-token" />

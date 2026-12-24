@@ -207,6 +207,10 @@ async function drawTask(kit: ReportKit, task: WorkflowReportTask, options: Workf
       if (part === "section.execution" && options.execution) drawExecution();
       if (part === "section.materials" && materialsShown) drawMaterials();
     }
+    if (options.execution && task.protocols?.length && w.shown("section.protocols")) {
+      kit.section(w.text("section.protocols"), { keep: 30 });
+      kit.facts(task.protocols.map((item) => ({ label: `${item.number} · ${statusText(item.status)}`, value: item.name, span: 12 })));
+    }
     kit.customerComments(task.customerComments ?? []);
     // Avvikelser och avslut has one layout and one place in every work order report, with or without prices. It starts where
     // it fits; its last part stands with the signatures.

@@ -22,7 +22,7 @@ import { EXTERNAL_PROVIDERS } from "@/lib/integrations/key-catalog";
 export const COMPANY_KEY_ID_PREFIX = "workflow-company:";
 export const COMPANY_KEY_FORMAT = "workflow-keys";
 export const COMPANY_KEY_FORMAT_VERSION = 1;
-export const COMPANY_KEY_NOTE = "Nyckel från Workflow. Ändras under Inställningar → Kopplingar.";
+export const COMPANY_KEY_NOTE = "Nyckel från Workflow. Ändras under Inställningar › Kopplingar.";
 /** The limits of a file Workflow reads: far above any company's keys, far below anything that could tie up the server. */
 const MAX_ITEMS = 300;
 const MAX_VALUE = 4000;

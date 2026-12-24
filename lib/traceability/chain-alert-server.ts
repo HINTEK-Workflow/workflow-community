@@ -16,7 +16,7 @@ export function chainAlertText(broken: ChainResult[]) {
     ...broken.map((chain) => `- ${CHAIN_LOG_LABEL[chain.log]}, ${chain.chainKey === PLATFORM_CHAIN ? "installationen" : `företag ${chain.chainKey}`}: ${chain.reason ? CHAIN_BREAK_TEXT[chain.reason] : "kedjan stämmer inte."}${chain.seq ? ` Rad ${chain.seq}.` : ""}`),
     "",
     "En rad har ändrats eller tagits bort utanför Workflow. Loggen rensas inte förrän någon har tittat på den.",
-    "Se Installation → Drift och säkerhet → Loggarnas kedja. Jämför med nattens backup innan något ändras.",
+    "Se Installation › Drift och säkerhet › Loggarnas kedja. Jämför med nattens backup innan något ändras.",
   ].join("\n");
 }
 

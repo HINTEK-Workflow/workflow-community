@@ -94,6 +94,9 @@ export async function POST(request: Request) {
               deletedAt: { not: null },
             },
           });
+          // Removed for good: who and how many stands in the company's history, never the names (sluttestet 2026-12-23).
+          await tx.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: "customers_purged",
+            detail: decided.apply.length === 1 ? "Tog bort en kund för gott." : `Tog bort ${decided.apply.length} kunder för gott.` } });
         } else
           await tx.customer.updateMany({
             where: { id: { in: decided.apply }, organizationId: ctx.organizationId },

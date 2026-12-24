@@ -29,7 +29,7 @@ export function assertTimeCorrection(input: TimeCorrectionInput, reason: string)
   if ([source, target].some((task) => task?.archived)) throw new TimeCorrectionError("Återställ projektet innan du ändrar tid i det.", 409);
   // A job that has utgått (2026-10-09) is said as such, not as slutförd.
   if ([source, target].some((task) => task?.status === "CANCELLED") && !actorIsAdmin)
-    throw new TimeCorrectionError("Jobbet har utgått. Be en administratör korrigera tiden.", 409);
+    throw new TimeCorrectionError("Det här har utgått. Be en administratör korrigera tiden.", 409);
   if ([source, target].some((task) => task?.status === "COMPLETED") && !actorIsAdmin)
     throw new TimeCorrectionError("Uppgiften är färdigställd. Be en administratör korrigera tiden.", 409);
   const normalized = timeCorrectionReasonSchema.parse(reason);

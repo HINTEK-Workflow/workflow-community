@@ -47,7 +47,7 @@ export function WorkflowGuide() {
       </Panel></HelpChapter>
       <HelpChapter chapter="ronder"><Panel icon={Repeat} area="round" title="Driftronder och Kalender" description="Kalendern är bara en planering.">
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6">
-          <li>I kalendern under Planering visas rondernas tillfällen bland aktiviteterna, uträknade ur rondens schema. De är inga planerade aktiviteter och ändras bara under Intervall › Driftronder.</li>
+          <li>I kalendern under Planering visas också rondernas tillfällen, uträknade ur rondens schema. De är inga bokningar och ändras bara under Intervall › Driftronder.</li>
           <li><strong>Starta nu</strong> på en rond skapar protokollet av rondens formulär i arbetsordern som håller ronden. Protokollet får arbetsorderns kund och plats och rondens ansvarig, och kopplas till tillfället. Det går alla dagar – också före dagen, och för ett missat tillfälle.</li>
           <li>Ett tillfälle som har ett protokoll räknas som påbörjat eller utfört. Nästa tillfälle är då nästa som ännu inte är gjort, så att en rond som startats i förväg inte visas som kommande igen.</li>
         </ul>
@@ -56,7 +56,7 @@ export function WorkflowGuide() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6">
           <li><strong>Objektdata på platser</strong>: driftstatus och typskylt på kundernas platser, och vyn Alla objekt under Kunder. Det som skrivits finns kvar om valet stängs av.</li>
           <li><strong>{AI_NAME}</strong> slås på och ställs in under {AI_NAME}. Raden i Funktioner leder dit.</li>
-          <li><strong>Webb och inlägg</strong> är av från början. Slå på modulen så finns Inlägg och Min webbsida under Mer › Webb och inlägg. Kontona kopplas under Inställningar → Kopplingar.</li>
+          <li><strong>Webb och inlägg</strong> är av från början. Slå på modulen så finns Inlägg och Min webbsida under Mer › Webb och inlägg. Kontona kopplas under Inställningar › Kopplingar.</li>
         </ul>
       </Panel></HelpChapter>
       <HelpChapter chapter="tips"><Panel icon={Lightbulb} title="Tips i arbetsflödet" description="Tips som hjälper dig att välja nästa steg i arbetet.">
@@ -71,7 +71,7 @@ export function WorkflowGuide() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6" data-testid="help-notices">
           <li>Klockan i toppraden räknar det som är nytt för dig. Listan har flikarna Till mig och Teamet. Olästa och lästa står i samma lista, som i en inkorg: en oläst är fet med en prick, en läst är nedtonad. När du öppnar en notis blir den läst och ligger kvar på sin plats. Med Oläst och Läst visar du bara den ena sorten. Läs alla markerar allt som läst utom det som kräver åtgärd. Teamet ser bara den som har rätten Teamet.</li>
           <li>Kräver åtgärd står överst: hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. Det kommer också som e-post och push från början. Du kan stänga av det.</li>
-          <li>Under <strong>Mina inställningar → Notiser</strong> väljer du själv om samma påminnelser också ska komma som e-post eller som push på din enhet, och vilka sorter du vill ha. Övriga sorter är avstängda från början.</li>
+          <li>Under <strong>Mina inställningar › Notiser</strong> väljer du själv om samma påminnelser också ska komma som e-post eller som push på din enhet, och vilka sorter du vill ha. Övriga sorter är avstängda från början.</li>
           <li>E-posten kommer som ett samlat meddelande med nyheter. Push är en kort notis på enheten, även när Workflow är stängt. Samma notis skickas aldrig två gånger och aldrig på natten.</li>
           <li>Push kräver att systemadministratören slagit på webbpush och att webbläsaren tillåter notiser. På iPhone och iPad måste Workflow vara installerat på hemskärmen.</li>
         </ul>
@@ -80,7 +80,7 @@ export function WorkflowGuide() {
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6" data-testid="help-report-archive">
           <li>När du exporterar en rapport kan du välja <strong>Spara i rapportarkivet</strong>. Då sparas en kopia som du hittar under Rapportarkiv i menyn och kan hämta igen. Förhandsgranska och tomma mallar sparas inte.</li>
           <li><strong>Mina</strong> visar det du själv har sparat, <strong>Alla</strong> det du får se. Du ser bara rapporter över sådant du har behörighet att läsa.</li>
-          <li>Rapporterna sparas lika länge som företagets historik (Inställningar → Företag → Historik och lagring). Du kan ta bort dina egna rapporter, en administratör alla.</li>
+          <li>Rapporterna sparas lika länge som företagets historik (Inställningar › Företag › Historik och lagring). Du kan ta bort dina egna rapporter, en administratör alla.</li>
           <li>Kryssa för en eller flera rapporter i listan. Visa, Hämta och Ta bort ovanför listan gäller de du har markerat. Visa öppnar en PDF i taget.</li>
           <li>Rapportarkivet finns för företag som sparar sina uppgifter med serverlagring.</li>
         </ul>

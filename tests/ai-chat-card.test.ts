@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   AI_INTERVAL_NOTE, CARD_MAX_STEPS, cardRefOf, cardResultMessage, cardStepIds, cardStepRefs, CardStepError, intervalsInText, intervalText, multiStepLikely,
-  planIntervalSource, planWordingProblem, resolveCardInput, runCardSteps,
+  verifyCardPlans, planIntervalSource, planWordingProblem, resolveCardInput, runCardSteps,
 } from "../lib/ai/chat-card";
 import { CHAT_PROPOSAL_DEFINITIONS, CHAT_PROPOSAL_KIND, CHAT_PROPOSAL_TOOLS, chatProposalInput, chatProposalSummary, isWorkRequest } from "../lib/ai/chat-proposals";
 import { conversationNotes, proposalNote, shownCitations, withFoundSources } from "../lib/ai/conversation-notes";
@@ -86,6 +86,20 @@ test("one Godkänn runs every step in order, each with the earlier steps' ids", 
   assert.equal(seen[2]!.parentId, "made-2");
   assert.equal(seen[3]!.partId, "made-3");
   assert.equal(cardResultMessage(result, ["a", "b", "c", "d"]), "Alla 4 steg är gjorda.");
+});
+
+test("verify the saved plan once per part and flag a mismatch or interrupted read", async () => {
+  const step = { tool: "create_maintenance_plan", refs: {}, input: { partId: "part", every: 3, unit: "MONTH" } };
+  const result = await runCardSteps([step, step], async (_, index) => ({ created: { id: String(index) }, before: null, url: "" }), String);
+  let reads = 0;
+  assert.match(await verifyCardPlans(result, async (partId) => {
+    reads++;
+    assert.equal(partId, "part");
+    return { plans: ["0", "1"].map((id) => ({ id, intervalText: intervalText(3, "MONTH") })) };
+  }), /kontrollerats/);
+  assert.equal(reads, 1);
+  assert.match(await verifyCardPlans(result, async () => ({ plans: [{ id: "0", intervalText: "fel" }] })), /Kontrollera planen/);
+  assert.match(await verifyCardPlans(result, async () => { throw new Error(); }), /Kontrollera planen/);
 });
 
 test("a failed step stops the card, says which step and leaves what was created", async () => {
@@ -217,8 +231,15 @@ test("Godkänn, Avvisa and Ångra are written into the conversation, with the id
   assert.match(note.text, /bilden är sparad på det som steg 3 skapade/);
   assert.deepEqual(note.refs, [{ type: "create_maintenance_place", id: "place1" }, { type: "create_maintenance_part", id: "part1" }, { type: "create_maintenance_part", id: "part2" }]);
 
+  const linked = proposalNote({ kind: "CARD", status: "APPLIED", proposedByMessageId: "m2",
+    payload: { title: "Plan", steps: [{ tool: "create_maintenance_plan" }] },
+    result: { steps: [{ status: "done", input: { partId: "motor1" }, created: { id: "plan2" } }] } });
+  assert.match(linked!.text, /planId plan2 på partId motor1/);
   const action = { kind: "ACTION", status: "APPLIED", proposedByMessageId: "m4", payload: { tool: "create_maintenance_plan", title: "Skapa underhållsplan" }, result: { tool: "create_maintenance_plan", created: { id: "plan1" }, url: "/?view=plans" } };
   assert.match(proposalNote(action)!.text, /Personen godkände: Förslaget Skapa underhållsplan\. Gjort – Skapa underhållsplan \(create_maintenance_plan\): id plan1, länk \/\?view=plans\./);
+  const unclear = proposalNote({ ...action, result: { tool: "run_connector_change", created: {}, unclear: true, message: "Oklart." } })!.text;
+  assert.match(unclear, /oklart om ändringen blev gjord/);
+  assert.doesNotMatch(unclear, /Gjort/);
   assert.match(proposalNote({ ...action, status: "REJECTED", result: {} })!.text, /^Personen avvisade: .*Inget sparades\.$/);
   assert.match(proposalNote({ ...action, status: "PENDING", result: {} })!.text, /väntar på personens Godkänn\. Inget är sparat\.$/);
   assert.match(proposalNote({ ...action, status: "UNDONE" })!.text, /godkände och ångrade sedan/);

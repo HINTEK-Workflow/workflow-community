@@ -100,8 +100,8 @@ function closeBlocker(openTasks: number, activePlanning: boolean, taskCount: num
  */
 export const PROJECT_CLOSE_REASON_MAX = 200;
 export const PROJECT_CLOSE_EFFECTS = {
-  stops: "Det går inte längre att lägga till eller koppla jobb, planera arbete, ändra tidplanen, starta tid eller koppla offerter till projektet.",
-  stays: "Allt som finns blir kvar: jobben, protokollen, rapporterna, besluten och händelserna. Du kan fortfarande ta ut projektrapporten.",
+  stops: "Det går inte längre att lägga till eller koppla arbetsordrar, planera arbete, ändra tidplanen, starta tid eller koppla offerter till projektet.",
+  stays: "Allt som finns blir kvar: arbetsordrarna, protokollen, rapporterna, besluten och händelserna. Du kan fortfarande ta ut projektrapporten.",
   undo: "Projektansvarig eller en administratör kan återöppna projektet, eller arkivera det när det inte behövs längre.",
 } as const;
 /** The line in Händelser: "Projektet avslutades", with the reason when one is given (trimmed, one line, at most 200 characters). */

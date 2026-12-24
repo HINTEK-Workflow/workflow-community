@@ -180,7 +180,7 @@ function AssignDialog({ role, edit, onClose }: { role: ProgramRole; edit: EditCo
       {available.length > 0 && <Field id="si-assign-person" label="Person" value={personId} onChange={setPersonId} options={["", ...available.map((person) => person.id)]}
         optionLabels={{ "": edit.namedPeople ? "Annan person (skriv namnet nedan)" : "Välj…", ...Object.fromEntries(available.map((person) => [person.id, person.name])) }} />}
       {edit.namedPeople && !personId && <Field id="si-assign-name" label="Namn" value={name} onChange={setName} />}
-      {!available.length && !edit.namedPeople && <p className="notice">Alla aktiva medlemmar har redan rollen. Bjud in fler under Användare.</p>}
+      {!available.length && !edit.namedPeople && <p className="notice">Alla aktiva medarbetare har redan rollen. Bjud in fler under Användare.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="si-assign-level" label="Auktorisation (valfritt)" value={level} onChange={(value) => setLevel(value as typeof level)} options={["", ...AUTHORIZATION_LEVELS]} optionLabels={{ "": "Ingen angiven" }} />
         <Field id="si-assign-number" label="Auktorisationsnummer (valfritt)" value={number} onChange={setNumber} />
@@ -333,7 +333,7 @@ function CompetenceDialog({ edit, personId: initialPerson, name: initialName, co
         {available.length > 0 && <Field id="si-competence-person" label="Person" value={personId} onChange={setPersonId} options={["", ...available.map((person) => person.id)]}
           optionLabels={{ "": edit.namedPeople ? "Annan person (skriv namnet nedan)" : "Välj…", ...Object.fromEntries(available.map((person) => [person.id, person.name])) }} />}
         {edit.namedPeople && !personId && <Field id="si-competence-name" label="Namn" value={name} onChange={setName} />}
-        {!available.length && !edit.namedPeople && <p className="notice">Alla aktiva medlemmar finns redan med. Bjud in fler under Användare.</p>}
+        {!available.length && !edit.namedPeople && <p className="notice">Alla aktiva medarbetare finns redan med. Bjud in fler under Användare.</p>}
       </>}
       <fieldset className="field-group rounded-lg border p-3">
         <legend className="px-1 text-xs font-medium">Verksamhetstyper personen får arbeta i</legend>

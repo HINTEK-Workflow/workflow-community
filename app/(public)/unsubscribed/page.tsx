@@ -34,7 +34,7 @@ export default async function UnsubscribedPage({ searchParams }: { searchParams:
           ? `Du har avböjt nyhetsbrev från ${name}, och adressen är borttagen. Du kan följa nyhetsbrevet igen på webbplatsen.`
           : status === "ok"
           ? `Du har avböjt nyhetsbrev från ${name}. Viktig information om ditt konto och tjänsten kan fortfarande skickas. Du kan säga ja igen under Mina inställningar.`
-          : "Länken är inte giltig. Du kan i stället avböja nyhetsbrev under Mina inställningar → Nyheter i Workflow."}
+          : "Länken är inte giltig. Du kan i stället avböja nyhetsbrev under Mina inställningar › Nyheter i Workflow."}
       </p>
       <Link href="/login" className="mt-6 inline-block text-sm font-medium text-primary hover:underline">Till inloggningen</Link>
     </main>

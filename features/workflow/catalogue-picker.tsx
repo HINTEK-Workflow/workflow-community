@@ -56,8 +56,8 @@ const stockNumber = (hit: CatalogueHit) => hit.common?.kind === "E" ? hit.common
 export type SolarSearchState = "found" | "known" | "not-found" | "not-number" | "unavailable" | "off";
 export function solarSearchNote(solar: SolarSearchState | undefined): string {
   switch (solar) {
-    case "not-number": return "Skriv ett helt E-nummer (7 siffror) eller EAN så hämtas varan från Solars katalog.";
-    case "not-found": return "Solars katalog har ingen vara med det numret.";
+    case "not-number": return "Skriv ett helt E-nummer (7 siffror) eller EAN så hämtas artikeln från Solars katalog.";
+    case "not-found": return "Solars katalog har ingen artikel med det numret.";
     case "unavailable": return "Solars katalog svarade inte just nu. Försök igen om en stund.";
     default: return "";
   }

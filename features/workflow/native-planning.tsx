@@ -32,7 +32,7 @@ export type NativePlanningActivity = {
 
 const STATUS: Record<NativePlanningActivity["status"], { label: string; tone: IndicatorTone } | null> = {
   // A cancelled booking says Utgår, the job's word (plan 1C, 2026-10-11); the stored value CANCELED is unchanged.
-  PLANNED: null, IN_PROGRESS: { label: "Pågår", tone: "warning" }, COMPLETED: { label: "Slutförd", tone: "success" }, CANCELED: { label: TASK_CANCEL_LABEL, tone: "neutral" },
+  PLANNED: null, IN_PROGRESS: { label: "Pågår", tone: "warning" }, COMPLETED: { label: "Färdigställd", tone: "success" }, CANCELED: { label: TASK_CANCEL_LABEL, tone: "neutral" },
 };
 const KIND: Record<string, string> = { TASK: "Arbete", MEETING: "Möte", DEADLINE: "Milstolpe", OTHER: "Övrigt" };
 const roundTone = (state: PlanningRound["state"]): IndicatorTone => state === "done" ? "success" : state === "missed" ? "danger" : state === "started" || state === "due" ? "warning" : "neutral";
@@ -128,7 +128,7 @@ export function NativePlanning<A extends NativePlanningActivity>({ canReadProjec
         {open.description.trim() ? <ListFact label="Beskrivning">{open.description}</ListFact> : null}
       </ListGroup>
       {job || open.projectId ? <ListGroup>
-        {job ? <ListRow type="work-order" icon={ClipboardList} title="Öppna jobbet" href={job} testId="native-planning-job" /> : null}
+        {job ? <ListRow type="work-order" icon={ClipboardList} title="Öppna arbetsordern" href={job} testId="native-planning-job" /> : null}
         {open.projectId ? <ListRow type="project" icon={FolderKanban} title="Öppna projektet" href={`/?view=project&projectId=${encodeURIComponent(open.projectId)}`} /> : null}
       </ListGroup> : null}
       {canEdit(open) ? <NativeActions testId="native-planning-actions">

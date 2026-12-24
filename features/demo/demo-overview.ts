@@ -165,7 +165,7 @@ function lineOf(ctx: DemoOverviewContext, entry: DemoDatabase["timeEntries"][num
   const source = entry.sourceTaskId ? ctx.db.tasks.find((item) => item.id === entry.sourceTaskId) : undefined;
   const project = entry.projectId ? ctx.db.projects.find((item) => item.id === entry.projectId) : undefined;
   return { id: entry.id, startedAt: entry.startedAt, endedAt: entry.endedAt, durationSec: entry.durationSec, title: source?.title || task?.title || project?.name || "Tid",
-    kind: entry.taskId ? task?.kind ?? "WORK_ORDER" : null, ownerId: entry.taskId ?? entry.projectId ?? "" };
+    kind: entry.taskId ? task?.kind ?? "WORK_ORDER" : null, status: task?.status, ownerId: entry.taskId ?? entry.projectId ?? "" };
 }
 
 /** Utkast utan arbetsorder that are mine, as Cloud's loadDrafts. */

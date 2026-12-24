@@ -128,7 +128,7 @@ export async function postScheduleProblem(organizationId: string, post: PostRow)
   if (!channelsOfPost(post).length) return "Välj minst en kanal.";
   if (post.toFacebook || post.toInstagram) {
     const connection = await prisma.metaConnection.findUnique({ where: { organizationId }, select: { publishingApproved: true, pageId: true, status: true, instagramId: true } });
-    if (!connection?.publishingApproved) return "Publicering är avstängd. Slå på den under Kopplingar → Webb och sociala medier.";
+    if (!connection?.publishingApproved) return "Publicering är avstängd. Slå på den under Kopplingar › Webb och sociala medier.";
     if (!connection.pageId || connection.status === "invalid" || connection.status === "choose") return "Kopplingen till Facebook fungerar inte. Öppna Kopplingar.";
     if (post.toInstagram && !connection.instagramId) return "Sidan har inget Instagramkonto kopplat.";
   }

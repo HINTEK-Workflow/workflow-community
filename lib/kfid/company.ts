@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { normalizePostalCode } from "@/lib/postal-code";
 import { maskPersonalNumber } from "@/lib/kfid/org-number";
+import { checkCompanyNumbers } from "@/lib/kfid/company-numbers";
 const text = z.string().max(300).default("");
 const email = z.union([z.literal(""), z.email()]).default("");
-/** A bankgiro or plusgiro number as it is written: digits with an optional hyphen or spaces. The digits are not checked against a register. */
+/** A bankgiro or plusgiro number as it is written: digits with an optional hyphen or spaces. Read tolerantly; a new value is checked by lib/kfid/company-numbers.ts. */
 const giroNumber = z.string().trim().max(20).regex(/^[0-9][0-9- ]*$|^$/, "Skriv bara siffror och bindestreck.").default("");
 const coordinate = (min: number, max: number) => z.number().finite().min(min).max(max).nullable().default(null);
 /**
@@ -121,5 +122,6 @@ export function mergeCompanyDetails(stored: unknown, given: Partial<Record<Compa
   const current = (stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}) as Record<string, unknown>;
   const provided = Object.fromEntries(Object.entries(given).filter(([key, value]) => value !== undefined && (COMPANY_DETAIL_KEYS as readonly string[]).includes(key)));
   const checked = companyProfileSchema.parse({ ...current, ...provided }) as Record<string, unknown>;
+  checkCompanyNumbers(current, provided);
   return { ...current, ...Object.fromEntries(Object.keys(provided).map((key) => [key, checked[key]])) };
 }

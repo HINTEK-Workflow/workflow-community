@@ -70,17 +70,17 @@ export type LayoutItem = { label: string; hint: string; type: TypeKey; view?: st
   /** A tile Hem shows only sometimes: when (said in the edit mode, 2026-10-26). */
   when?: string };
 export const HOME_TILE: Record<HomeTileKey, LayoutItem> = {
-  jobs: { label: "Mina jobb", hint: "Öppna och förfallna", type: "project", view: "tasks" },
+  jobs: { label: "Mina arbetsordrar", hint: "Öppna och förfallna", type: "project", view: "tasks" },
   checkin: { label: "Checka in", hint: "Personalliggaren", type: "checkin", action: "checkin", when: "Visas när ett projekt har personalliggare" },
-  new: { label: "Nytt jobb", hint: "Arbetsorder eller uppgift", type: "new", action: "new" },
+  new: { label: "Ny arbetsorder", hint: "Arbetsorder eller uppgift", type: "new", action: "new" },
   time: { label: "Tid", hint: "Tid i dag", type: "time", view: "time" },
   ai: { label: AI_NAME, hint: "Fråga om ditt arbete", type: "control", action: "ai" },
-  continue: { label: "Fortsätt", hint: "Jobbet du är på, med nästa steg", type: "work-order", when: "Visas när du är på ett jobb" },
+  continue: { label: "Fortsätt", hint: "Arbetsordern du är på, med nästa steg", type: "work-order", when: "Visas när du är på en arbetsorder" },
   notices: { label: "Notiser", hint: "Listan under rutorna", type: "notice" },
   planning: { label: "Kalender", hint: "Teamets vecka", type: "calendar", view: "planning" },
   rounds: { label: "Driftronder", hint: "Ronder och tillsyn", type: "round", view: "rounds" },
   next: { label: "Gör detta nu", hint: "Det viktigaste för dig nu", type: "project" },
-  overdue: { label: "Förfallet", hint: "Dina förfallna jobb och ronder", type: "work-order" },
+  overdue: { label: "Förfallet", hint: "Dina förfallna arbetsordrar och ronder", type: "work-order" },
   deviations: { label: "Mina avvikelser", hint: "Öppna avvikelser du ansvarar för", type: "tools" },
   absence: { label: "Frånvaro", hint: "Sjuk eller annan frånvaro", type: "notice", href: ABSENCE_HREF },
   // Short enough for a half tile on a 360 px phone (mobil 2026-11-17: "Vilka som jobbar och va…" was cut).
@@ -90,7 +90,7 @@ export const HOME_TILE: Record<HomeTileKey, LayoutItem> = {
 };
 export const TAB: Record<TabKey, LayoutItem> = {
   home: { label: "Hem", hint: "Startskärmen", type: "neutral", view: "stats" },
-  jobs: { label: "Jobb", hint: "Mina jobb", type: "project", view: "tasks" },
+  jobs: { label: "Arbetsordrar", hint: "Mina arbetsordrar", type: "project", view: "tasks" },
   new: { label: "Ny", hint: "Skapa arbetsorder, uppgift eller projekt", type: "new", action: "new" },
   time: { label: "Tid", hint: "Tidrapport", type: "time", view: "time" },
   ai: { label: "AI", hint: AI_NAME, type: "control", action: "ai" },

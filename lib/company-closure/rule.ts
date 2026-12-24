@@ -54,7 +54,7 @@ export const isErasedCompany = (company: Pick<ClosureCompany, "id" | "slug">) =>
 export function closureExclusion(company: ClosureCompany): string | null {
   if (isErasedCompany(company)) return "Redan raderat";
   if (company.hintek) return "Installationens eget företag";
-  if (company.superadminMember) return "Superadmin är medlem";
+  if (company.superadminMember) return "Superadmin är medarbetare";
   const slug = company.slug.toLowerCase();
   if (slug.startsWith("qa-") || slug === "demo" || slug.startsWith("demo-")) return "Test- eller demoföretag";
   // A Local company keeps its work in its own file; ending Cloud never erases its accounts.

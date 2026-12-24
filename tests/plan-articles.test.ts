@@ -1,5 +1,5 @@
 // Förrådsartiklar på underhållsplanen and Intervall (ärende #25, 2026-12-04): the plan's articles, the answer "Hur många
-// användes?" (0 too), the work order's day in the withdrawal's choice, the Intervall tabs, "Ingen har tagit jobbet" and the notice
+// användes?" (0 too), the work order's day in the withdrawal's choice, the Intervall tabs, "Ingen har tagit uppgiften" and the notice
 // to a group. The database side (drawn once, the company border) is in tests/work-groups.integration.ts.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -45,13 +45,13 @@ test("Intervall: the menu button and its two tabs on one address", () => {
   assert.equal(intervalTabHref("rounds"), "/?view=rounds", "every old link to Driftronder still leads there");
 });
 
-test("Ingen har tagit jobbet: only once the start has come; late says so", () => {
+test("Ingen har tagit uppgiften: only once the start has come; late says so", () => {
   const rows = [
     { id: "1", title: "Byt filter", kind: "WORK_ORDER", plannedStartDate: "2026-12-01", dueDate: "2026-12-03", assignedToName: "Snickare" },
     { id: "2", title: "Senare", kind: "WORK_ORDER", plannedStartDate: "2026-12-20", dueDate: "", assignedToName: "Snickare" },
   ];
   const items = untakenGroupNotifications(rows, "2026-12-05");
-  assert.deepEqual(items.map((item) => [item.id, item.label, item.deadline, item.needsAction]), [["GROUP_UNTAKEN:1", "Ingen har tagit jobbet", "OVERDUE", true]]);
+  assert.deepEqual(items.map((item) => [item.id, item.label, item.deadline, item.needsAction]), [["GROUP_UNTAKEN:1", "Ingen har tagit uppgiften", "OVERDUE", true]]);
   assert.match(items[0]!.detail ?? "", /gruppen Snickare/);
 });
 

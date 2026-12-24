@@ -13,7 +13,7 @@ import {
 import { getWorkflowAgent } from "@/lib/ai/agent-registry";
 import { answerOpenRequest } from "@/lib/ai/open-request-server";
 import { readOpenRequest, type OpenTarget } from "@/lib/ai/open-request";
-import { assignmentCalls, openAssignment, setsUpMaintenance, settledAnswers } from "@/lib/ai/assignment";
+import { assignmentCalls, isCancel, openAssignment, setsUpMaintenance, settledAnswers } from "@/lib/ai/assignment";
 import { afterFailedStart, becomesRun, goesToActiveRun } from "@/lib/agent-runs/requests";
 import { answerRun, backgroundRunsAllowed, startRunFromMessage } from "@/lib/agent-runs/start-from-message";
 import { activeRunInConversation } from "@/lib/agent-runs/store";
@@ -31,7 +31,6 @@ import {
   assistantTaskLimits,
   chatTaskKind,
   estimateAssistantInputTokens,
-  outputPerTurnWithin,
 } from "@/lib/ai/task-router";
 import { WEB_SEARCH_DEFINITION, withWebSources } from "@/lib/ai/web-search";
 import { searchWebForChat, webSearchStatusFor } from "@/lib/ai/web-search-server";
@@ -43,7 +42,10 @@ import { readMemories } from "@/lib/ai/memory";
 import {
   assistantInstructionTokens,
   assistantSources,
+  claimsProposal,
   compactHistory,
+  NOTHING_PROPOSED,
+  NOTHING_PROPOSED_NOTE,
   executeWorkflowAssistant,
   historyRefs,
 } from "@/lib/ai/workflow-assistant";
@@ -52,7 +54,7 @@ import { AI_COMPANY_LIMIT_REASON, allowCompanyAiCall } from "@/lib/ai/company-li
 import { ASSISTANT_MAX_TOOL_CALLS, assistantToolDefinitions, createAssistantToolRunner, isOwnWorkQuestion, preloadedTask, TOOL_OUTPUT_MAX_CHARS } from "@/lib/ai/assistant-tools";
 import { FIND_TOOLS_MAX, selectAssistantTools } from "@/lib/ai/tool-selection";
 import { answerMeasurement } from "@/lib/ai/answer-metrics";
-import { ASSISTANT_MAX_CORRECTIONS, ASSISTANT_WORK_MAX_TOOL_CALLS, CHAT_PROPOSAL_DEFINITIONS, chatProposalToolNames, isWorkRequest, type ChatProposalTool } from "@/lib/ai/chat-proposals";
+import { ASSISTANT_MAX_CORRECTIONS, CHAT_PROPOSAL_DEFINITIONS, chatProposalSummary, chatProposalToolNames, isWorkRequest, type ChatProposalTool } from "@/lib/ai/chat-proposals";
 import { companyAgents } from "@/lib/agents/system-agents-server";
 import { allowedProposalTools, focusInstruction, SYSTEM_AGENTS } from "@/lib/agents/system-agents";
 import { createChatProposer } from "@/lib/ai/chat-proposals-server";
@@ -80,7 +82,7 @@ import { createFormProposer, formAiDraftFor, readFormAiSkill } from "@/lib/ai/fo
 import { requireFormAdmin } from "@/lib/kfid/form-server";
 import { conversationState, followUpToAi } from "@/lib/ai/follow-up";
 import { conversationNotes, shownCitations, withFoundSources } from "@/lib/ai/conversation-notes";
-import { CARD_KIND, CARD_LOOP_BUDGET_MS, multiStepLikely, WEB_LOOP_BUDGET_MS } from "@/lib/ai/chat-card";
+import { CARD_KIND, CARD_LOOP_BUDGET_MS, CARD_REASONING_EFFORT, multiStepLikely, WEB_LOOP_BUDGET_MS } from "@/lib/ai/chat-card";
 import type { AzureRouteModel } from "@/lib/ai/azure-settings";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
@@ -151,7 +153,7 @@ function titleFromMessage(content: string) {
 const messageSelect = {
   id: true, content: true, conversationId: true, createdAt: true,
   // citations (#62 etapp 4): an earlier answer's ids go with the compact history (refs), never its source texts.
-  conversation: { select: { title: true, messages: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 24, select: { id: true, role: true, content: true, citations: true, model: true } } } },
+  conversation: { select: { title: true, messages: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 24, select: { id: true, role: true, content: true, citations: true, model: true, createdAt: true } } } },
 };
 
 /**
@@ -216,14 +218,14 @@ async function answer(request: Request, live?: AssistantLive) {
     const userMessage = { id: message.id, role: "USER" as const, content: message.content, citations: [], model: null, createdAt: message.createdAt };
 
     /** An answer without the model: saved as it is, no credits. `open`: the page the app opens for the person (#71). */
-    const saveDirect = async (content: string, citations: unknown[], open?: OpenTarget, proposals: { id: string }[] = []) => {
+    const saveDirect = async (content: string, citations: unknown[], open?: OpenTarget, proposals: { id: string }[] = [], closedProposals: { id: string; status: string }[] = []) => {
       const saved = await prisma.$transaction(async (tx) => {
         const created = await tx.aiMessage.create({ data: { conversationId: message.conversationId, organizationId: ctx.organizationId, role: "ASSISTANT", content: content.slice(0, 12_000), citations: citations as never, model: RULES_MODEL } });
         if (proposals.length) await tx.aiProposal.updateMany({ where: { id: { in: proposals.map((item) => item.id) }, organizationId: ctx.organizationId }, data: { proposedByMessageId: created.id } });
         await tx.aiConversation.update({ where: { id: message.conversationId }, data: { lastMessageAt: created.createdAt } });
         return created;
       });
-      return NextResponse.json({ conversation, userMessage, message: proposals.length ? { ...saved, proposals } : saved, chargedCredits: 0, mode: "RULES", reused: false, ...(open ? { open } : {}) });
+      return NextResponse.json({ conversation, userMessage, message: proposals.length ? { ...saved, proposals } : saved, chargedCredits: 0, mode: "RULES", reused: false, ...(open ? { open } : {}), ...(closedProposals.length ? { closedProposals } : {}) });
     };
 
     const requestKey = `assistant:${message.id}`;
@@ -330,6 +332,16 @@ async function answer(request: Request, live?: AssistantLive) {
       where: { conversationId: message.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id }, orderBy: { createdAt: "desc" }, take: 20,
       select: { kind: true, status: true, payload: true, result: true, proposedByMessageId: true, createdAt: true },
     }) : [];
+    // Avbryt stänger förslaget på riktigt (2026-12-23: the answer said "Jag avbröt förslaget" while it still waited, with
+    // Godkänn). The person's own "avbryt" is the same decision as Avvisa on the card: every proposal of the chat that waits in this
+    // conversation is closed by the server, by rule, and the answer says what was done. A run's proposals follow the run (Stoppa).
+    if (!form && !opened && isCancel(message.content)) {
+      const waiting = await prisma.aiProposal.findMany({ where: { conversationId: message.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, status: "PENDING", agentRunId: null }, select: { id: true } });
+      if (waiting.length) {
+        await prisma.aiProposal.updateMany({ where: { id: { in: waiting.map((item) => item.id) }, organizationId: ctx.organizationId, status: "PENDING" }, data: { status: "REJECTED", reviewedById: ctx.user.id, reviewedAt: new Date() } });
+        return saveDirect(waiting.length === 1 ? "Jag har avbrutit förslaget. Inget sparades." : `Jag har avbrutit de ${waiting.length} förslag som väntade. Inget sparades.`, [], undefined, [], waiting.map((item) => ({ id: item.id, status: "REJECTED" })));
+      }
+    }
     const talk = conversationState(earlier, RULES_MODEL, conversationProposals.filter((item) => item.status === "PENDING" && Date.now() - item.createdAt.getTime() < 24 * 60 * 60 * 1000).length);
     // Samma uppdrag (#71): the assignment this message belongs to – the request itself, or a short reply that goes on with it.
     const assignment = form || fromTip || summaryPage ? null : openAssignment([...message.conversation.messages].reverse(), settledAnswers(conversationProposals));
@@ -348,7 +360,7 @@ async function answer(request: Request, live?: AssistantLive) {
     if (plan.kind !== "ai") {
       // Hjälp names the proposals only when the company's AI and its admin's switch allow them (the same test as above).
       const helpPolicy = plan.kind === "help" ? await getAiSharingPolicy(ctx.organizationId) : null;
-      const direct = await runAsAi(aiPerson, () => answerWithRules(plan, { proposals: Boolean(helpPolicy?.enabled && helpPolicy.shareChatContent && chatProposalToolNames(helpPolicy).length) }));
+      const direct = await runAsAi(aiPerson, () => answerWithRules(plan, { proposals: Boolean(helpPolicy?.enabled && helpPolicy.shareChatContent && chatProposalToolNames(helpPolicy).length), openTaskId: page?.taskId ?? at?.ids?.taskId ?? null }));
       return saveDirect(direct.answer, direct.citations, opened?.open);
     }
 
@@ -367,7 +379,7 @@ async function answer(request: Request, live?: AssistantLive) {
       const reason = euStop ? euStop : sharingPolicy.pausedByOperator ? operatorPausedText(publicInstance().operator)
         : !provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED"
         ? "AI-modellen är inte påslagen på servern ännu."
-        : `Företagets admin har inte slagit på ${AI_NAME} för tolkning och sammanfattningar (under Inställningar → Arbetssätt → ${AI_NAME}).`;
+        : `Företagets admin har inte slagit på ${AI_NAME} för tolkning och sammanfattningar (under Inställningar › Arbetssätt › ${AI_NAME}).`;
       const direct = page && fromTip ? answerForPage(page, `AI-modellen kan resonera kring steget när den är påslagen. ${reason}`) : await withoutAi(reason);
       return saveDirect(direct.answer, direct.citations);
     }
@@ -419,8 +431,13 @@ async function answer(request: Request, live?: AssistantLive) {
     const selection = allowedRead.length || allowedProposalDefinitions.length ? selectAssistantTools({
       read: allowedRead, proposals: allowedProposalDefinitions, question: message.content,
       recentUser: earlier.filter((item) => item.role === "USER").slice(0, 2).map((item) => item.content).reverse(),
+      // The tools stay through the conversation (the provider's prompt cache): every earlier message of the person, oldest first.
+      conversation: earlier.filter((item) => item.role === "USER").map((item) => item.content).reverse(),
       lastAnswer: earlier.find((item) => item.role === "ASSISTANT")?.content,
       view: at?.view, pageKind: page?.kind, workRequest: Boolean(actionPlan || assignment), image: Boolean(attached), assignment: assignment?.texts,
+      // What the latest answer proposed, or what still waits: a message right after it is most often about it.
+      after: conversationProposals.filter((item) => item.status === "PENDING" || (item.proposedByMessageId && item.proposedByMessageId === earlier.find((message) => message.role === "ASSISTANT")?.id))
+        .slice(0, 3).map((item) => chatProposalSummary(item.kind, (item.payload ?? {}) as Record<string, unknown>)),
     }) : null;
     // Form mode: one tool only, propose_form – no read tools, so nothing of the company's work can be fetched into the answer.
     const toolDefinitions = form ? [FORM_AI_DEFINITION] : [...(selection ? selection.definitions : []), ...(web && !isSummary && !fromTip ? [WEB_SEARCH_DEFINITION] : [])];
@@ -436,7 +453,7 @@ async function answer(request: Request, live?: AssistantLive) {
     // switch, with web search or when the run may not start, the question is answered here as before; a full queue
     // or a run already going in the conversation is told in plain words.
     if (becomesRun({ backgroundRuns: background, workRequest: isWorkRequest(message.content) || Boolean(assignment), multiStep, form: Boolean(form), fromTip: Boolean(fromTip), summary: isSummary, web })) {
-      const started = await startRunFromMessage(aiPerson, { conversationId: message.conversationId, messageId: message.id, ...(runPhoto ? { photo: runPhoto } : {}), photoKept });
+      const started = await startRunFromMessage(aiPerson, { conversationId: message.conversationId, messageId: message.id, ...(runPhoto ? { photo: runPhoto } : {}), photoKept: photoKept && Boolean(assignment?.photo) });
       if (started.ok) {
         const row = started.created ? null : await prisma.agentRun.findFirst({ where: { id: started.runId, organizationId: ctx.organizationId, ownerId: ctx.user.id }, select: { status: true } });
         return runAnswer({ id: started.runId, status: row?.status ?? "queued" }, !started.created);
@@ -453,13 +470,16 @@ async function answer(request: Request, live?: AssistantLive) {
     const notes = sharesHistory ? conversationNotes(conversationProposals) : { byMessage: new Map<string, string[]>(), createdIds: [] };
     const knownIds = new Set<string>([...notes.createdIds, ...(sharesHistory ? earlier.flatMap((item) => historyRefs(item.citations)?.map((ref) => ref.id) ?? []) : [])]);
     const proposerOptions = { ctx, policy: sharingPolicy, conversationId: message.conversationId, runId: null as string | null, openTaskId: page?.taskId ?? at?.ids?.taskId ?? null,
-      knownIds, userTexts: message.conversation.messages.filter((item) => item.role === "USER").map((item) => item.content), photoAvailable: Boolean(read.image) || (photoKept && Boolean(assignment?.photo)) };
+      knownIds, userTexts: assignment ? [...assignment.texts].reverse() : [message.content], photoAvailable: Boolean(read.image) || (photoKept && Boolean(assignment?.photo)),
+      // Ersätt bara vid ändring (2026-12-23): a proposal of the assignment that goes on is corrected; one from before it is another thing.
+      assignmentSince: assignment?.continues ? message.conversation.messages.at(-1 - assignment.indexes[0]!)?.createdAt ?? null : null };
     // The draft the form question is about (the one open in the builder, or the one this conversation made), and the package's rules.
     const [formDraft, formSkill] = form ? await Promise.all([formAiDraftFor(ctx, { templateId: form.templateId, conversationId: message.conversationId }), readFormAiSkill()]) : [null, null];
     const formOptions = { ctx, conversationId: message.conversationId, runId: null as string | null, draft: formDraft ? { templateId: formDraft.templateId, draftRevision: formDraft.draftRevision } : null };
-    const proposer = form ? createFormProposer(formOptions) : proposalNames.length ? createChatProposer(proposerOptions) : null;
+    const chatProposer = !form && proposalNames.length ? createChatProposer(proposerOptions) : null;
+    const proposer = form ? createFormProposer(formOptions) : chatProposer;
     const allowedProposals: readonly string[] = form ? [FORM_AI_TOOL] : proposalNames;
-    const toolRunner = toolDefinitions.length ? createAssistantToolRunner({ policy: sharingPolicy, alias, run: (name, input) => shown.run(() => runAsAi(aiPerson, () => runTool(name, input))), connectors: connectorNames, onStep: live?.onStep, maxCalls: form ? FORM_AI_MAX_TOOL_CALLS : maxCalls, maxCorrections: corrections,
+    const toolRunner = toolDefinitions.length ? createAssistantToolRunner({ policy: sharingPolicy, alias, run: (name, input) => shown.run(() => runAsAi(aiPerson, () => runTool(name, input))), connectors: connectorNames, onStep: live?.onStep, maxCalls: form ? FORM_AI_MAX_TOOL_CALLS : maxCalls, maxCorrections: corrections, keepLastForProposal: Boolean(selection?.proposals) && (isWorkRequest(message.content) || Boolean(assignment)),
       ...(web ? { web: (query: string, turn: number) => searchWebForChat({ organizationId: ctx.organizationId, actorId: ctx.user.id, conversationId: message.conversationId, messageId: message.id, turn, query, signal: live?.signal }) } : {}), ...(form ? { readTools: false } : {}), ...(proposer ? { proposer: { allowed: allowedProposals, handle: proposer.handle } } : {}), ...(selection ? { deferred: selection.deferred } : {}),
       // The person's own earlier conversations: who is asking is read from the session inside (never an argument from the model).
       ...(allowedRead.length && conversationSearchAllowed(sharingPolicy) ? { conversations: (query: string) => runAsAi(aiPerson, () => searchMyConversations({ query, exceptConversationId: message.conversationId })) } : {}) }) : null;
@@ -485,7 +505,8 @@ async function answer(request: Request, live?: AssistantLive) {
       sharesWork(sharingPolicy) && !isSummary && !fromTip && !form && isOwnWorkQuestion(message.content) ? runAsAi(aiPerson, () => workContext(alias)) : Promise.resolve(undefined),
       openTaskId && toolRunner ? toolRunner.preload("get_task", { taskId: openTaskId }) : Promise.resolve(null),
       openRecord && toolRunner ? toolRunner.preload(openRecord.tool, openRecord.input) : Promise.resolve(null),
-      Promise.all(beforehand.map(async (tool) => ({ tool, text: await toolRunner!.preload(tool, { limit: 60 }) }))),
+      // 50: the most list_maintenance_parts takes (2026-12-23: with 60 the read was refused every time, and the answer made it again itself).
+      Promise.all(beforehand.map(async (tool) => ({ tool, text: await toolRunner!.preload(tool, { limit: 50 }) }))),
     ]);
     const alreadyFetched = fetched.flatMap((item) => { const data = preloadedTask(item.text); return data ? [{ tool: item.tool, data }] : []; });
     const sources = assistantSources(found.filter((item) => sourceAllowed(sharingPolicy, item.resourceType)).map((item) => ({ ...item })));
@@ -500,8 +521,11 @@ async function answer(request: Request, live?: AssistantLive) {
     const routeLimits = assistantTaskLimits(taskKind);
     // #71: more calls do not make each turn shorter – the turns share the answer's ceiling, and the loop turns to the answer before
     // it is reached (tokenBudget below). Counted on the work request's five calls, as before.
-    const limits = form ? { ...routeLimits, maxOutputTokens: FORM_AI_MAX_OUTPUT_TOKENS }
-      : { ...routeLimits, maxOutputTokens: outputPerTurnWithin(routeLimits.maxOutputTokens, toolRunner ? Math.min(loopCalls, ASSISTANT_WORK_MAX_TOOL_CALLS + 1) + 1 : 1, agent?.limits.maxOutputTokens ?? routeLimits.maxOutputTokens) };
+    // 2026-12-23 ("Svaret blev för långt och avbröts" on one card of three): a turn keeps the route's own limit. Before, the answer's
+    // ceiling was divided evenly between the turns (20 000 / 7 = 2 857 for a card), although most turns use a fraction of their share
+    // and the one that writes the card – with its reasoning – needs more. The ceiling for the whole answer is the same as before and
+    // is kept by the loop itself: it turns to the answer before the ceiling can be passed (tokenBudget below).
+    const limits = form ? { ...routeLimits, maxOutputTokens: FORM_AI_MAX_OUTPUT_TOKENS } : routeLimits;
     const completeHistory = [...message.conversation.messages].reverse().map((item, index) => ({
       role: item.role,
       content: item.content,
@@ -579,10 +603,18 @@ async function answer(request: Request, live?: AssistantLive) {
     proposerOptions.runId = reserved.run.id;
     formOptions.runId = reserved.run.id;
     // Proposals made before an answer failed are never offered: the person sees no answer to apply them from.
-    const expireProposals = async () => { if (proposer?.created.length) await prisma.aiProposal.updateMany({ where: { id: { in: proposer.created.map((item) => item.id) }, organizationId: ctx.organizationId, status: "PENDING" }, data: { status: "EXPIRED" } }); };
+    const expireProposals = async () => {
+      if (proposer?.created.length) await prisma.aiProposal.updateMany({ where: { id: { in: proposer.created.map((item) => item.id) }, organizationId: ctx.organizationId, status: "PENDING" }, data: { status: "EXPIRED" } });
+      // What the failed answer's proposals had taken the place of waits again: the person never saw anything replace it.
+      if (chatProposer?.replaced.length) await prisma.aiProposal.updateMany({ where: { id: { in: chatProposer.replaced }, organizationId: ctx.organizationId, status: "EXPIRED" }, data: { status: "PENDING" } });
+    };
     // The exception: a form the server has already read and approved (lib/ai/form-ai.ts formProposalOutlives). Nothing is charged for it.
     const keptFormAnswer = () => saveDirect(FORM_AI_KEPT_ANSWER, [], undefined, proposer?.created ?? []);
 
+    // Det som sägs ska vara gjort (2026-12-23): an answer that says a proposal waits for Godkänn, when this answer laid none and none
+    // waits in the conversation, is not true. The model is told once and may lay it (the loop); what still says so gets the truth added.
+    const waitedBefore = conversationProposals.some((item) => item.status === "PENDING");
+    const saysProposedWithoutOne = (text: string) => Boolean(chatProposer) && !chatProposer!.created.length && !waitedBefore && claimsProposal(text);
     let providerResult;
     // Mätning (#62 etapp 4): when the answer started and when its first text reached the person.
     const startedAt = Date.now();
@@ -605,7 +637,7 @@ async function answer(request: Request, live?: AssistantLive) {
       }) : await executeWorkflowAssistant(await configuredAssistantProvider(ctx.organizationId), {
         ...(measuredLive ? { live: measuredLive } : {}),
         model: policy.model,
-        reasoningEffort: policy.reasoningEffort,
+        reasoningEffort: multiStep ? CARD_REASONING_EFFORT : policy.reasoningEffort,
         maxOutputTokens: limits.maxOutputTokens,
         organizationId: ctx.organizationId,
         actorId: ctx.user.id,
@@ -619,9 +651,10 @@ async function answer(request: Request, live?: AssistantLive) {
         pageContext: page,
         ...(alreadyFetched.length ? { alreadyFetched } : {}),
         photoKept: proposerOptions.photoAvailable && !attached,
+        notShared: [...(sharingPolicy.shareCustomers ? [] : ["kunder"]), ...(sharingPolicy.shareDocuments ? [] : ["dokument och bilagor"])],
         alias,
         ...(attached ? { images: [attached.image.dataUrl] } : {}),
-        ...(toolRunner ? { tools: { definitions: toolDefinitions, maxToolCalls: loopCalls, shownCalls: toolRunner.maxCalls, callTool: toolRunner.callTool, citations: toolRunner.citations, moreTools: toolRunner.moreTools, proposalsAllowed: proposalNames.length > 0, tokenBudget: { inputTokens: inputTokenLimit, outputTokens: maxOutputTokens, outputPerTurn: limits.maxOutputTokens, toolResultTokens: Math.ceil(TOOL_OUTPUT_MAX_CHARS / 3) },
+        ...(toolRunner ? { tools: { definitions: toolDefinitions, maxToolCalls: loopCalls, shownCalls: toolRunner.maxCalls, callTool: toolRunner.callTool, citations: toolRunner.citations, moreTools: toolRunner.moreTools, proposalsAllowed: Boolean(selection?.proposals), verifyAnswer: (text: string) => saysProposedWithoutOne(text) ? NOTHING_PROPOSED : null, tokenBudget: { inputTokens: inputTokenLimit, outputTokens: maxOutputTokens, outputPerTurn: limits.maxOutputTokens, toolResultTokens: Math.ceil(TOOL_OUTPUT_MAX_CHARS / 3) },
           ...(multiStep ? { loopBudgetMs: CARD_LOOP_BUDGET_MS } : web || assignment ? { loopBudgetMs: WEB_LOOP_BUDGET_MS } : {}) } } : {}),
       });
       // Which tools the answer used and which knowledge pack it had (AI-planen 2.1, 2026-10-09), in the run's own log:
@@ -657,6 +690,7 @@ async function answer(request: Request, live?: AssistantLive) {
       throw new ApiError(502, `${providerFailureReason(error) ?? "AI-leverantören kunde inte slutföra svaret. Försök igen om en stund."} Inget drogs för svaret.`);
     }
 
+    if (saysProposedWithoutOne(providerResult.answer)) providerResult = { ...providerResult, answer: `${providerResult.answer}\n\n${NOTHING_PROPOSED_NOTE}` };
     const citations = withWebSources<RuleCitation>(providerResult.citations, toolRunner?.webSources ?? []);
     let settled;
     try {
@@ -671,7 +705,7 @@ async function answer(request: Request, live?: AssistantLive) {
           content: providerResult.answer,
           // Verktygens fynd (#69, steg 2): after the cited sources, the kind and id of what the tools found without being cited –
           // never shown, only for the next turn's refs.
-          citations: withFoundSources(citations, toolRunner?.citations.values() ?? []),
+          citations: withFoundSources(citations, [...(toolRunner?.citations.values() ?? []), ...(chatProposer?.found ?? [])]),
           // The model that answered (on Azure the model behind the deployment), as the run records it.
           model: pricing.model,
         },
@@ -708,6 +742,8 @@ async function answer(request: Request, live?: AssistantLive) {
       balance: (await prisma.creditWallet.findUnique({ where: { organizationId: ctx.organizationId }, select: { balance: true } }))?.balance ?? null,
       mode: "AI",
       reused: false,
+      // Earlier proposals this answer's proposals took the place of: their cards on the screen stop offering Godkänn.
+      ...(chatProposer?.replaced.length ? { closedProposals: chatProposer.replaced.map((id) => ({ id, status: "EXPIRED" })) } : {}),
     });
   } catch (error) {
     return failure(error);

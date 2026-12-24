@@ -24,5 +24,5 @@ export function firstPlaceOf(customer: CustomerAddress): CustomerFacilityInput |
 
 /** The words beside the tick box, and what the person is told when the place could not be made. */
 export const FIRST_PLACE_LABEL = "Skapa en plats med samma adress";
-export const FIRST_PLACE_HELP = "Kunden får en anläggning med adressen, som kan väljas direkt i jobb och projekt.";
+export const FIRST_PLACE_HELP = "Kunden får en anläggning med adressen, som kan väljas direkt på arbetsorder och i projekt.";
 export const firstPlaceFailed = (reason: string) => `Kunden är sparad, men platsen kunde inte skapas: ${reason}`;

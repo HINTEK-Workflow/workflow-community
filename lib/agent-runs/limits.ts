@@ -22,6 +22,12 @@ export const PARALLEL_READ_TOOLS = 4;
  * tested with a faked adapter; switch this on only after a run against the real model has shown that the provider accepts it.
  */
 export const PARALLEL_READS = false;
+/**
+ * The chat's own answer (the loop in memory, lib/agent-runs/turn.ts runToolLoop): the model may ask for several tools in one call.
+ * Every call is still run one at a time, in order, with its own check – only the number of model calls goes down, and with it what
+ * is sent again each turn (2026-12-23, kostnad). A run keeps PARALLEL_READS above.
+ */
+export const CHAT_PARALLEL_CALLS = true;
 /** Steps in a plan, and the length of a step's title. */
 export const PLAN_MAX_STEPS = 12;
 export const PLAN_TITLE_MAX = 80;

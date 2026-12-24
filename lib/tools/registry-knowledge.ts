@@ -76,7 +76,7 @@ export const knowledgeRunners: Record<keyof typeof KNOWLEDGE_TOOL_CATALOG, (inpu
     // What needs attention first: fault reports, open items, then by name.
     matching.sort((a, b) => Number(b.reported ?? 0) - Number(a.reported ?? 0) || Number(b.openItems ?? 0) - Number(a.openItems ?? 0) || String(a.name).localeCompare(String(b.name), "sv"));
     const shown = matching.slice(0, Number(limit));
-    return { total: matching.length, truncated: Boolean(tree.truncated), parts: shown.map((part) => ({ ...pick(part, ["id", "name", "partType", "marking", "status", "isActive", "openItems", "reported", "ownerName", "parentId"]), path: pathOf(part), url: partUrl(part.id) })) };
+    return { total: matching.length, truncated: Boolean(tree.truncated), parts: shown.map((part) => ({ ...pick(part, ["id", "name", "partType", "marking", "status", "isActive", "openItems", "reported", "ownerName", "parentId", "placeId"]), path: pathOf(part), url: partUrl(part.id) })) };
   },
   get_maintenance_part: async ({ partId }) => {
     const [detail, plans] = await Promise.all([

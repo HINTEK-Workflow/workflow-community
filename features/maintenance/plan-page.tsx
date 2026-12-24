@@ -152,7 +152,7 @@ function PlanFormFields({ data, form, onSaved }: { data: PlanForm; form: FormPag
         : <MachinePartSelect id="plan-part" label="Maskin eller maskindel" value={chosenPart} onChange={setChosenPart} emptyLabel="Välj maskin eller maskindel" testId="maintenance-plan-part" />}
       {tried && !chosenPart ? <p role="alert" className="text-xs text-destructive">Välj maskin eller maskindel.</p> : null}
       <Field id="plan-name" label="Vad ska göras" required value={draft.name} placeholder="Till exempel Byt lager" error={tried && !draft.name.trim() ? "Skriv vad som ska göras." : undefined} onChange={(name) => setDraft((current) => ({ ...current, name }))} />
-      <Field id="plan-description" label="Instruktion" multiline value={draft.description} placeholder="Hur det görs, vad man behöver ha med sig" onChange={(description) => setDraft((current) => ({ ...current, description }))} />
+      <Field id="plan-description" label="Instruktion" multiline value={draft.description} placeholder="Hur det görs, vad du behöver ha med dig" onChange={(description) => setDraft((current) => ({ ...current, description }))} />
       <Field id="plan-checklist" label="Checklista" multiline value={draft.checklist} placeholder={"En punkt per rad, till exempel\nStäng av och lås\nByt filter\nProvkör"}
         error={points.length > PLAN_CHECKLIST_MAX ? `Högst ${PLAN_CHECKLIST_MAX} punkter.` : undefined}
         help={points.length ? `${points.length} ${points.length === 1 ? "punkt" : "punkter"}. Följer med till varje tillfälle.` : "Valfritt. Följer med till varje tillfälle."}

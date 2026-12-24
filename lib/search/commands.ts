@@ -117,7 +117,7 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "administration_log", label: "Administrationshistorik", href: "/?view=administration&section=log", keywords: "användare logg händelser historik", shown: (a) => a.admin && !a.local },
   { id: "help", label: "Hjälp", href: "/?view=help", keywords: "hjälp kalkylator manual", shown: () => true },
   // Installation in five tabs (C6, 2026-10-21), one page each; the parts keep their own search words.
-  { id: "product_overview", label: "Produktöversikt", href: "/?view=product_overview", keywords: "start betalningar misslyckade driftlarm nycklar nya företag", shown: (a) => a.superadmin },
+  { id: "product_overview", label: "Produktöversikt", href: "/?view=product_overview", keywords: "start betalningar misslyckade driftvarning driftlarm nycklar nya företag", shown: (a) => a.superadmin },
   { id: "customer_companies", label: "Kundföretag", href: "/?view=customer_companies", keywords: "kundföretag produktadministration superadmin", shown: (a) => a.superadmin },
   { id: "pricing_admin", label: "Priser", href: "/?view=pricing_admin", keywords: "produktadministration priser prisversion utkast kampanjer erbjudanden planer rabattkoder stripe", shown: (a) => a.superadmin && a.features.billing },
   // AI-kostnad is a part of Priser when the installation sells (settings-tabs: ai_admin → section ai); the search opens the part itself.
@@ -135,7 +135,7 @@ export const SEARCH_COMMANDS: readonly Command[] = [
   { id: "payments_test", label: "Test av betalningar", href: "/?view=server_keys&section=payments", keywords: "produktadministration tjänster och nycklar sandbox betalning stripe", shown: (a) => a.superadmin && a.features.billing },
   { id: "view_as", label: "Visa som", href: "/?view=login_settings&section=view-as", keywords: "produktadministration kundföretag förhandsgranska kund medarbetare ägare gratisföretag", shown: (a) => a.superadmin },
   { id: "sitemap", label: "Webbplatskarta", href: "/?view=login_settings&section=sitemap", keywords: "produktadministration drift och säkerhet karta sidor navigering menyer flikar vägar roller", shown: (a) => a.superadmin },
-  { id: "product_messages", label: "Automatiska mejl och webbpush", href: "/?view=login_settings&section=messages", keywords: "produktadministration drift och säkerhet meddelanden mejl till användarna driftlarm push notiser", shown: (a) => a.superadmin },
+  { id: "product_messages", label: "Automatiska mejl och webbpush", href: "/?view=login_settings&section=messages", keywords: "produktadministration drift och säkerhet meddelanden mejl till användarna driftvarning driftlarm push notiser", shown: (a) => a.superadmin },
   { id: "product_log", label: "Säkerhetslogg", href: "/?view=login_settings&section=log", keywords: "produktadministration drift och säkerhet loggar logg händelser kontroll av loggkedjan", shown: (a) => a.superadmin },
   { id: "servers", label: "Servrar och uppdateringar", href: "/?view=login_settings&section=servers", keywords: "produktadministration drift och säkerhet server serveruppdateringar patchar säkerhetsuppdateringar omstart kärna apt", shown: (a) => a.superadmin },
   { id: "server-jobs", label: "Serverjobb", href: "/?view=login_settings&section=jobs", keywords: "produktadministration drift och säkerhet schemalagda jobb cron pausa kör nu backup backuper säkerhetskopior", shown: (a) => a.superadmin },

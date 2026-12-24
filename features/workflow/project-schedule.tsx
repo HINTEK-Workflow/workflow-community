@@ -147,12 +147,12 @@ export function ProjectSchedule({ projectId, onChanged }: { projectId: string; o
     </ListGroup> : null}
     {dialog}
   </div>;
-  return <Panel icon={GanttChart} title="Tidplan" description="Projektets jobb på en tidsaxel. Bokad personal syns som ett band under stapeln."
+  return <Panel icon={GanttChart} title="Tidplan" description="Projektets arbetsordrar på en tidsaxel. Bokad personal syns som ett band under stapeln."
     actions={data?.jobs.length ? <span className="max-sm:hidden"><Segmented label="Skala" value={zoom} onChange={setZoom} testId="schedule-zoom" options={[{ value: "week", label: "Vecka" }, { value: "month", label: "Månad" }]} /></span> : undefined}>
     <div data-testid="project-schedule" className="space-y-4">
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       {!data && !error ? <p role="status" className="text-sm text-muted-foreground">Hämtar tidplanen…</p> : null}
-      {data && !data.jobs.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Projektet har inga jobb än.</p> : null}
+      {data && !data.jobs.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Projektet har inga arbetsordrar än.</p> : null}
       {data && data.jobs.length ? <>
         {dated.length ? <div className="max-sm:hidden"><Timeline data={data} jobs={dated} zoom={zoom} onOpen={open} /></div> : null}
         <div className="sm:hidden"><WeekList data={data} /></div>
@@ -213,7 +213,7 @@ function Timeline({ data, jobs, zoom, onOpen }: { data: ScheduleResponse; /** Th
   return <div className="overflow-hidden rounded-xl border bg-card" data-testid="schedule-timeline" data-zoom={zoom}>
     <div className="flex">
       <div className="w-60 shrink-0 border-r">
-        <div className="flex h-12 items-end border-b bg-muted/40 px-3.5 pb-1.5 text-xs font-medium text-muted-foreground">Jobb</div>
+        <div className="flex h-12 items-end border-b bg-muted/40 px-3.5 pb-1.5 text-xs font-medium text-muted-foreground">Arbetsorder</div>
         {milestones.length ? <div className="flex h-7 items-center border-b px-3.5 text-xs text-muted-foreground">Milstolpar</div> : null}
         {rows.map((row) => "stage" in row
           ? <StageLabel key={`stage-${row.stage.stage}`} group={row.stage} />
@@ -268,7 +268,7 @@ function StageBarRow({ group, range, dayWidth }: { group: StageGroup<Job>; range
 
 function JobLabel({ job, nested, today, conflicts, delayed }: { job: Job; nested: boolean; today: string; conflicts: DependencyConflict[]; delayed: boolean }) {
   const late = lateWorkdays(job, today);
-  const warning = !late && conflicts.length ? conflictText(conflicts[0]) : !late && delayed ? "Påverkas av förfallet jobb" : "";
+  const warning = !late && conflicts.length ? conflictText(conflicts[0]) : !late && delayed ? "Påverkas av förfallen arbetsorder" : "";
   const obstacle = job.obstacle;
   return <div className={cn("flex items-center gap-1.5 border-b px-3.5", nested && "pl-6")} style={{ height: ROW }} data-testid="schedule-row-label">
     {nested ? <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /> : null}
@@ -380,7 +380,7 @@ function WeekList({ data }: { data: ScheduleResponse }) {
   const { weeks } = jobsByWeek(data.jobs, data.today);
   const notes = dependencyNotes(data.jobs, data.today);
   const stages = groupByStage(data.jobs);
-  if (!weeks.length) return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Inga jobb har datum än.</p>;
+  if (!weeks.length) return <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Inga arbetsordrar har datum än.</p>;
   return <div className="space-y-4" data-testid="schedule-weeks">
     {stages.grouped ? <section aria-label="Etapper" data-testid="schedule-stages">
       <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">Etapper</h3>
@@ -398,7 +398,7 @@ function WeekList({ data }: { data: ScheduleResponse }) {
           const state = scheduleState(job, data.today);
           const late = lateWorkdays(job, data.today);
           const conflict = notes.conflicts.get(job.id)?.[0];
-          const warning = late ? "" : conflict ? conflictText(conflict) : notes.delayed.has(job.id) ? "Påverkas av förfallet jobb" : "";
+          const warning = late ? "" : conflict ? conflictText(conflict) : notes.delayed.has(job.id) ? "Påverkas av förfallen arbetsorder" : "";
           return <Link key={job.id} href={taskHref(job)} data-testid="schedule-week-row" className="flex min-w-0 items-center gap-3 px-3.5 py-2.5 hover:bg-secondary/40">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{job.title || "Utan rubrik"}</p>
@@ -427,14 +427,14 @@ function NativeStages({ data }: { data: ScheduleResponse }) {
 function NativeWeekList({ data }: { data: ScheduleResponse }) {
   const { weeks } = jobsByWeek(data.jobs, data.today);
   const notes = dependencyNotes(data.jobs, data.today);
-  if (!weeks.length) return <ListGroup><ListEmpty>Inga jobb har datum än.</ListEmpty></ListGroup>;
+  if (!weeks.length) return <ListGroup><ListEmpty>Inga arbetsordrar har datum än.</ListEmpty></ListGroup>;
   return <div data-testid="schedule-weeks">
     {weeks.map((week) => <ListGroup key={week.monday} title={week.label}>
       {week.jobs.map((job) => {
         const state = scheduleState(job, data.today);
         const late = lateWorkdays(job, data.today);
         const conflict = notes.conflicts.get(job.id)?.[0];
-        const warning = late ? "" : conflict ? conflictText(conflict) : notes.delayed.has(job.id) ? "Påverkas av förfallet jobb" : "";
+        const warning = late ? "" : conflict ? conflictText(conflict) : notes.delayed.has(job.id) ? "Påverkas av förfallen arbetsorder" : "";
         const period = `${job.stage ? `${job.stage} · ` : ""}${periodText(job)}${job.estimatedMinutes !== null ? ` · ${hoursText(job.estimatedMinutes)} h` : ""}`;
         const note = [late ? `Förfallet ${late} ${late === 1 ? "arbetsdag" : "arbetsdagar"}` : "", job.obstacle ? `Hinder: ${obstacleText(job.obstacle)}` : late ? "" : warning].filter(Boolean).join(" · ");
         return <ListRow key={job.id} href={taskHref(job)} type={typeOfTaskKind(job.kind)} title={job.title || "Utan rubrik"} testId="schedule-week-row"
@@ -485,15 +485,15 @@ function ScheduleDialog({ draft, data, saving, error, onChange, onCancel, onSave
   const candidates = data.jobs.filter((item) => item.id !== job.id);
   const days = (n: number) => `${Math.abs(n)} ${Math.abs(n) === 1 ? "arbetsdag" : "arbetsdagar"} ${n > 0 ? "framåt" : "bakåt"}`;
   const notes = [
-    ...(moving ? [`${ownBookings.length === 1 ? "Bokningen" : `${ownBookings.length} bokningar`} flyttas ${days(shift)} med jobbet.`] : consequences.bookingsOutside.map((booking) => `Bokningen ${bookingText(booking)} hamnar utanför jobbets period och flyttas inte.`)),
-    ...(movingFollowers ? [`${followers.length === 1 ? "Efterföljande jobb" : `${followers.length} efterföljande jobb`} (${followers.map((move) => move.job.title || "Utan rubrik").join(", ")}) flyttas ${days(followerShift)} med jobbet.`] : []),
+    ...(moving ? [`${ownBookings.length === 1 ? "Bokningen" : `${ownBookings.length} bokningar`} flyttas ${days(shift)} med arbetsordern.`] : consequences.bookingsOutside.map((booking) => `Bokningen ${bookingText(booking)} hamnar utanför arbetsorderns period och flyttas inte.`)),
+    ...(movingFollowers ? [`${followers.length === 1 ? "Efterföljande arbetsorder" : `${followers.length} efterföljande arbetsordrar`} (${followers.map((move) => move.job.title || "Utan rubrik").join(", ")}) flyttas ${days(followerShift)} med arbetsordern.`] : []),
     ...conflicts.filter((conflict) => conflict.jobId === job.id).map((conflict) => `${conflictText(conflict)}.`),
-    ...conflicts.filter((conflict) => conflict.predecessorId === job.id).map((conflict) => `Efterföljande jobb ${titleOf(conflict.jobId)} börjar innan det här jobbet är klart.`),
+    ...conflicts.filter((conflict) => conflict.predecessorId === job.id).map((conflict) => `Efterföljande arbetsorder ${titleOf(conflict.jobId)} börjar innan den här arbetsordern är klar.`),
     ...consequences.milestonesPassed.map((booking) => `Milstolpen ${booking.title} (${shortDay(booking.startDay)}) passeras.`),
-    ...(consequences.passesProjectEnd ? [`Jobbet slutar efter projektets slutdatum ${shortDay(frame.dueDate)}.`] : []),
-    ...(consequences.beforeProjectStart ? [`Jobbet börjar före projektets start ${shortDay(frame.startDate)}.`] : []),
+    ...(consequences.passesProjectEnd ? [`Arbetsordern slutar efter projektets slutdatum ${shortDay(frame.dueDate)}.`] : []),
+    ...(consequences.beforeProjectStart ? [`Arbetsordern börjar före projektets start ${shortDay(frame.startDate)}.`] : []),
   ];
-  return <Modal open size="form" onOpenChange={(open) => { if (!open) onCancel(); }} title={draft.dragged ? "Flytta jobbet" : "Ändra tidplan"}>
+  return <Modal open size="form" onOpenChange={(open) => { if (!open) onCancel(); }} title={draft.dragged ? "Flytta arbetsordern" : "Ändra tidplan"}>
     <div className="space-y-4" data-testid="schedule-dialog">
       <div>
         <p className="text-sm font-semibold">{job.title || "Utan rubrik"}</p>
@@ -509,15 +509,15 @@ function ScheduleDialog({ draft, data, saving, error, onChange, onCancel, onSave
         <DisabledReason id={`${id}-move-reason`} reason={moveReason} className="pl-6" />
       </div> : null}
       {followers.length ? <div className="space-y-1" data-testid="schedule-move-followers">
-        <CheckboxRow checked={movingFollowers} disabled={Boolean(lockedFollowers.length)} aria-describedby={followerReason ? `${id}-follower-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveFollowers: checked === true })} data-testid="schedule-move-followers-check" label={<>Flytta efterföljande jobb ({followers.length}) {days(followerShift)}</>} />
+        <CheckboxRow checked={movingFollowers} disabled={Boolean(lockedFollowers.length)} aria-describedby={followerReason ? `${id}-follower-reason` : undefined} onCheckedChange={(checked) => onChange({ ...draft, moveFollowers: checked === true })} data-testid="schedule-move-followers-check" label={<>Flytta efterföljande arbetsordrar ({followers.length}) {days(followerShift)}</>} />
         <DisabledReason id={`${id}-follower-reason`} reason={followerReason} className="pl-6" />
       </div> : null}
       {candidates.length ? <CollapsibleSection title="Börjar efter" testId="schedule-predecessors" open={pickOpen} onOpenChange={setPickOpen}
-        summary={draft.predecessorIds.length ? draft.predecessorIds.map(titleOf).join(", ") : "Inget annat jobb"}>
-        <fieldset className="max-h-40 space-y-2 overflow-y-auto" aria-label="Jobb som ska vara klara först">
+        summary={draft.predecessorIds.length ? draft.predecessorIds.map(titleOf).join(", ") : "Ingen annan arbetsorder"}>
+        <fieldset className="max-h-40 space-y-2 overflow-y-auto" aria-label="Arbetsordrar som ska vara klara först">
           {candidates.map((item) => <CheckboxRow key={item.id} checked={draft.predecessorIds.includes(item.id)} data-testid="schedule-predecessor-option" onCheckedChange={(checked) => onChange({ ...draft, predecessorIds: checked === true ? [...draft.predecessorIds, item.id] : draft.predecessorIds.filter((value) => value !== item.id) })} labelClassName="truncate" label={item.title || "Utan rubrik"} descriptionClassName="text-xs" description={periodText(item)} />)}
         </fieldset>
-        <p className="text-xs text-muted-foreground">Jobbet ska börja när de valda jobben är klara. Tidplanen varnar om det är planerat att börja tidigare.</p>
+        <p className="text-xs text-muted-foreground">Arbetsordern ska börja när de valda arbetsordrarna är klara. Tidplanen varnar om den är planerad att börja tidigare.</p>
       </CollapsibleSection> : null}
       {notes.length ? <section aria-label="Konsekvenser" data-testid="schedule-consequences" className={cn("rounded-lg border p-3 text-xs", indicatorBadge("warning"))}>
         <p className="mb-1 flex items-center gap-1.5 font-semibold"><AlertTriangle className="size-3.5" />Konsekvenser</p>
@@ -526,7 +526,7 @@ function ScheduleDialog({ draft, data, saving, error, onChange, onCancel, onSave
       {problem?.frame && data.project.canFrameException ? <Field id={`${id}-reason`} label="Motivering för undantag från projektets tidsram" value={draft.reason} onChange={(value) => onChange({ ...draft, reason: value })} hint={problem.message} /> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <DisabledReason id={`${id}-blocked`} reason={blocked} />
-      <DialogActions cancel={{ onClick: onCancel }} primary={{ label: moving ? "Flytta jobb och bokningar" : draft.dragged ? "Flytta jobbet" : "Spara tidplan", onClick: onSave, disabled: Boolean(blocked), busy: saving, busyLabel: "Sparar…", testId: "schedule-save" }}>
+      <DialogActions cancel={{ onClick: onCancel }} primary={{ label: moving ? "Flytta arbetsordrar och bokningar" : draft.dragged ? "Flytta arbetsordern" : "Spara tidplan", onClick: onSave, disabled: Boolean(blocked), busy: saving, busyLabel: "Sparar…", testId: "schedule-save" }}>
         <span className="mr-auto inline-flex items-center gap-1.5 self-center text-xs text-muted-foreground"><CalendarClock className="size-3.5" />Hela arbetsdagar. Helger räknas inte.</span>
       </DialogActions>
     </div>

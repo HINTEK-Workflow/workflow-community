@@ -314,7 +314,7 @@ export function exportBlockers(input: Parameters<typeof exportRows>[0] & { rowCo
 }
 
 /** Where employee numbers and payroll codes are set, named in the refusal. */
-export const PAYROLL_SETTINGS_PLACE = "Tid → Lön och export";
+export const PAYROLL_SETTINGS_PLACE = "Tid › Lön och export";
 
 /** The message when no file is made, or null when it may be: what is missing, one line each (the first 20), and where it is fixed. */
 export function exportRefusal(block: { empty: boolean; problems: readonly string[] }): string | null {

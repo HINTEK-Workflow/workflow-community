@@ -274,7 +274,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
               { label: "Spara utkast", onSelect: () => void draft.save(), className: "sm:hidden" },
               { label: publishLabel, onSelect: () => setPublishOpen(true), className: "sm:hidden", disabled: upToDate },
               { label: "Importera kontrollpunkter från Excel", onSelect: () => importInput?.click() },
-              { label: "Ladda ned importmall", onSelect: () => { const link = window.document.createElement("a"); link.href = "/api/forms/admin/import-points"; link.download = "kontrollpunkter-mall.xlsx"; link.click(); } },
+              { label: "Ladda ner importmall", onSelect: () => { const link = window.document.createElement("a"); link.href = "/api/forms/admin/import-points"; link.download = "kontrollpunkter-mall.xlsx"; link.click(); } },
               { label: "Versioner och historik", onSelect: () => setVersionsOpen(true), disabled: !draft.templateId },
               ...(detail?.base ? [{ label: "Återställ till originalet", onSelect: () => void resetToOriginal() }] : []),
               { label: "Radera formulär permanent", onSelect: () => void deleteForm(), disabled: !draft.templateId, danger: true },

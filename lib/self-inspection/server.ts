@@ -496,7 +496,7 @@ async function lockProgram(tx: Prisma.TransactionClient, organizationId: string)
 }
 async function requireActivePerson(tx: Prisma.TransactionClient, organizationId: string, userId: string) {
   const member = await tx.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId } }, select: { isActive: true } });
-  if (!member?.isActive) throw new SelfInspectionError(400, "Personen är inte en aktiv medlem i företaget.");
+  if (!member?.isActive) throw new SelfInspectionError(400, "Personen är inte en aktiv medarbetare i företaget.");
 }
 /** A member's role and Teamet right, for who may be responsible for a near miss or an accident. */
 async function memberRights(db: Db, organizationId: string, userId: string) {

@@ -68,7 +68,7 @@ export function CompanySymbolsDialog({ open, onClose, symbols, version, canEdit,
 
   useEffect(() => { if (!open) return; let active = true; void symbolAiStatus().then((value) => { if (active) setStatus(value); }); return () => { active = false; }; }, [open]);
   const aiOff = !status ? "Läser in…" : status.on ? null : !status.available ? `${ai} är inte påslagen för företaget. Använd en extern AI nedan i stället.`
-    : `Företagets admin har inte slagit på ${ai} för det här, eller så saknar du behörighet att ändra i Underhåll.`;
+    : `Företagets administratör har inte slagit på ${ai} för det här, eller så saknar du behörighet att ändra i Underhåll.`;
 
   const save = async (next: CompanySymbol[], message: string) => {
     setBusy(true);
@@ -183,9 +183,9 @@ export function CompanySymbolsDialog({ open, onClose, symbols, version, canEdit,
 
         <section className="space-y-3" aria-labelledby="own-symbols-external-title" data-testid="image-map-symbol-import">
           <div><h3 id="own-symbols-external-title" className="text-sm font-semibold">Med extern AI</h3>
-            <p className="mt-1 text-sm text-muted-foreground">Ladda ned paketet och ge det till en AI som ChatGPT, Claude, Gemini eller Copilot. Klistra sedan in AI:ns svar här eller öppna det som en fil. Paketet innehåller inga uppgifter om ert företag.</p></div>
+            <p className="mt-1 text-sm text-muted-foreground">Ladda ner paketet och ge det till en AI som ChatGPT, Claude, Gemini eller Copilot. Klistra sedan in AI:ns svar här eller öppna det som en fil. Paketet innehåller inga uppgifter om ert företag.</p></div>
           <div className="flex flex-wrap gap-2">
-            <DownloadButton href={PACKAGE_URL} download data-testid="image-map-symbol-package">Ladda ned AI-paket</DownloadButton>
+            <DownloadButton href={PACKAGE_URL} download data-testid="image-map-symbol-package">Ladda ner AI-paket</DownloadButton>
             <input ref={fileInput} type="file" accept=".json,application/json,text/plain" className="hidden" data-testid="image-map-symbol-file" onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";

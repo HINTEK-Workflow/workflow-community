@@ -26,6 +26,7 @@ import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { RemoveButton } from "@/components/ui/remove-button";
 import { MarkedButton, markFirst } from "@/components/list-marks";
 import { announceRemoved } from "@/lib/workflow/shell-events";
+import { releaseBackGuard } from "@/lib/workflow/use-back-guard";
 import { CustomerListPage, customerChips } from "./customer-register-layout";
 import { useListPrefs } from "@/components/list-filter-bar";
 import { useAddressEntryState } from "@/components/use-address-filter";
@@ -80,7 +81,7 @@ export const escapeClears = (clear: () => void) => (event: { key: string }) => {
 /** What to ask before a bulk action; restoring one or many is harmless only for a single post. */
 export function bulkConfirm(action: BulkAction, count: number, noun: [string, string], purgeNote: string) {
   const what = count === 1 ? noun[0] : noun[1];
-  if (action === "purge") return { title: `Radera ${count} ${what} permanent?`, message: purgeNote, confirmLabel: "Radera permanent", tone: "danger" as const };
+  if (action === "purge") return { title: `Ta bort ${count} ${what} permanent?`, message: purgeNote, confirmLabel: "Ta bort permanent", tone: "danger" as const };
   if (action === "restore") return { title: `Återställ ${count} ${what}?`, message: "De hamnar i listan igen.", confirmLabel: "Återställ" , tone: "default" as const };
   return { title: `Flytta ${count} ${what} till papperskorgen?`, message: "Du kan återställa från papperskorgen.", confirmLabel: "Flytta till papperskorgen", tone: "danger" as const };
 }
@@ -152,7 +153,7 @@ export function RecordArchive({
   const openCardWhenClosed = (id: string) => {
     const started = Date.now();
     const tick = () => {
-      if (!new URL(window.location.href).searchParams.has("page") || Date.now() - started > 2000) router.push(`/?view=customers&customerId=${encodeURIComponent(id)}`);
+      if (!new URL(window.location.href).searchParams.has("page") || Date.now() - started > 2000) void releaseBackGuard().then(() => router.push(`/?view=customers&customerId=${encodeURIComponent(id)}`));
       else window.setTimeout(tick, 30);
     };
     window.setTimeout(tick, 0);
@@ -266,7 +267,7 @@ export function RecordArchive({
     if (!ids.length) return false;
     let action = requested;
     const noun: [string, string] = ["kund", "kunder"];
-    const purgeNote = `${ids.length === 1 ? "Kunden och dess platser raderas" : "Kunderna och deras platser raderas"}. Projekt och uppgifter behåller kundnamnet som text men tappar kopplingen till platsen. Det går inte att ångra.`;
+    const purgeNote = `${ids.length === 1 ? "Kunden och dess platser tas bort" : "Kunderna och deras platser tas bort"}. Projekt och uppgifter behåller kundnamnet som text men tappar kopplingen till platsen. Det går inte att ångra.`;
     // Ta bort kund (ärende #37): a customer with invoices is warned about with the number, and Arkivera is offered instead.
     if (action === "delete" || action === "purge") {
       const warning = customerRemovalWarning(action, await invoiceCountsOf(ids), ids);

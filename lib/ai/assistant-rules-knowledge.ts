@@ -33,7 +33,8 @@ export function knowledgePlan(t: string, now: Date, periodOf: Period): Plan | nu
   if (/\b(vad|vilka|vilket|finns det)\b.*\b(fakturer|ofakturer)|\b(ofakturerat|ofakturerad|att fakturera|klart att fakturera|väntar på fakturering)\b/.test(t) && !/\b(arbetsordern|projektet|jobbet)\s+\S/.test(t))
     return { kind: "tool", tool: "get_invoicing_overview", input: {}, heading: "Att fakturera" };
   if (/\b(utkast till fakturaunderlag|fakturaunderlag som väntar|fakturaunderlagen)\b/.test(t)) return { kind: "tool", tool: "list_company_invoice_bases", input: { status: "DRAFT" }, heading: "Fakturaunderlag som väntar" };
-  if (/\b(offert|offerter|offerten|offerterna)\b/.test(t) && /\b(väntar|svar|skickade|öppna|går ut|accepterade|avböjda|utkast)\b/.test(t) && t.split(" ").length <= 9) {
+  // (?<![a-zåäö]) instead of \b: a JavaScript word boundary does not see "ö" as a letter, so "Vilka offerter är öppna?" never matched (2026-12-23).
+  if (/\b(offert|offerter|offerten|offerterna)\b/.test(t) && /(?<![a-zåäö])(väntar|svar|skickade|öppna|går ut|accepterade|avböjda|utkast)(?![a-zåäö])/.test(t) && t.split(" ").length <= 9) {
     const status = /\baccepterade\b/.test(t) ? "ACCEPTED" : /\bavböjda\b/.test(t) ? "DECLINED" : /\butkast\b/.test(t) ? "DRAFT" : /\b(väntar|svar|skickade)\b/.test(t) ? "SENT" : "open";
     return { kind: "tool", tool: "list_quotes", input: { status }, heading: status === "SENT" ? "Offerter som väntar på svar" : status === "ACCEPTED" ? "Accepterade offerter" : status === "DECLINED" ? "Avböjda offerter" : status === "DRAFT" ? "Offertutkast" : "Öppna offerter" };
   }

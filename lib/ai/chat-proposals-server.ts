@@ -7,8 +7,12 @@ import {
 import { withoutEmptyFields } from "@/lib/ai/empty-fields";
 import { planningLastDay, planningProposal, unplannedTasks } from "@/lib/ai/proposals";
 import { CARD_KIND, isPlanTool, planWordingProblem } from "@/lib/ai/chat-card";
-import { planStepExtras } from "@/lib/ai/card-check";
-import { aiMay, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
+import { intervalNote, planStepExtras } from "@/lib/ai/card-check";
+import { replacedProposals } from "@/lib/ai/proposal-replace";
+import { lacksCustomer, namedAt, similarCustomers, weekdayProblem } from "@/lib/ai/proposal-input";
+import { swedishInstant } from "@/lib/swedish-time";
+import { AI_NAME } from "@/lib/ai/assistant-name";
+import { aiMay, sharesWork, type AiSharingPolicy } from "@/lib/ai/sharing-policy";
 import { ApiError, requireModule, requireWorkflowPermission, type Context } from "@/lib/kfid/server";
 import * as projectsRoute from "@/app/api/projects/route";
 import * as placesRoute from "@/app/api/places/route";
@@ -28,7 +32,8 @@ import { COLLEAGUE_NOTICE_KIND, colleagueNoteText } from "@/lib/workflow/team-no
 type Row = Record<string, unknown>;
 
 /** A refusal the model reads as data (and says in its own words); nothing is saved. */
-const refusal = (error: string): Row => ({ error });
+/** `customerNames`: the names in the text that the server itself read; the tool runner replaces them before the model sees it. */
+const refusal = (error: string, customerNames?: readonly string[]): Row => ({ error, ...(customerNames?.length ? { customerNames } : {}) });
 const CLOSED = new Set(["COMPLETED", "CANCELLED"]);
 
 /** The server's own check: the route's refusal in its own words, anything else stays inside. */
@@ -51,6 +56,8 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
   knownIds?: ReadonlySet<string>;
   /** The person's own latest messages, for whether an interval is theirs or the AI's own proposal. */
   userTexts?: readonly string[];
+  /** When the assignment the person's latest message goes on with began; null or missing when the message is a request of its own. */
+  assignmentSince?: Date | null;
   /** A new photo came with this question, or with an earlier one of the assignment and the person's chat still has it (#71): it can be saved on a machine a card creates, on Godkänn. */
   photoAvailable?: boolean;
   /**
@@ -76,8 +83,35 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       return { status: "applied", proposal: about, done: made?.text ?? "", refs: made?.refs ?? [], url: typeof result.url === "string" ? result.url : "",
         note: "Utfört direkt, eftersom personen har valt Tillåt alltid för den här sortens ändring. Det visas för personen som utfört, med Ångra." };
     }
-    return { status: "pending", proposal: about, note: "Förslaget visas för personen med Godkänn och Avvisa. Inget är sparat förrän personen klickar Godkänn." };
+    return { status: "pending", proposal: about, note: `Förslaget visas för personen med Godkänn och Avvisa. Inget är sparat förrän personen klickar Godkänn.${intervalNote(proposal.payload as Row)}` };
   };
+  /**
+   * Det nya ersätter det gamla när personen ändrar samma sak (2026-12-23: "ändra den till måndag i stället" gave a second work
+   * order beside the first; the same day: "Ersätt bara vid ändring"). In the chat a new proposal takes the place of the waiting one it
+   * corrects, and one about something else waits beside it (lib/ai/proposal-replace.ts). A new change of the same record always takes
+   * the earlier one's place. A run keeps its own rule (a card names the card it replaces), and a memory line or a notice never replaces
+   * another. `replaced`: their ids, for the cards on the screen.
+   */
+  const replaced: string[] = [];
+  const RECORD_KINDS = new Set(["WORK_ORDER_FILL", "RISK_HAZARDS", "PLACE_NAMEPLATE", "PROJECT_PLANNING"]);
+  const idsOf = (payload: unknown) => JSON.stringify(Object.entries(((payload ?? {}) as Row).input as Row ?? {}).filter(([key, value]) => /Id$/.test(key) && typeof value === "string").sort());
+  async function replaceEarlier(proposal: { id: string; kind: string; payload: unknown }, resource: { type: string; id: string }): Promise<{ closed: number; beside: number }> {
+    if (options.agentRunId || proposal.kind === MEMORY_KIND || proposal.kind === COLLEAGUE_NOTICE_KIND) return { closed: 0, beside: 0 };
+    const waiting = await prisma.aiProposal.findMany({
+      where: { conversationId: options.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, kind: proposal.kind, status: "PENDING", id: { notIn: [proposal.id, ...created.map((item) => item.id)] } },
+      select: { id: true, payload: true, resourceId: true, createdAt: true },
+    });
+    const tool = (payload: unknown) => String(((payload ?? {}) as Row).tool ?? "");
+    const comparable = proposal.kind === "ACTION" ? waiting.filter((old) => tool(old.payload) === tool(proposal.payload)) : proposal.kind === "TIME_ENTRY" ? waiting.filter((old) => old.resourceId === resource.id) : waiting;
+    const same = RECORD_KINDS.has(proposal.kind) ? comparable.filter((old) => old.resourceId === resource.id).map((old) => old.id)
+      : proposal.kind === "ACTION" && !tool(proposal.payload).startsWith("create_") ? comparable.filter((old) => idsOf(old.payload) === idsOf(proposal.payload)).map((old) => old.id)
+        : replacedProposals({ kind: proposal.kind, payload: proposal.payload, waiting: comparable, texts: options.userTexts ?? [], since: options.assignmentSince });
+    const beside = waiting.length - same.length;
+    if (!same.length) return { closed: 0, beside };
+    const closed = await prisma.aiProposal.updateMany({ where: { id: { in: same }, organizationId: ctx.organizationId, status: "PENDING" }, data: { status: "EXPIRED" } });
+    replaced.push(...same);
+    return { closed: closed.count, beside };
+  }
   const BLOCKED: Row = { status: "blocked", note: "Personen har spärrat den här sortens ändring i sina inställningar. Inget förslag är lagt." };
   /** The person's own Blockera for what the tool would propose (the kind, or the tool of one change and of every step of a card). */
   async function blocked(tool: ChatProposalTool, raw: Row) {
@@ -109,6 +143,7 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
   async function existingPlace(steps: readonly Row[]): Promise<string | null> {
     const made = steps.flatMap((step, index) => step.tool === "create_maintenance_place" && !(step.refs as Row).parentId ? [{ index, input: step.input as Row }] : []);
     if (!made.length) return null;
+    if (!sharesWork(policy)) return "Sökning efter befintliga platser behöver åtkomst till arbetsuppgifter.";
     const { runAsAi } = await import("@/lib/integrations/principal");
     const read = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => runTool("list_maintenance_places", { limit: 200 })).catch(() => null) as { places?: Row[] } | null;
     const name = (value: unknown) => String(value ?? "").trim().toLocaleLowerCase("sv");
@@ -116,6 +151,104 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     for (const { place } of twins) ownIds.add(String(place.id));
     return twins.length ? `${twins.map(({ index, place }) => `Steg ${index + 1}: platsen ”${String(place.name)}” finns redan (id ${String(place.id)}).`).join(" ")} Använd dess id och hoppa över steget; räkna om @-hänvisningarna.` : null;
   }
+  /**
+   * Platsens id i fel fält (2026-12-23, Azure tre av fyra: the place's id as parentId, the part a new part sits in). Such a card looked right
+   * and could never be approved. A parentId that is one of Underhåll's places is the machine's place, and one that is neither a part
+   * nor a place is told, before anything is laid. Changes the steps' input in place.
+   */
+  async function rightHolder(steps: readonly Row[]): Promise<string | null> {
+    const inPart = steps.filter((step) => step.tool === "create_maintenance_part" && typeof (step.input as Row).parentId === "string" && !(step.refs as Row).parentId);
+    if (!inPart.length || !sharesWork(policy)) return null;
+    const { runAsAi } = await import("@/lib/integrations/principal");
+    const own = <T,>(work: () => Promise<T>) => runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, work).catch(() => null);
+    for (const step of inPart) {
+      const input = step.input as Row;
+      const part = await own(() => runTool("get_maintenance_part", { partId: String(input.parentId) })) as { part?: Row } | null;
+      if (part?.part?.id) continue;
+      places ??= ((await own(() => runTool("list_maintenance_places", { limit: 200 })) as { places?: Row[] } | null)?.places) ?? [];
+      if (!places.some((place) => place.id === input.parentId)) return `Steg ${steps.indexOf(step) + 1}: parentId är varken en maskin eller del i Underhåll. En ny maskin har ingen parentId; platsen anges i placeId (från list_maintenance_places).`;
+      input.placeId = input.parentId;
+      delete input.parentId;
+    }
+    return null;
+  }
+
+  async function existingPart(steps: readonly Row[]): Promise<string | null> {
+    // One bounded catalog lookup per proposal, even on a card with many steps.
+    const candidates = steps.filter((step) => {
+      if (step.tool !== "create_maintenance_part") return false;
+      const refs = step.refs as Row;
+      const input = step.input as Row;
+      return !refs.parentId && !refs.placeId && !input.customerId && (input.parentId || input.placeId);
+    });
+    if (!candidates.length) return null;
+    if (!sharesWork(policy)) return "Sökning efter befintliga delar behöver åtkomst till arbetsuppgifter.";
+    const { runAsAi } = await import("@/lib/integrations/principal");
+    const { matchingParts } = await import("@/lib/ai/card-check");
+    const first = candidates[0]!.input as Row;
+    const query = candidates.length === 1 ? String(first.name).slice(0, 100) : undefined;
+    const found = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id },
+      () => runTool("list_maintenance_parts", { query, limit: 50 })) as { parts?: Row[]; total?: number; truncated?: boolean };
+    for (const step of candidates) {
+      const matches = matchingParts(step.input as Row, found.parts ?? []);
+      if (!matches.length) continue;
+      const number = steps.indexOf(step) + 1;
+      if (matches.length > 1 || found.truncated || Number(found.total) > (found.parts?.length ?? 0))
+        return `Steg ${number}: flera möjliga träffar. Sök på märkning och fråga personen om det fortfarande är oklart.`;
+      const id = String(matches[0]!.id);
+      ownIds.add(id);
+      return `Steg ${number}: maskinen eller delen finns redan (id ${id}). Använd id och räkna om hänvisningarna. Fråga om märkning om det är en annan del.`;
+    }
+    return null;
+  }
+
+  /**
+   * Vad förslaget gäller, vid namn (2026-12-23). An id is never shown, so a card said "Ändra uppgift · Klart senast: …" without saying
+   * which job, and a new machine "hos Brf Lärkan" did not say which of two customers it was put on. Every record a change points at
+   * is read here with the person's own rights and named on the card: the customer, the project, the job, the machine and the place.
+   * The names go to the person's card only, never to the model.
+   */
+  let places: Row[] | null = null;
+  async function namedRefs(tool: string, input: Row): Promise<{ label: string; to: string }[]> {
+    const { runAsAi } = await import("@/lib/integrations/principal");
+    const { cardRefOf } = await import("@/lib/ai/chat-card");
+    const read = (name: string, args: Row) => runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => runTool(name as never, args as never)).catch(() => null) as Promise<Row | null>;
+    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+    const upkeep = /maintenance/.test(tool);
+    const lines: { label: string; to: string }[] = [];
+    for (const [key, value] of Object.entries(input)) {
+      if (typeof value !== "string" || !/Id$/.test(key) || cardRefOf(value) !== null) continue;
+      let line: { label: string; to: string } | null = null;
+      if (key === "customerId") line = { label: "Kund", to: text(((await read("get_customer", { customerId: value }))?.customer as Row | undefined)?.name) };
+      else if (key === "projectId") line = { label: "Projekt", to: text((await read("get_project", { projectId: value }))?.name) };
+      else if (key === "taskId" || key === "workOrderId" || key === "sourceTaskId") {
+        const task = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => readWholeTask(value)).catch(() => null);
+        line = { label: task?.kind === "WORK_ORDER" ? "Arbetsorder" : "Uppgift", to: text(task?.title) };
+      } else if (key === "partId" || (key === "parentId" && tool === "create_maintenance_part")) {
+        const part = (await read("get_maintenance_part", { partId: value }))?.part as Row | undefined;
+        line = { label: key === "parentId" ? "Sitter i" : "Maskin eller del", to: [text(part?.place), text(part?.path), text(part?.name)].filter(Boolean).join(" › ") };
+      } else if (upkeep && (key === "placeId" || key === "parentId" || key === "maintenancePlaceId")) {
+        places ??= ((await read("list_maintenance_places", { limit: 200 }))?.places as Row[] | undefined) ?? [];
+        line = { label: key === "parentId" ? "Ligger under" : "Plats", to: text(places.find((place) => place.id === value)?.name) };
+      } else if (key === "timeEntryId") {
+        const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
+        const entry = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore("correct_time_entry", { timeEntryId: value })).catch(() => null);
+        line = { label: "Tid på", to: text(entry?.job) };
+      } else if (key === "planId") {
+        const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
+        const plan = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore("update_maintenance_plan", { planId: value, name: "" })).catch(() => null);
+        line = { label: "Underhållsplan", to: text(plan?.name) };
+      } else if (key === "quoteId") {
+        const quote = (await read("get_quote", { quoteId: value }))?.quote as Row | undefined;
+        line = { label: "Offert", to: [text(quote?.label), text(quote?.title)].filter(Boolean).join(" ") };
+      }
+      if (line?.to) lines.push({ label: line.label, to: line.to.slice(0, 140) });
+    }
+    return lines;
+  }
+  /** A change's lines with what it points at: first for a change of a record, after the name for something new. */
+  const withRefs = (tool: string, lines: readonly Row[], refs: readonly Row[]) => tool.startsWith("create_") ? [...lines.slice(0, 1), ...refs, ...lines.slice(1)] : [...refs, ...lines];
+
   const stepProposal = (key: string) => prisma.aiProposal.findFirst({ where: { agentRunId: options.agentRunId!, stepKey: key, organizationId: ctx.organizationId, createdById: ctx.user.id }, select: { id: true, kind: true, status: true, payload: true, result: true } });
 
   async function save(kind: string, resource: { type: string; id: string }, payload: Row) {
@@ -132,8 +265,72 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       if (!existing) throw error;
       return answerFor(existing);
     }
+    const { closed, beside } = await replaceEarlier(proposal, resource);
     created.push(proposal);
-    return afterSaved(proposal);
+    const answer = await afterSaved(proposal);
+    const said = [closed ? "Det ersätter det tidigare förslaget som väntade; det gamla kan inte längre godkännas." : "", beside ? "Ett tidigare förslag om något annat väntar också fortfarande på Godkänn." : ""].filter(Boolean).join(" ");
+    return said ? { ...answer, note: `${answer.note} ${said}` } : answer;
+  }
+
+  /**
+   * Sök före skapande, också för kunder (2026-12-23: "Brf Lärkan" was made beside "PLATS-PROV 114226 Brf Lärkan" without a
+   * word). A step that would make a customer is checked against the register: a customer with a similar name the conversation has
+   * not been told about stops the proposal once, with its name and id – the model uses it or asks the person. One it has been told
+   * about is allowed, and the card says that a similar customer exists, so the person sees it before Godkänn whatever the model said.
+   * A company that does not share its customers with the AI gets no customer made by it at all, and is told where that is changed.
+   */
+  const found: { resourceType: string; resourceId: string }[] = [];
+  /**
+   * Kunden personen nämnde kopplas (2026-12-23: the card said "Skapa fläkt hos Brf Lärkan" and was tied to no customer). When the
+   * person's words put the work at a customer the register has and the proposal is tied to none, the model is told, with the id. With
+   * ONE such customer it is told once: proposed again without it the proposal is laid (the name may be a place), and the card says that
+   * no customer is tied. With several only the person can say which, so nothing is laid before that – or before "utan kund".
+   */
+  let customerAsked = "";
+  async function forgottenCustomer(steps: readonly Row[]): Promise<{ text: string; names: string[] } | null> {
+    if (customerAsked || !policy.shareCustomers || (options.userTexts ?? []).some((text) => /(utan|ingen) kund/i.test(text)) || steps.some((step) => step.tool === "create_customer") || !steps.some((step) => lacksCustomer(String(step.tool), step.input as Row, (step.refs ?? {}) as Row))) return null;
+    const { runAsAi } = await import("@/lib/integrations/principal");
+    for (const name of namedAt(options.userTexts ?? [])) {
+      const read = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => runTool("list_customers", { query: name.slice(0, 100), limit: 20 })).catch(() => null) as { customers?: Row[] } | null;
+      const named = similarCustomers({ name }, read?.customers ?? []).slice(0, 5);
+      if (!named.length) continue;
+      if (named.length === 1) customerAsked = String(named[0]!.name);
+      for (const customer of named) { ownIds.add(String(customer.id)); found.push({ resourceType: "CUSTOMER", resourceId: String(customer.id) }); }
+      const list = named.map((customer) => `”${String(customer.name)}” (id ${String(customer.id)})`).join(", ");
+      const names = named.map((customer) => String(customer.name));
+      return { names, text: named.length === 1 ? `Personen nämnde kunden ${list}, men förslaget har ingen kund. Lägg det igen med customerId.`
+        : `Personen nämnde ”${name}”, men förslaget har ingen kund, och flera kunder heter så: ${list}. Fråga personen vilken det är och nämn dem vid namn.` };
+    }
+    return null;
+  }
+  /** What the card says when the customer the person named is still not tied to what a step makes. */
+  const withoutCustomer = (step: Row) => customerAsked && lacksCustomer(String(step.tool), step.input as Row, (step.refs ?? {}) as Row) ? [{ label: "Obs", to: `Ingen kund är kopplad (${customerAsked})` }] : [];
+  async function existingCustomer(steps: readonly Row[]): Promise<{ refusal: string; names?: string[] } | { warnings: Map<number, string> }> {
+    const warnings = new Map<number, string>();
+    const made = steps.flatMap((step, index) => step.tool === "create_customer" ? [{ index, input: step.input as Row }] : []);
+    if (!made.length) return { warnings };
+    if (!policy.shareCustomers) return { refusal: `Kunder delas inte med ${AI_NAME} i det här företaget, så du kan varken se, söka eller lägga upp kunder. Säg det till personen: företagets admin ändrar det under Inställningar › Arbetssätt › ${AI_NAME} (valet Kunder), och en kund läggs annars upp under Kunder. Föreslå inte kunden igen.` };
+    const { runAsAi } = await import("@/lib/integrations/principal");
+    const told: string[] = [];
+    const toldNames: string[] = [];
+    for (const { index, input } of made) {
+      const name = String(input.name ?? "");
+      const words = name.split(/\s+/).filter((word) => word.length >= 4).sort((a, b) => b.length - a.length);
+      const rows: Row[] = [];
+      for (const query of [name, ...words.slice(0, 1)].filter((query, at, all) => query && all.indexOf(query) === at)) {
+        const read = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => runTool("list_customers", { query: query.slice(0, 100), limit: 20 })).catch(() => null) as { customers?: Row[] } | null;
+        rows.push(...(read?.customers ?? []));
+      }
+      const twins = similarCustomers(input, rows).slice(0, 3);
+      if (!twins.length) continue;
+      const names = twins.map((twin) => `”${String(twin.name)}”`).join(", ");
+      const news = twins.filter((twin) => !ownIds.has(String(twin.id)) && !options.knownIds?.has(String(twin.id)));
+      if (!news.length) { warnings.set(index, `Liknande kund finns redan: ${names.replace(/[”]/g, "")}`); continue; }
+      for (const twin of twins) { ownIds.add(String(twin.id)); found.push({ resourceType: "CUSTOMER", resourceId: String(twin.id) }); }
+      toldNames.push(...twins.map((twin) => String(twin.name)));
+      told.push(`Steg ${index + 1}: det finns redan en kund med liknande namn: ${twins.map((twin) => `”${String(twin.name)}” (id ${String(twin.id)})`).join(", ")}.`);
+    }
+    return told.length ? { refusal: `${told.join(" ")} Är det samma kund: använd dess id som customerId och hoppa över steget. Annars frågar du personen om det är samma kund eller en ny, och nämner kundens namn – skapa ingen ny kund utan personens besked.`, names: toldNames } : { warnings };
   }
 
   async function handle(name: string, raw: Row, seen: ReadonlySet<string>): Promise<Row> {
@@ -148,6 +345,8 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     const tool = name as ChatProposalTool;
     if (await blocked(tool, raw)) return BLOCKED;
     if (tool === "propose_risk_hazards" ? !aiMay(policy, "riskTogether") : !aiMay(policy, "chatProposals")) return refusal("Företagets admin har inte tillåtit det här förslaget.");
+    // A clock time is written in Swedish time and kept as the instant (2026-12-23): "2026-12-23T07:00" is seven in Sweden, summer and winter.
+    if (tool === "propose_time_entry") raw = { ...raw, ...Object.fromEntries(["startedAt", "endedAt"].flatMap((key) => { const instant = typeof raw[key] === "string" ? swedishInstant(raw[key] as string) : null; return instant ? [[key, instant.toISOString()]] : []; })) };
     raw = withoutEmptyFields(chatProposalInput[tool], raw);
     const parsed = chatProposalInput[tool].safeParse(raw);
     if (!parsed.success) return refusal(parsed.error.issues[0]?.message ?? "Förslagets indata stämmer inte.");
@@ -157,7 +356,11 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
     if (tool === "propose_work_order") {
       const input = chatProposalInput.propose_work_order.parse(raw);
       if (![input.sourceTaskId, input.projectId, input.customerId].every(known)) return refusal("Kopplingen måste vara en uppgift, ett projekt eller en kund som du har hämtat med ett verktyg.");
+      const weekday = weekdayProblem(options.userTexts ?? [], input, { now: options.now });
+      if (weekday) return refusal(`${weekday}.`);
       requireWorkflowPermission(ctx, "work-order", "create");
+      const forgotten = await forgottenCustomer([{ tool: "create_work_order", input }]);
+      if (forgotten) return refusal(forgotten.text, forgotten.names);
       let links: { projectId?: string | null; customerId?: string | null; facilityId?: string | null; sourceTaskId?: string | null } = {};
       if (input.sourceTaskId) {
         const source = await checked(() => readWholeTask(input.sourceTaskId!));
@@ -188,6 +391,8 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       if (!known(input.taskId)) return refusal("Uppgiften måste vara den öppna eller en som du har hämtat med ett verktyg.");
       const problem = timeProposalProblem(input.startedAt, input.endedAt, options.now);
       if (problem) return refusal(problem);
+      const weekday = weekdayProblem(options.userTexts ?? [], { startedAt: input.startedAt }, { now: options.now, past: true });
+      if (weekday) return refusal(`${weekday}.`);
       const clicked = await checked(() => readWholeTask(input.taskId));
       // Arbetsordern styr (2026-10-26): the proposal is for the work order the time lands on, and says so.
       const ownerId = clicked.kind === "WORK_ORDER" ? String(clicked.id) : typeof clicked.workOrderId === "string" && clicked.workOrderId ? clicked.workOrderId : null;
@@ -223,11 +428,29 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       const input = chatProposalInput.propose_quote.parse(raw);
       if (!known(input.projectId)) return refusal("Projektet måste vara ett som du har hämtat med get_project.");
       requireWorkflowPermission(ctx, "quotes", "edit");
+      if (!input.projectId) {
+        // Offert utan projekt (2026-12-23: the offer page makes one, the chat refused): the customer when one is named, and the
+        // person's own rows – name, quantity and unit, never a price. Checked by the quote tool's own schema; saved as a draft on Godkänn.
+        if (!known(input.customerId)) return refusal("Kunden måste vara en som du har hämtat med ett verktyg (search eller list_customers).");
+        if (!input.lines.length) return refusal("Utan projekt behöver offerten rader: skriv dem i lines ur personens egna ord (kind, name, quantity, unit), utan pris.");
+        const customer = input.customerId ? ((await checked(() => runTool("get_customer", { customerId: input.customerId }))) as Row).customer as Row | undefined : undefined;
+        const { TOOL_CATALOG } = await import("@/lib/tools/catalog");
+        const { newQuoteBody } = await import("@/lib/tools/registry-quotes");
+        const { QUOTE_LINE_DEFAULT_UNIT } = await import("@/lib/quotes/model");
+        const asked = TOOL_CATALOG.create_quote.input.safeParse({ title: input.title, description: input.description, ...(input.customerId ? { customerId: input.customerId } : {}),
+          lines: input.lines.map((line) => ({ kind: line.kind, name: line.name, quantity: line.quantity, unit: line.unit || QUOTE_LINE_DEFAULT_UNIT[line.kind] })) });
+        if (!asked.success) return refusal(`Offertens rader stämmer inte: ${asked.error.issues[0]?.message ?? "kontrollera antal och benämning"}. Skriv antal som ett tal, till exempel 10 eller 2,5.`);
+        const quote = newQuoteBody(asked.data);
+        const saved = await save("QUOTE", { type: input.customerId ? "CUSTOMER" : "CHAT", id: input.customerId ?? options.conversationId }, { quote, unpriced: quote.lines.length, skipped: 0, ownLines: true, customerName: typeof customer?.name === "string" ? customer.name : "" });
+        // An offer nobody is named on is said, never passed over: the person named a customer, or chooses one in the quote.
+        return input.customerId ? saved : { ...saved, note: `${saved.note} Offerten har ingen kund: säg det i svaret. Nämnde personen en kund som du inte kunde avgöra (flera med liknande namn), fråga vilken som menas och nämn dem vid namn.` };
+      }
+      const projectId = input.projectId;
       // The project's summed material, read with the route's own price right (prices only for those who may see them).
-      const project = await checked(async () => ((await callRoute(projectsRoute.GET, "GET", `/api/projects?id=${encodeURIComponent(input.projectId)}`)).projects as Row[] | undefined)?.[0]);
+      const project = await checked(async () => ((await callRoute(projectsRoute.GET, "GET", `/api/projects?id=${encodeURIComponent(projectId)}`)).projects as Row[] | undefined)?.[0]);
       if (!project) return refusal("Projektet hittades inte.");
       const made = quoteFromProjectMaterials(project, input);
-      if (!made.quote.lines.length) return refusal("Projektet har inget material med antal att göra en offert av. Fyll i material på arbetsordrarna först, eller skapa offerten i Offerter.");
+      if (!made.quote.lines.length) return refusal("Projektet har inget material med antal att göra en offert av. Gör offerten utan projekt i stället: projectId null, kunden i customerId och raderna i lines ur personens ord.");
       return save("QUOTE", { type: "PROJECT", id: String(project.id) }, made);
     }
 
@@ -281,6 +504,19 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       const parsedArgs = { data: fields.input };
       const ids = Object.entries(parsedArgs.data as Row).filter(([key, value]) => /Id$/.test(key) && typeof value === "string").map(([, value]) => String(value));
       if (!ids.every((value) => known(value))) return refusal("Använd bara id som du har hämtat med ett verktyg.");
+      if (input.tool === "create_maintenance_part" || input.tool === "create_maintenance_place") {
+        const steps = [{ tool: input.tool, input: fields.input, refs: {} }];
+        const twin = await rightHolder(steps) ?? await existingPlace(steps) ?? await existingPart(steps);
+        if (twin) return refusal(twin);
+      }
+      // A time that waits is not saved (2026-12-23: after a Godkänn that was refused, "det skulle vara 6–8" was proposed as a correction
+      // of another job's saved entry). While a time proposal waits in the conversation, the right times are a new time proposal.
+      if (input.tool === "correct_time_entry" && !options.agentRunId && await prisma.aiProposal.count({ where: { conversationId: options.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, kind: "TIME_ENTRY", status: "PENDING" } }))
+        return refusal("Tidförslaget i samtalet väntar fortfarande på Godkänn och är inte sparat, så det finns ingen sparad tid att rätta. Lägg ett nytt tidförslag (propose_time_entry) med de rätta tiderna på samma arbetsorder; det ersätter det som väntar.");
+      const customers = await existingCustomer([{ tool: input.tool, input: fields.input }]);
+      if ("refusal" in customers) return refusal(customers.refusal, customers.names);
+      const forgotten = await forgottenCustomer([{ tool: input.tool, input: fields.input }]);
+      if (forgotten) return refusal(forgotten.text, forgotten.names);
       // Intervall ur allmän kunskap (#69): never leaning on a manufacturer or a manual, and marked as the AI's own when the person did not name it.
       const wording = isPlanTool(input.tool) ? planWordingProblem(parsedArgs.data as Row) : null;
       if (wording) return refusal(wording);
@@ -295,9 +531,10 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       const { actionLines } = await import("@/lib/tools/field-labels");
       const { runAsAi } = await import("@/lib/integrations/principal");
       const before = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore(input.tool, parsedArgs.data as Row)).catch(() => null);
-      const extras = planStepExtras(input.tool, parsedArgs.data as Row, actionLines(parsedArgs.data as Row, before), options.userTexts ?? []);
+      const extras = planStepExtras(input.tool, parsedArgs.data as Row, actionLines(parsedArgs.data as Row, before), options.userTexts ?? [], before);
+      const warning = customers.warnings.get(0);
       return save("ACTION", { type: "CHAT", id: options.conversationId }, { tool: input.tool, input: parsedArgs.data as Row, title: toolTitle(input.tool),
-        lines: extras.lines, removes: definition.effect === "delete", ...(extras.aiInterval ? { aiInterval: extras.aiInterval } : {}) });
+        lines: [...withRefs(input.tool, extras.lines, await namedRefs(input.tool, parsedArgs.data as Row)), ...(warning ? [{ label: "Obs", to: warning }] : []), ...withoutCustomer({ tool: input.tool, input: fields.input })], removes: definition.effect === "delete", ...(extras.aiInterval ? { aiInterval: extras.aiInterval } : {}) });
     }
 
     if (tool === "propose_card") {
@@ -311,19 +548,44 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       const card = checkCard(input, { known: (id) => known(id), userTexts: options.userTexts ?? [], now: options.now, photoAvailable: options.photoAvailable });
       if (!card.ok) return refusal(card.error);
       // Inga dubbletter (#71): a place that already stands in Underhåll is used, never made again.
-      const twin = await existingPlace(card.payload.steps);
+      const twin = await rightHolder(card.payload.steps) ?? await existingPlace(card.payload.steps) ?? await existingPart(card.payload.steps);
       if (twin) return refusal(twin);
+      const customers = await existingCustomer(card.payload.steps);
+      if ("refusal" in customers) return refusal(customers.refusal, customers.names);
+      const forgotten = await forgottenCustomer(card.payload.steps);
+      if (forgotten) return refusal(forgotten.text, forgotten.names);
+      for (const [index, warning] of customers.warnings) (card.payload.steps[index]!.lines as { label: string; to: string }[]).push({ label: "Obs", to: warning });
+      // A step that changes a record shows what it holds now ("Var 3:e månad → Var 6:e månad"), as one change does.
+      for (const step of card.payload.steps) {
+        if (!String(step.tool).startsWith("update_") || Object.keys(step.refs as Row).length) continue;
+        const { snapshotBefore } = await import("@/lib/ai/action-snapshot");
+        const { actionLines } = await import("@/lib/tools/field-labels");
+        const { runAsAi } = await import("@/lib/integrations/principal");
+        const before = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id }, () => snapshotBefore(String(step.tool), step.input as Row)).catch(() => null);
+        if (!before) continue;
+        const extras = planStepExtras(String(step.tool), step.input as Row, actionLines(step.input as Row, before), options.userTexts ?? [], before);
+        step.lines = extras.lines;
+        if (extras.aiInterval) step.aiInterval = extras.aiInterval; else delete step.aiInterval;
+      }
+      for (const step of card.payload.steps) step.lines = [...withRefs(String(step.tool), step.lines as Row[], await namedRefs(String(step.tool), step.input as Row)), ...withoutCustomer(step)];
+      const photo = card.payload.photo;
+      if (photo?.existingPartId) {
+        if (!sharesWork(policy)) return refusal("Kopplingen kräver åtkomst till maskinen.");
+        const { runAsAi } = await import("@/lib/integrations/principal");
+        const partId = photo.existingPartId;
+        const detail = await runAsAi({ organizationId: ctx.organizationId, userId: ctx.user.id },
+          () => runTool("get_maintenance_part", { partId })) as { part?: Row };
+        if (detail.part?.id !== partId || !detail.part.name) return refusal("Hämta maskinen på nytt innan du kopplar bilden.");
+        photo.targetName = [detail.part.place, detail.part.path, detail.part.name, detail.part.marking].filter(Boolean).join(" › ");
+      }
       const saved = await save(CARD_KIND, { type: "CHAT", id: options.conversationId }, card.payload);
-      const mine = { conversationId: options.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, kind: CARD_KIND, status: "PENDING" as const };
       if (options.agentRunId) {
         // In a run (docs/agent-design.md avsnitt 6): a plan may hold several cards, so a new card replaces only the card it names –
         // one of the run's own cards that still waits. Every other card and proposal stays, and can be approved.
-        if (replaces && replaces !== saved.proposal.id) await prisma.aiProposal.updateMany({ where: { ...mine, id: replaces, agentRunId: options.agentRunId }, data: { status: "EXPIRED" } });
+        if (replaces && replaces !== saved.proposal.id) await prisma.aiProposal.updateMany({ where: { conversationId: options.conversationId, organizationId: ctx.organizationId, createdById: ctx.user.id, kind: CARD_KIND, status: "PENDING", id: replaces, agentRunId: options.agentRunId }, data: { status: "EXPIRED" } });
         return saved;
       }
-      // A new card replaces the conversation's earlier cards that still wait ("var 6:e månad i stället" gives a new card): the old one
-      // can no longer be approved, so the same machine is never made twice.
-      await prisma.aiProposal.updateMany({ where: { ...mine, id: { not: saved.proposal.id } }, data: { status: "EXPIRED" } });
+      // In the chat save() has closed the card this one corrects; a card about something else still waits.
       return saved;
     }
 
@@ -380,5 +642,9 @@ export function createChatProposer(options: { ctx: Context; policy: AiSharingPol
       } finally { stepKey = null; }
     },
     created,
+    /** Earlier proposals this answer's proposals took the place of: they can no longer be approved, and their cards say so. */
+    replaced,
+    /** Records the proposer itself read and told the model about (a similar customer): kept with the answer like a tool's finds. */
+    found,
   };
 }

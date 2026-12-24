@@ -15,7 +15,7 @@ import { useWorkspaceData } from "./use-workspace-data";
 type Link = { createdAt: string; thisCompany: boolean };
 type Data = { demo?: boolean; link: Link | null };
 
-const DESCRIPTION = "Dina bokningar, arbetsordrar och jourjobb i din egen kalender. Går bara att läsa.";
+const DESCRIPTION = "Dina bokningar, arbetsordrar och jourarbete i din egen kalender. Går bara att läsa.";
 
 /**
  * Kalenderlänk (PL14, 2026-11-01): the person's own link to a calendar program, read only. The address is shown once, when it

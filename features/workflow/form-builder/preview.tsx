@@ -57,11 +57,11 @@ export function ExecutionPreview({ document, meta, area, publisher, userName, ph
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document))}><Sparkles />Exempeldata</Button>
       <Button type="button" variant="outline" onClick={() => load(sampleFormValues(document, { deviations: true }))}><CircleAlert />Med avvikelser</Button>
       <Button type="button" variant="ghost" onClick={() => load(initialFormValues(document))}><Eraser />Töm</Button>
-      <CheckboxRow className="ml-auto" checked={showRequirements} onCheckedChange={(value) => setShowRequirements(value === true)} label="Visa krav för slutförande" />
+      <CheckboxRow className="ml-auto" checked={showRequirements} onCheckedChange={(value) => setShowRequirements(value === true)} label="Visa krav för färdigställande" />
     </div>
     {/* A strip above the editor, not a column beside it, so the editor keeps the page's full width like the real task. */}
-    {showRequirements ? <aside aria-label="Krav för slutförande" className="rounded-xl border bg-card px-4 py-3 text-sm">
-      <p className="font-semibold">Krav för slutförande <span className="ml-1 text-xs font-normal text-muted-foreground">{completion.ready ? "Allt som krävs är ifyllt." : `${completion.issues.length} kvar · ${completion.percent} % klart`}</span></p>
+    {showRequirements ? <aside aria-label="Krav för färdigställande" className="rounded-xl border bg-card px-4 py-3 text-sm">
+      <p className="font-semibold">Krav för färdigställande <span className="ml-1 text-xs font-normal text-muted-foreground">{completion.ready ? "Allt som krävs är ifyllt." : `${completion.issues.length} kvar · ${completion.percent} % klart`}</span></p>
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         {completion.requirements.length ? completion.requirements.map((item, index) => <li key={`${item.blockId}-${index}`}>
           <button type="button" className="flex items-center gap-1.5 rounded-md py-0.5 text-left text-xs hover:underline" onClick={() => focus(item.blockId)}>

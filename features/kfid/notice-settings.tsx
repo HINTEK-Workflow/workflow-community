@@ -176,7 +176,7 @@ export function NoticeSettings({ notify, cloud, superadmin = false, personId = "
     </fieldset>;
   const required = <SwitchRow id="notice-required-switch" title="Kräver åtgärd" text="Hinder, anmälningspliktigt, avvikelse med hög grad, felanmälan och frånvarokrock. På från början."
     checked={preference.requiredNotices !== false} disabled={!loaded} onCheckedChange={toggleRequired} testId={id("notice-required")} />;
-  const whose = "Som medlem får du notiser om dina egna uppgifter, och som administratör om hela teamets.";
+  const whose = "Som medarbetare får du notiser om dina egna uppgifter, och som administratör om hela teamets.";
   const row = (kind: Kind) => <>
     <SwitchRow id={`notice-kind-switch-${kind.key}`} title={kind.label} text={kind.description} checked={chosen.has(kind.key)} disabled={!loaded}
       onCheckedChange={(on) => toggleKind(kind.key, on)} testId={id(`notice-kind-${kind.key}`)} />

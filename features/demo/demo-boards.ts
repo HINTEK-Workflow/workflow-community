@@ -265,7 +265,7 @@ async function countDemoMetric(ctx: DemoBoardsContext, key: MetricKey, period: P
           title: db.tasks.find((task) => task.id === activity.workflowTaskId)?.title || activity.title,
           people: activity.assignments.length ? activity.assignments.map((item) => db.users.find((user) => user.id === item.userId)?.name ?? "").filter(Boolean).join(", ") : activity.assignedToName,
         }));
-      return { kind: "table", columns: [{ key: "time", label: "Tid", type: "text" }, { key: "title", label: "Jobb", type: "text" }, { key: "people", label: "Vem", type: "text" }], rows, total: rows.length };
+      return { kind: "table", columns: [{ key: "time", label: "Tid", type: "text" }, { key: "title", label: "Arbetsorder", type: "text" }, { key: "people", label: "Vem", type: "text" }], rows, total: rows.length };
     }
     case "quotes_sent": return { kind: "number", value: demoQuoteFigures(ctx).filter((quote) => quote.status === "SENT").length };
     case "quotes_accepted": return counted(demoQuoteFigures(ctx).filter((quote) => quote.status === "ACCEPTED").map((quote) => quote.decidedAt));

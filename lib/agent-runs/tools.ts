@@ -69,7 +69,7 @@ const CARD_REPLACES_TEXT = ` ${CARD_REPLACES_FIELD}: id på ett tidigare kort i 
 
 /**
  * A proposal tool as a run is sent it. Only the card differs: a plan may hold several cards, so a new card replaces only the card
- * it names (docs/agent-design.md avsnitt 6), where the chat's new card replaces every card that waits in the conversation.
+ * it names (docs/agent-design.md avsnitt 6), where the chat's new card replaces the one it corrects (lib/ai/proposal-replace.ts).
  */
 export function runProposalDefinition(definition: ProviderTool): ProviderTool {
   if (definition.name !== "propose_card") return definition;

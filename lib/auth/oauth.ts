@@ -5,6 +5,7 @@ import {
   resolveInitialOrganizationId,
 } from "@/lib/auth/service";
 import { mayAuthenticate } from "@/lib/auth/access";
+import { claimUnverifiedAccount } from "@/lib/auth/claim-account";
 import { twoFactorEnabled } from "@/lib/auth/two-factor";
 
 export type GoogleOAuthProfile = {
@@ -133,7 +134,8 @@ export async function syncGoogleAccountSignIn(
         data: {
           name: linkedAccount.user.name ?? fallbackName(profile?.name, email),
           image: linkedAccount.user.image ?? profile?.picture ?? null,
-          emailVerifiedAt: linkedAccount.user.emailVerifiedAt ?? now,
+          // Only a Google address that is the account's own confirms it: a linked one may be another person's (granskningen 2026-12-23).
+          ...(!linkedAccount.user.emailVerifiedAt && linkedAccount.user.email === email ? { emailVerifiedAt: now } : {}),
           lastLoginAt: now,
           activeOrganizationId: resolveInitialOrganizationId(linkedAccount.user),
         },
@@ -187,10 +189,13 @@ export async function syncGoogleAccountSignIn(
     };
   }
   // The first link by e-mail waits for the account's own code when two-factor is on.
-  if (!options.codeVerified && twoFactorEnabled(existingUser)) return { ok: true, userId: existingUser.id, needsCode: true };
+  // An account whose address nobody has confirmed becomes the Google person's, without what was added to it before – its code too.
+  const unverified = !existingUser.emailVerifiedAt;
+  if (!unverified && !options.codeVerified && twoFactorEnabled(existingUser)) return { ok: true, userId: existingUser.id, needsCode: true };
 
-  await prisma.$transaction([
-    prisma.authAccount.create({
+  await prisma.$transaction(async (tx) => {
+    if (unverified) await claimUnverifiedAccount(tx, existingUser.id, { passwordHash: null, now });
+    await tx.authAccount.create({
       data: {
         userId: existingUser.id,
         provider: "google",
@@ -200,8 +205,8 @@ export async function syncGoogleAccountSignIn(
         avatarUrl: profile?.picture ?? null,
         lastUsedAt: now,
       },
-    }),
-    prisma.user.update({
+    });
+    await tx.user.update({
       where: {
         id: existingUser.id,
       },
@@ -212,8 +217,8 @@ export async function syncGoogleAccountSignIn(
         lastLoginAt: now,
         activeOrganizationId: resolveInitialOrganizationId(existingUser),
       },
-    }),
-  ]);
+    });
+  });
 
   return {
     ok: true,

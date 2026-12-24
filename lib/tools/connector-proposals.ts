@@ -4,6 +4,7 @@ import { changeProblem } from "@/lib/integrations/engine/register-server";
 import { currentPrincipal, currentVia } from "@/lib/integrations/principal";
 import type { Context } from "@/lib/kfid/server";
 import { hasWorkflowPermission, type WorkflowPermissionAction, type WorkflowPermissionSubject } from "@/lib/workflow/permissions";
+import { PROPOSED_ALONE_TOOLS } from "@/lib/agents/tool-policy";
 import type { ActionLine } from "@/lib/tools/field-labels";
 
 /**
@@ -13,7 +14,7 @@ import type { ActionLine } from "@/lib/tools/field-labels";
  * only fail, and the card says in Workflow's own words what it will do. The tools check everything again at Godkänn
  * (lib/tools/registry-connectors.ts). Nothing here knows any one connection.
  */
-export const isConnectorProposalTool = (tool: string) => tool === "save_connector_draft" || tool === "run_connector_change";
+export const isConnectorProposalTool = (tool: string) => PROPOSED_ALONE_TOOLS.has(tool);
 
 const EFFECT_WORD: Record<string, string> = { read: "läser", create: "skapar", update: "ändrar", delete: "tar bort" };
 const AUTH_WORD: Record<string, string> = { none: "Ingen", bearer: "Nyckel", header: "Nyckel i ett huvud", basic: "Användarnamn och lösenord", oauth2: "OAuth 2" };
@@ -57,7 +58,8 @@ export async function connectorProposal(ctx: Context, tool: string, input: Recor
       { label: "Koppling", to: short(checked.entry.connectorName, 80) },
       { label: "Funktion", to: short(checked.entry.title, 80) },
       { label: "Gör", to: `${EFFECT_WORD[checked.entry.effect][0]!.toUpperCase()}${EFFECT_WORD[checked.entry.effect].slice(1)} i det andra systemet. Går inte att ångra från Workflow` },
-      ...Object.entries(checked.input).slice(0, 7).map(([id, value]) => ({ label: short((labels[id]?.description ?? id).split(":")[0]!, 60), to: short(value) })),
+      // Every field and the whole value: the person approves what is sent, so nothing is left out or cut (sluttestet 2026-12-23).
+      ...Object.entries(checked.input).map(([id, value]) => ({ label: short((labels[id]?.description ?? id).split(":")[0]!, 60), to: value, whole: true as const })),
     ] };
   }
   return { problem: "Verktyget är inget förslag för kopplingar." };

@@ -72,7 +72,7 @@ export const cableAreaModule: CalcModule = defineCalculator({
   ],
   help: [
     "Verktyget kontrollerar en vald area mot belastningsströmmen och mot spänningsfallet.",
-    "Hur mycket ström en kabel av en viss area får bära är företagets egen tabell. Ange den under Inställningar → Arbetssätt → Värden och referenser. Workflow levererar ingen tabell och ingen gräns. Saknas värdet för arean visas det, och spänningsfallet kontrolleras ändå.",
+    "Hur mycket ström en kabel av en viss area får bära är företagets egen tabell. Ange den under Inställningar › Arbetssätt › Värden och referenser. Workflow levererar ingen tabell och ingen gräns. Saknas värdet för arean visas det, och spänningsfallet kontrolleras ändå.",
     "Har företaget ingen tabell kan du skriva belastbarheten själv, och en korrektionsfaktor för temperatur, förläggning och gruppering.",
     "Verktyget kontrollerar inte skyddets märkström, kortslutningstålighet eller andra krav. Resultatet är ett beräkningsunderlag – bedömningen görs av en behörig person.",
   ],

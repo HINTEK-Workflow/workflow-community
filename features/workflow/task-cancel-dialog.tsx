@@ -29,7 +29,7 @@ export function TaskCancelDialog({ open, onOpenChange, docWord, busy, onConfirm 
     if (!parsed.success) return;
     if (await onConfirm(parsed.data)) close(false);
   };
-  return <Modal open={open} onOpenChange={close} title="Sätt jobbet till Utgår" size="compact">
+  return <Modal open={open} onOpenChange={close} title="Sätt till Utgår" size="compact">
     <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <p className="text-sm text-muted-foreground">{docWord} görs inte men sparas skrivskyddad med sin historik. Det räknas inte som öppet, förfallet eller återstående. Du kan återuppta det senare.</p>
       <label className="block space-y-2 text-xs font-medium text-muted-foreground">Orsak
@@ -50,7 +50,7 @@ export function TaskCancelledNotice({ docWord, reason, at, canRestore, busy, onR
     <div className="min-w-0 space-y-1">
       <p className="flex items-center gap-2 font-medium"><Ban aria-hidden="true" className="size-4 shrink-0" />{docWord} har utgått{at ? ` ${formatSwedish(at, { dateStyle: "short" })}` : ""} och är skrivskyddad.</p>
       {reason ? <p className="text-sm">Orsak: {reason}</p> : null}
-      <p className="text-xs text-muted-foreground">Jobbet räknas inte som öppet eller förfallet. Rapporten blir inte färdigställd.</p>
+      <p className="text-xs text-muted-foreground">Det räknas inte som öppet eller förfallet. Rapporten blir inte färdigställd.</p>
     </div>
     {canRestore ? <Button type="button" variant="outline" disabled={busy} onClick={onRestore} data-testid="task-restore"><RotateCcw />Återuppta</Button> : null}
   </div>;

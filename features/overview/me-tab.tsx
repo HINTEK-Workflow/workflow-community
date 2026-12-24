@@ -156,7 +156,8 @@ function TimeCard({ week, today, recent, todayEntries, chosen, onClear }: { week
       </> : recent ? <>
         {/* Fortsätt starts the time again where I last had it (2026-10-29), with the server's checks; without a job or
             project to put it on (an older control's time) it opens the time report. */}
-        {recent.taskId || recent.projectId
+        {recent.closed ? <Button size="lg" asChild><Link href={MY_OPEN_JOBS_HREF} data-testid="overview-time-jobs">Mina arbetsordrar</Link></Button>
+          : recent.taskId || recent.projectId
           ? <Button size="lg" disabled={busy} onClick={() => void startOn({ id: (recent.taskId ?? recent.projectId)!, kind: recent.taskId ? "TASK" : "PROJECT", title: recent.title, href: recent.href })} data-testid="overview-time-continue"><Play />Fortsätt</Button>
           : <Button size="lg" asChild><Link href={recent.href} data-testid="overview-time-continue"><Play />Fortsätt</Link></Button>}
         <Button size="lg" variant="outline" asChild><Link href={subPage(writeTimeHref(recent))} data-testid="overview-time-write">Skriv tid</Link></Button>

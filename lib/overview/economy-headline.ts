@@ -69,19 +69,18 @@ export const economyActionCount = (figures: EconomyFigures) => figures.unbilled 
 // A no-break space before "kr", so an amount never wraps from its unit.
 const kronor = (value: number) => `${Math.round(value).toLocaleString("sv-SE")} kr`;
 
-/** "Fem jobb har färdig tid eller material utan fakturaunderlag, 12,5 h och 3 materialrader (≈ 8 125 kr). …" */
+/** "Fem arbetsordrar har färdig tid eller material utan fakturaunderlag, 12,5 h och 3 materialrader (≈ 8 125 kr). …" */
 export function economySentence(data: EconomyTabData): string {
   const figures = economyFigures(data);
   const parts: string[] = [];
   if (figures.unbilled) {
     const amount = figures.unbilledEstimate !== null ? ` (≈ ${kronor(figures.unbilledEstimate)})` : "";
-    // "jobb" is neuter: Ett jobb, Ett av dem.
-    const neuter = (count: number) => count === 1 ? "Ett" : word(count);
+    const common = (count: number) => count === 1 ? "En" : word(count);
     const time = figures.unbilledSeconds > 0, material = figures.materialRows > 0;
     const what = time && material ? "färdig tid eller material" : material ? "material" : "färdig tid";
     const how = [time ? hoursText(figures.unbilledSeconds) : "", material ? materialRowsText(figures.materialRows) : ""].filter(Boolean).join(" och ");
-    parts.push(`${neuter(figures.unbilled)} jobb har ${what} utan fakturaunderlag, ${how}${amount}.`);
-    if (figures.late) parts.push(`${neuter(figures.late)} av dem har väntat över ${UNBILLED_LATE_DAYS} dagar – börja där.`);
+    parts.push(`${common(figures.unbilled)} ${figures.unbilled === 1 ? "arbetsorder" : "arbetsordrar"} har ${what} utan fakturaunderlag, ${how}${amount}.`);
+    if (figures.late) parts.push(`${common(figures.late)} av dem har väntat över ${UNBILLED_LATE_DAYS} dagar – börja där.`);
   }
   if (figures.drafts) parts.push(figures.drafts === 1 ? "Ett utkast är inte fakturerat." : `${word(figures.drafts)} utkast är inte fakturerade.`);
   if (figures.withoutWorkOrder) parts.push(figures.withoutWorkOrder === 1 ? "En vunnen offert saknar arbetsorder." : `${word(figures.withoutWorkOrder)} vunna offerter saknar arbetsorder.`);

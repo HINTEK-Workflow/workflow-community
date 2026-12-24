@@ -411,7 +411,7 @@ test("cable sizing: without k or the cable's temperatures the short circuit is n
   const typed = { i: "40", cosphi: "0,9", rated: "50", len: "60", allowed: "3", faultCurrent: { text: "6", unit: "kA" }, faultTime: "0,1" };
   const asked = solve(cableSizingModule, typed);
   assert.equal(ok(asked).rows.some((item) => item.id === "minShort"), false);
-  const note = ok(asked).notes.find((item) => /Kortslutningsståligheten kontrolleras inte/.test(item.text));
+  const note = ok(asked).notes.find((item) => /Kortslutningståligheten kontrolleras inte/.test(item.text));
   assert.equal(note?.tone, "missing");
   assert.equal(cableSizingModule.inputs.some((input) => input.id === "insulation"), false, "no insulation choice with built-in temperatures");
   const company = withCompany(row("kabel.k_temp_fore", null, 75, "Kabelns datablad"), row("kabel.k_temp_slut", null, 155, "Kabelns datablad"));

@@ -26,9 +26,9 @@ const kpi = (x: number, y: number, w: number, h: number, metric: MetricKey, titl
 const text = (x: number, y: number, w: number, h: number, heading: string, body: string): Spec => ({ type: "text", x, y, w, h, settings: { heading, body } });
 
 const TEMPLATES: readonly BoardTemplate[] = [
-  { key: "week_work", label: "Veckans arbete", description: "Klara och öppna jobb, förseningar, tid och dagens planering.", layout: layoutOf([
+  { key: "week_work", label: "Veckans arbete", description: "Klara och öppna arbetsordrar, förseningar, tid och dagens planering.", layout: layoutOf([
     // Klara jobb counts work orders only since 2026-12-04 (betatestrapporten #23), the same jobs as the chart below.
-    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i veckan", "week"),
+    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara arbetsordrar i veckan", "week"),
     kpi(6, 0, 6, 4, "work_orders_open"),
     kpi(12, 0, 6, 4, "tasks_overdue"),
     kpi(18, 0, 6, 4, "hours_week", "Tid i veckan", "week"),
@@ -83,7 +83,7 @@ const TEMPLATES: readonly BoardTemplate[] = [
     kpi(16, 5, 8, 4, "invoiced_amount", "Fakturerat i år", "year"),
     text(0, 9, 24, 5, "Att följa upp", "Skriv vilka kunder och offerter ni ska höra av er till den här veckan."),
   ]) },
-  { key: "self_inspection", label: "Egenkontroll", description: "Öppna och nya avvikelser, förfallna jobb och de senaste avvikelserna.", layout: layoutOf([
+  { key: "self_inspection", label: "Egenkontroll", description: "Öppna och nya avvikelser, förfallna arbetsordrar och de senaste avvikelserna.", layout: layoutOf([
     kpi(0, 0, 6, 4, "deviations_open"),
     kpi(6, 0, 6, 4, "deviations_new", "Nya avvikelser i månaden", "month"),
     kpi(12, 0, 6, 4, "tasks_overdue"),
@@ -91,14 +91,14 @@ const TEMPLATES: readonly BoardTemplate[] = [
     { type: "chart", x: 0, y: 4, w: 12, h: 10, metric: "deviations_by_type", period: "year", title: "Avvikelser per typ i år", settings: { chart: "bar" } },
     { type: "events", x: 12, y: 4, w: 12, h: 10, metric: "deviations_latest" },
   ]) },
-  { key: "workshop_screen", label: "Skärm i verkstaden", description: "Klocka, dagens jobb och ett meddelande, läsbart på håll.", layout: layoutOf([
+  { key: "workshop_screen", label: "Skärm i verkstaden", description: "Klocka, dagens arbetsordrar och ett meddelande, läsbart på håll.", layout: layoutOf([
     { type: "clock", x: 0, y: 0, w: 8, h: 5 },
-    { type: "table", x: 8, y: 0, w: 16, h: 14, metric: "planning_today", title: "Dagens jobb", settings: { textSize: "large" } },
+    { type: "table", x: 8, y: 0, w: 16, h: 14, metric: "planning_today", title: "Dagens arbetsordrar", settings: { textSize: "large" } },
     kpi(0, 5, 8, 4, "work_orders_open"),
     text(0, 9, 8, 5, "Dagens meddelande", "Skriv ett meddelande till alla i verkstaden."),
   ]) },
   { key: "management_meeting", label: "Ledningsgruppens möte", description: "Månadens viktigaste tal, tid per vecka och arbetsordrarnas läge.", layout: layoutOf([
-    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara jobb i månaden", "month"),
+    kpi(0, 0, 6, 4, "tasks_completed_week", "Klara arbetsordrar i månaden", "month"),
     kpi(6, 0, 6, 4, "invoiced_amount", "Fakturerat i månaden", "month"),
     kpi(12, 0, 6, 4, "deviations_new", "Nya avvikelser i månaden", "month"),
     kpi(18, 0, 6, 4, "projects_active"),
@@ -107,19 +107,19 @@ const TEMPLATES: readonly BoardTemplate[] = [
     text(12, 9, 12, 5, "Beslut och frågor", "Skriv vad mötet ska ta upp och vad som beslutades."),
   ]) },
   // The newer cards (2026-11-19): the machine connection, Underhåll, Felanmälan, the calendar and trends.
-  { key: "production_hall", label: "Produktionshallen", description: "Maskinernas läge, de senaste larmen, underhållsjobb, felanmälningar och stopp per dag.", layout: layoutOf([
+  { key: "production_hall", label: "Produktionshallen", description: "Maskinernas läge, de senaste larmen, underhållsarbeten, felanmälningar och stopp per dag.", layout: layoutOf([
     { type: "machines", x: 0, y: 0, w: 12, h: 6, source: { type: "machines" } },
     { type: "machine_events", x: 12, y: 0, w: 12, h: 6, title: "Senaste larmen", source: { type: "machine_events", alarmsOnly: true } },
     { type: "upkeep", x: 0, y: 6, w: 8, h: 8, source: { type: "upkeep", horizon: "30d" } },
     { type: "faults", x: 8, y: 6, w: 8, h: 8, source: { type: "faults", period: "week" } },
     { type: "machine_signal", x: 16, y: 6, w: 8, h: 8, title: "Stopp per dag", source: { type: "machine_signal", measure: "stops", period: "week" }, settings: { chart: "bar" } },
   ]) },
-  { key: "daily_planning", label: "Dagens planering", description: "Dagens bokningar per person, klara och förfallna jobb, veckans bokningar och trenden för klara jobb.", layout: layoutOf([
+  { key: "daily_planning", label: "Dagens planering", description: "Dagens bokningar per person, klara och förfallna arbetsordrar, veckans bokningar och trenden för klara arbetsordrar.", layout: layoutOf([
     { type: "clock", x: 0, y: 0, w: 6, h: 4 },
-    kpi(0, 4, 6, 5, "tasks_completed_week", "Klara jobb i dag", "today"),
+    kpi(0, 4, 6, 5, "tasks_completed_week", "Klara arbetsordrar i dag", "today"),
     kpi(0, 9, 6, 5, "tasks_overdue"),
     { type: "calendar", x: 6, y: 0, w: 12, h: 14, title: "Dagens bokningar", source: { type: "calendar", range: "today", view: "schedule" } },
-    { type: "trend", x: 18, y: 0, w: 6, h: 7, title: "Klara jobb per vecka", source: { type: "trend", metrics: ["tasks_completed_week"], period: "week" } },
+    { type: "trend", x: 18, y: 0, w: 6, h: 7, title: "Klara arbetsordrar per vecka", source: { type: "trend", metrics: ["tasks_completed_week"], period: "week" } },
     { type: "calendar", x: 18, y: 7, w: 6, h: 7, title: "Veckans bokningar", source: { type: "calendar", range: "week", view: "list" } },
   ]) },
 ];

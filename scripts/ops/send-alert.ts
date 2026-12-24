@@ -8,7 +8,7 @@ import { mailConfig } from "../../lib/mail/settings-server";
 import { publicInstance } from "../../lib/instance";
 
 async function main() {
-  const subject = `[${publicInstance().name}] ${(process.argv[2] ?? "Driftlarm").slice(0, 150)}`;
+  const subject = `[${publicInstance().name}] ${(process.argv[2] ?? "Driftvarning").slice(0, 150)}`;
   const chunks: Buffer[] = [];
   if (!process.stdin.isTTY) for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
   const text = Buffer.concat(chunks).toString("utf8").slice(0, 20_000) || "(inget meddelande)";

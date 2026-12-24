@@ -83,13 +83,13 @@ export function workOrderFlow(task: {
     ...riskFlowStep(task.riskStep),
     { key: "work", label: "Utförande", met: filled(task.executionNotes), target: "task-execution",
       hint: task.timerRunning ? "Tiden går. Beskriv det utförda arbetet, material och eventuella avvikelser." : task.totalDurationSec > 0 ? "Beskriv det utförda arbetet. Starta tid igen om du fortsätter arbeta." : "Starta tid när du börjar och beskriv det utförda arbetet." },
-    { key: "sign", label: "Signering", met: filled(task.signatureName) && task.signatureConfirmed, hint: "Ange namnet på den som signerar och intyga att dokumentationen är granskad.", target: "task-signature-name" },
+    { key: "sign", label: "Signering", met: filled(task.signatureName) && task.signatureConfirmed, hint: "Ange namnet på den som signerar och intyga att dokumentationen är granskad.", target: "task-signature-confirmed" },
     { key: "complete", label: completeStepLabel(task.status === "COMPLETED"), met: false, hint: task.timerRunning ? "Färdigställ uppgiften. Tidtagningen stoppas och du kan lägga till tid." : "Färdigställ uppgiften. Du får frågan om du vill skriva tid.", target: "task-complete" },
   ], task.status === "COMPLETED");
 }
 
-/** Where each of the work order's steps stands on its page: what the step beside the list opens the page at (`&go=<step>`). */
-export const WORK_ORDER_STEP_TARGET: Readonly<Record<string, string>> = { order: "task-title", plan: "task-due-date", risk: "task-risk-step", work: "task-execution", sign: "task-signature-name", complete: "task-complete" };
+/** Where each of the work order's steps stands on its page (Signering: the box to confirm, as the person's own name is already filled in): what the step beside the list opens the page at (`&go=<step>`). */
+export const WORK_ORDER_STEP_TARGET: Readonly<Record<string, string>> = { order: "task-title", plan: "task-due-date", risk: "task-risk-step", work: "task-execution", sign: "task-signature-confirmed", complete: "task-complete" };
 /** The completion issues (lib/workflow/task-model.ts) that belong to each step. */
 const STEP_FIELDS: Readonly<Record<string, readonly string[]>> = { order: ["task-title"], work: ["task-execution"], sign: ["task-signature-name", "task-signature-confirmed"] };
 
@@ -200,7 +200,7 @@ export function projectFlow(project: { closed: boolean; archived: boolean; taskC
     { key: "tasks", label: "Uppgifter", met: project.taskCount > 0, hint: "Skapa projektets första uppgift eller koppla en befintlig.", target: "project-tasks" },
     { key: "work", label: "Utförande", met: project.startedCount > 0 || project.completedCount > 0, hint: "Öppna en uppgift och starta arbetet.", target: "project-tasks" },
     { key: "done", label: "Uppgifterna klara", met: allDone, hint: `${project.taskCount - project.completedCount} av ${project.taskCount} uppgifter återstår.`, target: "project-tasks" },
-    { key: "closed", label: "Avslutat", met: false, hint: project.startsOn ? `Alla jobb är klara. Projektet startar ${project.startsOn}.` : "Alla uppgifter är färdigställda. Avsluta projektet.", target: project.startsOn ? undefined : "project-close" },
+    { key: "closed", label: "Avslutat", met: false, hint: project.startsOn ? `Alla arbetsordrar är klara. Projektet startar ${project.startsOn}.` : "Alla uppgifter är färdigställda. Avsluta projektet.", target: project.startsOn ? undefined : "project-close" },
   ], project.closed || project.archived);
 }
 

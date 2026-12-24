@@ -683,7 +683,7 @@ export function SurfacePanel() {
 
   const count = selection.devices.length + selection.wires.length;
   const dragHow = editing ? "dra för att flytta" : "håll Ctrl och dra för att flytta";
-  const hint = pending ? (tool === "wire" ? "Klicka för nästa hörn · klicka en plint eller ledning för att koppla · dubbelklick eller Enter ger en fri ände · Esc avbryter" : "Klicka plinten att koppla till (en ledning ger en förgrening) · Esc avbryter")
+  const hint = pending ? (tool === "wire" ? "Klicka för nästa hörn · klicka på en plint eller ledning för att koppla · dubbelklick eller Enter ger en fri ände · Esc avbryter" : "Klicka på plinten du vill koppla till (en ledning ger en förgrening) · Esc avbryter")
     : drag?.kind === "devices" && drag.moved ? "Släpp för att lägga apparaten · hjälplinjerna visar vad den ligger i linje med"
       : selectedCorner ? "Markerat hörn · Delete tar bort hörnet · dra det för att flytta"
         : count === 1 && selection.wires.length === 1 ? (editing ? "Markerad ledning · Delete tar bort · dra hörnen, ändarna eller ett segment · dubbelklick lägger till ett hörn" : "Markerad ledning · Delete tar bort · håll Ctrl för att dra hörn, ändar och segment")

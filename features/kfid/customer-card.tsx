@@ -37,7 +37,7 @@ import { ContactActions } from "@/components/contact-actions";
 import { NativeCustomerMenu } from "@/features/workflow/native-customer";
 import { CustomerInlineEdit } from "./customer-register-forms";
 import type { ReadCustomer, SaveCustomer } from "./customer-form-dialog";
-import { CustomerQuotes, type CustomerQuotesSummary } from "@/features/quotes/customer-quotes";
+import { CustomerQuotes, newQuoteHref, type CustomerQuotesSummary } from "@/features/quotes/customer-quotes";
 import { useModules } from "@/features/workflow/use-modules";
 import { CUSTOMER_TYPE_LABELS, customerTypeOf } from "@/lib/kfid/customer-schema";
 import { isOwnCompany, OWN_COMPANY_PLACES_TITLE } from "@/lib/workflow/own-company";
@@ -119,7 +119,7 @@ const useOfferedTabs = (own: boolean, projects: boolean, quotes: boolean, docume
  * the page has the tabs of the heading's band (lib/workflow/customer-tabs.ts): Översikt with the contact details and the
  * latest of each kind, and Uppgifter, Projekt, Offerter, Dokument and Anläggningar with the whole lists.
  */
-export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit = true, canCreateProject = false, canDelete = false, customerEditor, onCustomerSaved, onDeleteCustomer: onDeleteProp, onName, embedded = false }: { customerId: string; /** Whose choices the lists remember (Rader | Kort and the sort, per person and device). */ personId?: string; local?: CustomerCardAdapter;
+export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit = true, canCreateProject = false, canCreateWorkOrder = false, canDelete = false, customerEditor, onCustomerSaved, onDeleteCustomer: onDeleteProp, onName, embedded = false }: { customerId: string; /** Whose choices the lists remember (Rader | Kort and the sort, per person and device). */ personId?: string; local?: CustomerCardAdapter;
   /** Level 1's way to the customer's form screen; display 2 and 3 fold the form out on the card (plan 1Q, 2026-10-11). */
   onEdit?: (customer: CustomerItem) => void;
   /** How the folded-out form reads and saves the customer; the customer register's API by default (Local brings its own). */
@@ -128,6 +128,8 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
   canEdit?: boolean;
   /** Nytt projekt from the card (plan 1A, 2026-10-11): shown with the right to create projects; the server decides again. */
   canCreateProject?: boolean;
+  /** Ny arbetsorder from the customer's page (2026-12-23): shown with the right to create work orders; the server decides again. */
+  canCreateWorkOrder?: boolean;
   /** The customer was saved from the folded-out form: the register beside the card reads its list again. */
   onCustomerSaved?: () => void;
   /** Ta bort kund in the Kontaktuppgifter header (the register asks first); absent when the person may not remove customers. */
@@ -313,8 +315,7 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
     documents={documents ? (place) => <DocumentsSection key={place.id} variant={native ? "native" : "inline"} customerId={customer.id} placeId={place.id} readOnly={Boolean(customer.deletedAt)} /> : undefined}
     loadDetail={local ? undefined : (id, page) => api<PlaceDetailData>(`/api/places?id=${encodeURIComponent(id)}&page=${page}`)}
     onShowOnMap={mapStatus ? showOnMap : undefined} />;
-  // Kundregister skapar inga jobb (2026-10-22): no Ny arbetsorder här and no QR label at a place – work is created the
-  // usual way (Ny arbetsorder, choose customer and place), and QR labels are printed from the round they belong to.
+  // No QR label at a place: QR labels are printed from the round they belong to (2026-10-22).
   const address = [customer.address, [customer.postalCode, customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   // Kundtyp (QA 2026-10-10: not shown on the card): Företag or Privatperson, read the way the customer form saves it.
   const customerTypeLabel = CUSTOMER_TYPE_LABELS[customerTypeOf(customer.customerType)];
@@ -336,8 +337,7 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
             </dl>}
         </Panel></div>
         {quotes ? <div data-section="quotes"><CustomerQuotes customerId={customer.id} summary={{ ...quotes, canCreate: false }} limit={PREVIEW} onShowAll={() => void select("offerter")} /></div> : null}</>}
-        // No Nytt projekt and no Ny offert here (2026-10-14): projects and quotes are started from their own pages; the customer's
-        // are history to open.
+        // The cards are history to open; Ny arbetsorder and Ny offert stand in the page's heading (2026-12-23).
         right={<>
           <div data-section="tasks"><Panel icon={ClipboardList} area="work-order" title="Uppgifter" description="De senast ändrade uppgifterna.">
             {tasks.length ? <LatestList testId="customer-tasks">{tasks.slice(0, PREVIEW).map((task) => <LatestRow key={`${task.kind}-${task.id}`} href={taskHref(task, data.customer.id)} title={task.title || "Utan rubrik"}
@@ -384,11 +384,16 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
   };
   // Nytt projekt from the card comes back to the card (samband, 2026-10-26).
   const newProjectHref = canCreateProject && moduleIsOn("projects") && !customer.deletedAt ? subPage(`/?view=new_project&customerId=${encodeURIComponent(customer.id)}`) : null;
+  // Ny arbetsorder och Ny offert på kundens sida (2026-12-23, ersätter 2026-10-14, 10-22 och 11-08): the customer is filled in,
+  // and Bakåt leads back here. Not for the company's own places, nor for a customer that is archived or in the papperskorg.
+  const active = !own && !customer.deletedAt && !customer.archivedAt;
+  const newWorkOrderHref = canCreateWorkOrder && active ? subPage(`/?view=workflow_task&taskType=WORK_ORDER&customerId=${encodeURIComponent(customer.id)}`) : null;
+  const newOfferHref = quotes?.canCreate && active ? subPage(newQuoteHref(customer.id)) : null;
   return <div className="space-y-6">
     {native && !screen ? <NativeCustomerMenu ownCompany={own} customer={{ ...customer, name: own ? OWN_COMPANY_PLACES_TITLE : customerTitle(customer), contactName: own ? "" : customerContact(customer), address, typeLabel: customerTypeLabel }} places={data.facilities.length} projects={data.canReadProjects && !own ? data.projects.length : null} tasks={data.tasks.counts.all} quotes={quotes ? quotes.total : null} documents={documents}
       onEdit={onEdit && canEdit && !own && !customer.deletedAt ? () => onEdit({ ...customer, facilities: data.facilities }) : null}
       onDelete={onDeleteCustomer && !own && !customer.deletedAt ? onDeleteCustomer : null}
-      newProjectHref={newProjectHref} /> : null}
+      newProjectHref={newProjectHref} newWorkOrderHref={newWorkOrderHref} newQuoteHref={newOfferHref} /> : null}
     {/* The customer's own page (2026-10-14): the standard header in the normal page width, the sections under it.
         Registrets knappar (2026-10-22, punkt 5): Ring, Navigera and Redigera together in the header's
         actions, top right as on every other page (actions-top-right); while the form is open its Avbryt and Spara kund stand
@@ -400,6 +405,8 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
         <ContactActions name={customerTitle(customer)} phone={customer.phone} mobile={customer.mobile} destination={{ address }} testId="customer-contact-actions" />
         {onEdit && canEdit && !customer.deletedAt ? <Button variant="outline" aria-expanded={false} onClick={startEditing} data-testid="customer-edit-button"><Pencil />Redigera</Button> : null}
         <ReturnButton />
+        {newOfferHref ? <Button asChild variant="outline"><Link href={newOfferHref} data-testid="customer-new-quote"><Plus />Ny offert</Link></Button> : null}
+        {newWorkOrderHref ? <Button asChild><Link href={newWorkOrderHref} data-testid="customer-new-work-order"><Plus />Ny arbetsorder</Link></Button> : null}
       </>}>
       {/* No row of facts for a customer (2026-12-21: "vad skall dessa länkar göra?"): the tabs say how much there is, Kontaktuppgifter the rest. */}
       {own ? <p className="mt-3 text-sm text-muted-foreground">{customer.name}</p> : null}
@@ -428,7 +435,7 @@ export function CustomerCard({ customerId, personId = "", local, onEdit, canEdit
             pill={{ label: project.status.label, tone: project.status.overdue ? "danger" : project.status.state === "IN_PROGRESS" ? "warning" : project.status.state === "READY_TO_CLOSE" || project.status.state === "CLOSED" ? "success" : "neutral" }} />)
           : <ListEmpty>Kunden har inga projekt ännu.</ListEmpty>}
       </ListGroup> : null}
-      {/* History to open, nothing to start (2026-10-22): no Ny offert here either, as on the computer. */}
+      {/* History to open; Ny offert stands on the customer's first screen. */}
       {screen === "offerter" ? quotes ? <CustomerQuotes native customerId={customer.id} summary={{ ...quotes, canCreate: false }} />
         : <ListGroup testId="customer-quotes"><ListEmpty>Du saknar behörighet att se offerter.</ListEmpty></ListGroup> : null}
       {screen === "dokument" ? documents ? <DocumentsSection variant="native" customerId={customer.id} readOnly={Boolean(customer.deletedAt)} />

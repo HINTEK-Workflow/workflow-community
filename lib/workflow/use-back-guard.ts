@@ -25,6 +25,14 @@ const MARK = "__wfUnsavedView";
 /** The person stands on a guard's extra entry: its one step back is the guard's to follow. */
 export const onBackGuardEntry = () => typeof window !== "undefined" && Boolean((window.history.state as Record<string, unknown> | null)?.[MARK]);
 
+/** The guard drawn last: what `releaseBackGuard` steps off. */
+let latestRelease: (() => Promise<void>) | null = null;
+/**
+ * Off the extra entry of the guard that is active now, wherever it stands (a FormPage, a popup), before the page moves on after a
+ * save: the new address then takes the form's own entry. Resolves at once without a guard.
+ */
+export const releaseBackGuard = (): Promise<void> => latestRelease?.() ?? Promise.resolve();
+
 export function useBrowserBackGuard(active: boolean, options: { ask: () => Promise<boolean>; onLeave: () => void; skip?: () => boolean; page?: string | null | false }) {
   const latest = useRef(options);
   const [drawnPage] = useState(() => (typeof window === "undefined" ? null : new URL(window.location.href).searchParams.get("page")));
@@ -52,6 +60,7 @@ export function useBrowserBackGuard(active: boolean, options: { ask: () => Promi
     let kept = window.location.href;
     const keep = () => { kept = window.location.href; window.history.pushState({ [MARK]: mark }, ""); };
     if (!onOwnEntry()) keep();
+    latestRelease = () => releaseRef.current();
     let armed = true;
     const onPop = () => {
       if (!armed || onOwnEntry()) return;

@@ -66,9 +66,9 @@ const q = (questionId: string, text: string, short: string, mandatory = false, n
  * extended assessment).
  */
 export const LEGACY_RISK_QUESTIONS: readonly RiskQuestion[] = [
-  q("deenergized", "Det jag ska arbeta i är spänningsfritt och säkrat mot påslag – eller så berör jobbet ingen el.", "Spänningsfritt och säkrat"),
-  q("competence", "Jag har behörighet, kunskap och rätt utrustning för jobbet.", "Behörighet och utrustning"),
-  q("height", "Jobbet kräver inget arbete på höjd eller i trånga utrymmen.", "Inget arbete på höjd eller i trånga utrymmen"),
+  q("deenergized", "Det jag ska arbeta i är spänningsfritt och säkrat mot påslag – eller så berör arbetet ingen el.", "Spänningsfritt och säkrat"),
+  q("competence", "Jag har behörighet, kunskap och rätt utrustning för arbetet.", "Behörighet och utrustning"),
+  q("height", "Arbetet kräver inget arbete på höjd eller i trånga utrymmen.", "Inget arbete på höjd eller i trånga utrymmen"),
   q("others", "Andra som finns på platsen vet om arbetet, och området är avgränsat där det behövs.", "Andra på platsen är informerade"),
   q("special", "Jag ser inga andra särskilda risker på platsen, till exempel trafik, tunga lyft, kemikalier eller brandrisk.", "Inga särskilda risker på platsen"),
 ];
@@ -78,22 +78,22 @@ export const LEGACY_RISK_QUESTIONS: readonly RiskQuestion[] = [
  * earlier ones among them, widened beyond electrical work. Three are mandatory and so asked every time.
  */
 export const DEFAULT_RISK_QUESTIONS: readonly RiskQuestion[] = [
-  q("deenergized", "Det jag ska arbeta i är frånkopplat och säkrat mot oavsiktlig start – el, tryck, rörelse eller värme – eller så berör jobbet ingen sådan energi.", "Energi frånkopplad och säkrad", true, "stop"),
-  q("competence", "Jag har behörighet, kunskap och rätt utrustning för jobbet.", "Behörighet och utrustning", true, "stop"),
+  q("deenergized", "Det jag ska arbeta i är frånkopplat och säkrat mot oavsiktlig start – el, tryck, rörelse eller värme – eller så berör arbetet ingen sådan energi.", "Energi frånkopplad och säkrad", true, "stop"),
+  q("competence", "Jag har behörighet, kunskap och rätt utrustning för arbetet.", "Behörighet och utrustning", true, "stop"),
   q("special", "Jag ser inga andra särskilda risker på platsen, till exempel trafik, tunga lyft, kemikalier eller brandrisk.", "Inga särskilda risker på platsen", true),
-  q("height", "Jobbet kräver inget arbete på höjd eller i trånga utrymmen – eller så finns rätt skydd ordnat för det.", "Höjd och trånga utrymmen under kontroll"),
+  q("height", "Arbetet kräver inget arbete på höjd eller i trånga utrymmen – eller så finns rätt skydd ordnat för det.", "Höjd och trånga utrymmen under kontroll"),
   q("others", "Andra som finns på platsen vet om arbetet, och området är avgränsat där det behövs.", "Andra på platsen är informerade"),
-  q("ppe", "Jag har den personliga skyddsutrustning som jobbet kräver, och den är hel.", "Personlig skyddsutrustning"),
+  q("ppe", "Jag har den personliga skyddsutrustning som arbetet kräver, och den är hel.", "Personlig skyddsutrustning"),
   q("tools", "Verktyg, stegar och lyfthjälpmedel som jag ska använda är kontrollerade och i gott skick.", "Verktyg och hjälpmedel i gott skick"),
   q("plan", "Jag vet vad som ska göras och i vilken ordning.", "Vet vad som ska göras"),
   q("alone", "Jag arbetar inte ensam där ingen kan larma om något händer – eller så är kontakt under arbetet överenskommen.", "Ensamarbete med kontakt"),
   q("emergency", "Jag vet var närmaste utrymningsväg, brandsläckare och första hjälpen finns.", "Utrymning och första hjälpen"),
-  q("weather", "Väder, ljus och underlag gör det säkert att utföra jobbet nu.", "Väder, ljus och underlag"),
-  q("hotwork", "Jobbet innebär inga heta arbeten som svetsning, lödning eller slipning – eller så är tillstånd och brandvakt ordnade.", "Heta arbeten under kontroll", false, "stop"),
+  q("weather", "Väder, ljus och underlag gör det säkert att utföra arbetet nu.", "Väder, ljus och underlag"),
+  q("hotwork", "Arbetet innebär inga heta arbeten som svetsning, lödning eller slipning – eller så är tillstånd och brandvakt ordnade.", "Heta arbeten under kontroll", false, "stop"),
   q("chemicals", "Jag vet vilka kemikalier eller farliga ämnen som finns på platsen och hur jag skyddar mig.", "Kemikalier och farliga ämnen"),
   q("lifting", "Tunga eller otympliga lyft kan göras med hjälpmedel eller av två personer.", "Tunga lyft med hjälp"),
   q("machines", "Maskiner, rörliga delar och fordon i närheten är stoppade eller avskärmade.", "Maskiner och fordon i närheten"),
-  q("fit", "Jag är utvilad och i form att utföra jobbet säkert.", "Utvilad och i form"),
+  q("fit", "Jag är utvilad och i form att utföra arbetet säkert.", "Utvilad och i form"),
   q("access", "Det är ordning på platsen och fri väg in och ut.", "Ordning och fri väg"),
   q("informed", "Kunden eller den som ansvarar för platsen vet att arbetet startar och vad det kan påverka.", "Kunden informerad"),
   q("exposure", "Buller, damm och vibrationer är under kontroll, eller så har jag skydd mot dem.", "Buller, damm och vibrationer"),

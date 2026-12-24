@@ -77,11 +77,11 @@ test("stored files get safe names inside the zip file", () => {
   assert.equal(archiveFileName("rapportarkiv", "abc", ""), "rapportarkiv/filer/abc-fil");
 });
 
-test("the three export routes keep the same checks: signed-in admin, Cloud company, audit, no caching", () => {
+test("the three export routes keep the same checks: signed-in admin, Cloud company, a fresh confirmation, audit, no caching", () => {
   for (const route of ["export/route.ts", "export/sales/route.ts", "export/archive/route.ts"]) {
     const source = readFileSync(`app/api/cloud-workspace/${route}`, "utf8");
     assert.match(source, /requireCloudStorage\(ctx\)/, route);
-    assert.match(source, /requireAdmin\(ctx\)/, route);
+    assert.match(source, /requireAdmin\(ctx\);[\s\S]*await requireFreshAuth\(ctx\.user\.id, ctx\.auth\);\s+await auditCompanyExport/, `${route}: password or code before anything is read (2026-12-24)`);
     assert.match(source, /auditCompanyExport\(ctx, "(cloud|sales|archive)"\)/, route);
     assert.match(source, /private, no-store/, route);
     assert.ok(!/organizationId:\s*(new URL|searchParams|request)/.test(source), `${route}: the company comes from the session`);

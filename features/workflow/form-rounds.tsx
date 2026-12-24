@@ -773,7 +773,7 @@ export function ScheduleDialog({ schedule, initial, heading, backend, onClose, o
         }}><option value="">Välj formulär</option>{forms.map((form) => <option key={form.id} value={form.id}>{form.name}</option>)}</select>
         {/* The field's own problem under it in red, as the shared Field shows it (features/kfid/ui.tsx). */}
         {templateError ? <span id={`${ROUND_TEMPLATE_FIELD}-error`} className="text-xs leading-5 font-normal text-destructive" data-testid={`${ROUND_TEMPLATE_FIELD}-error`}>{templateError}</span> : null}</label>
-      <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="T.ex. Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+      <label className={cn(label, "sm:col-span-2")}>Namn på ronden<Input value={draft.title} maxLength={200} placeholder="Till exempel Tillsyn Forsen kraftstation" onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       {/* No customer, place, temporary place or project on the round (2026-10-27 kväll): the work order that holds it brings them. */}
       {withHolder ? null : <p className="text-xs text-muted-foreground sm:col-span-2" data-testid="round-place-note">{schedule?.holder ? `Kund och plats följer arbetsordern ${schedule.holder.title?.trim() || ""}: ${roundWhereLabel(schedule.holder) || "ingen plats vald"}.` : "Kund och plats följer arbetsordern som håller ronden."}</p>}
       {/* Grupper (2026-12-04): a person or a group (Cloud); the group's members get the round's work orders and reminders. */}

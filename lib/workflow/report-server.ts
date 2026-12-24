@@ -92,6 +92,7 @@ export async function cloudWorkflowReportTask(organizationId: string, id: string
       customer: { select: { name: true, company: true, customerType: true } },
       // Hör till arbetsorder (Fas 4B): printed on the report when the task belongs to one.
       workOrder: { select: { title: true, data: true, machinePartId: true } },
+      linkedTasks: { where: { kind: "FORM", status: { not: "CANCELLED" } }, orderBy: { createdAt: "asc" }, take: 100, select: { id: true, title: true, status: true } },
       timeEntries: true,
       attachments: { orderBy: { createdAt: "asc" } },
     },
@@ -136,6 +137,7 @@ export async function cloudWorkflowReportTask(organizationId: string, id: string
     workOrderTitle: task.workOrder?.title || undefined,
     // Protokollmallen (beslut 6, 2026-11-01): the protocol's fixed number, when it was finished and the customer's receipt.
     ...(task.kind === "FORM" ? { protocolNumber: protocolNumberOf(task.id) } : {}),
+    ...(task.kind === "WORK_ORDER" ? { protocols: task.linkedTasks.map((item) => ({ number: protocolNumberOf(item.id), name: item.title, status: z.enum(workflowTaskStatuses).parse(item.status) })) } : {}),
     completedAt: task.completedAt?.toISOString() ?? null,
     customerReceipt: customerReceiptOf(data) ?? customerReceiptOf(task.workOrder?.data),
     projectFields: task.project ? projectFieldRows({ ...task.project, facility: projectPlace ?? task.project.facility }) : undefined,

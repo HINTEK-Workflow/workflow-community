@@ -552,7 +552,7 @@ async function* cloudExportZipChunks(source: CloudExportSource, ids: CloudExport
       "innehall.json listar alla delar. foretag.json är företaget utan de stora registren.",
       "Varje del (kunder, platser, projekt, uppgifter, bilagor, tidhistorik, planering, kommentarer) har samma poster som en .hwf-fil.",
       "Bilagornas filer ligger i bilagor/filer.",
-      "Offerter, fakturaunderlag och fakturor laddas ned som en egen zip-fil under Abonnemang, och övriga företagsdata (inköp, frånvaro, underhåll med mera) som företagsarkivet.",
+      "Offerter, fakturaunderlag och fakturor laddas ner som en egen zip-fil under Abonnemang, och övriga företagsdata (inköp, frånvaro, underhåll med mera) som företagsarkivet.",
       "",
     ].join("\r\n")), { compress: true });
     // The member binding, as for the .hwf file: written once the whole export has been made.

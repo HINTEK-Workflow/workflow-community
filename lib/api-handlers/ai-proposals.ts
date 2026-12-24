@@ -3,7 +3,7 @@ import { currentPrincipal, runVia } from "@/lib/integrations/principal";
 import { isMcpPayload } from "@/lib/mcp/approval";
 import { snapshotBefore } from "@/lib/ai/action-snapshot";
 import { APPLY_CLAIM_MS, claimable, claimProposal, releaseProposal } from "@/lib/ai/proposal-claim";
-import { CARD_KIND, cardResultMessage, CardStepUnclear, isPlanTool, runCardSteps, type CardStepResult } from "@/lib/ai/chat-card";
+import { CARD_KIND, cardResultMessage, verifyCardPlans, CardStepUnclear, isPlanTool, runCardSteps, type CardStepResult } from "@/lib/ai/chat-card";
 import { cardStepRunner } from "@/lib/ai/card-steps";
 import { pendingProposalsOfRun, runAfterDecision, type RunDecision } from "@/lib/agent-runs/start-from-message";
 import { NextResponse } from "next/server";
@@ -85,6 +85,9 @@ async function own(ctx: Context, proposalId: string) {
 }
 
 /** PENDING → APPLIED or REJECTED (dismissed); APPLIED → UNDONE. Who decided and when is kept on the proposal. */
+/** A change in another system whose answer never came back, or whose request was cut (sluttestet 2026-12-23). */
+const OUTSIDE_UNCLEAR_TEXT = "Det går inte att se om ändringen blev gjord i det andra systemet. Kontrollera där innan du gör om den.";
+
 const decide = (ctx: Context, proposalId: string, status: "APPLIED" | "REJECTED" | "UNDONE", result?: unknown) =>
   prisma.aiProposal.update({
     where: { id: proposalId },
@@ -328,8 +331,8 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
         // an earlier one made. A step that fails stops the card; what was made before it stays and is shown with its link.
         const policy = await getAiSharingPolicy(ctx.organizationId);
         if (!aiMay(policy, "chatProposals")) throw new ApiError(403, `Företagets admin har stängt av den här sortens förslag från ${AI_NAME}.`);
-        const payload = proposal.payload as { title: string; steps: { tool: string; title: string; input: Row; refs?: Record<string, number> }[]; photo?: { step: number } };
-        const { agentToolAllowed } = await import("@/lib/agents/tool-policy");
+        const payload = proposal.payload as { title: string; steps: { tool: string; title: string; input: Row; refs?: Record<string, number> }[]; photo?: { step: number; existingPartId?: string } };
+        const { agentToolAllowed, PROPOSED_ALONE_REASON, PROPOSED_ALONE_TOOLS } = await import("@/lib/agents/tool-policy");
         const { isToolName, TOOL_CATALOG } = await import("@/lib/tools/catalog");
         // The person's own change of an interval on the card (only a plan step's), checked by the tool's own input below.
         const intervals = input.card?.intervals ?? {};
@@ -341,6 +344,7 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
         const result = await runCardSteps(steps, (step, index) => marked(step.tool, index, async () => {
           const allowed = agentToolAllowed(step.tool);
           if (!allowed.ok) throw new ApiError(403, allowed.reason);
+          if (PROPOSED_ALONE_TOOLS.has(step.tool)) throw new ApiError(403, PROPOSED_ALONE_REASON);
           if (!isToolName(step.tool) || TOOL_CATALOG[step.tool].effect === "read" || TOOL_CATALOG[step.tool].effect === "delete") throw new ApiError(403, "Verktyget är inte tillåtet i ett kort.");
           const parsed = TOOL_CATALOG[step.tool].input.safeParse(step.input);
           if (!parsed.success) throw new ApiError(400, parsed.error.issues[0]?.message ?? "Indata stämmer inte för verktyget.");
@@ -352,11 +356,18 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
         await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: "ai_action",
           detail: `${AI_NAME} körde kortet ”${payload.title.slice(0, 120)}” (${done.length} av ${steps.length} steg: ${done.map((step) => step.tool).join(", ")})${input.always ? how : " efter Godkänn"}.` } }).catch(() => undefined);
         // Bilden (punkt 5): saved by the person's own browser afterwards, only when the step that makes the machine ran and the person left the choice on.
+        const verification = await verifyCardPlans(result, async (partId) =>
+          await runTool("get_maintenance_part", { partId }) as { plans?: Row[] });
         const photoStep = payload.photo ? result.steps[payload.photo.step - 1] : null;
-        const partId = photoStep?.status === "done" && typeof photoStep.created.id === "string" ? photoStep.created.id : null;
+        let partId: string | null = null;
+        if (photoStep?.status === "done") {
+          if (photoStep.tool === "create_maintenance_part" && typeof photoStep.created.id === "string") partId = photoStep.created.id;
+          if (photoStep.tool === "create_maintenance_plan" && payload.photo?.existingPartId === photoStep.input.partId)
+            partId = payload.photo?.existingPartId ?? null;
+        }
         const photo = payload.photo ? { step: payload.photo.step, wanted: input.card?.photo !== false && Boolean(partId), partId } : null;
         return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ steps: result.steps, failedAt: result.failedAt, url: [...done].reverse().find((step) => step.url)?.url ?? "",
-          message: cardResultMessage(result, payload.steps.map((step) => step.title)), ...(photo ? { photo } : {}), ...(Object.keys(intervals).length ? { intervals } : {}) })) };
+          message: [cardResultMessage(result, payload.steps.map((step) => step.title)), verification].filter(Boolean).join(" "), verification, ...(photo ? { photo } : {}), ...(Object.keys(intervals).length ? { intervals } : {}) })) };
       }
       if (proposal.kind === "ACTION") {
         // Any catalog tool but the deny-list, run as the person; what it changed is kept so Ångra can put it back where it can.
@@ -381,8 +392,28 @@ async function applyClaimed(ctx: Context, proposal: ProposalRow, input: { edits?
           const allowed = agentToolAllowed(payload.tool);
           if (!allowed.ok) throw new ApiError(403, allowed.reason);
         }
-        const before = await tool(() => snapshotBefore(payload.tool, payload.input));
-        const result = await tool(() => runTool(payload.tool as never, payload.input)) as Row;
+        // A change in another system (run_connector_change) cannot be looked up afterwards, so it is marked before it is sent: a request
+        // that was cut, or an answer that never came, closes the proposal as unclear instead of offering the same change again.
+        const outside = payload.tool === "run_connector_change";
+        const unclear = async (message: string, url: unknown) => {
+          await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: mcp ? "integration_call" : "ai_action",
+            detail: `${mcp ? mcp.source : AI_NAME} körde ${payload.title.toLowerCase()} (${payload.tool}) efter Godkänn. Inget säkert svar kom, så det är oklart om ändringen blev gjord.` } }).catch(() => undefined);
+          return { proposal: await decide(ctx, proposal.id, "APPLIED", mark({ tool: payload.tool, created: {}, before: null, url: typeof url === "string" ? url : "", unclear: true, message })) };
+        };
+        if (outside && (proposal.result as Row | null)?.sent === true) return await unclear(OUTSIDE_UNCLEAR_TEXT, "");
+        const markSent = (sent: boolean) => prisma.aiProposal.updateMany({ where: { id: proposal.id, organizationId: ctx.organizationId, status: "ACCEPTED" }, data: { result: sent ? { sent } : {} } });
+        const before = outside ? null : await tool(() => snapshotBefore(payload.tool, payload.input));
+        if (outside) await markSent(true);
+        let result: Row;
+        try {
+          result = await tool(() => runTool(payload.tool as never, payload.input)) as Row;
+        } catch (error) {
+          if (!outside) throw error;
+          // Workflow or the other system said no: nothing was changed, and the person may try again.
+          if (error instanceof ApiError || error instanceof ToolError) { await markSent(false); throw error; }
+          return await unclear(OUTSIDE_UNCLEAR_TEXT, "");
+        }
+        if (result.unclear === true) return await unclear(String(result.message ?? OUTSIDE_UNCLEAR_TEXT), result.url);
         // The same line as a key's direct change (lib/tools/dispatch.ts) for MCP, so the history names the key or the app.
         await prisma.administrationEvent.create({ data: { organizationId: ctx.organizationId, actorId: ctx.user.id, action: mcp ? "integration_call" : "ai_action",
           detail: mcp ? `${mcp.source} körde ${payload.title.toLowerCase()} (${payload.tool}) efter Godkänn.` : `${AI_NAME} körde ${payload.title.toLowerCase()} (${payload.tool})${how}.` } }).catch(() => undefined);

@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     }
     const [header = [], ...body] = grid;
     const columns = header.map((name) => importColumn(String(name ?? "")));
-    if (!columns.includes("kontrollpunkt")) throw new ApiError(422, "Kolumnen kontrollpunkt saknas. Ladda ned mallen för rätt kolumner.");
+    if (!columns.includes("kontrollpunkt")) throw new ApiError(422, "Kolumnen kontrollpunkt saknas. Ladda ner mallen för rätt kolumner.");
     if (body.length > MAX_ROWS) throw new ApiError(413, `Högst ${MAX_ROWS} rader kan importeras åt gången.`);
     const rows = body.map((cells) => Object.fromEntries(columns.flatMap((column, index) => column ? [[column, String(cells[index] ?? "")]] : [])));
     return NextResponse.json(importControlPoints(rows, taken));

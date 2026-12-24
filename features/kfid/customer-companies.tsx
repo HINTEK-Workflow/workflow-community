@@ -379,7 +379,7 @@ export function CustomerCompanies() {
                 <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={busy || !invitationDelivery} data-testid="company-owner-resend" onClick={() => void sendOwnerInvitation(item, true)}>Skicka igen</Button>
                 <Button type="button" variant="destructive" className="w-full sm:w-auto" disabled={busy} data-testid="company-owner-revoke" onClick={() => void revokeOwnerInvitation(item, true)}>Återkalla inbjudan</Button>
               </div>
-              {invitationDelivery ? null : <p className="mt-2 text-xs text-muted-foreground" data-testid="company-owner-delivery-off">Inbjudningar via e-post slås på under Installation → Drift och säkerhet.</p>}
+              {invitationDelivery ? null : <p className="mt-2 text-xs text-muted-foreground" data-testid="company-owner-delivery-off">Inbjudningar via e-post slås på under Installation › Drift och säkerhet.</p>}
             </Panel> : null}
             {!item.owner && item.ownerInvitationStatus !== "PENDING" ? <Panel icon={ShieldCheck} title="Admininbjudan" description={item.preparedOwnerEmail ? "Förberedd. Ingen e-post har skickats." : "Sparas utan att skickas."}><div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   {item.preparedOwnerEmail ? <Button type="button" className="w-full sm:w-auto" disabled={busy || !invitationDelivery} data-testid="company-owner-send" onClick={() => void sendOwnerInvitation(item, false)}>Skicka inbjudan</Button> : null}
@@ -390,7 +390,7 @@ export function CustomerCompanies() {
                     setOwnerOpen(true);
                   }}>{item.preparedOwnerEmail ? "Ändra admininbjudan" : "Förbered admininbjudan"}</Button>
                   {item.preparedOwnerEmail ? <Button type="button" variant="destructive" className="w-full sm:w-auto" disabled={busy} onClick={() => void revokeOwnerInvitation(item, false)}>Återkalla inbjudan</Button> : null}
-            </div>{item.preparedOwnerEmail && !invitationDelivery ? <p className="mt-2 text-xs text-muted-foreground" data-testid="company-owner-delivery-off">Inbjudningar via e-post slås på under Installation → Drift och säkerhet.</p> : null}</Panel> : null}
+            </div>{item.preparedOwnerEmail && !invitationDelivery ? <p className="mt-2 text-xs text-muted-foreground" data-testid="company-owner-delivery-off">Inbjudningar via e-post slås på under Installation › Drift och säkerhet.</p> : null}</Panel> : null}
         </>} right={<>
             {/* Workflow AI per företag (2026-11-21): the weekly quota, this week's use and the last weeks, as metadata. */}
             {features.credits && item.storageMode !== "LOCAL" ? <AiUsagePanel key={`ai-${item.id}`} mode="superadmin" organizationId={item.id} notify={(text) => setNotice(text)} /> : null}
@@ -507,7 +507,7 @@ export function CustomerCompanies() {
         {/* Radera ett helt kundföretag (2026-10-03, GDPR): work data, files and personal data go; accounting stays. */}
         <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Kunder, projekt, uppgifter, kontroller, filer, formulär, AI-konversationer, inställningar och historik raderas.</li>
-          <li>Medlemmar som inte finns i något annat företag anonymiseras. Övriga förlorar bara medlemskapet.</li>
+          <li>Medarbetare som inte finns i något annat företag anonymiseras. Övriga förlorar bara åtkomsten till företaget.</li>
           <li>{features.billing ? "Fakturor, betalningar, krediter och AI-användning sparas som bokföringsunderlag så länge lagen kräver." : "Uppgifter om AI-användning och godkända villkor sparas."}</li>
           <li>Backuper på servern innehåller företaget tills de har roterats bort.</li>
         </ul>
@@ -528,7 +528,7 @@ export function CustomerCompanies() {
       </Modal>
       {/* A page like Ny kund (the form's size decides: a popup on a computer, a page on a tablet, a screen on a phone). 2026-11-04. */}
       <DialogPage open={createOpen} onOpenChange={setCreateOpen} pageKey="nytt-kundforetag" title="Förbered kundföretag" panelTitle="Kundföretag" size="form"
-        description={`Företaget får ${features.billing ? "lokal lagring" : "lagring på servern"} från start. Inbjudan sparas utan att skickas. Du blir inte medlem i företaget.`}>
+        description={`Företaget får ${features.billing ? "lokal lagring" : "lagring på servern"} från start. Inbjudan sparas utan att skickas. Du blir inte medarbetare i företaget.`}>
         <form className="space-y-4" noValidate onSubmit={async (event) => {
           event.preventDefault();
           setBusy(true);

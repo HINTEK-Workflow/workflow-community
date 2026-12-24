@@ -13,6 +13,7 @@ import type { EditorDocument } from "@/lib/workflow/form-editor";
 import { formUsedAs, WORK_ORDER_FORM_LABELS, WORK_ORDER_FORMS, type WorkOrderForm } from "@/lib/workflow/work-order-form";
 import { FORM_ICON_COMPONENTS, FormIcon, FormTypeCardContent } from "../form-card";
 import { FORM_COLOR_OPTIONS, formColorClass } from "../form-colors";
+import { HelpLabel } from "../context-help";
 
 const label = "grid content-start gap-1.5 text-xs font-medium text-muted-foreground";
 /** The small heading over a group of fields, as the settings part of a key card (KeySection). */
@@ -63,10 +64,9 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
           <label className={label}>Namn<Input id="form-meta-name" value={meta.name} maxLength={120} placeholder="t.ex. Isolationsmätning" onChange={(event) => set("name")(event.target.value)} /></label>
           <label className={label}>Kategori<select id="form-meta-category" className="form-select" value={meta.category} onChange={(event) => set("category")(event.target.value as FormMeta["category"])}>{FORM_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
           {/* Används som (2026-12-02): the form the work order takes when it holds a protocol of this form; a built-in form has it preset. */}
-          <label className={label}>Används som<select id="form-meta-usedAs" className="form-select" value={formUsedAs({ task: settings.task }, family)} data-testid="form-meta-used-as"
+          <div className={label}><HelpLabel htmlFor="form-meta-usedAs" label="Används som" help="Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond." /><select id="form-meta-usedAs" className="form-select" value={formUsedAs({ task: settings.task }, family)} data-testid="form-meta-used-as"
             onChange={(event) => onSettings({ task: { ...settings.task, usedAs: event.target.value as WorkOrderForm } }, "task:usedAs")}>
-            {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select>
-            <span className="text-xs font-normal">Styr vad arbetsordern visar, till exempel period och rondtillfällen för en driftrond.</span></label>
+            {WORK_ORDER_FORMS.map((value) => <option key={value} value={value}>{WORK_ORDER_FORM_LABELS[value]}</option>)}</select></div>
           <div className={label} role="group" aria-labelledby="form-meta-allowed"><span id="form-meta-allowed" className="field-label">Får användas</span>
             <div className="grid gap-1.5 pt-1.5 text-sm font-normal">
               <CheckboxRow id="form-meta-allowStandalone" checked={meta.allowStandalone} onCheckedChange={(value) => set("allowStandalone")(value === true)} label="Utan projekt" />
@@ -75,7 +75,7 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
           </div>
           {riskClass ? <div className="@lg:col-span-2" data-testid="form-risk-class-field">{riskClass}</div> : null}
           <h3 className={cn(group, "-mb-2 pt-1 @lg:col-span-2")}>Under Ny uppgift</h3>
-          <label className={label}>Namn under Ny uppgift<Input id="form-meta-displayName" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
+          <label className={label}>Namn<Input id="form-meta-displayName" aria-label="Namn under Ny uppgift" value={meta.displayName} maxLength={120} placeholder={meta.name || "Samma som namnet"} onChange={(event) => set("displayName")(event.target.value)} /></label>
           <div className={label}><span className="field-label">Färg</span>
             <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Färg">{FORM_COLOR_OPTIONS.map(([value, text]) => <button key={value} type="button" role="radio" aria-checked={meta.color === value} aria-label={text} title={text} onClick={() => set("color")(value)} className={cn("size-[var(--control-h)] rounded-lg border-2", formColorClass(value), meta.color === value ? "border-primary" : "border-transparent")} />)}</div>
           </div>
@@ -86,7 +86,7 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
                 className={cn("flex size-[var(--control-h)] items-center justify-center rounded-lg border-2 transition-colors hover:bg-secondary", meta.icon === icon ? "border-primary bg-secondary text-primary" : "border-transparent text-muted-foreground")}><Icon className="size-4" /></button>;
             })}</div>
           </div>
-          <label className={cn(label, "@lg:col-span-2")}>Kort beskrivning under Ny uppgift<textarea className="form-textarea min-h-20" maxLength={500} value={meta.description} placeholder="Vad protokollet används till." onChange={(event) => set("description")(event.target.value)} /><span className="text-xs font-normal">{meta.description.length}/500 tecken. Kort text blir tydligast på kortet.</span></label>
+          <div className={cn(label, "@lg:col-span-2")}><HelpLabel htmlFor="form-meta-description" label="Kort beskrivning" help="Texten står på kortet under Ny uppgift. En kort text blir tydligast." /><textarea id="form-meta-description" className="form-textarea min-h-20" maxLength={500} value={meta.description} placeholder="Vad protokollet används till." onChange={(event) => set("description")(event.target.value)} /><span className="text-xs font-normal">{meta.description.length}/500 tecken</span></div>
         </div>
         <div className="grid content-start gap-3">
           <h3 className={group}>Så visas den under Ny uppgift</h3>
@@ -98,7 +98,7 @@ export function MetaPanel({ meta, status, version, open, onToggle, onChange, set
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-muted-foreground" data-testid="form-report-settings-toggle">Rapport och moment (avancerat)<ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
       <fieldset className="field-group grid gap-3 border-t p-3 md:grid-cols-2 xl:grid-cols-4"><legend className="sr-only">Rapport och moment</legend>
         <label className={label}>Rubrik i PDF:en<Input id="form-meta-reportTitle" value={settings.report.title} maxLength={120} placeholder={meta.name || "Formulärets namn"} onChange={(event) => onSettings({ report: { ...settings.report, title: event.target.value } }, "report:title")} /></label>
-        <label className={label}>Kod under rubriken<Input value={settings.report.code} maxLength={60} placeholder="Version och nummer, t.ex. Regelprofil V1-2026.1" onChange={(event) => onSettings({ report: { ...settings.report, code: event.target.value } }, "report:code")} /></label>
+        <label className={label}>Kod under rubriken<Input value={settings.report.code} maxLength={60} placeholder="Version och nummer, till exempel Regelprofil V1-2026.1" onChange={(event) => onSettings({ report: { ...settings.report, code: event.target.value } }, "report:code")} /></label>
         <label className={label}>Rubrik över momenten som kan väljas bort<Input value={settings.moments.label} maxLength={60} placeholder="Moment" onChange={(event) => onSettings({ moments: { ...settings.moments, label: event.target.value } }, "moments:label")} /></label>
         <label className={label}>Momenten väljs<select className="form-select" value={settings.moments.placement} onChange={(event) => onSettings({ moments: { ...settings.moments, placement: event.target.value as EditorDocument["moments"]["placement"] } }, "moments:placement")}><option value="top">Överst i uppgiften</option><option value="firstSection">Sist i första avsnittet (som kontrollens grunduppgifter)</option></select></label>
         {/* The task's own basic data (2026-09-27): Workflow's panel, or inside the form like the control. */}

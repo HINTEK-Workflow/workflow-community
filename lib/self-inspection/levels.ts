@@ -145,7 +145,7 @@ export const directoryOfView = (view: Pick<LevelsView, "enforced" | "people">): 
 
 // ---------- the rule ----------
 
-export const LEVEL_ACTIONS = { assign: "tilldelas", start: "starta", fill: "fylla i", complete: "slutföra", sign: "signera", reopen: "återöppna", work: "arbeta i" } as const;
+export const LEVEL_ACTIONS = { assign: "tilldelas", start: "starta", fill: "fylla i", complete: "färdigställa", sign: "signera", reopen: "återöppna", work: "arbeta i" } as const;
 export type LevelAction = keyof typeof LEVEL_ACTIONS;
 export type LevelDecision =
   | { allowed: true; via: "free" | "level" | "supervision" }

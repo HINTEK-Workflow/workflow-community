@@ -61,9 +61,9 @@ export function ProductOverviewPage() {
           </li>)}</ul> : <Empty compact title="Inget att förnya" description="Ingen nyckel har gått ut eller går ut de närmaste två veckorna." />}
           <InMenu place="Tjänster och nycklar" />
         </Panel>
-        <Panel icon={Server} title="Servrar och driftlarm">
+        <Panel icon={Server} title="Servrar och driftvarningar">
           {data.serverAlarms.length ? <ul className="space-y-2 text-sm">{data.serverAlarms.map((line) => <li key={line} className="flex gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 [overflow-wrap:anywhere]">{line}</span></li>)}</ul>
-            : <Empty compact title="Inga larm" description="Servrarna har inget att rapportera." />}
+            : <Empty compact title="Inga varningar" description="Servrarna har inget att rapportera." />}
           <InMenu place="Drift och säkerhet › Driftstatus" />
         </Panel>
       </>} right={<>

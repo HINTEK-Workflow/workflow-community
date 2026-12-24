@@ -64,7 +64,7 @@ export const parseCompanyKey = (value: unknown): CompanyKeySettings => {
 /** Every reason that stops AI because of the company's own key starts with this, so a mission can tell it and pause. */
 export const COMPANY_KEY_PAUSE = "Företagets egen AI-nyckel";
 export const isCompanyKeyPause = (reason: string | null | undefined) => Boolean(reason?.startsWith(COMPANY_KEY_PAUSE));
-const WHERE = `Inställningar → Arbetssätt → ${AI_NAME}`;
+const WHERE = `Inställningar › Arbetssätt › ${AI_NAME}`;
 
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 export const validCompanyModel = (provider: CompanyKeyProvider, value: string) => (provider === "azure-openai" ? validDeployment(value) : MODEL.test(value.trim()));

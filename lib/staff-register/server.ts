@@ -71,7 +71,7 @@ export async function savePerson(caller: StaffRegisterCaller, input: PersonInput
   requireStaffRegister(caller, "others");
   if (input.userId) {
     const member = await prisma.organizationMember.findFirst({ where: { organizationId: caller.organizationId, userId: input.userId, isActive: true }, select: { user: { select: { name: true, email: true } } } });
-    if (!member) throw new StaffRegisterError(400, "Personen är inte medlem i företaget.");
+    if (!member) throw new StaffRegisterError(400, "Personen är inte medarbetare i företaget.");
     return upsertPerson(caller, { ...input, name: member.user.name || member.user.email }, companyName);
   }
   if (!input.name) throw new StaffRegisterError(400, "Skriv personens namn.");

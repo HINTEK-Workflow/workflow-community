@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Empty, Panel } from "./ui";
 import { customerPayload, type SaveCustomer } from "./customer-form-dialog";
 import { CustomerCreateDialog } from "./customer-register-forms";
+import { releaseBackGuard } from "@/lib/workflow/use-back-guard";
 import { firstPlaceOf } from "@/lib/kfid/customer-first-place";
 import { CustomerAccordionList } from "./customer-accordion-list";
 import { BulkBar, CustomerWork, SelectAllRow, bulkConfirm, escapeClears } from "./record-archive";
@@ -153,13 +154,13 @@ export function LocalRecordArchive({
     const ids = Array.isArray(target) ? target : [target];
     if (!ids.length) return false;
     if ((action !== "restore" || ids.length > 1) &&
-      !(await confirmCard(bulkConfirm(action, ids.length, ["post", "poster"], "Posterna raderas ur den lokala filen. Det går inte att ångra."))))
+      !(await confirmCard(bulkConfirm(action, ids.length, ["post", "poster"], "Posterna tas bort ur den lokala filen. Det går inte att ångra."))))
       return false;
     setBusy(true);
     try {
       await commit(changeLocalRecordState(workspace, "customers", action, ids));
       notify(ids.length === 1
-        ? action === "restore" ? "Posten är återställd i den lokala filen." : action === "purge" ? "Posten är permanent raderad ur den lokala filen." : "Posten har flyttats till den lokala papperskorgen."
+        ? action === "restore" ? "Posten är återställd i den lokala filen." : action === "purge" ? "Posten är permanent borttagen ur den lokala filen." : "Posten har flyttats till den lokala papperskorgen."
         : bulkOutcomeMessage(action, { ok: ids.length, failed: [] }).text);
       setSelected([]);
       return true;
@@ -186,7 +187,7 @@ export function LocalRecordArchive({
         intro={<p className="notice flex items-center gap-2">
           <HardDrive className="size-4 shrink-0" />
           {fileBased
-            ? "Ändringar finns kvar i fliken tills du laddar ned arbetsytefilen."
+            ? "Ändringar finns kvar i fliken tills du laddar ner arbetsytefilen."
             : "Ändringar sparas direkt i den valda mappen."}
         </p>}
         items={listed.items.map((item) => ({ id: item.id, name: item.name, company: item.company, customerType: item.customerType, address: item.address, city: item.city, phone: item.phone, mobile: item.mobile, email: item.email, projects: workspace.projects.filter((project) => project.customerId === item.id).length }))}
@@ -196,7 +197,7 @@ export function LocalRecordArchive({
         query={query} onQuery={setQuery} searchLabel="Sök lokala kunder"
         emptyText={query ? "Prova ett annat sökord." : "Skapa den första kunden med Ny kund."} />
       <CustomerCreateDialog open={customerOpen} onOpenChange={setCustomerOpen} save={saveCustomer} idPrefix="local-customer" submitLabel="Skapa kund lokalt" title="Ny lokal kund"
-        message="Kunden är skapad lokalt." onSaved={(customer) => router.push(`/?view=customers&customerId=${encodeURIComponent(customer.id)}`)} />
+        message="Kunden är skapad lokalt." onSaved={(customer) => void releaseBackGuard().then(() => router.push(`/?view=customers&customerId=${encodeURIComponent(customer.id)}`))} />
     </div>;
   }
 
@@ -204,12 +205,12 @@ export function LocalRecordArchive({
     <div className="space-y-6">
       {confirmElement}
       {/* The papperskorg says so in the heading, with the way back beside it (#32), as in Cloud's register. */}
-      <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent."
+      <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller ta bort dem permanent."
         actions={<Button variant="outline" onClick={() => { setSelected([]); setTrash(false); }} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button>} />
       <p className="notice flex items-center gap-2">
         <HardDrive className="size-4 shrink-0" />
         {fileBased
-          ? "Ändringar finns kvar i fliken tills du laddar ned arbetsytefilen."
+          ? "Ändringar finns kvar i fliken tills du laddar ner arbetsytefilen."
           : "Ändringar sparas direkt i den valda mappen."}
       </p>
       <Panel title="Borttagna kunder">

@@ -117,8 +117,8 @@ async function mailNotice(organizationId: string, kind: "start" | ReminderStage,
   const link = absoluteUrl("/?view=company&section=billing");
   const renew = trial ? "Beställer ni Cloud före dess avbryts raderingen, och ni fortsätter direkt där ni slutade." : "Ett nytt Cloud-avtal före dess avbryter raderingen.";
   const lines = [closureNoticeText(dueAt, undefined, trial), `${renew} Bokföringsunderlag och personalliggaren sparas så länge lagen kräver.`];
-  const text = `${lines.join("\n\n")}\n\nLadda ned en Cloud-kopia under Abonnemang:\n${link}`;
-  const html = `${lines.map((line) => `<p>${escape(line)}</p>`).join("")}<p>Ladda ned en Cloud-kopia under <a href="${link}">Abonnemang</a>.</p>`;
+  const text = `${lines.join("\n\n")}\n\nLadda ner en Cloud-kopia under Abonnemang:\n${link}`;
+  const html = `${lines.map((line) => `<p>${escape(line)}</p>`).join("")}<p>Ladda ner en Cloud-kopia under <a href="${link}">Abonnemang</a>.</p>`;
   const subject = `[${publicInstance().name}] ${closureMailSubject(kind, trial)}`;
   let sent = 0;
   let skipped: string | null = null;

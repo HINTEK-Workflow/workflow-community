@@ -191,7 +191,7 @@ const people = async (organizationId: string, ids: string[]) => new Map((await p
 export async function listMissions(ctx: Context) {
   const rows = await prisma.agentMission.findMany({ where: { organizationId: ctx.organizationId, deletedAt: null, ...(ctx.admin ? {} : { ownerId: ctx.user.id }) }, orderBy: { createdAt: "asc" }, take: 100, select: missionSelect });
   const [names, waiting] = await Promise.all([people(ctx.organizationId, rows.map((row) => row.ownerId)), waitingChanges(ctx.organizationId, rows.map((row) => row.id))]);
-  return rows.map((row) => ({ ...missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medlem", mine: row.ownerId === ctx.user.id }), waiting: waiting.get(row.id) ?? 0 }));
+  return rows.map((row) => ({ ...missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medarbetare", mine: row.ownerId === ctx.user.id }), waiting: waiting.get(row.id) ?? 0 }));
 }
 
 /**
@@ -231,7 +231,7 @@ export async function getMission(ctx: Context, id: string) {
     people(ctx.organizationId, [row.ownerId]),
   ]);
   const [payers, proposals] = await Promise.all([runPayers(ctx.organizationId, runs), changeProposals(ctx.organizationId, runs)]);
-  return { mission: missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medlem", mine: row.ownerId === ctx.user.id }), runs: runs.map((run) => runView(run, payers, proposals)) };
+  return { mission: missionView(row, { ownerName: names.get(row.ownerId) ?? "Tidigare medarbetare", mine: row.ownerId === ctx.user.id }), runs: runs.map((run) => runView(run, payers, proposals)) };
 }
 
 /** Who paid for each run's model call, read from the AI log of the company's own runs. */
@@ -633,7 +633,7 @@ async function execute(engineRun: EngineRun, now: Date): Promise<RunOutcome> {
   try {
     const { serverExtensions } = await import("@/lib/extensions/server");
     const access = await serverExtensions.cloudWriteAccess(mission.organizationId, now);
-    if (!access.allowed) return { kind: "skip", message: "Företaget har ingen giltig Cloud-rättighet för att skriva just nu." };
+    if (!access.allowed) return { kind: "skip", message: "Företaget har ingen aktiv åtkomst till Cloud, så inget kan sparas just nu." };
   } catch { return { kind: "retry", message: "Behörigheten kunde inte kontrolleras." }; }
 
   const draft = draftOf(mission);

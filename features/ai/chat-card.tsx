@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { proposalRequest } from "@/features/ai/proposal-client";
 import { chatPhotoFor, dropChatPhoto } from "@/features/ai/chat-photo-store";
 import { intervalText, PLAN_UNIT_LABELS, PLAN_UNITS, type PlanUnit } from "@/lib/maintenance/plan-model";
-import type { ActionLine } from "@/lib/tools/field-labels";
+import { actionLineText, type ActionLine } from "@/lib/tools/field-labels";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,14 +22,12 @@ import { cn } from "@/lib/utils";
  */
 type Step = { tool: string; title: string; lines?: ActionLine[]; aiInterval?: { every: number; unit: string; text: string; note: string } };
 type StepResult = { status: "done" | "failed" | "skipped" | "undone"; url?: string; message?: string };
-type CardPayload = { title?: string; steps?: Step[]; photo?: { step: number } };
+type CardPayload = { title?: string; steps?: Step[]; photo?: { step: number; targetName?: string } };
 type CardOutcome = { always?: boolean; steps?: StepResult[]; failedAt?: number | null; message?: string; photo?: { step: number; wanted: boolean; partId: string | null; saved?: boolean } };
 export type CardProposal = { id: string; kind: string; status: string; payload: unknown; result?: unknown };
 
 /** Under a change that was carried out during a run because the person has chosen Tillåt alltid (agenten steg 3, 2026-12-13). */
 export const ALWAYS_DONE_TEXT = "Gjordes direkt, eftersom du har valt Tillåt alltid.";
-
-const lineText = (line: ActionLine) => `${line.label}: ${line.from !== undefined ? `${line.from} → ` : ""}${line.to}`.slice(0, 200);
 
 /** Saves the photo on the machine through the ordinary route for a part's pictures, in the person's own session. */
 async function savePhoto(partId: string, file: File): Promise<string> {
@@ -98,7 +96,7 @@ export function ChatCard({ proposal, onNavigate, onDecided }: { proposal: CardPr
     } finally { setBusy(false); }
   };
 
-  const photoTarget = photo ? String(steps[photo.step - 1]?.lines?.[0]?.to ?? "maskinen") : "";
+  const photoTarget = photo ? photo.targetName ?? String(steps[photo.step - 1]?.lines?.[0]?.to ?? "maskinen") : "";
   return <div className={cn("rounded-xl border bg-background p-3 text-sm", !pending && !applied && "opacity-70")} data-testid="chat-proposal" data-kind="CARD">
     <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles className="size-4" />{always ? "Utfört" : "Förslag"}: {payload.title || "Flera steg"}</p>
     {always ? <p className="mt-1 text-xs text-muted-foreground" data-testid="chat-proposal-always">{ALWAYS_DONE_TEXT}</p> : null}
@@ -113,7 +111,7 @@ export function ChatCard({ proposal, onNavigate, onDecided }: { proposal: CardPr
             {done?.status === "done" ? <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> : done?.status === "failed" ? <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden /> : done ? <Minus className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden /> : null}
             <span>{number}. {step.title}</span>
           </p>
-          <ul className="mt-1 space-y-0.5 break-words text-sm leading-5 text-muted-foreground">{(step.lines ?? []).map((line, at) => <li key={at}>{lineText(line)}</li>)}</ul>
+          <ul className="mt-1 space-y-0.5 break-words text-sm leading-5 text-muted-foreground">{(step.lines ?? []).map((line, at) => <li key={at}>{actionLineText(line)}</li>)}</ul>
           {ai ? <div className="mt-1.5 rounded-md border border-dashed p-2" data-testid="chat-card-ai-interval">
             <p className="text-xs font-medium">{ai.note}</p>
             {pending ? <div className="mt-1.5 flex flex-wrap items-end gap-2">

@@ -33,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const identity = await workflowReportIdentity(ctx.organizationId, ctx.organization.name);
     const bytes = await createWorkflowPdfReport({ ...identity, blank: false, tasks: [task], options: defaultWorkflowReportOptions, fontBytes: await workflowReportFont() });
     const kind = task.data.kind === "FORM" ? task.data.details.templateName : task.kind === "WORK_ORDER" ? "Arbetsorder" : "Riskbedömning";
-    const draft = task.status === "COMPLETED" ? "" : task.status === "CANCELLED" ? "\n\nObservera: jobbet har utgått och görs inte. Rapporten är märkt som ej färdigställd." : "\n\nObservera: uppgiften är inte färdigställd. Rapporten är märkt som ej färdigställd.";
+    const draft = task.status === "COMPLETED" ? "" : task.status === "CANCELLED" ? "\n\nObservera: det här har utgått och görs inte. Rapporten är märkt som ej färdigställd." : "\n\nObservera: uppgiften är inte färdigställd. Rapporten är märkt som ej färdigställd.";
     const sender = ctx.user.name?.trim() || "En medarbetare";
     const text = `${sender} på ${identity.company} skickar ${kind}: ${task.title}.${input.message ? `\n\n${input.message}` : ""}\n\nRapporten är bifogad som PDF.${draft}`;
     lastSent.set(key, Date.now());

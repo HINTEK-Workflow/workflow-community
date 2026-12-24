@@ -58,10 +58,10 @@ export function CompanyNotices({ notify, personId }: { notify: (text: string, er
   if (error && !view) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   if (!view) return <RowsSkeleton rows={4} label="Hämtar notisinställningarna…" />;
   return <div className="space-y-6" data-testid="company-notices">
-    <SettingsGroup id="sms" title="Leverantör och nyckel" description="SMS går via företagets eget konto hos en SMS-leverantör. SMS ingår inte i abonnemanget, leverantören fakturerar er direkt.">
+    <SettingsGroup id="sms" title="Leverantör och nyckel" description="SMS går via företagets eget konto hos en SMS-leverantör. SMS ingår inte i abonnemanget. Leverantören fakturerar er direkt.">
       <SmsKeyCard sms={view.sms} post={post} notify={notify} />
     </SettingsGroup>
-    <SettingsGroup id="events" wide title="Vilka händelser" description="Vad företaget tillåter per kanal. Var och en väljer sedan själv inom det under Mina inställningar → Notiser.">
+    <SettingsGroup id="events" wide title="Vilka händelser" description="Vad företaget tillåter per kanal. Var och en väljer sedan själv inom det under Mina inställningar › Notiser.">
       <EventRules personId={personId} allowed={view.allowed} post={post} notify={notify} />
     </SettingsGroup>
     <SettingsGroup id="recipients" wide title="Mottagare" description="Vem som har ett verifierat mobilnummer, och vem som får maskinlarmen först.">
@@ -126,7 +126,7 @@ function SmsKeyCard({ sms, post, notify }: { sms: CompanyNoticeView["sms"]; post
       check={{ onClick: () => void check(), busy: checking, disabled: dirty || !sms.key, disabledReason: dirty ? "Spara först." : !sms.key ? "Lägg in nyckeln först." : null, label: "Kontrollera SMS-nyckeln", testId: "company-sms-check" }}
       save={{ dirty, onSave: save }} saveTestId="company-sms-save" moreTestId="company-sms-more"
       actions={<Button type="button" variant="outline" disabled={testing || dirty || !sms.on || !sms.ownPhoneVerified} onClick={() => void test()} data-testid="company-sms-test"
-        title={!sms.ownPhoneVerified ? "Verifiera ditt eget mobilnummer under Mina inställningar → Notiser först." : undefined}><Send />Skicka test-SMS</Button>}
+        title={!sms.ownPhoneVerified ? "Verifiera ditt eget mobilnummer under Mina inställningar › Notiser först." : undefined}><Send />Skicka test-SMS</Button>}
       settings={<SwitchRow id="company-sms-test-mode" testId="company-sms-test-mode" title="Testläge" checked={draft.testMode} onCheckedChange={(testMode) => setDraft({ ...draft, testMode })}
         text={SMS_DRY_RUN[draft.provider] ? "Notiserna provas hos 46elks utan att skickas. Test-SMS och verifieringskoder skickas alltid." : "Notiserna loggas här men skickas inte. Test-SMS och verifieringskoder skickas alltid."} />}
       more={<>
@@ -153,7 +153,7 @@ function SmsKeyCard({ sms, post, notify }: { sms: CompanyNoticeView["sms"]; post
           hint="Sparas krypterad för företaget. Efteråt visas bara de sista tecknen." testId="company-sms-secret" />
         <KeyTextField id="company-sms-sender" label="Avsändare" value={draft.sender} maxLength={16} placeholder="Till exempel Foretaget" onChange={(value) => setDraft({ ...draft, sender: value })} hint={SENDER_HINT} testId="company-sms-sender" />
       </KeyFields>
-      {!sms.ownPhoneVerified ? <KeySection title="Test-SMS"><p className="text-xs text-muted-foreground" data-testid="company-sms-own-phone">Test-SMS går till ditt eget nummer. Verifiera det under Mina inställningar → Notiser.</p></KeySection> : null}
+      {!sms.ownPhoneVerified ? <KeySection title="Test-SMS"><p className="text-xs text-muted-foreground" data-testid="company-sms-own-phone">Test-SMS går till ditt eget nummer. Verifiera det under Mina inställningar › Notiser.</p></KeySection> : null}
     </KeyCard>
   </div>;
 }
@@ -205,7 +205,7 @@ function EventRules({ personId, allowed, post, notify }: { personId: string; all
 function Recipients({ members }: { members: CompanyNoticeView["members"] }) {
   const verified = members.filter((member) => member.verified).length;
   return <Panel icon={Users} title="Mobilnummer" description={`${verified} av ${members.length} har verifierat ett mobilnummer. Numren visas bara för personen själv.`} collapsible defaultCollapsed foldKey="notice-members" count={members.length}>
-    <ul className="divide-y rounded-lg border" aria-label="Medlemmar och mobilnummer" data-testid="notice-members">
+    <ul className="divide-y rounded-lg border" aria-label="Medarbetare och mobilnummer" data-testid="notice-members">
       {members.map((member) => <li key={member.userId} className="flex items-center justify-between gap-3 p-3 text-sm" data-testid="notice-member">
         <span className="min-w-0 [overflow-wrap:anywhere]">{member.name}</span>
         <span className="flex shrink-0 gap-2">

@@ -231,7 +231,7 @@ async function loadAbsenceConflictNotifications(ctx: Context, now: Date): Promis
   const groups = new Map<string, typeof section.affected>();
   for (const row of section.affected) groups.set(row.absenceId, [...(groups.get(row.absenceId) ?? []), row]);
   return [...groups].slice(0, 20).map(([absenceId, rows]): TaskNotification => ({
-    id: `${ABSENCE_CONFLICT_PREFIX}${absenceId}`, kind: "TEAM", label: "Frånvarokrock", title: `${rows[0].personName}: ${rows.length} jobb under frånvaron`,
+    id: `${ABSENCE_CONFLICT_PREFIX}${absenceId}`, kind: "TEAM", label: "Frånvarokrock", title: `${rows[0].personName}: ${rows.length} ${rows.length === 1 ? "arbetsorder" : "arbetsordrar"} under frånvaron`,
     detail: rows.slice(0, 2).map((row) => row.title).join(", ") + (rows.length > 2 ? " med flera" : ""),
     href: "/?tab=team#team-group-conflicts", dueDate: rows[0].day, deadline: null, needsAction: true, audience: "team",
   }));

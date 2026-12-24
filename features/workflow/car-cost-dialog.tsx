@@ -112,7 +112,7 @@ function CarCostForm({ destination, startPlaces, existing, onAdd, onUpdate, onCa
   const lookUpAddress = async () => {
     const found = await geocodeAddress(address);
     if (found) { setStartPosition(found); setStartLabel(address.trim()); setAddressNote(""); return; }
-    setAddressNote("Startadress kan inte slås upp ännu – välj plats eller ange sträckan.");
+    setAddressNote("Startadressen kan inte slås upp ännu – välj plats eller ange sträckan.");
   };
   const switchMode = (mode: StartMode) => { setStartMode(mode); setStartPosition(null); setStartLabel(""); setPlaceId(""); setPositionError(""); setAddressNote(""); };
   const switchUnit = (next: DistanceUnit) => {

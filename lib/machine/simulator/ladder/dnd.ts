@@ -32,7 +32,7 @@ export const slotKey = (slot: Slot) => (slot.kind === "series" ? `series:${pathK
 export const REASONS = {
   outputInSeries: "Spolar sitter längst till höger i steget.",
   elementAtOutput: "Kontakter och block sitter före spolarna.",
-  parallelNeedsElement: "Parallell släpps ovanför eller under ett element.",
+  parallelNeedsElement: "En parallell gren släpps ovanför eller under ett element.",
   intoItself: "Elementet kan inte släppas i sig självt.",
   seriesFull: `Högst ${MAX_SERIES} element i en serie.`,
   branchesFull: `Högst ${MAX_BRANCHES} grenar i en grupp.`,

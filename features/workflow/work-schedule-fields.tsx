@@ -50,7 +50,7 @@ export function useScheduleDraft(schedule: ScheduleFacts, workday?: Workday) {
   const day = workdayInput(workStart, workEnd);
   const showsWorkday = Boolean(schedule.canEditOrganization && workday);
   const organizationMinutes = toMinutes(organizationHours);
-  const organizationProblem = schedule.canEditOrganization && (!organizationHours.trim() || !Number.isFinite(organizationMinutes) || organizationMinutes < 0) ? "Skriv organisationens standard i timmar per vecka." : null;
+  const organizationProblem = schedule.canEditOrganization && (!organizationHours.trim() || !Number.isFinite(organizationMinutes) || organizationMinutes < 0) ? "Skriv företagets standard i timmar per vecka." : null;
   const memberMinutes = memberHours.trim() ? toMinutes(memberHours) : null;
   const memberProblem = memberMinutes !== null && (!Number.isFinite(memberMinutes) || memberMinutes < 0) ? "Skriv din arbetstid som timmar per vecka, till exempel 37,5." : null;
   const workdayProblem = showsWorkday ? day.problem || null : null;

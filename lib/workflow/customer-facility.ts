@@ -197,7 +197,7 @@ export function placeSubtreeHeight(places: readonly PlaceLike[], id: string): nu
 export function placeInUseMessage(uses: { children?: number; projects?: number; workflowTasks?: number; controls?: number; formSchedules?: number; limitProfiles?: number; quotes?: number }) {
   if (uses.children) return `Platsen har ${uses.children} objekt under sig. Ta bort eller flytta dem först.`;
   const work = (uses.projects ?? 0) + (uses.workflowTasks ?? 0) + (uses.controls ?? 0) + (uses.quotes ?? 0);
-  const parts = [work ? `${work} ${work === 1 ? "projekt, jobb eller offert" : "projekt, jobb eller offerter"}` : "", uses.formSchedules ? `${uses.formSchedules} ${uses.formSchedules === 1 ? "driftrond" : "driftronder"}` : "", uses.limitProfiles ? "gränsvärden" : ""].filter(Boolean);
+  const parts = [work ? `${work} ${work === 1 ? "projekt, arbetsorder eller offert" : "projekt, arbetsordrar eller offerter"}` : "", uses.formSchedules ? `${uses.formSchedules} ${uses.formSchedules === 1 ? "driftrond" : "driftronder"}` : "", uses.limitProfiles ? "gränsvärden" : ""].filter(Boolean);
   return parts.length ? `Platsen används av ${parts.join(", ")}. Pausa den i stället, så finns den kvar i rapporterna.` : null;
 }
 

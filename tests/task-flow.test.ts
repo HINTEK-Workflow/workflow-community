@@ -46,7 +46,7 @@ test("what remains per step is counted from the requirements Färdigställ asks 
 test("the work order's steps stay in view on its page and beside the list, and a step beside the list opens the page at it", () => {
   for (const step of workOrderFlow({ ...order, riskStep: { met: false, hint: "" } }).steps) assert.equal(WORK_ORDER_STEP_TARGET[step.key], step.target, step.key);
   const editor = readFileSync("features/workflow/workflow-task-editor.tsx", "utf8");
-  assert.match(editor, /cancelled \|\| kind !== "WORK_ORDER" \? null : cloneElement\(flowGuide, \{ bar: true \}\)/);
+  assert.match(editor, /cancelled \|\| finishedOrder \|\| kind !== "WORK_ORDER" \? null : cloneElement\(flowGuide, \{ bar: true \}\)/);
   assert.match(editor, /params\.delete\("go"\)/, "the step leaves the address once it is shown");
   const css = readFileSync("app/globals.css", "utf8");
   assert.match(css, /\.flow-steps-bar \{ position: sticky; top: var\(--workspace-header-h\)/);

@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentAuth } from "@/lib/auth/session";
 import { verifyPassword } from "@/lib/auth/password";
 import { requireFreshAuth } from "@/lib/auth/fresh-auth";
-import { freshlyAuthenticated } from "@/lib/auth/session-rules";
+import { freshlyAuthenticated, REAUTH_WINDOW_SECONDS } from "@/lib/auth/session-rules";
 import { listSessions, markReauthenticated, revokeAllSessions, revokeSession, sessionReauthAt } from "@/lib/auth/sessions";
 import { confirmTotpSetup, disableTotp, renewBackupCodes, startTotpSetup, twoFactorRequired, twoFactorStatus, verifySecondFactor } from "@/lib/auth/two-factor";
 import { ApiError, body, checkOrigin, failure } from "@/lib/kfid/server";
@@ -59,6 +59,7 @@ export async function GET(request: Request) {
 const code = z.string().trim().min(6, "Skriv koden.").max(20);
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reauth"), password: z.string().max(200).optional(), code: z.string().trim().max(20).optional(), passkey: z.string().max(40_000).optional() }),
+  z.object({ action: z.literal("confirm_fresh") }),
   z.object({ action: z.literal("totp_start") }),
   z.object({ action: z.literal("totp_confirm"), code }),
   z.object({ action: z.literal("backup_renew") }),
@@ -122,6 +123,13 @@ export async function POST(request: Request) {
       else if (!status.hasPassword && !status.enabled) throw new ApiError(409, "Logga in igen med Google eller Microsoft, eller använd en passkey, för att bekräfta att det är du.");
       else throw new ApiError(400, status.enabled ? "Skriv ditt lösenord eller en kod." : "Skriv ditt lösenord.");
       if (!(await markReauthenticated(auth.sessionId, user.id))) throw new ApiError(409, "Logga ut och in igen för att bekräfta att det är du.");
+      return NextResponse.json({ ok: true });
+    }
+
+    if (command.action === "confirm_fresh") {
+      // Before a file the browser downloads by itself (downloadConfirmed in features/kfid/api.ts): asked with a minute to spare, so
+      // the confirmation still holds when the download starts. The file's own route checks again.
+      await requireFreshAuth(user.id, auth, REAUTH_WINDOW_SECONDS - 60);
       return NextResponse.json({ ok: true });
     }
 

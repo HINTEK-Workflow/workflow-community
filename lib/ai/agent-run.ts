@@ -62,7 +62,7 @@ export async function runStructuredAgent<T>(input: {
   if (!provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED") return { used: false, reason: "AI-modellen är inte påslagen på servern ännu." };
   const policy = await getAiSharingPolicy(input.organizationId);
   if (policy.pausedByOperator) return { used: false, reason: operatorPausedText(publicInstance().operator) };
-  if (!policy.enabled || !input.shared(policy)) return { used: false, reason: `Företagets admin har inte slagit på det här för ${AI_NAME} (Inställningar → Arbetssätt → ${AI_NAME}).` };
+  if (!policy.enabled || !input.shared(policy)) return { used: false, reason: `Företagets admin har inte slagit på det här för ${AI_NAME} (Inställningar › Arbetssätt › ${AI_NAME}).` };
   const euStop = await euRefusal(input.organizationId);
   if (euStop) return { used: false, reason: euStop };
   if (input.rateLimited !== false && !allowAiCall(input.actorId)) return { used: false, reason: AI_RATE_LIMIT_REASON };

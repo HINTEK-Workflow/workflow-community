@@ -27,7 +27,7 @@ import { INVOICE_LIST_FILTER_LABELS, INVOICE_LIST_FILTERS, INVOICE_LIST_SORTS, I
 import type { BlankInvoiceStart } from "@/features/invoice-basis/invoice-basis-view";
 import { InvoiceViewPage } from "./invoice-view";
 import { ListEmpty, ListGroup, ListRow, ListSkeleton } from "@/components/native/list";
-import { createStandalone, InvoicingSwitch, useInvoicingState } from "./invoicing-state";
+import { standaloneRequest, InvoicingSwitch, useInvoicingState } from "./invoicing-state";
 import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { listDate } from "@/features/workflow/work-list-items";
 
@@ -57,7 +57,7 @@ export function CustomerInvoicesLink({ onNew }: { onNew?: (start: BlankInvoiceSt
   const { on, canEdit, offer } = useInvoicingState();
   if (on) return <>
     <Button asChild variant="outline"><Link href="/?view=customer_invoices" data-testid="customer-invoices-link"><Receipt />Fakturor</Link></Button>
-    {onNew && canEdit ? <Button type="button" onClick={() => onNew({ create: createStandalone })} data-testid="invoice-bases-new"><Plus />Nytt fakturaunderlag</Button> : null}
+    {onNew && canEdit ? <Button type="button" onClick={() => onNew({ request: standaloneRequest })} data-testid="invoice-bases-new"><Plus />Nytt fakturaunderlag</Button> : null}
   </>;
   return offer ? <Button asChild variant="outline"><Link href="/?view=company#invoicing" data-testid="customer-invoices-turn-on"><Power />Slå på fakturering</Link></Button> : null;
 }

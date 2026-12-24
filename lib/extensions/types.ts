@@ -388,8 +388,8 @@ export type AssistantAsk = { id: number; question: string; page: unknown };
 export type ClientExtensions = {
   /** Fakturor (2026-11-04; in the core since 2026-11-10, so Community has them too): the company's list, its way in from the list of bases, the action on a basis and the setting. */
   CustomerInvoices: ComponentType<{ personId?: string }> | null;
-  /** Nytt fakturaunderlag (Lika är rätt, 2026-11-14): `onNew` opens an empty basis that `create` saves at its first change. */
-  CustomerInvoicesLink: ComponentType<{ onNew?: (start: { create: (input: { customerId: string | null; title: string }) => Promise<{ id: string; label: string }> }) => void }> | null;
+  /** Nytt fakturaunderlag (Lika är rätt, 2026-11-14): `onNew` opens an empty basis that `request` saves at its first change. */
+  CustomerInvoicesLink: ComponentType<{ onNew?: (start: { request: (input: { customerId: string | null; title: string; basis: unknown }) => { url: string; body: unknown } }) => void }> | null;
   InvoiceFromBasis: ComponentType<{ basisId: string; dirty: boolean; /** Why no invoice can be made from what the page shows (no rows). */ blocked?: string | null; /** Drawn white while the page's Spara is the filled button. */ quiet?: boolean; onChanged: () => void }> | null;
   InvoiceOfBasisStatus: ComponentType<{ basisId: string }> | null;
   CustomerInvoiceSettings: ComponentType | null;
@@ -487,5 +487,5 @@ export type ClientExtensions = {
   /** The person's own apps connected to the MCP server through OAuth (Mina inställningar), with disconnect. */
   MyAppConnections: ComponentType<{ notify: NotifyFn }> | null;
   /** The Import page (2026-10-01): files become customers, projects, work orders, planning, control points or attachments; rule- and AI-driven. */
-  ImportPage: ComponentType<{ canBuildForms?: boolean; canImportArticles?: boolean }> | null;
+  ImportPage: ComponentType<{ canBuildForms?: boolean; canImportArticles?: boolean; /** What the person may not import, by target, in words. */ mayNot?: Partial<Record<string, string>> }> | null;
 };

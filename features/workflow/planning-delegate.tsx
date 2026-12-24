@@ -23,7 +23,7 @@ export function PlanningDelegateRow({ project, members, canHandOver, onChanged }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const delegate = project.planningDelegateUserId ?? null;
-  const delegateName = delegate ? members.find((member) => member.id === delegate)?.name ?? "En tidigare medlem" : "";
+  const delegateName = delegate ? members.find((member) => member.id === delegate)?.name ?? "En tidigare medarbetare" : "";
   const candidates = members.filter((member) => member.id !== project.responsibleUserId);
   if (!delegate && !canHandOver) return null;
 

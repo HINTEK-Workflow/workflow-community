@@ -414,7 +414,7 @@ export async function PATCH(request: Request) {
     }
     if (input.action === "update_company") {
       if (input.organizationId === ctx.organizationId)
-        throw new ApiError(403, "Ändra ditt eget företag under Inställningar → Företaget.");
+        throw new ApiError(403, "Ändra ditt eget företag under Inställningar › Företaget.");
       await prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "Organization" WHERE id=${input.organizationId} FOR UPDATE`;
@@ -477,8 +477,8 @@ export async function PATCH(request: Request) {
     if (input.action === "send_owner") {
       // Skicka admininbjudan: a new company has no member who could reach the administration route, so its first admin is
       // invited from here. The refusal is decided again inside the send's row lock, so two sends never both get through.
-      if (input.organizationId === ctx.organizationId) throw new ApiError(403, "Bjud in till ditt eget företag under Inställningar → Företag och användare.");
-      if (!(await invitationDeliveryEnabled())) throw new ApiError(409, "Inbjudningar via e-post är avstängda. Slå på dem under Installation → Drift och säkerhet.");
+      if (input.organizationId === ctx.organizationId) throw new ApiError(403, "Bjud in till ditt eget företag under Inställningar › Företag och användare.");
+      if (!(await invitationDeliveryEnabled())) throw new ApiError(409, "Inbjudningar via e-post är avstängda. Slå på dem under Installation › Drift och säkerhet.");
       const organization = await prisma.organization.findUnique({ where: { id: input.organizationId }, select: { isActive: true } });
       if (!organization) throw new ApiError(404, "Kundföretaget hittades inte.");
       const invitation = await prisma.organizationInvitation.findFirst({
@@ -545,7 +545,7 @@ export async function PATCH(request: Request) {
         throw new ApiError(400, "Systemadministratörer får inte bjudas in som kundföretagets admin.");
       if (existingUser && await tx.organizationMember.findUnique({
         where: { organizationId_userId: { organizationId: input.organizationId, userId: existingUser.id } },
-      })) throw new ApiError(409, "Adressen är redan medlem i företaget.");
+      })) throw new ApiError(409, "Adressen tillhör redan en medarbetare i företaget.");
       const activeKey = invitationActiveKey(input.organizationId, input.email);
       const conflicting = await tx.organizationInvitation.findUnique({ where: { activeKey }, select: { id: true } });
       if (conflicting && conflicting.id !== prepared?.id)

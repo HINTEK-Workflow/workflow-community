@@ -305,10 +305,10 @@ export async function youTubeStatusLine(organizationId: string) {
 /** Why films cannot go to YouTube now, or null: switched on, connected, a channel, a token that works. */
 export async function youTubePublishBlock(organizationId: string): Promise<string | null> {
   const found = await row(organizationId);
-  if (!found?.accessTokenCipher) return "Koppla YouTube under Kopplingar → Webb och sociala medier först.";
-  if (!found.channelId || found.status === "choose") return "Välj kanal under Kopplingar → YouTube först.";
+  if (!found?.accessTokenCipher) return "Koppla YouTube under Kopplingar › Webb och sociala medier först.";
+  if (!found.channelId || found.status === "choose") return "Välj kanal under Kopplingar › YouTube först.";
   if (found.status === "invalid") return found.statusMessage ?? "Kopplingen till YouTube fungerar inte. Tryck Koppla YouTube igen.";
-  if (!found.publishingApproved) return "Publicering till YouTube är avstängd. Slå på den under Kopplingar → Webb och sociala medier.";
+  if (!found.publishingApproved) return "Publicering till YouTube är avstängd. Slå på den under Kopplingar › Webb och sociala medier.";
   return null;
 }
 

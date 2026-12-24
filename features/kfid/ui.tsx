@@ -34,7 +34,7 @@ import { deviceClass, type DeviceClass } from "@/lib/workflow/detail-level";
 import { dialogPresentation, formPresentation, nativeDialogScreen, POPUP_MAX, shortActionLabel, type DialogSize, type FormPresentation } from "@/lib/workflow/dialog-mode";
 import { leaveWithoutAsking, leavingWithoutAsking, registerLeaveGuard } from "@/lib/workflow/leave-guard";
 import { onScreenKeyboardOpen } from "@/lib/workflow/keyboard";
-import { useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
+import { releaseBackGuard, useBrowserBackGuard } from "@/lib/workflow/use-back-guard";
 import { SHOW_CHROME_EVENT } from "@/lib/workflow/shell-events";
 import { stepQuantity } from "@/lib/workflow/quantity-step";
 import { isTaskCancelled, TASK_CANCELLED_LABEL } from "@/lib/workflow/task-cancel";
@@ -795,12 +795,15 @@ export function Modal({
   fullOnPhone = false,
   wide = false,
   autosaves = false,
+  askOnBack = false,
 }: {
   /**
    * Everything in the box is saved the moment it is chosen, or lands in the page's own draft, and its only button is Klart
    * (Visning per enhet, Workflow AI, Anpassa menyn, Programmets uppgifter): nothing is left to throw away, so no way out asks (2026-12-01).
    */
   autosaves?: boolean;
+  /** A box asks also on the browser's Bakåt when something is changed (a screen at level 1 always does). The caller calls `releaseBackGuard` before it moves on after a save. */
+  askOnBack?: boolean;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
@@ -812,8 +815,8 @@ export function Modal({
    */
   fullOnPhone?: boolean;
   /**
-   * 720 px wide instead of POPUP_MAX's 520 px (2026-11-30, the documented exception for demons introduktion with its film):
-   * only for a box that shows a film. Under 640 px fullOnPhone decides.
+   * 720 px wide instead of POPUP_MAX's 520 px, from a window of 640 px. Two documented exceptions: demons introduktion with its film
+   * (2026-11-30) and the project form, Nytt projekt and Redigera projekt (2026-12-24: too cramped on a computer).
    */
   wide?: boolean;
   /** Level 1, a screen without an action of its own: the top bar's "‹ <nativeBack>" closes it, instead of the round × (M1, 2026-10-12). */
@@ -919,7 +922,7 @@ export function Modal({
   };
   // The browser's and the phone's own Bakåt close a screen first, as the top bar's does, and ask when it is changed
   // (2026-10-13: the screen closed and the page under it went back as well).
-  useBrowserBackGuard(native, {
+  useBrowserBackGuard(native || (askOnBack && open && dirty && savable), {
     page: false,
     ask: mayDiscard,
     onLeave: () => latest.current.onOpenChange(false),
@@ -1018,12 +1021,16 @@ function useFormWay(back: string, close?: () => void): FormPageControls {
   const router = useRouter();
   const way = useReturnTo();
   return {
-    cancel: () => { close?.(); if (way) way.cancel(); else stepBack(back, router.push); },
+    // A changed form keeps one extra history entry (the browser's Bakåt asks): off it first, so the way out starts on the form's own.
+    cancel: () => { const off = releaseBackGuard(); close?.(); void off.then(() => { if (way) way.cancel(); else stepBack(back, router.push); }); },
     done: (href) => {
+      const off = releaseBackGuard();
       close?.();
-      if (way) way.done();
-      else if (href) returnToWork(href, (to) => router.replace(to));
-      else stepBack(back, router.push);
+      void off.then(() => {
+        if (way) way.done();
+        else if (href) returnToWork(href, (to) => router.replace(to));
+        else stepBack(back, router.push);
+      });
     },
   };
 }
@@ -1052,10 +1059,12 @@ function useFormWay(back: string, close?: () => void): FormPageControls {
  * `open={false}` draws `behind` alone, so the same element can stay in the tree. Without `behind` a popup or a screen is
  * drawn over an empty page: give it one.
  */
-export function FormPage({ open = true, size = "page", title, description, back, behind, testId, meta, actions, children }: {
+export function FormPage({ open = true, size = "page", wide = false, title, description, back, behind, testId, meta, actions, children }: {
   open?: boolean;
   /** "form" when the form fits a popup (see above); "page" (default) when it is larger. */
   size?: DialogSize;
+  /** The popup 720 px wide (see Modal's `wide`): only the project form. */
+  wide?: boolean;
   title: string;
   description?: React.ReactNode;
   /** Where Avbryt leads when the page was opened from nowhere known (a direct link): the page above in the trail. */
@@ -1072,7 +1081,7 @@ export function FormPage({ open = true, size = "page", title, description, back,
   const presentation = useFormPresentation(size);
   if (!open) return <>{behind ?? null}</>;
   if (presentation === "screen") return <FormPageScreen title={title} description={description} back={back} behind={behind}>{children}</FormPageScreen>;
-  if (presentation === "popup") return <FormPagePopup title={title} back={back} behind={behind} testId={testId}>{children}</FormPagePopup>;
+  if (presentation === "popup") return <FormPagePopup title={title} wide={wide} back={back} behind={behind} testId={testId}>{children}</FormPagePopup>;
   return <FormPageBody title={title} description={description} back={back} testId={testId} meta={meta} actions={actions}>{children}</FormPageBody>;
 }
 
@@ -1094,7 +1103,7 @@ function FormPageScreen({ title, description, back, behind, children }: { title:
 }
 
 /** Display 3: the form as a popup over the page it was opened from (a box of about 520 px, the buttons fixed at its foot). */
-function FormPagePopup({ title, back, behind, testId, children }: { title: string; back: string; behind?: React.ReactNode; testId?: string; children: FormChildren }) {
+function FormPagePopup({ title, wide, back, behind, testId, children }: { title: string; wide: boolean; back: string; behind?: React.ReactNode; testId?: string; children: FormChildren }) {
   // The form's own address, read after mounting: the first render can come before the router has written the new address
   // (Nytt projekt opened from the project list, which stays mounted), and then Stäng did nothing (2026-10-23).
   const opened = useRef("");
@@ -1103,7 +1112,7 @@ function FormPagePopup({ title, back, behind, testId, children }: { title: strin
   // until the server had answered the new address and showed a scrollbar meanwhile (a picture of Nytt projekt).
   const [open, setOpen] = useState(true);
   const controls = useFormWay(back, () => setOpen(false));
-  return <>{behind ?? null}<Modal size="form" open={open} title={title}
+  return <>{behind ?? null}<Modal size="form" wide={wide} open={open} title={title} askOnBack
     // The popup closes when the address changes (a link, a breadcrumb); only a close on the form's own address is Avbryt.
     onOpenChange={(next) => { if (!next && `${location.pathname}${location.search}` === opened.current) controls.cancel(); }}>
     <div data-testid={testId ?? "form-popup"}>
@@ -1134,7 +1143,7 @@ function FormPageBody({ title, description, back, testId, meta, actions, childre
     observer.observe(root, { childList: true, subtree: true });
     return () => { stopListening(); observer.disconnect(); };
   }, [root]);
-  useUnsavedGuard(dirty, confirm);
+  useUnsavedGuard(dirty, confirm, undefined, { browserBack: true });
   // The form's own Avbryt (DialogActions) asks when something is changed (2026-10-13).
   const mayDiscard = useCallback(async () => !dirty || confirm(DISCARD_QUESTION), [dirty, confirm]);
   const controls = useFormWay(back, () => setDirty(false));

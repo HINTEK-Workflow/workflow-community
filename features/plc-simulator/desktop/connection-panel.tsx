@@ -103,7 +103,7 @@ function LiveConnectionPanel() {
   };
   const { device } = snapshot;
   const word = connectionWord(snapshot);
-  const line = snapshot.sendsLocal ? `Larm går till Workflow. Mottagna ${device.acceptedEvents}, kö ${device.queue.length}${device.lastAnswer ? `, senaste svar ${device.lastAnswer.status} kl ${clockText(device.lastAnswer.atMs)}` : ""}.`
+  const line = snapshot.sendsLocal ? `Larm går till Workflow. Mottagna ${device.acceptedEvents}, kö ${device.queue.length}${device.lastAnswer ? `, senaste svar ${device.lastAnswer.status} kl. ${clockText(device.lastAnswer.atMs)}` : ""}.`
     : snapshot.hasKey ? "Kryssa i rutan så går larmen till Workflow." : "Allt stannar på den här sidan. Generera en koppling eller klistra in en källnyckel.";
   return <div className="plc-scroll space-y-2 p-2" data-testid="plc-connection-card">
     {upkeepOn ? null : <p className="plc-note" role="status" data-testid="module-off-notice">Underhåll är avstängt för företaget. Du kan ändå prova: Workflow svarar 409.</p>}

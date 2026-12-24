@@ -170,6 +170,7 @@ function workOrderVariant(key: string): { task: WorkflowReportTask; prices: bool
   const details = (base.data as Extract<WorkflowReportTask["data"], { kind: "WORK_ORDER" }>).details;
   if (key === "done") return { prices: true, hourlyRate: 650, task: { ...base, status: "COMPLETED", progress: 100, completedAt: AT, workOrderTitle: "Elrenovering, etapp 1", projectFields: [["Beställare", "Brf Exempel"]],
     customerComments: [{ authorName: "Erik Exempel", body: "Kunden är informerad.", createdAt: AT }],
+    protocols: [{ number: "P-0001", name: "Isolationsmätning", status: "COMPLETED" }],
     maintenanceItems: [{ partName: "Pump 1", facts: { type: "", priority: "", criticality: "", marking: "", fault: "", cause: "", causeNote: "", reportedAt: null } }],
     attachments: [{ id: "a1", filename: "central.png", mimeType: "image/png", bytes: TINY_PNG }, { id: "a2", filename: "matning.pdf", mimeType: "application/pdf" }],
     data: { kind: "WORK_ORDER", details: { ...details, deviations: "Skyddsplåt saknades.", closeNotes: "Klart enligt plan.", signature: { name: "Erik Exempel", confirmed: true, signedAt: AT }, customerReceipt: { name: "Anna Exempel", at: AT },

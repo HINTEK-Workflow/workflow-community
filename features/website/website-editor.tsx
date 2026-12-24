@@ -212,7 +212,7 @@ export function WebsiteEditor() {
   };
   const publishWarning = () => {
     const external = externalImages().length;
-    return external ? ` Obs: ${external === 1 ? "en bild ligger" : `${external} bilder ligger`} på en annan webbplats och kan försvinna därifrån. Kopiera till mediabiblioteket först (Mer → Kopiera alla externa bilder).` : "";
+    return external ? ` Obs: ${external === 1 ? "en bild ligger" : `${external} bilder ligger`} på en annan webbplats och kan försvinna därifrån. Kopiera till mediabiblioteket först (Mer › Kopiera alla externa bilder).` : "";
   };
   // With Facebook och Instagram connected, Publicera opens the checklist (publish-share.tsx); otherwise the ordinary question.
   const [shareOpen, setShareOpen] = useState(false);

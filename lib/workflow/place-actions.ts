@@ -64,7 +64,7 @@ export function placeActions({ selected, canEdit, canManage, maxDepth }: PlaceAc
   } : null;
   const remove = canEdit ? onChosen(() => selected!.hasChildren ? { enabled: false, reason: "Ta först bort det som ligger under." }
     : selected!.inUse === null ? { enabled: false, reason: "Kontrollerar om platsen används…" }
-    : selected!.inUse ? { enabled: false, reason: "Platsen används av jobb, ronder eller gränsvärden och kan inte tas bort. Pausa den i stället." }
+    : selected!.inUse ? { enabled: false, reason: "Platsen används av arbetsordrar, ronder eller gränsvärden och kan inte tas bort. Pausa den i stället." }
     : { enabled: true }) : null;
   return {
     level,

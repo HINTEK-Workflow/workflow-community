@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     const task = await prisma.workflowTask.findFirst({ where: { id: taskId, organizationId: ctx.organizationId } });
     if (!task) throw new ApiError(404, "Uppgiften hittades inte.");
     requireWorkflowPermission(ctx, workflowSubjectForTask(task.kind, task.formArea), "edit");
-    if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ApiError(409, task.status === "CANCELLED" ? "Jobbet har utgått. Återuppta det innan du ändrar det." : "En slutförd uppgift kan inte ändras.");
+    if (task.status === "COMPLETED" || task.status === "CANCELLED") throw new ApiError(409, task.status === "CANCELLED" ? "Det här har utgått. Återuppta det innan du ändrar det." : "En färdigställd uppgift kan inte ändras.");
     // Roller med nivå (2026-10-07): adding to a protocol is filling it in.
     await requireTaskLevel(ctx.organizationId, task, ctx.user, "fill");
     const limit = workflowTaskAttachmentLimit(task.kind);

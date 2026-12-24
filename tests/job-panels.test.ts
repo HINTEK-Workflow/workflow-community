@@ -32,10 +32,11 @@ test("Arbetsordern på dator: the current step's card is open and the others say
   assert.deepEqual(words(steps({ executionNotes: "Bytt", signatureName: "Elin", signatureConfirmed: true })), ["Grunduppgifter: Klart", "Utförande*: Ifyllt"]);
 });
 
-test("a new order and one from a quote stand on Grunduppgifter; a finished order folds nothing", () => {
+test("a new order and one from a quote stand on Grunduppgifter; a finished order folds only Grunduppgifter", () => {
   assert.deepEqual(words(steps({ saved: false, title: "" }))![0], "Grunduppgifter*: 1 kvar");
   assert.deepEqual(words(steps({ fromQuote: true }))![0], "Grunduppgifter*: 1 kvar");
-  assert.equal(steps({ status: "COMPLETED", executionNotes: "Bytt", signatureName: "Elin", signatureConfirmed: true }), null);
+  // A finished order folds only Grunduppgifter (resan, #81); what was done stays open.
+  assert.deepEqual(words(steps({ status: "COMPLETED", executionNotes: "Bytt", signatureName: "Elin", signatureConfirmed: true })), ["Grunduppgifter: Klart"]);
   assert.deepEqual(new Set(Object.keys(WORK_ORDER_STEP_PANEL)), new Set(["order", "plan", "risk", "work", "sign", "complete"]));
 });
 

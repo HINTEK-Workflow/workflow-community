@@ -478,9 +478,9 @@ function PlaceSummary<T extends BrowserPlace>({ place, depth, native = false, ad
       </dl>
     </div> : null}
     {scanned ? scanTargets.length ? <div data-testid="place-scan-jobs">
-      <h4 className="text-xs font-semibold text-muted-foreground">{scanTargets.length > 1 ? "Vilken rond gör du?" : "Planerat jobb här"}</h4>
+      <h4 className="text-xs font-semibold text-muted-foreground">{scanTargets.length > 1 ? "Vilken rond gör du?" : "Planerad arbetsorder här"}</h4>
       <div className="mt-1.5 flex flex-wrap gap-2">{scanTargets.map((job) => <Button key={job.taskId} asChild variant="outline"><Link href={job.href} data-testid="place-scan-job"><Play />{job.title} · {formatSwedish(`${job.date}T12:00:00`, { day: "numeric", month: "short" })}</Link></Button>)}</div>
-    </div> : <p role="status" className="notice" data-testid="place-scan-none">Inget planerat jobb här.</p>
+    </div> : <p role="status" className="notice" data-testid="place-scan-none">Ingen planerad arbetsorder här.</p>
     : scannedLabel ? null : due.length ? <div data-testid="place-rounds-due">
       <h4 className="text-xs font-semibold text-muted-foreground">Påbörjade ronder här</h4>
       <div className="mt-1.5 flex flex-wrap gap-2">{due.map((round) => <Button key={round.id} asChild variant="outline"><Link href={roundHref(round, round.current!, place.id)}><CircleDashed />{round.title}</Link></Button>)}</div>
@@ -488,7 +488,7 @@ function PlaceSummary<T extends BrowserPlace>({ place, depth, native = false, ad
     {/* The latest jobs on their way: the section's heading and grey rows in their height, so the panel does not grow under the eye. */}
     {pending ? <section className="place-loading" aria-label="Senaste arbetsordrar">
       <h4 className="text-xs font-semibold text-muted-foreground">Senaste arbetsordrar{isObject ? "" : " på adressen"}</h4>
-      <RowsSkeleton rows={2} dense label="Hämtar jobben här…" />
+      <RowsSkeleton rows={2} dense label="Hämtar arbetsordrarna här…" />
     </section> : null}
     {detail ? <>
       <section data-testid="place-history" aria-label="Senaste arbetsordrar">

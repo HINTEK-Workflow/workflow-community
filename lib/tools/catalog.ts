@@ -62,7 +62,7 @@ export const TOOL_CATALOG = define({
     description: "Hämta ett projekt med ram, status, kund och dess uppgifter.",
     input: z.object({ projectId: id }) },
   get_task: { title: "Hämta uppgift", effect: "read", apiScope: "tasks:read",
-    description: "Hämta en uppgift eller ett protokoll med innehåll, status, tid och bilagor (namn), och jobbets läge (job): riskbedömningssteget, vad som spärrar Starta tid och Färdigställ och varför, nästa steg, kommande bokningar, Utgår och tidplan. En arbetsorder visar också de avvikelseposter den åtgärdar (linkedDeviations) för den som får läsa avvikelseloggen. Materialens inköpspris och påslag följer bara med för en nyckel som även får läsa offerter, och för en person med prisrätt.",
+    description: "Hämta en uppgift eller ett protokoll med innehåll, status, tid och bilagor (namn), och uppgiftens läge (job): riskbedömningssteget, vad som spärrar Starta tid och Färdigställ och varför, nästa steg, kommande bokningar, Utgår och tidplan. En arbetsorder visar också de avvikelseposter den åtgärdar (linkedDeviations) för den som får läsa avvikelseloggen. Materialens inköpspris och påslag följer bara med för en nyckel som även får läsa offerter, och för en person med prisrätt.",
     input: z.object({ taskId: id }) },
   list_customers: { title: "Lista kunder", effect: "read", apiScope: "customers:read",
     description: "Sök kunder på namn, företag, e-post eller ort. Returnerar kunder med deras platser (anläggning, byggnad/avdelning, utrymme, objekt) och hela vägen till varje plats.",
@@ -93,7 +93,7 @@ export const TOOL_CATALOG = define({
   // Lagöversikt (2026-10-09, AI-beslut 3): the team's open work as the person may read it in Workflow's lists
   // (Alla); the company admin can switch it off under Workflow AI → Vad Workflow AI får göra.
   list_team_work: { title: "Lagöversikt", effect: "read", apiScope: "tasks:read",
-    description: "Lista lagets öppna jobb som användaren får läsa (samma behörighet som listan Alla i Workflow), med ansvarig, projekt, klart-datum och vad som stoppar. filter: late (förfallna), due_soon (klart inom 7 dagar), action (behöver åtgärdas), waiting (pausade arbetsordrar som väntar på material, kund eller avställning) eller open (alla öppna, förval). Högst 48 jobb, de mest brådskande först.",
+    description: "Lista lagets öppna uppgifter som användaren får läsa (samma behörighet som listan Alla i Workflow), med ansvarig, projekt, klart-datum och vad som stoppar. filter: late (förfallna), due_soon (klart inom 7 dagar), action (behöver åtgärdas), waiting (pausade arbetsordrar som väntar på material, kund eller avställning) eller open (alla öppna, förval). Högst 48 uppgifter, de mest brådskande först.",
     input: z.object({ filter: z.enum(["open", "late", "due_soon", "action", "waiting"]).optional(), query: text(100).optional() }) },
 
   // ---------- create ----------
@@ -101,7 +101,7 @@ export const TOOL_CATALOG = define({
     description: "Skapa en arbetsorder, valfritt i ett projekt och för en kund. Den skapas som planerad; slutförande och signering görs av en person i Workflow.",
     input: z.object({ title: z.string().trim().min(1).max(200), description: text(5000).optional(), projectId: id.optional(), customerId: id.optional(), facilityId: id.optional(),
       dueDate: day.optional(), assignedToUserId: id.optional(), executionNotes: text(10_000).optional(),
-      plannedStartDate: day.optional().describe("Start. Utelämnad = i dag (inom projektets tidsram och aldrig efter klart senast)."), stage: text(60).optional().describe("Etapp, en valfri etikett som grupperar projektets jobb."),
+      plannedStartDate: day.optional().describe("Start. Utelämnad = i dag (inom projektets tidsram och aldrig efter klart senast)."), stage: text(60).optional().describe("Etapp, en valfri etikett som grupperar projektets uppgifter."),
       /** The task the work order follows up; it must be one the user may read, and the work order links back to it. */
       sourceTaskId: id.optional(), waitingOn }) },
   create_place: { title: "Skapa plats", effect: "create", apiScope: "customers:write",
@@ -146,18 +146,18 @@ export const TOOL_CATALOG = define({
       assignedToUserId: id.nullable().optional(), workOrderId: id.optional(), executionNotes: text(10_000).optional(), waitingOn }) },
   // Utgår och Återuppta (2026-10-09): the same action, rules and permission (redigera jobbet) as the buttons in
   // Workflow; the job is kept read-only with its history, and running time on it stops.
-  cancel_task: { title: "Sätt jobb till Utgår", effect: "update", apiScope: "tasks:write",
-    description: "Sätt ett jobb (arbetsorder, protokoll eller riskbedömning) som inte ska göras till Utgår, med en kort orsak (krävs, 3–500 tecken). Jobbet tas inte bort: det blir skrivskyddat med sin historik, räknas inte längre som öppet, förfallet eller kvar, och pågående tid på det stoppas. Ett färdigställt jobb kan inte utgå. Återställs med restore_task.",
+  cancel_task: { title: "Sätt uppgift till Utgår", effect: "update", apiScope: "tasks:write",
+    description: "Sätt en uppgift (arbetsorder, protokoll eller riskbedömning) som inte ska göras till Utgår, med en kort orsak (krävs, 3–500 tecken). Uppgiften tas inte bort: den blir skrivskyddad med sin historik, räknas inte längre som öppet, förfallet eller kvar, och pågående tid på den stoppas. En färdigställd uppgift kan inte utgå. Återställs med restore_task.",
     input: z.object({ taskId: id, reason: cancelReasonSchema }) },
   // Rapportera hinder (plan 1M, 2026-10-11): the buttons' action and permission; the job's and the project's responsible people are told.
   report_obstacle: { title: "Rapportera hinder", effect: "update", apiScope: "tasks:write",
-    description: "Rapportera att ett jobb (arbetsorder, uppgift, protokoll eller riskbedömning) hindras: reason är MATERIAL (väntar på material), CUSTOMER (väntar på kund), SHUTDOWN (väntar på avställning) eller OTHER (annat, text krävs), text är några ord (högst 300 tecken). Jobbet markeras i listor och i Tidplanen, och jobbets och projektets ansvariga får en notis. Ett färdigställt eller utgånget jobb kan inte få hinder. Löses med resolve_obstacle.",
+    description: "Rapportera att en uppgift (arbetsorder, uppgift, protokoll eller riskbedömning) hindras: reason är MATERIAL (väntar på material), CUSTOMER (väntar på kund), SHUTDOWN (väntar på avställning) eller OTHER (annat, text krävs), text är några ord (högst 300 tecken). Uppgiften markeras i listor och i Tidplanen, och uppgiftens och projektets ansvariga får en notis. En färdigställd eller utgången uppgift kan inte få hinder. Löses med resolve_obstacle.",
     input: z.object({ taskId: id, reason: z.enum(["MATERIAL", "CUSTOMER", "SHUTDOWN", "OTHER"]), text: text(300).optional() }) },
   resolve_obstacle: { title: "Lös hinder", effect: "update", apiScope: "tasks:write",
-    description: "Lös ett rapporterat hinder: markeringen tas bort och jobbet får tillbaka sin status (Pågår blir Pausad, eftersom tiden avgör Pågår).",
+    description: "Lös ett rapporterat hinder: markeringen tas bort och uppgiften får tillbaka sin status (Pågår blir Pausad, eftersom tiden avgör Pågår).",
     input: z.object({ taskId: id }) },
-  restore_task: { title: "Återuppta jobb", effect: "update", apiScope: "tasks:write",
-    description: "Återuppta ett jobb som har utgått. Det får sin tidigare status (Pågår blir Pausad, eftersom tiden stoppades).",
+  restore_task: { title: "Återuppta uppgift", effect: "update", apiScope: "tasks:write",
+    description: "Återuppta en uppgift som har utgått. Den får sin tidigare status (Pågår blir Pausad, eftersom tiden stoppades).",
     input: z.object({ taskId: id }) },
   update_place: { title: "Ändra plats", effect: "update", apiScope: "customers:write",
     description: "Ändra en plats hos en kund: namn, beskrivning och objektdata (objekttyp, driftstatus, tillverkare, modell, serienummer, installationsdatum och fria tekniska värden). Fält som utelämnas behålls; attributes ersätter hela listan.",
@@ -205,16 +205,16 @@ export const TOOL_CATALOG = define({
   // Answers carry selling prices and amounts only (lib/tools/invoice-basis-view.ts). Marking as invoiced, Fortnox, changing
   // lines and deleting are done by a person in Workflow and are not tools. Not offered to Workflow AI.
   list_invoice_bases: { title: "Lista fakturaunderlag", effect: "read", apiScope: "quotes:read",
-    description: "Lista fakturaunderlagen för ett färdigställt jobb (taskId) eller ett projekt (projectId): nummer (F-0001), rubrik, status (DRAFT utkast, INVOICED fakturerat), summa exkl. moms, samt hur mycket ett nytt underlag skulle ta med nu (available) eller varför inget kan göras (newReason). Försäljningspriser, aldrig inköpspris eller påslag. Finns bara med serverlagring.",
+    description: "Lista fakturaunderlagen för en färdigställd arbetsorder (taskId) eller ett projekt (projectId): nummer (F-0001), rubrik, status (DRAFT utkast, INVOICED fakturerat), summa exkl. moms, samt hur mycket ett nytt underlag skulle ta med nu (available) eller varför inget kan göras (newReason). Försäljningspriser, aldrig inköpspris eller påslag. Finns bara med serverlagring.",
     input: z.object({ taskId: id.optional(), projectId: id.optional() }) },
   get_invoice_basis: { title: "Hämta fakturaunderlag", effect: "read", apiScope: "quotes:read",
-    description: "Hämta ett fakturaunderlag med rader (typ, benämning, antal, enhet, pris per enhet exkl. moms, belopp), summa per slag, summa exkl. moms, moms och summa inkl. moms, status, jobb eller projekt och kund. basisId kommer från list_invoice_bases.",
+    description: "Hämta ett fakturaunderlag med rader (typ, benämning, antal, enhet, pris per enhet exkl. moms, belopp), summa per slag, summa exkl. moms, moms och summa inkl. moms, status, arbetsorder eller projekt och kund. basisId kommer från list_invoice_bases.",
     input: z.object({ basisId: id }) },
   propose_invoice_basis: { title: "Föreslå fakturaunderlag", effect: "read", apiScope: "quotes:read",
-    description: "Visa vad ett nytt fakturaunderlag för ett färdigställt jobb (taskId) eller ett projekt (projectId) skulle ta med nu: avslutad tid som arbete, material och utgifter som inte redan finns i ett underlag, med priser som i Workflow. Inget sparas och inget tas. Kräver Offerter – redigera. Svaret har proposal, nyckeln som create_invoice_basis skickar tillbaka.",
+    description: "Visa vad ett nytt fakturaunderlag för en färdigställd arbetsorder (taskId) eller ett projekt (projectId) skulle ta med nu: avslutad tid som arbete, material och utgifter som inte redan finns i ett underlag, med priser som i Workflow. Inget sparas och inget tas. Kräver Offerter – redigera. Svaret har proposal, nyckeln som create_invoice_basis skickar tillbaka.",
     input: z.object({ taskId: id.optional(), projectId: id.optional() }) },
   create_invoice_basis: { title: "Skapa utkast till fakturaunderlag", effect: "create", apiScope: "invoices:write", mcpScope: "mcp:invoices",
-    description: "Spara förslaget från propose_invoice_basis som ett utkast till fakturaunderlag för jobbet (taskId) eller projektet (projectId) och ta med dess tid, material och utgifter, så att de aldrig faktureras två gånger. Samma kontroller som i Workflow: 409 om det som kan faktureras har ändrats sedan förslaget (hämta ett nytt) eller om någon annan just tog samma källor. Rubrik och anteckning kan anges; raderna är förslagets. Markera som fakturerat, Fortnox, ändra rader och ta bort görs av en person i Workflow.",
+    description: "Spara förslaget från propose_invoice_basis som ett utkast till fakturaunderlag för arbetsordern (taskId) eller projektet (projectId) och ta med dess tid, material och utgifter, så att de aldrig faktureras två gånger. Samma kontroller som i Workflow: 409 om det som kan faktureras har ändrats sedan förslaget (hämta ett nytt) eller om någon annan just tog samma källor. Rubrik och anteckning kan anges; raderna är förslagets. Markera som fakturerat, Fortnox, ändra rader och ta bort görs av en person i Workflow.",
     input: z.object({ taskId: id.optional(), projectId: id.optional(), proposal: z.string().trim().min(1).max(100).describe("Nyckeln från propose_invoice_basis."), title: text(200).optional(), note: text(2000).optional() }) },
 
   // ---------- Hjälpen och läsverktygen för fakturering, underhåll och maskinlarm (2026-11-21) ----------
@@ -245,6 +245,8 @@ export const toolScope = (kind: "API" | "MCP" | "AGENT" | "AI", name: ToolName) 
 export function keyMayRun(kind: "API" | "MCP" | "AGENT" | "AI", scopes: string[], name: ToolName) {
   // A mission's run and Workflow AI have no key scopes of their own: the person's rights in the route decide, as in their own session.
   if (kind === "AGENT" || kind === "AI") return true;
+  // Existing integration keys do not gain additional write access through the chat.
+  if (name === "correct_time_entry" || name === "create_deviation") return false;
   return scopes.includes(toolScope(kind, name));
 }
 

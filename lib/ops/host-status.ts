@@ -168,7 +168,7 @@ export function serverUpdateNotices(views: readonly ServerView[]): TaskNotificat
         : `De automatiska säkerhetsuppdateringarna är avstängda${status.automatic.zeroFiles.length ? ` av ${status.automatic.zeroFiles.join(", ")}` : ""}.`;
     return {
       id: `SERVER_UPDATES:${view.host}:${alert.kind}:${day}`, title: `${view.host}: ${ALERT_TITLE[alert.kind]}`, kind: "SERVER_UPDATES",
-      detail: `${detail} Se Drift och säkerhet → Servrar och uppdateringar.`, href: SERVER_UPDATES_HREF, dueDate: day, deadline: null, needsAction: true,
+      detail: `${detail} Se Drift och säkerhet › Servrar och uppdateringar.`, href: SERVER_UPDATES_HREF, dueDate: day, deadline: null, needsAction: true,
     };
   }));
 }
@@ -276,7 +276,7 @@ export function serverPendingNotices(views: readonly ServerView[]): TaskNotifica
     const since = status.updates.securitySince ?? status.reboot.since ?? status.generatedAt;
     return [{
       id: `SERVER_UPDATES:${view.host}:${SERVER_PENDING_KIND}:${state}`, title: `${view.host}: uppdateringar väntar`, kind: "SERVER_UPDATES",
-      detail: `Väntar: ${serverPendingText(view)}. Se Drift och säkerhet → Servrar och uppdateringar.`, href: SERVER_UPDATES_HREF,
+      detail: `Väntar: ${serverPendingText(view)}. Se Drift och säkerhet › Servrar och uppdateringar.`, href: SERVER_UPDATES_HREF,
       dueDate: swedishDayKey(new Date(since)), deadline: null, needsAction: true,
     }];
   });

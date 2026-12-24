@@ -82,7 +82,7 @@ test("a refusal says what is missing, in Swedish, to the person or about them", 
   const directory = company();
   const own = checkLevel({ directory, subject: class3, action: "complete", person: member, self: true });
   assert.ok(!own.allowed);
-  assert.match(own.message, /^Du kan inte slutföra uppgiften: Isolationsmätning kräver nivå 3 \(Workflows förslag\) och din nivå är 2\./);
+  assert.match(own.message, /^Du kan inte färdigställa uppgiften: Isolationsmätning kräver nivå 3 \(Workflows förslag\) och din nivå är 2\./);
   assert.match(own.message, /Be en administratör ge dig en roll med nivå 3 eller högre under Egenkontroll\./);
   assert.equal(own.missing, "level");
   const about = checkLevel({ directory, subject: class2, action: "assign", person: { id: "u-ola", name: "Ola Utan" } });

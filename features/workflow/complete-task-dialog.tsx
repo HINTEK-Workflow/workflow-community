@@ -102,7 +102,7 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
           try { await api("/api/planned-activities", { method: "POST", body: JSON.stringify({ action: "delete", id: booking.id, version: booking.version }) }); }
           catch (issue) { refused.push(issue instanceof Error ? issue.message : booking.title); }
         }
-        if (refused.length) { setProblem(`Jobbet är färdigställt, men ${refused.length === 1 ? "en bokning" : `${refused.length} bokningar`} kunde inte tas bort: ${refused[0]}`); return; }
+        if (refused.length) { setProblem(`Arbetsordern är färdigställd, men ${refused.length === 1 ? "en bokning" : `${refused.length} bokningar`} kunde inte tas bort: ${refused[0]}`); return; }
         onOpenChange(false);
       } else if (done === true) onOpenChange(false);
       else setProblem(typeof done === "string" && done ? done : "Det gick inte att färdigställa. Kontrollera uppgifterna och försök igen.");
@@ -146,7 +146,7 @@ export function CompleteTaskDialog({ open, onOpenChange, title, lockText, totalD
       </fieldset> : null}
       {upcoming.length ? <fieldset className="space-y-3" data-testid="complete-task-bookings">
         <legend className="text-sm font-semibold">Ta bort {upcoming.length === 1 ? "den kommande bokningen" : `${upcoming.length} kommande bokningar`}?</legend>
-        <p className="text-xs text-muted-foreground">Det finns personal bokad på jobbet framöver. Tar du bort bokningarna blir den tiden ledig igen.</p>
+        <p className="text-xs text-muted-foreground">Det finns personal bokad på arbetsordern framöver. Tar du bort bokningarna blir den tiden ledig igen.</p>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Ta bort kommande bokningar?">
           <Button type="button" role="radio" aria-checked={removeBookings} variant={removeBookings ? "secondary" : "outline"} onClick={() => setRemoveBookings(true)}>Ja, ta bort</Button>
           <Button type="button" role="radio" aria-checked={!removeBookings} variant={!removeBookings ? "secondary" : "outline"} onClick={() => setRemoveBookings(false)}>Nej, behåll</Button>

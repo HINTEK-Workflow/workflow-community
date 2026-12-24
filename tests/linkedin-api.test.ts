@@ -100,10 +100,10 @@ test("an image post: initializeUpload for the owner, PUT to LinkedIn's own uploa
   assert.equal(requests[1].method, "PUT");
   assert.equal(requests[1].url, "https://www.linkedin.com/dms-uploads/C4E10AQ/uploaded-image/0?ca=vector_ads");
   assert.deepEqual(requests[1].bytes, { data: bytes, type: "image/jpeg" });
-  const id = await createPost(transport, "tok", { author: "urn:li:organization:2414183", commentary: "Nytt jobb (solceller) #elfirma", image: { id: image, altText: "Rubrik" } });
+  const id = await createPost(transport, "tok", { author: "urn:li:organization:2414183", commentary: "Ny arbetsorder (solceller) #elfirma", image: { id: image, altText: "Rubrik" } });
   assert.equal(id, "urn:li:share:6844785523593134080");
   assert.deepEqual(requests[2], { method: "POST", url: "https://api.linkedin.com/rest/posts", token: "tok", rest: true, json: {
-    author: "urn:li:organization:2414183", commentary: "Nytt jobb \\(solceller\\) {hashtag|\\#|elfirma}", visibility: "PUBLIC",
+    author: "urn:li:organization:2414183", commentary: "Ny arbetsorder \\(solceller\\) {hashtag|\\#|elfirma}", visibility: "PUBLIC",
     distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
     lifecycleState: "PUBLISHED", isReshareDisabledByAuthor: false, content: { media: { id: "urn:li:image:C4E10AQFoyyAjHPMQuQ", altText: "Rubrik" } },
   } });

@@ -38,7 +38,7 @@ type TrailItem = { label: string };
  * names stay for a visit stored before.
  */
 const SHORT_PAGE_NAME: Record<string, string> = {
-  "Översikt": "Hem", "Uppgifter": "Jobb", "Mina uppgifter": "Jobb", "Tidrapport": "Tid", "Verktyg": "Mer", "Register": "Mer",
+  "Översikt": "Hem", "Uppgifter": "Arbetsordrar", "Mina uppgifter": "Arbetsordrar", "Tidrapport": "Tid", "Verktyg": "Mer", "Register": "Mer",
   "Mina arbetsordrar": "Arbetsordrar", "Mina projekt": "Projekt", "Mina offerter": "Offerter", "Mina driftronder": "Driftronder", "Kundregister": "Kunder",
 };
 export function shortPageName(label: string): string {
@@ -65,9 +65,9 @@ export function backLabelForAddress(address: string | null | undefined, viewLabe
   const params = url.searchParams;
   const view = params.get("view") ?? "stats";
   if (view === "stats") return "Hem";
-  // Every kind of job is "Jobbet" (2026-10-14): one short word in the definite form, so the title keeps its room and the
-  // same step never says "Arbetsordern" one time and "Jobbet" the next.
-  if (view === "workflow_task" && params.get("taskId")) return "Jobbet";
+  // A work order is Arbetsordern, a part of it Uppgiften (2026-12-23; was "Jobbet" for both). One word per kind, so the
+  // same step never has two names.
+  if (view === "workflow_task" && params.get("taskId")) return ["FORM", "RISK_ASSESSMENT"].includes(params.get("taskType") ?? "") ? "Uppgiften" : "Arbetsordern";
   if (view === "project" && params.get("projectId")) return "Projektet";
   if (view === "customers" && params.get("customerId")) return "Kunden";
   if (view === "place" && params.get("placeId")) return "Platsen";

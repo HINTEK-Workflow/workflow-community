@@ -44,7 +44,7 @@ export async function POST(request: Request) {
         WHERE "organizationId"=${ctx.organizationId} AND "userId"=${ctx.user.id} FOR UPDATE
       `;
       const member = members[0];
-      if (!member) throw new ApiError(403, "Aktivt medlemskap saknas.");
+      if (!member) throw new ApiError(403, "Du tillhör inte företaget.");
       const cloudChanged = member.weeklyWorkMinutes !== binding.memberWeeklyWorkMinutesAtBinding;
       if (cloudChanged && member.weeklyWorkMinutes !== memberWeeklyWorkMinutes)
         throw new ApiError(409, "Din Cloud-arbetstid har ändrats sedan Cloud-kopian skapades. Exportera en ny kopia eller välj vilket värde som ska gälla.");

@@ -46,7 +46,7 @@ export async function verifyTaskReferences(organizationId: string, input: z.infe
   await assertCustomerAndPlace(organizationId, { customerId: input.customerId, facilityId: input.facilityId, previousFacilityId: previousFacility?.facilityId });
   if (!input.assignedToUserId) return;
   const member = await prisma.organizationMember.findFirst({ where: { organizationId, userId: input.assignedToUserId, isActive: true }, select: { role: true, workflowPermissions: true, user: { select: { name: true, email: true } } } });
-  if (!member) throw new ApiError(400, "Ansvarig användare tillhör inte arbetsytan.");
+  if (!member) throw new ApiError(400, "Den ansvariga tillhör inte företaget.");
   // Ansvarig must be able to read the job (simulation 2026-10-10): checked when the responsible person is chosen, so a
   // job whose person later lost the permission can still be saved (and given to someone else).
   if (!access.subject || memberMayReadJob(member, access.subject)) return;

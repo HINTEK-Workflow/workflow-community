@@ -19,7 +19,7 @@ export const makeWorkflowAssistantProvider = (provider: StructuredProviderAdapte
       ...(field ? { onText: (delta: string) => field.push(delta), onTextReset: () => { field.reset(); onAnswerReset?.(); } } : {}),
     };
     const response = tools
-      ? await provider.generateWithTools({ ...structured, tools: tools.definitions, maxToolCalls: tools.maxToolCalls, callTool: tools.callTool, ...(tools.moreTools ? { moreTools: tools.moreTools } : {}), ...(tools.loopBudgetMs ? { loopBudgetMs: tools.loopBudgetMs } : {}), ...(tools.tokenBudget ? { tokenBudget: tools.tokenBudget } : {}) })
+      ? await provider.generateWithTools({ ...structured, tools: tools.definitions, maxToolCalls: tools.maxToolCalls, callTool: tools.callTool, ...(tools.moreTools ? { moreTools: tools.moreTools } : {}), ...(tools.loopBudgetMs ? { loopBudgetMs: tools.loopBudgetMs } : {}), ...(tools.tokenBudget ? { tokenBudget: tools.tokenBudget } : {}), ...(tools.verifyAnswer ? { verifyAnswer: (output: { answer: string }) => tools.verifyAnswer!(output.answer) } : {}) })
       : await provider.generateStructured(structured);
     return {
       providerResponseId: response.providerResponseId,

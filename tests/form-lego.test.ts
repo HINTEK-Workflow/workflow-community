@@ -95,7 +95,7 @@ test("an example row is filled from the example values, never counts and must be
   values.sections["kfid-iso"] = true;
   values.tables.iso = [example];
   const completion = formCompletion(kfidFormDocument, values);
-  assert.ok(completion.issues.some((item) => item.message === "Isolation: ta bort exempelraden före slutförande."));
+  assert.ok(completion.issues.some((item) => item.message === "Isolation: ta bort exempelraden före färdigställande."));
   assert.ok(completion.issues.some((item) => item.message === "Isolation: fyll i minst en rad."), "the example is not a real row");
   assert.equal(completion.evaluation.deviations.length, 0);
 });

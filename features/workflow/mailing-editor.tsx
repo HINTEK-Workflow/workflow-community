@@ -187,7 +187,7 @@ export function MailingEditor({ document, onChange, name, newsletter, notify }: 
                 <div><FileButton accept="image/png,image/jpeg,image/gif,image/webp" busy={uploading} busyLabel="Laddar upp…" onFiles={([file]) => { if (file) void upload(block.id, file); }}><Upload />{block.src ? "Byt bild" : "Välj bild"}</FileButton></div>
               </div>
               <label className={field}>Beskrivning (visas om bilden inte laddas)<Input value={block.alt} maxLength={200} onChange={(event) => update(block.id, { alt: event.target.value })} /></label>
-              <label className={field}>Länk när man klickar på bilden (valfritt)<Input value={block.link} placeholder="https://" onChange={(event) => update(block.id, { link: event.target.value })} /></label>
+              <label className={field}>Länk när någon klickar på bilden (valfritt)<Input value={block.link} placeholder="https://" onChange={(event) => update(block.id, { link: event.target.value })} /></label>
             </> : null}
             {block.type === "divider" || block.type === "spacer" ? <p className="text-xs text-muted-foreground">Inga inställningar.</p> : null}
           </div> : null}

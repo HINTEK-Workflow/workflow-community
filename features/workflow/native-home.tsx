@@ -72,7 +72,7 @@ function listRows(part: { rows: MyDayRow[] } | null | undefined): TileListRow[] 
   return part ? part.rows.map((row) => ({ id: row.id, title: row.title, href: row.href, detail: row.detail, late: row.late })) : [];
 }
 /** Förfallet's figure (beslut 15, 2026-11-01): the tile opens the jobs, so rounds are told apart from the jobs' count. */
-const overdueCount = (part: { tasks: number; rounds: number }) => part.rounds ? `${part.tasks} jobb · ${part.rounds} ${part.rounds === 1 ? "rond" : "ronder"}` : String(part.tasks);
+const overdueCount = (part: { tasks: number; rounds: number }) => part.rounds ? `${part.tasks} ${part.tasks === 1 ? "arbetsorder" : "arbetsordrar"} · ${part.rounds} ${part.rounds === 1 ? "rond" : "ronder"}` : String(part.tasks);
 /** "4 öppna, varav 2 förfallna" (2026-10-28). */
 const deviationsCount = (part: { count: number; overdue: number }) => part.count ? `${part.count} ${part.count === 1 ? "öppen" : "öppna"}${part.overdue ? `, varav ${part.overdue} ${part.overdue === 1 ? "förfallen" : "förfallna"}` : ""}` : "Inga öppna";
 
@@ -326,7 +326,7 @@ export function NativeHome({ name, admin, permissions, projects, notifications, 
   // What each tile shows, the same on Hem and in the edit mode (2026-10-26: "35 öppna", not a description).
   const jobsLine = local ? HOME_TILE.jobs.hint : kpis ? `${kpis.openTasks} ${kpis.openTasks === 1 ? "öppet" : "öppna"}${kpis.overdueTasks ? ` · ${kpis.overdueTasks} ${kpis.overdueTasks === 1 ? "förfallet" : "förfallna"}` : ""}` : "Hämtar…";
   const timeLine = local ? HOME_TILE.time.hint : todaySec === null ? "Hämtar…" : `${hoursText(todaySec)} i dag`;
-  const continueLine = current ? (current.running ? `Tiden går${current.next ? ` · ${current.next}` : ""}` : current.next || "Öppna jobbet") : undefined;
+  const continueLine = current ? (current.running ? `Tiden går${current.next ? ` · ${current.next}` : ""}` : current.next || "Öppna arbetsordern") : undefined;
   const myDayLine = (key: MyDayTile): string | undefined => {
     if (key === "next") { const first = myDay?.next?.rows[0]; return first ? `${first.chip}: ${first.title}` : myDay?.next ? "Inget just nu" : undefined; }
     if (key === "overdue") return myDay?.overdue ? (myDay.overdue.count ? `${myDay.overdue.count} förfallna` : "Inget förfallet") : undefined;

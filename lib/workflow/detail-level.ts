@@ -25,12 +25,12 @@ export type DetailLevels = { phone: DetailLevel; tablet: DetailLevel; desktop: D
 export const defaultDetailLevels: DetailLevels = { phone: 1, tablet: 1, desktop: 3 };
 export const DETAIL_LEVEL_EVENT = "hintek:detail-level";
 export const DETAIL_LEVEL_LABEL: Record<DetailLevel, string> = {
-  1: "Enkel – app: bara det som behövs för att göra jobbet",
+  1: "Enkel – app: bara det som behövs för att göra arbetet",
   2: "Lagom – aktuellt steg öppet, utan förklarande texter",
   3: "Allt",
 };
 /** One line under each level's name. */
-export const DETAIL_LEVEL_HINT: Record<DetailLevel, string> = { 1: "Appvyn: bara det som behövs för att göra jobbet", 2: "Samma sidor, aktuellt steg öppet och utan förklarande texter", 3: "Samma sidor med allt visat" };
+export const DETAIL_LEVEL_HINT: Record<DetailLevel, string> = { 1: "Appvyn: bara det som behövs för att göra arbetet", 2: "Samma sidor, aktuellt steg öppet och utan förklarande texter", 3: "Samma sidor med allt visat" };
 /** "This phone", "this tablet", "this computer". */
 export const DEVICE_THIS: Record<DeviceClass, string> = { phone: "den här mobilen", tablet: "den här surfplattan", desktop: "den här datorn" };
 /** The short names of the three levels. */
@@ -59,7 +59,7 @@ export function choiceName(device: DeviceClass, level: DetailLevel): string {
 /** The line under a choice. */
 export function choiceHint(device: DeviceClass, level: DetailLevel): string {
   if (device !== "phone") return DETAIL_LEVEL_HINT[level];
-  return phoneShowsAll(level) ? "Alla fält, paneler och förklaringar på varje sida" : "Det som behövs för jobbet. Visa mer visar resten på sidan";
+  return phoneShowsAll(level) ? "Alla fält, paneler och förklaringar på varje sida" : "Det som behövs för arbetet. Visa mer visar resten på sidan";
 }
 
 export type DeviceClass = "phone" | "tablet" | "desktop";

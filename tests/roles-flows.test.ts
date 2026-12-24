@@ -81,7 +81,7 @@ test("a save is refused for the level rule with the explanation, and only when i
   assert.equal(refuse("u-admin", { assignedToUserId: "u-anna" }, { ...stored, assignedToUserId: "u-anna" }), null, "an unchanged responsible person is not asked again");
   // Working: filling in, signing and completing by the person who reaches the class, or not.
   assert.match(refuse("u-ola", { data: plain("Text") }, stored, true)!, /^Du kan inte fylla i uppgiften: du har ingen roll i egenkontrollprogrammet och Kontroll kräver nivå 2\./);
-  assert.match(refuse("u-ola", { status: "COMPLETED", data: plain("Klart.") })!, /^Du kan inte slutföra uppgiften/);
+  assert.match(refuse("u-ola", { status: "COMPLETED", data: plain("Klart.") })!, /^Du kan inte färdigställa uppgiften/);
   assert.equal(refuse(member.id, { data: plain("Text") }, stored, true), null);
   // Under supervision: the saved responsible person is the supervisor.
   assert.match(refuse("u-anna", { data: plain("Text") }, stored, true)!, /Du arbetar under handledning och får göra uppgifter som kräver en nivå över din/);

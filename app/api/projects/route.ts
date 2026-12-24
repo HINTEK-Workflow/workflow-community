@@ -446,7 +446,7 @@ export async function POST(request: Request) {
         where: { organizationId: ctx.organizationId, userId: input.userId, isActive: true, user: { is: { isActive: true } } },
         select: { userId: true, user: { select: { name: true, email: true } } },
       }) : null;
-      if (input.userId && !next) throw new ApiError(400, "Ställföreträdaren måste vara en aktiv medlem i företaget.");
+      if (input.userId && !next) throw new ApiError(400, "Ställföreträdaren måste vara en aktiv medarbetare i företaget.");
       if ((next?.userId ?? null) === project.planningDelegateUserId) return NextResponse.json({ ok: true, planningDelegateUserId: project.planningDelegateUserId });
       const previousName = project.planningDelegate ? project.planningDelegate.user.name || project.planningDelegate.user.email : "";
       const nextName = next ? next.user.name || next.user.email : "";
@@ -484,7 +484,7 @@ export async function POST(request: Request) {
       if (project.archivedAt) throw new ApiError(409, "Återställ projektet från arkivet först.");
       if (close && !project.closedAt) {
         const status = summarizeProjectStatus({ ...project, tasks: project.workflowTasks, activities: planningThatHolds(project.plannedActivities, ctx.organization) });
-        if (status.state !== "READY_TO_CLOSE") throw new ApiError(409, "Projektet kan avslutas först när alla uppgifter är slutförda och ingen planering är aktiv.");
+        if (status.state !== "READY_TO_CLOSE") throw new ApiError(409, "Projektet kan avslutas först när alla uppgifter är färdigställda och ingen planering är aktiv.");
       }
       if (Boolean(project.closedAt) !== close) await prisma.$transaction([
         prisma.project.update({ where: { id: project.id }, data: { closedAt: close ? new Date() : null, closedBy: close ? ctx.user.id : null, updatedBy: ctx.user.id } }),
@@ -579,7 +579,7 @@ export async function POST(request: Request) {
       // Archiving freezes the work (2026-10-02, the simulation): with unfinished tasks it needs the person's confirmation.
       if (archive && !project.archivedAt && !(input as { confirmOpen?: boolean }).confirmOpen) {
         const open = await prisma.workflowTask.count({ where: { organizationId: ctx.organizationId, projectId: project.id, status: { notIn: [...CLOSED_TASK_STATUSES] } } });
-        if (open) throw new ApiError(409, `Projektet har ${open} ${open === 1 ? "oavslutad uppgift" : "oavslutade uppgifter"}. Slutför dem eller bekräfta att projektet ändå ska arkiveras.`);
+        if (open) throw new ApiError(409, `Projektet har ${open} ${open === 1 ? "oavslutad uppgift" : "oavslutade uppgifter"}. Färdigställ dem eller bekräfta att projektet ändå ska arkiveras.`);
       }
       if (Boolean(project.archivedAt) !== archive) await prisma.$transaction([
         prisma.project.update({ where: { id: project.id }, data: { archivedAt: archive ? new Date() : null, updatedBy: ctx.user.id } }),
@@ -589,7 +589,7 @@ export async function POST(request: Request) {
     }
     if (input.action === "delete") {
       // Said in its own words (PRJ-19): the shared texts talk of "arkivera" and "kontroller".
-      if (!ctx.canDeleteControls || !(ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, "projects", "archive"))) throw new ApiError(403, "Du saknar behörighet att radera projekt.");
+      if (!ctx.canDeleteControls || !(ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, "projects", "archive"))) throw new ApiError(403, "Du saknar behörighet att ta bort projekt.");
       const project = await prisma.project.findFirst({
         where: { id: input.id, organizationId: ctx.organizationId },
         select: { id: true },
@@ -627,7 +627,7 @@ export async function POST(request: Request) {
     if (data.customerId && !customer) throw new ApiError(400, "Kunden hittades inte.");
     if (data.responsibleUserId) {
       const member = await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: data.responsibleUserId, isActive: true, user: { isActive: true } }, select: { user: { select: { name: true, email: true } } } });
-      if (!member) throw new ApiError(400, "Projektansvarig tillhör inte arbetsytan.");
+      if (!member) throw new ApiError(400, "Projektansvarig tillhör inte företaget.");
       data.responsibleName = member.user.name || member.user.email;
     } else data.responsibleName = "";
     // New projects need a frame; existing projects may stay without one, but a frame is always both dates in order.

@@ -13,13 +13,14 @@ export async function POST(request: Request) {
     const input = z
       .object({
         token: z.string().min(32).max(256),
-        password: z.string().min(12).max(200).refine((value) => !isCommonPassword(value), COMMON_PASSWORD_REFUSAL),
+        // Left out by a person whose account already has a confirmed address: that account keeps its own password.
+        password: z.string().min(12).max(200).refine((value) => !isCommonPassword(value), COMMON_PASSWORD_REFUSAL).optional(),
         newsletter: z.boolean().optional(),
       })
       .parse(await body(request));
     const result = await acceptInvitationWithToken(
       input.token,
-      input.password,
+      input.password ?? null,
       { newsletter: input.newsletter },
     );
     return NextResponse.json(result, { status: result.ok ? 200 : 400 });

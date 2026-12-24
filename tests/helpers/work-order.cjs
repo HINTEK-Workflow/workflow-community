@@ -71,4 +71,7 @@ async function createRoundWorkOrder(request, base, scheduleId, { from, to, ...ex
   return createWorkOrder(request, base, { title: "QA rondens arbetsorder", ...extra, roundScheduleId: scheduleId, plannedStartDate: start, dueDate: end });
 }
 
-module.exports = { createWorkOrder, createRoundWorkOrder, withWorkOrder, chooseWorkOrder, RISK_DONE };
+/** The button that makes a new work order: Skapa on the computer's simple page (resan #81, 2026-12-23), otherwise Spara. */
+const createWorkOrderButton = (page) => page.getByTestId("work-order-create").or(page.getByRole("button", { name: /^(Skapa|Spara)$/ })).first();
+
+module.exports = { createWorkOrderButton, createWorkOrder, createRoundWorkOrder, withWorkOrder, chooseWorkOrder, RISK_DONE };

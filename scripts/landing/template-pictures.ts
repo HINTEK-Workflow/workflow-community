@@ -54,7 +54,7 @@ async function main() {
     current = new Uint8Array(await createWorkflowPdfReport({
       company: "Exempelbolaget AB", fontBytes, options: { ...defaultWorkflowReportOptions, time: false }, createdAt: new Date("2026-12-08T13:30:00Z"),
       tasks: [{ id, kind: "FORM", title: name, description: "", status: "COMPLETED", progress: 100, customerName: "Exempelkunden AB", projectName: "Drift och underhåll", facilityName: example.place, workOrderTitle: example.order,
-        assignedToName: example.signatures[0], dueDate: "", totalDurationSec: 0, protocolNumber: protocolNumberOf(id), completedAt: new Date(signed).toISOString(), customerReceipt: { name: "Erik Sand", at: new Date(signed + 300_000).toISOString() }, attachments: [],
+        assignedToName: example.signatures[0], dueDate: "", totalDurationSec: 0, protocolNumber: protocolNumberOf(id), completedAt: new Date(signed).toISOString(), customerReceipt: { name: "Elana Strömberg", at: new Date(signed + 300_000).toISOString() }, attachments: [],
         data: { kind: "FORM", details: { templateName: name, templateVersion: 1, document, values: exampleValues(template.slug, document) } } }],
     }));
     const pages: string[] = await page.evaluate(async (width) => {

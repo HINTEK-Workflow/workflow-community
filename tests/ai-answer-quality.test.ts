@@ -42,7 +42,12 @@ test("today is the Swedish calendar day with weekday and ISO week, also just aft
   assert.equal(swedishWeekNumber(new Date("2027-01-04T12:00:00Z")), 1);
   const request = prepareWorkflowAssistantRequest({ model: "gpt-5.6-luna", reasoningEffort: "low", maxOutputTokens: 1_000, organizationId: "o", actorId: "u", sources: [], history: [{ role: "USER", content: "Vad har jag i morgon?" }], now: new Date("2026-10-04T22:30:00Z") });
   const input = JSON.parse(request.input);
-  assert.deepEqual(input.today, { date: "2026-10-05", text: "måndag 5 oktober 2026, vecka 41" });
+  // 2026-12-23: the clock, and the day each weekday means – looked up, never counted by the model ("på måndag" on a Monday is next week's).
+  assert.deepEqual({ date: input.today.date, text: input.today.text, time: input.today.time }, { date: "2026-10-05", text: "måndag 5 oktober 2026, vecka 41", time: "00:30" });
+  assert.equal(input.today.coming.måndag, "2026-10-12");
+  assert.equal(input.today.coming.tisdag, "2026-10-06");
+  assert.equal(input.today.past.måndag, "2026-09-28");
+  assert.equal(input.today.past.söndag, "2026-10-04");
   assert.equal(Object.keys(input).at(-1), "today", "still last, after everything that changes less");
 });
 

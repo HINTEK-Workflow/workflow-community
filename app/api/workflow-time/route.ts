@@ -292,7 +292,7 @@ export async function POST(request: Request) {
             SELECT id, "weeklyWorkMinutes", "noFixedHours" FROM "OrganizationMember"
             WHERE "organizationId"=${ctx.organizationId} AND "userId"=${ctx.user.id} FOR UPDATE
           `;
-          if (!current[0]) throw new ApiError(403, "Medlemskap saknas.");
+          if (!current[0]) throw new ApiError(403, "Du tillhör inte företaget.");
           // Ingen fast arbetstid: its own line in the company's administration history (the schedule history holds minutes).
           if (input.noFixedHours !== undefined && input.noFixedHours !== current[0].noFixedHours) {
             await tx.organizationMember.update({ where: { id: current[0].id }, data: { noFixedHours: input.noFixedHours } });
@@ -418,7 +418,7 @@ export async function POST(request: Request) {
     if (ownerId !== ctx.user.id) {
       requireAdmin(ctx);
       const member = await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: ownerId, isActive: true, user: { isActive: true } }, select: { id: true } });
-      if (!member) throw new ApiError(400, "Medarbetaren tillhör inte arbetsytan.");
+      if (!member) throw new ApiError(400, "Medarbetaren tillhör inte företaget.");
     }
     const reason = checkCorrection({ actorIsAdmin: ctx.admin, actorOwnsEntry: ownerId === ctx.user.id, target: taskState(task) }, input.reason);
     const timeTypeId = (await checkedTimeTypeId(ctx.organizationId, data.timeTypeId)) ?? null;

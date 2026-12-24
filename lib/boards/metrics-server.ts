@@ -148,7 +148,7 @@ const COUNT: Record<MetricKey, (caller: MetricCaller, now: Date, period: Period)
     const readable = rows.filter((row) => canReadPlannedActivity(caller.workflowPermissions, caller.admin, row as never)).slice(0, 60);
     return {
       kind: "table",
-      columns: [{ key: "time", label: "Tid", type: "text" }, { key: "title", label: "Jobb", type: "text" }, { key: "people", label: "Vem", type: "text" }],
+      columns: [{ key: "time", label: "Tid", type: "text" }, { key: "title", label: "Arbetsorder", type: "text" }, { key: "people", label: "Vem", type: "text" }],
       rows: readable.map((row) => ({
         time: `${swedishClock(row.startsAt < start ? start : row.startsAt)}–${swedishClock(row.endsAt)}`,
         title: row.workflowTask?.title || row.title,

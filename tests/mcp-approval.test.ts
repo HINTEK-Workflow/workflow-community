@@ -43,7 +43,7 @@ test("an MCP write creates a pending ACTION proposal for the person and runs not
   assert.equal(payload.via, "MCP");
   assert.equal(payload.source, "MCP-nyckeln ”Min AI”");
   // The card's lines in Workflow's own words (lib/tools/field-labels.ts), as in the chat.
-  assert.deepEqual(payload.lines, [{ label: "Rubrik", to: "Byt lysrör i trapphuset" }, { label: "Klart senast", to: "2026-12-20" }]);
+  assert.deepEqual(payload.lines, [{ label: "Rubrik", to: "Byt lysrör i trapphuset" }, { label: "Klart senast", to: "sön 20 dec. 2026" }]);
   assert.ok(isMcpPayload(payload));
   // The answer to the client: pending, in Swedish, with the link to where the person approves it.
   const answer = outcome.answer;
@@ -60,6 +60,18 @@ test("an MCP write creates a pending ACTION proposal for the person and runs not
   assert.doesNotMatch(logged[0]!, /lysrör/);
   // It conforms to the outputSchema the write tools have over MCP.
   for (const field of MCP_PENDING_OUTPUT_SCHEMA.required) assert.ok(field in answer, field);
+});
+
+test("a change through a connection is shown in the connection's own words, and a removal there is a removal (sluttestet 2026-12-23)", async () => {
+  const { fake, saved } = steps();
+  const card = { lines: [{ label: "Koppling", to: "Exempelsystemet" }, { label: "Funktion", to: "Ta bort kund" }, { label: "Kundnummer", to: "K-4711", whole: true as const }], removes: true };
+  const outcome = await proposeMcpWrite(key, "run_connector_change", { function: "exempel.delete_customer", input: [{ id: "number", value: "K-4711" }] }, { ...fake, card });
+  assert.ok("answer" in outcome && outcome.answer.removes);
+  assert.deepEqual(saved[0]!.lines, card.lines);
+  assert.equal(saved[0]!.removes, true);
+  assert.match(outcome.answer.message, /Borttagningen/);
+  // The dispatcher is what hands the lines over: they are not worked out and thrown away.
+  assert.match(read("lib/tools/dispatch.ts"), /card = \{ lines: checked\.lines, removes: checked\.removes \}/);
 });
 
 test("a removal says so, a change shows before → after, an app is named as an app", async () => {

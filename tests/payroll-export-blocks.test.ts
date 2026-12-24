@@ -43,7 +43,7 @@ test("Spärr: a person without an employee number and a time type without a payr
   const message = exportRefusal(block)!;
   assert.match(message, /^Ingen fil skapades\./);
   assert.ok(message.includes("– Bo Berg saknar anställningsnummer.") && message.includes("– Tidstypen Restid saknar lönekod."));
-  assert.ok(message.endsWith("Rätta under Tid → Lön och export."));
+  assert.ok(message.endsWith("Rätta under Tid › Lön och export."));
 });
 
 test("Spärr: only what the file holds is asked for – the period, the chosen people and the template's columns", () => {

@@ -63,14 +63,14 @@ export function budgetAlarmText(input: { threshold: BudgetThreshold; spentOre: n
   return {
     subject: over ? `${AI_NAME} har nått månadsbudgeten` : `${AI_NAME} har använt ${input.threshold} % av månadsbudgeten`,
     text: `AI-kostnaden den här månaden är ${kr(input.spentOre)} av budgeten ${input.budgetKr} kr (${input.threshold} %). Siffran kommer från Workflows egen AI-logg; Azures faktura kan skilja sig något.\n`
-      + `${over ? "Azure stoppar inte av sig själv när budgeten är nådd. Veckokvoten per företag gäller som vanligt. " : ""}Budgeten ändras under Installation → Priser → AI-kostnad och användning → Budget och kvoter:\n${input.link}`,
+      + `${over ? "Azure stoppar inte av sig själv när budgeten är nådd. Veckokvoten per företag gäller som vanligt. " : ""}Budgeten ändras under Installation › Priser › AI-kostnad och användning › Budget och kvoter:\n${input.link}`,
   };
 }
 
 export function spikeAlarmText(input: { todayOre: number; lastSevenDaysOre: number; link: string }) {
   return {
     subject: `${AI_NAME} används ovanligt mycket i dag`,
-    text: `AI-kostnaden i dag är ${kr(input.todayOre)}. En vanlig dag den senaste veckan kostade ${kr(Math.round(input.lastSevenDaysOre / 7))}.\nSe vilka företag och funktioner det gäller under Installation → Priser → AI-kostnad och användning:\n${input.link}`,
+    text: `AI-kostnaden i dag är ${kr(input.todayOre)}. En vanlig dag den senaste veckan kostade ${kr(Math.round(input.lastSevenDaysOre / 7))}.\nSe vilka företag och funktioner det gäller under Installation › Priser › AI-kostnad och användning:\n${input.link}`,
   };
 }
 
@@ -80,6 +80,6 @@ export function refusalAlarmText(input: { error: unknown; deployment: string; li
   return {
     reason,
     subject: `${AI_NAME} svarar inte (Azure)`,
-    text: `Azure nekar ${AI_NAME}: ${reason}\nKontrollera under Installation → Tjänster och nycklar → ${AI_NAME} (Azure):\n${input.link}\nLarmet kommer en gång per dygn så länge felet finns.`,
+    text: `Azure nekar ${AI_NAME}: ${reason}\nKontrollera under Installation › Tjänster och nycklar › ${AI_NAME} (Azure):\n${input.link}\nLarmet kommer en gång per dygn så länge felet finns.`,
   };
 }

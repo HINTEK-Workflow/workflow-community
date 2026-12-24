@@ -51,12 +51,12 @@ export function projectCustomerChange(input: {
   const quoteNote = quotes ? `${plural(quotes, "offert", "offerter")} i projektet har kunden ${fromName}. Offerter flyttas inte. En skickad offert behåller alltid sin kund.` : "";
   if (completed) return {
     fromName, toName, open, completed, quotes, blocked: true,
-    message: `Kunden kan inte bytas. ${plural(completed, "färdigställt jobb", "färdigställda jobb")} i projektet har kunden ${fromName}, och färdigställt arbete byter inte kund. Behåll kunden, eller skapa ett nytt projekt för ${toName}.`,
+    message: `Kunden kan inte bytas. ${plural(completed, "färdigställd arbetsorder", "färdigställda arbetsordrar")} i projektet har kunden ${fromName}, och färdigställt arbete byter inte kund. Behåll kunden, eller skapa ett nytt projekt för ${toName}.`,
   };
   return {
     fromName, toName, open, completed, quotes, blocked: false,
     message: open
-      ? `${plural(open, "jobb", "jobb")} i projektet har kunden ${fromName}. Flytta jobben till ${toName}, eller behåll kunden.${quoteNote ? ` ${quoteNote}` : ""}`
+      ? `${plural(open, "arbetsorder", "arbetsordrar")} i projektet har kunden ${fromName}. Flytta arbetsordrarna till ${toName}, eller behåll kunden.${quoteNote ? ` ${quoteNote}` : ""}`
       : `${quoteNote} Byt kund ändå, eller behåll kunden.`,
   };
 }

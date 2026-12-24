@@ -68,7 +68,7 @@ export function voltageDrop(input: VoltageDropInput): EngineResult<VoltageDropRe
   issues.positive(input.areaMm2, "area", "Arean");
   if (issues.errors.length) return issues.fail();
   if (input.reactancePerM === undefined) issues.warn("reactanceSuggested", "Reaktans per meter är ett förslag (0,08 Ω/km). Ange kabelns eget värde.");
-  if (input.phases === 3 && input.voltageV < 100) issues.warn("voltageRange", "Trefas med så låg spänning är ovanligt. Ange huvudspänningen (t.ex. 400 V).");
+  if (input.phases === 3 && input.voltageV < 100) issues.warn("voltageRange", "Trefas med så låg spänning är ovanligt. Ange huvudspänningen (till exempel 400 V).");
   if (input.lengthM > 5000) issues.warn("lengthRange", "Längden är ovanligt stor. Kontrollera att den är i meter.");
   const x = input.reactancePerM ?? SUGGESTED_REACTANCE_OHM_PER_M;
   const rPerM = resistancePerMeter(input, input.areaMm2);

@@ -85,7 +85,7 @@ export function ProjectNow({ projectId, next, nextDue, obstacles, obstacleCount,
       <section aria-labelledby="project-now-obstacles" className="min-w-0 space-y-2" data-testid="project-now-obstacles">
         <h3 id="project-now-obstacles" className="flex items-center gap-2 text-sm font-semibold"><OctagonAlert className="size-4 text-muted-foreground" aria-hidden="true" />Hinder</h3>
         {obstacles.length ? <ul className="space-y-2">{obstacles.map((item) => <li key={item.href ?? item.title}>{row(item)}</li>)}</ul> : <p className={none}>Inga hinder är rapporterade.</p>}
-        {obstacleCount > obstacles.length ? <Link href={projectTabHref(projectId, "jobb", fromCustomer)} scroll={false} className={more}>{obstacleCount - obstacles.length} till under Jobb</Link> : null}
+        {obstacleCount > obstacles.length ? <Link href={projectTabHref(projectId, "jobb", fromCustomer)} scroll={false} className={more}>{obstacleCount - obstacles.length} till under Arbetsordrar</Link> : null}
       </section>
       <section aria-labelledby="project-now-decision" className="min-w-0 space-y-2" data-testid="project-now-decision">
         <h3 id="project-now-decision" className="flex items-center gap-2 text-sm font-semibold"><ScrollText className="size-4 text-muted-foreground" aria-hidden="true" />Senaste beslut</h3>

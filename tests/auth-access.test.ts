@@ -158,7 +158,7 @@ test('a reset or verification link claimed by another call at the same moment se
   const tx = {
     passwordResetToken: claimable(),
     verificationToken: claimable(),
-    user: { update: async ({ data }: any) => { userWrites.push(Object.keys(data).join(',')); return current; } },
+    user: { findUnique: async () => ({ ...allowed, emailVerifiedAt: new Date() }), update: async ({ data }: any) => { userWrites.push(Object.keys(data).join(',')); return current; } },
   };
   (prisma.$transaction as any) = async (fn: unknown) => {
     if (typeof fn !== 'function') throw new Error('The claim must run in an interactive transaction');

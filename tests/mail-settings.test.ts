@@ -81,7 +81,7 @@ test("test mail: own address by default, the saved alarm recipient for Skicka pr
   assert.deepEqual(testMailTarget({}, config, "me@example.test"), { kind: "me", to: "me@example.test" });
   assert.deepEqual(testMailTarget({ to: "me" }, config, "me@example.test"), { kind: "me", to: "me@example.test" });
   assert.deepEqual(testMailTarget({ to: "alerts" }, config, "me@example.test"), { kind: "alerts", to: "drift@example.test" });
-  assert.deepEqual(testMailTarget({ to: "alerts" }, { alertEmail: "" }, "me@example.test"), { error: "Spara en mottagare av driftlarm först." });
+  assert.deepEqual(testMailTarget({ to: "alerts" }, { alertEmail: "" }, "me@example.test"), { error: "Spara en mottagare av driftvarningar först." });
   assert.ok("error" in testMailTarget({ to: "evil@example.test" }, config, "me@example.test"), "an address in the request is never used");
   assert.deepEqual(testMailTarget(null, config, "me@example.test"), { kind: "me", to: "me@example.test" });
 });

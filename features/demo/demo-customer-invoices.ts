@@ -168,9 +168,9 @@ export function demoCustomerInvoices(ctx: DemoInvoiceContext, request: { method:
   if (!store.settings.enabled) throw fail(404, "Fakturering är inte påslagen för företaget.");
   if (!right.edit) throw fail(403, "Du saknar rätten Fakturera.");
   if (input.action === "standalone") {
-    const { customerId, title } = standaloneInvoiceSchema.parse((input as { invoice?: unknown }).invoice);
+    const { customerId, title, basis } = standaloneInvoiceSchema.parse((input as { invoice?: unknown }).invoice);
     if (customerId && !ctx.db.customers.some((item) => item.id === customerId)) throw fail(404, "Kunden hittades inte.");
-    return createDemoStandaloneBasis(ctx, { customerId, title });
+    return createDemoStandaloneBasis(ctx, { customerId, title, basis });
   }
   // The proforma and the preview are drawn here (no number is taken); an e-mail is only pretended, and nothing leaves the browser.
   if (input.action === "proforma") {

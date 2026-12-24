@@ -106,7 +106,7 @@ export function InvoiceBasisPanel({ taskId, projectId, completed, onSummary }: I
   const marked = markedText(summary.marked);
   const notes = [summary.notCompleted, summary.quoteNote].filter(Boolean);
   const ref: InvoiceBasisRef = taskId ? { taskId } : { projectId };
-  return <Panel icon={Receipt} title="Fakturaunderlag" description={marked || (projectId ? "Tid × timpris, material och utgifter från projektets färdigställda arbetsordrar. Belopp exklusive moms." : "Tid × timpris, material och utgifter från jobbet. Belopp exklusive moms.")}
+  return <Panel icon={Receipt} title="Fakturaunderlag" description={marked || (projectId ? "Tid × timpris, material och utgifter från projektets färdigställda arbetsordrar. Belopp exklusive moms." : "Tid × timpris, material och utgifter från arbetsordern. Belopp exklusive moms.")}
     actions={summary.canEdit ? <Button type="button" variant="outline" disabledReason={summary.newReason || null} aria-describedby={summary.newReason ? reasonId : undefined}
       onClick={() => setTarget({ proposal: ref })} data-testid="invoice-basis-new"><Plus />Nytt fakturaunderlag</Button> : undefined}>
     <div className="space-y-3" data-testid="invoice-basis-panel">

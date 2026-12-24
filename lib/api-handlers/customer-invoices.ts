@@ -15,6 +15,7 @@ import { createCustomerInvoicePdf } from "@/lib/customer-invoice/report";
 import { INVOICE_LIST_FILTERS, INVOICE_LIST_SORTS, type InvoiceListFilter, type InvoiceView } from "@/lib/customer-invoice/model";
 import { parseListSort } from "@/lib/list-filter";
 import { logProforma, createStandaloneInvoice, invoiceOffer, correctCreditedInvoice, creditInvoice, getInvoice, invoiceBasisState, invoiceDocument, invoiceSettingsView, invoiceWayIn, issueInvoice, listInvoices, logInvoiceSent, markInvoicePaid, prepareInvoice, previewInvoiceContent, saveInvoiceSettings, type InvoiceCaller } from "@/lib/customer-invoice/server";
+import { answerOnce, idempotencyClaim } from "@/lib/security/idempotency-server";
 
 /**
  * Fakturor (owner's decision 2026-11-04). GET ?list=1 the company's list; ?id= one invoice; ?id=&format=pdf its document;
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
     await requireCloudWriteAccess(ctx);
     switch (input.action) {
       case "settings": return NextResponse.json(await saveInvoiceSettings(who, input.settings));
-      case "standalone": return NextResponse.json(await createStandaloneInvoice(who, input.invoice));
+      case "standalone": return await answerOnce(idempotencyClaim(request, { organizationId: ctx.organizationId, userId: ctx.user.id }, "invoice_basis:create", input.invoice), (once) => createStandaloneInvoice(who, input.invoice, once));
       case "proforma": return await proforma(ctx, who, input.basisId, input.details, input.email, input.message);
       case "issue": return NextResponse.json(await issueInvoice(who, input.basisId, input.revision, input.details));
       case "credit": return NextResponse.json(await creditInvoice(who, input.id, input.reason));

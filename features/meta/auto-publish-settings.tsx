@@ -71,8 +71,8 @@ function KeyAutoPublishForm({ view, onSaved }: { view: KeyAutoPublishView; onSav
   return <div className="space-y-2 border-t pt-2 sm:col-span-full" data-testid={`key-autopublish-${view.id}`}>
     {confirmElement}
     <CheckboxRow className="min-h-11" checked={on} onCheckedChange={(value) => setOn(value === true)} data-testid="key-autopublish-on" label="Får publicera inlägg utan godkännande" />
-    <p className="text-xs text-muted-foreground">{on ? "Innehållsuppdrag från nyckeln publiceras vid sin tid utan att någon godkänner dem, inom taken. Allt loggas och syns under Inlägg → Schemalagt med nyckelns namn."
-      : "Av: innehållsuppdrag från nyckeln väntar under Inlägg → Schemalagt tills du godkänner dem."}</p>
+    <p className="text-xs text-muted-foreground">{on ? "Innehållsuppdrag från nyckeln publiceras vid sin tid utan att någon godkänner dem, inom taken. Allt loggas och syns under Inlägg › Schemalagt med nyckelns namn."
+      : "Av: innehållsuppdrag från nyckeln väntar under Inlägg › Schemalagt tills du godkänner dem."}</p>
     {on ? <fieldset className="space-y-1" data-testid="key-autopublish-channels"><legend className="text-xs font-medium">Kanaler och tak</legend>
       {AUTO_CHANNELS.map((channel) => <div key={channel} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <CheckboxRow className="min-h-11 w-28" checked={channels.includes(channel)} onCheckedChange={(value) => toggle(channel, value === true)} data-testid={`key-autopublish-${channel}`} label={LABEL[channel]} />

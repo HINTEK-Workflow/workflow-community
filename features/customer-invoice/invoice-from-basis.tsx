@@ -67,6 +67,13 @@ export function InvoiceOfBasisStatus({ basisId }: { basisId: string }) {
 type RotFields = InvoiceDetails["rot"];
 const BLANK_ROT: RotFields = { personalNumber: "", propertyDesignation: "", brfOrganizationNumber: "", apartmentNumber: "", workPlace: "" };
 
+/**
+ * What was filled in on Skapa faktura for a basis, kept while the app is open (granskningen 2026-12-23): the way to the company's or
+ * the customer's missing details leaves the page, and its terms were lost. In memory only, and never the buyer's personal number.
+ */
+type Kept = { performedFrom: string; performedOn: string; paymentDays: string; exemptionText: string; rot: RotFields; lineVat: Record<string, string>; ownRates: boolean; brf: boolean };
+const kept = new Map<string, Kept>();
+
 function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose: () => void; onIssued: (id: string) => void }) {
   const [prepared, setPrepared] = useState<InvoicePrepare | null>(null);
   const [error, setError] = useState("");
@@ -86,10 +93,14 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
     let live = true;
     api<InvoicePrepare>(`/api/customer-invoices?prepare=${encodeURIComponent(basisId)}`, { cache: "no-store" }, { change: false }).then((next) => {
       if (!live) return;
-      setPrepared(next); setProformaEmail(next.defaults.email); setPerformedFrom(next.defaults.performedFrom); setPerformedOn(next.defaults.performedOn); setPaymentDays(next.defaults.paymentDays); setRot({ ...BLANK_ROT, workPlace: next.defaults.workPlace });
+      setPrepared(next); setProformaEmail(next.defaults.email);
+      const before = kept.get(basisId);
+      if (before) { setPerformedFrom(before.performedFrom); setPerformedOn(before.performedOn); setPaymentDays(before.paymentDays); setExemptionText(before.exemptionText); setRot(before.rot); setLineVat(before.lineVat); setOwnRates(before.ownRates); setBrf(before.brf); return; }
+      setPerformedFrom(next.defaults.performedFrom); setPerformedOn(next.defaults.performedOn); setPaymentDays(next.defaults.paymentDays); setRot({ ...BLANK_ROT, workPlace: next.defaults.workPlace });
     }).catch((cause: Error) => { if (live) setError(cause.message); });
     return () => { live = false; };
   }, [basisId]);
+  useEffect(() => { if (prepared) kept.set(basisId, { performedFrom, performedOn, paymentDays, exemptionText, rot: { ...rot, personalNumber: "" }, lineVat, ownRates, brf }); }, [basisId, prepared, performedFrom, performedOn, paymentDays, exemptionText, rot, lineVat, ownRates, brf]);
   const details = useMemo(() => invoiceDetailsSchema.parse({ performedFrom, performedOn, paymentDays, exemptionText, lineVat: ownRates ? lineVat : {}, rot: brf ? { ...rot, propertyDesignation: "" } : { ...rot, brfOrganizationNumber: "", apartmentNumber: "" } }), [performedFrom, performedOn, paymentDays, exemptionText, ownRates, lineVat, rot, brf]);
   const built = useMemo(() => prepared ? buildInvoice(prepared.source, details) : null, [prepared, details]);
   const title = "Skapa faktura";
@@ -115,6 +126,7 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
     setBusy(true); setError("");
     try {
       const made = await api<{ id: string; label: string }>("/api/customer-invoices", { method: "POST", body: JSON.stringify({ action: "issue", basisId, revision: prepared.revision, details }) });
+      kept.delete(basisId);
       announce(`Faktura ${made.label} är utfärdad.`);
       onIssued(made.id);
     } catch (cause) { setError((cause as Error).message); announce((cause as Error).message, true); } finally { setBusy(false); }
@@ -146,7 +158,7 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
   return page(<>
     {prepared.connected ? <p className="notice text-sm" data-testid="invoice-issue-overlap">Företaget är kopplat till {prepared.connected}. Skapa inte samma faktura där.</p> : null}
     {problems.length ? <div role="alert" className="notice text-sm" data-testid="invoice-issue-missing"><p className="font-medium">Det här saknas:</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{problems.map((problem) => <li key={problem.key} data-problem={problem.key}>{problem.text}</li>)}</ul>
-      {sellerMissing || buyerMissing ? <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{sellerMissing ? <Link href="/?view=company" className={fixLink} data-testid="invoice-issue-company">Öppna företagsuppgifterna</Link> : null}{settingsMissing ? <Link href="/?view=company_features#settings-invoicing" className={fixLink} data-testid="invoice-issue-settings">Öppna Arbetssätt → Fakturering</Link> : null}{buyerMissing ? <Link href={`/?view=customers&customerId=${encodeURIComponent(prepared.customerId!)}`} className={fixLink} data-testid="invoice-issue-customer">Öppna kunden</Link> : null}</p> : null}</div> : null}
+      {sellerMissing || buyerMissing ? <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{sellerMissing ? <Link href="/?view=company" className={fixLink} data-testid="invoice-issue-company">Öppna företagsuppgifterna</Link> : null}{settingsMissing ? <Link href="/?view=company_features#settings-invoicing" className={fixLink} data-testid="invoice-issue-settings">Öppna Arbetssätt › Fakturering</Link> : null}{buyerMissing ? <Link href={`/?view=customers&customerId=${encodeURIComponent(prepared.customerId!)}`} className={fixLink} data-testid="invoice-issue-customer">Öppna kunden</Link> : null}</p> : null}</div> : null}
     {warnings.length ? <div className="notice text-sm" data-testid="invoice-issue-warnings"><ul className="list-disc space-y-0.5 pl-5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     <Panel icon={NotebookText} title="Uppgifter" description="Köpare, datum och villkor som står på fakturan.">
@@ -206,7 +218,7 @@ function IssueInvoice({ basisId, onClose, onIssued }: { basisId: string; onClose
       </div>
       <DialogActions cancel={{ label: "Avbryt", onClick: () => setProformaOpen(false) }} primary={{ label: "Skicka", icon: <Send />, onClick: () => void proformaSend(), busy, busyLabel: "Skickar…", disabledReason: proformaEmail.trim() ? null : "Skriv en e-postadress.", testId: "invoice-proforma-send" }} />
     </Modal>
-  </>, <DialogActions cancel={{ label: "Avbryt", onClick: onClose }} primary={{ label: "Utfärda faktura", onClick: () => void issue(), busy, busyLabel: "Utfärdar…", disabledReason: missingReason, testId: "invoice-issue-submit" }}>
+  </>, <DialogActions cancel={{ label: "Avbryt", onClick: () => { kept.delete(basisId); onClose(); } }} primary={{ label: "Utfärda faktura", onClick: () => void issue(), busy, busyLabel: "Utfärdar…", disabledReason: missingReason, testId: "invoice-issue-submit" }}>
     {/* Secondary actions left of Avbryt: top right on the page (ui-system 2, Standardöverdelen), under the cards in the app view. */}
     <Button type="button" variant="outline" disabled={busy} onClick={() => void preview()} data-testid="invoice-issue-preview"><Eye />Förhandsgranska PDF</Button>
     <Button type="button" variant="outline" disabled={busy} onClick={() => { setError(""); setProformaOpen(true); }} data-testid="invoice-issue-proforma"><FileText />Proformafaktura</Button>

@@ -10,6 +10,7 @@ import { formLeafBlocks, LIMIT_REFERENCE, type FormColumn, type FormDocument } f
 import { FormulaError, formulaReferences, parseFormula } from "@/lib/workflow/form-formula";
 import { AGGREGATES, ARITHMETIC, COMPARISONS, describeFormula, emptySimpleFormula, parseSimpleFormula, simpleFormulaText, type AggregateFunction, type Operand, type SimpleFormula } from "@/lib/workflow/form-formula-builder";
 import { RemoveButton } from "@/components/ui/remove-button";
+import { ContextHelp } from "../context-help";
 
 type Names = { refs: { name: string; label: string }[]; columns: { name: string; label: string }[]; cells: { name: string; label: string }[] };
 
@@ -60,7 +61,7 @@ function OperandPicker({ operand, names, onChange, label }: { operand: Operand; 
  * readable text. "Skriv formel" is the advanced mode with the full language; a formula that does not fit the simple
  * shape opens there.
  */
-export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKey }: { id: string; value: string; onChange: (value: string) => void; document: FormDocument; rowColumns?: FormColumn[]; ownKey?: string }) {
+export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKey, title = "Formel", help = "" }: { /** The heading over the formula, and its explanation behind the (i). */ title?: string; help?: string; id: string; value: string; onChange: (value: string) => void; document: FormDocument; rowColumns?: FormColumn[]; ownKey?: string }) {
   const names = useMemo(() => formulaNames(document, rowColumns, ownKey), [document, rowColumns, ownKey]);
   const simple = useMemo(() => parseSimpleFormula(value), [value]);
   const [advanced, setAdvanced] = useState(() => Boolean(value.trim()) && !simple);
@@ -77,9 +78,11 @@ export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKe
   const update = (next: SimpleFormula) => onChange(simpleFormulaText(next));
   const visual = !advanced && (simple || !value.trim());
 
+  const helpText = [help, visual ? "" : "Funktioner: SUMMA, MEDEL, MIN, MAX, ANTAL, OM, AVRUNDA, ABS."].filter(Boolean).join(" ");
+
   return <div className="grid gap-2">
     <div className="flex items-center justify-between gap-2">
-      <span className="text-xs font-medium text-muted-foreground">Formel</span>
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">{title}{helpText ? <ContextHelp label={title} text={helpText} align="left" /> : null}</span>
       {visual
         ? <Button type="button" size="sm" variant="ghost" onClick={() => setAdvanced(true)}><Code2 />Skriv formel</Button>
         : <Button type="button" size="sm" variant="ghost" disabled={Boolean(value.trim()) && !simple} onClick={() => setAdvanced(false)}
@@ -113,7 +116,7 @@ export function FormulaEditor({ id, value, onChange, document, rowColumns, ownKe
       </div> : null}
     </div> : <>
       <textarea id={id} spellCheck={false} className="form-textarea min-h-16 font-mono text-xs" value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={message ? true : undefined} aria-describedby={`${id}-status`} />
-      <span className="text-xs text-muted-foreground">Funktioner: SUMMA, MEDEL, MIN, MAX, ANTAL, OM, AVRUNDA, ABS. Fält: {[...names.refs, ...names.columns].map((item) => item.name).join(", ") || "inga ännu"}.{names.cells.length ? ` Kolumner i raden: ${names.cells.map((cell) => `[${cell.name}]`).join(" ")}.` : ""}</span>
+      <span className="text-xs text-muted-foreground">Fält: {[...names.refs, ...names.columns].map((item) => item.name).join(", ") || "inga ännu"}.{names.cells.length ? ` Kolumner i raden: ${names.cells.map((cell) => `[${cell.name}]`).join(" ")}.` : ""}</span>
     </>}
     {value.trim() ? <p className="rounded-md bg-card px-2 py-1.5 text-xs" data-testid="formula-text">= {describeFormula(value, labelOf)}</p> : null}
     <span id={`${id}-status`} role="status" className={cn("text-xs", message ? "text-destructive" : "text-emerald-700 dark:text-emerald-300")}>{message || "Formeln är giltig."}</span>

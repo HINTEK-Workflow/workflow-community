@@ -1,3 +1,4 @@
+import type { BasisChoiceView } from "./by-quote";
 import { z } from "zod";
 import type { ListSortKey } from "@/lib/list-filter";
 import { formatPrice, formatSek, isExpenseRow, parseAmount, rowAmount, type MaterialRow } from "@/lib/workflow/expenses";
@@ -326,7 +327,7 @@ export function quoteNoteText(labels: readonly string[], project = false): strin
 /** "2 jobb är inte färdigställda och tas inte med." */
 export function notCompletedText(count: number): string {
   if (count <= 0) return "";
-  return count === 1 ? "1 jobb är inte färdigställt och tas inte med." : `${count} jobb är inte färdigställda och tas inte med.`;
+  return count === 1 ? "1 arbetsorder är inte färdigställd och tas inte med." : `${count} arbetsordrar är inte färdigställda och tas inte med.`;
 }
 
 const listLabels = (labels: readonly string[]) => {
@@ -341,13 +342,13 @@ const listLabels = (labels: readonly string[]) => {
  * is already on a basis (named). `takenBy` = the labels of the bases holding the job's sources.
  */
 export function newBasisReason(state: { project: boolean; completedJobs: number; candidates: number; available: number; takenBy: readonly string[] }): string {
-  if (!state.completedJobs) return state.project ? "Inget jobb i projektet är färdigställt än." : "Färdigställ jobbet först.";
+  if (!state.completedJobs) return state.project ? "Ingen arbetsorder i projektet är färdigställd än." : "Färdigställ arbetsordern först.";
   if (!state.candidates) return state.project
-    ? "Det finns inget att fakturera i projektets färdigställda jobb: ingen avslutad tid, inget material och inga utgifter."
-    : "Det finns inget att fakturera på jobbet: ingen avslutad tid, inget material och inga utgifter.";
+    ? "Det finns inget att fakturera i projektets färdigställda arbetsordrar: ingen avslutad tid, inget material och inga utgifter."
+    : "Det finns inget att fakturera på arbetsordern: ingen avslutad tid, inget material och inga utgifter.";
   if (!state.available) {
     const where = state.takenBy.length ? ` finns redan i ${listLabels(state.takenBy)}` : " är redan med i ett fakturaunderlag";
-    return state.project ? `Allt i projektets färdigställda jobb${where}.` : `Allt på jobbet${where}.`;
+    return state.project ? `Allt i projektets färdigställda arbetsordrar${where}.` : `Allt på arbetsordern${where}.`;
   }
   return "";
 }
@@ -486,6 +487,8 @@ export type InvoiceBasisView = {
   priceDefaults: InvoicePriceDefaults;
   /** A proposal (Nytt fakturaunderlag, nothing saved): the key Skapa underlaget sends back (`invoiceProposalKey`). */
   proposal?: string;
+  /** Enligt offerten eller tid och material (2026-12-23): on a proposal where the job has an accepted quote to follow. */
+  choice?: BasisChoiceView;
   /** A new basis without a job or project, not saved yet (Nytt fakturaunderlag, 2026-11-14): saved at its first change. */
   blank?: boolean;
 };

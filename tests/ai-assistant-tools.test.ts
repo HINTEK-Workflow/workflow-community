@@ -26,6 +26,17 @@ function runner(policy: AiSharingPolicy, results: Partial<Record<ToolName, unkno
   return { tools, ran, alias };
 }
 
+test("large work lists preserve every id and the cursor across pages within the tool budget", async () => {
+  const items = Array.from({ length: 24 }, (_, i) => ({ id: `task${i}`, kind: "WORK_ORDER", status: "PLANNED",
+    title: "Lång rubrik ".repeat(20), dueDate: "2026-10-01", projectName: "Projekt ".repeat(30) }));
+  const { tools } = runner(everything, { list_my_work: { items, page: 1, total: 36, pages: 2 } });
+  const reply = await tools.callTool("list_my_work", "{}");
+  assert.ok(reply.length <= TOOL_OUTPUT_MAX_CHARS);
+  const { data } = JSON.parse(reply);
+  assert.equal(data.nextPage, 2);
+  assert.deepEqual(data.items.map((row: { id: string }) => row.id), items.map((item) => item.id));
+});
+
 test("read tools only (fas 1): the list is fixed, every one reads, and a tool that changes anything is refused unrun", async () => {
   for (const name of ASSISTANT_READ_TOOLS) assert.equal(TOOL_CATALOG[name].effect, "read");
   const { tools, ran } = runner(everything, {}, 10);

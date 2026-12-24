@@ -91,7 +91,7 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
         const kept = (Object.keys(fresh) as (keyof Form)[]).filter((key) => !keys.includes(key));
         return { ...fresh, ...Object.fromEntries(kept.map((key) => [key, current[key]])) } as Form;
       });
-      notify(keys === USER_MAILS ? "Mejlen till användarna är sparade." : keys === ALARM_MAILS ? "Driftlarmen är sparade." : "E-postinställningarna är sparade.");
+      notify(keys === USER_MAILS ? "Mejlen till användarna är sparade." : keys === ALARM_MAILS ? "Driftvarningarna är sparade." : "E-postinställningarna är sparade.");
       return true;
     } catch (cause) { notify((cause as Error).message, true); return false; } finally { setBusy(""); }
   }
@@ -111,11 +111,11 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
     setBusy("alarm");
     try {
       const result = await api<{ to: string }>("/api/superadmin/mail-settings", { method: "POST", body: JSON.stringify({ to: "alerts" }) });
-      notify(`Provlarmet är skickat till ${result.to}.`);
+      notify(`Provvarningen är skickad till ${result.to}.`);
     } catch (cause) { notify((cause as Error).message, true); } finally { setBusy(""); }
   };
   const alarmBlocked = settings.blockedReason
-    || (!settings.alertEmail ? "Spara en mottagare av driftlarm först."
+    || (!settings.alertEmail ? "Spara en mottagare av driftvarningar först."
       : form.alertEmail.trim() !== settings.alertEmail ? "Spara den nya mottagaren först." : null);
 
   const saveButton = <Button onClick={() => void save()} disabled={Boolean(busy)} data-testid="mail-settings-save" busy={busy === "save"} busyLabel="Sparar…"><Save />Spara</Button>;
@@ -131,17 +131,17 @@ export function MailSettings({ notify, part, bare = false }: { notify: (text: st
         <div className="pt-1">{cardSave(USER_MAILS, "Spara mejlen", "mail-delivery-users-save")}</div>
       </div>
     </Panel>
-    <Panel icon={Siren} title="Driftlarm" description="Larm om sådant som behöver åtgärdas i driften. De går bara till adressen nedan.">
+    <Panel icon={Siren} title="Driftvarningar" description="Varningar om sådant som behöver åtgärdas i driften. De går bara till adressen nedan.">
       <div className="space-y-3" data-testid="mail-delivery-alerts">
-        <CheckboxRow checked={form.alerts} onCheckedChange={(value) => set("alerts", value === true)} labelClassName="font-medium" label="Driftlarm" description="Ett mejl när något i driften behöver åtgärdas, till exempel säkerhetskopian, servrarna eller en nyckel som går ut." />
+        <CheckboxRow checked={form.alerts} onCheckedChange={(value) => set("alerts", value === true)} labelClassName="font-medium" label="Driftvarningar" description="Ett mejl när något i driften behöver åtgärdas, till exempel säkerhetskopian, servrarna eller en nyckel som går ut." />
         {form.alerts ? <div className="space-y-1.5">
-          <label className={`${field} max-w-md`}>Mottagare av driftlarm<Input type="email" value={form.alertEmail} onChange={(event) => set("alertEmail", event.target.value)} /></label>
+          <label className={`${field} max-w-md`}>Mottagare av driftvarningar<Input type="email" value={form.alertEmail} onChange={(event) => set("alertEmail", event.target.value)} /></label>
           <DisabledReason id="mail-alarm-reason" reason={alarmBlocked} />
         </div> : null}
         <div className="flex flex-wrap gap-3 pt-1">
-          {cardSave(ALARM_MAILS, "Spara driftlarm", "mail-delivery-alerts-save")}
+          {cardSave(ALARM_MAILS, "Spara driftvarningar", "mail-delivery-alerts-save")}
           {form.alerts ? <Button variant="outline" onClick={() => void testAlarm()} disabled={Boolean(busy)} disabledReason={alarmBlocked} aria-describedby="mail-alarm-reason"
-            busy={busy === "alarm"} busyLabel="Skickar…" data-testid="mail-test-alarm"><Send />Skicka provlarm</Button> : null}
+            busy={busy === "alarm"} busyLabel="Skickar…" data-testid="mail-test-alarm"><Send />Skicka provvarning</Button> : null}
         </div>
       </div>
     </Panel>

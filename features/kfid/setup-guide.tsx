@@ -25,6 +25,10 @@ import { Field, Panel } from "./ui";
 import { CompanyDetailsFields, CompanyGapsNote, companyDetailsOf, type CompanyDetailsValue } from "./company-details-form";
 import { companyDocumentGaps } from "@/lib/kfid/company";
 import { api, action } from "./api";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { PriceSettings } from "@/lib/quotes/settings";
+import { parseAmount } from "@/lib/workflow/expenses";
 import { useLoadEffect } from "@/lib/use-load-effect";
 import { PageHeader } from "@/components/page-shell";
 import { AI_NAME } from "@/lib/ai/assistant-name";
@@ -159,7 +163,7 @@ export function SetupGuide({ inSettings = false, admin, companyName, contactEmai
     {step.key === "legal" ? <LegalStep step={step} outcome={outcome} notify={notify} onDone={async (result) => { await onLegalAccepted(); await finish(result); }} last={steps.length === 1} />
       : step.key === "profile" ? <ProfileStep step={step} outcome={outcome} admin={admin} areas={savedAreas ?? workAreas} local={local} disabledModules={quickOff ?? disabledModules} quickChosen={quickOff !== null} onQuickChoice={setQuickOff} current={workProfile} notify={notify} onSave={onSaveProfile} onAreasSaved={setSavedAreas} onModulesSaved={onModulesSaved} onDone={finish} onSkip={skip} />
       : step.key === "display" ? <DisplayStep step={step} outcome={outcome} device={display.device} current={chosen ?? display.level} onDone={(level) => { chosenLevel.current = level; setChosen(level); return finish({ status: "saved", summary: `${DEVICE_LABEL[display.device]}: ${choiceName(display.device, level)}` }); }} onSkip={skip} />
-      : step.key === "company" ? <CompanyStep step={step} outcome={outcome} companyName={companyName} contactEmail={contactEmail} organizationNumber={organizationNumber} profile={profile} billing={cloudPath} notify={notify} onDone={finish} onSkip={skip} />
+      : step.key === "company" ? <CompanyStep step={step} outcome={outcome} local={local} companyName={companyName} contactEmail={contactEmail} organizationNumber={organizationNumber} profile={profile} billing={cloudPath} notify={notify} onDone={finish} onSkip={skip} />
       : step.key === "security" ? <SecurityStep step={step} outcome={outcome} local={local} credits={credits} notify={notify} onDone={finish} onSkip={skip} />
       : step.key === "ai" ? <AiStep step={step} outcome={outcome} available={aiAvailable} local={local} credits={credits} notify={notify} onDone={finish} onSkip={skip} />
       : <StartStep step={step} outcome={outcome} local={local} cloudPath={cloudPath} admin={admin} profile={workProfile} access={access} recap={setupRecap(steps, outcomes)} onLeave={leave} onDone={() => finish({ status: "saved", summary: "" })} />}
@@ -329,7 +333,7 @@ function ProfileStep({ step, outcome, admin, areas, local, disabledModules, quic
         <p data-testid="setup-module-package-on">{proposedOn.map(moduleTitle).join(", ")}</p>
         {proposedOff.length ? <p className="text-xs text-muted-foreground" data-testid="setup-module-package-off">Av: {proposedOff.map(moduleTitle).join(", ")}</p> : null}
         <CheckboxRow className="min-h-11" checked={usePackage} onCheckedChange={(value) => setUsePackage(value === true)} data-testid="setup-module-package-confirm" label="Använd förslaget" />
-        <Note>Väljer du inte förslaget är allt på utom Webb och inlägg. Du kan ändra under Inställningar → Arbetssätt, och inget raderas.</Note>
+        <Note>Väljer du inte förslaget är allt på utom Webb och inlägg. Du kan ändra under Inställningar › Arbetssätt, och inget raderas.</Note>
       </div> : null}
       <div className="max-w-sm space-y-2">
         <label htmlFor="setup-work-profile" className="block text-xs font-medium">{admin ? "Din yrkesprofil" : "Yrkesprofil"}</label>
@@ -345,12 +349,23 @@ function ProfileStep({ step, outcome, admin, areas, local, disabledModules, quic
   </StepPanel>;
 }
 
-function CompanyStep({ step, outcome, companyName, contactEmail, organizationNumber, profile, billing, notify, onDone, onSkip }: { step: SetupStep; outcome?: SetupOutcome; companyName: string; contactEmail: string; organizationNumber: string; profile?: unknown; billing: boolean; notify: (text: string, error?: boolean) => void; onDone: Done; onSkip: () => Promise<void> }) {
+function CompanyStep({ step, outcome, local, companyName, contactEmail, organizationNumber, profile, billing, notify, onDone, onSkip }: { step: SetupStep; outcome?: SetupOutcome; local: boolean; companyName: string; contactEmail: string; organizationNumber: string; profile?: unknown; billing: boolean; notify: (text: string, error?: boolean) => void; onDone: Done; onSkip: () => Promise<void> }) {
   // The shared Företagsuppgifter fields (2026-11-04): what Skapa konto left out – address, säte, bankgiro or plusgiro, VAT
   // number and F-skatt – is asked here, after the first sign-in. The number fetches name and address from SCB, the street searches
   // Lantmäteriet where the installation offers it; the step can be skipped and the gaps then stay shown on the Företag page.
   const [value, setValue] = useState<CompanyDetailsValue>(() => { const saved = companyDetailsOf(companyName, profile); return { ...saved, organizationNumber: saved.organizationNumber || organizationNumber, email: saved.email || contactEmail }; });
   const [busy, setBusy] = useState(false);
+  // Timpris (granskningen 2026-12-23): without one, reported time became 0 kr on the first invoice and nothing had asked for it.
+  // Read with the other price settings, which are saved together; a Local company has no quotes or invoices to use it on.
+  const [prices, setPrices] = useState<PriceSettings | null>(null);
+  const [rate, setRate] = useState("");
+  useEffect(() => {
+    if (local) return;
+    let open = true;
+    void api<{ settings: PriceSettings; canEdit: boolean }>("/api/quotes?part=settings", { cache: "no-store" }).then((answer) => { if (open && answer.canEdit) { setPrices(answer.settings); setRate(answer.settings.hourlyRate); } }, () => undefined);
+    return () => { open = false; };
+  }, [local]);
+  const badRate = Boolean(rate.trim()) && (parseAmount(rate) ?? -1) < 0;
   const gaps = companyDocumentGaps({ ...(profile && typeof profile === "object" ? profile : {}), ...value });
   const save = async () => {
     setBusy(true);
@@ -360,20 +375,25 @@ function CompanyStep({ step, outcome, companyName, contactEmail, organizationNum
         vatNumber: value.vatNumber.trim(), fSkatt: value.fSkatt, contactName: value.contactName.trim(), phone: value.phone.trim(), ...(billing ? { billingEmail: value.billingEmail.trim() } : {}),
         registeredOffice: value.registeredOffice.trim(), bankgiro: value.bankgiro.trim(), plusgiro: value.plusgiro.trim(), suggestions: {},
       } });
+      if (prices && rate.trim() !== prices.hourlyRate) await api("/api/quotes", { method: "POST", body: JSON.stringify({ action: "settings", settings: { ...prices, hourlyRate: rate.trim() } }) });
       await onDone({ status: "saved", summary: value.name.trim() });
     } catch (cause) { notify((cause as Error).message, true); } finally { setBusy(false); }
   };
   return <StepPanel step={step} outcome={outcome}>
     <CompanyDetailsFields idPrefix="setup" value={value} onChange={setValue} billingEmail={billing} />
+    {prices ? <Label className="mt-4 grid max-w-sm gap-2">Timpris exkl. moms (kr)
+      <Input inputMode="decimal" value={rate} maxLength={20} aria-invalid={badRate || undefined} onChange={(event) => setRate(event.target.value)} data-testid="setup-hourly-rate" />
+      <span className="text-xs font-normal leading-5 text-muted-foreground">{badRate ? "Skriv timpriset i kronor, till exempel 650." : "Fylls i på arbetet i offerter och fakturaunderlag. Du kan ändra det på varje rad."}</span>
+    </Label> : null}
     <CompanyGapsNote gaps={gaps} testId="setup-company-gaps" className="mt-4" />
-    <Note>Logotyp och rapportfärger väljer du senare under Inställningar → Företag.</Note>
-    <StepActions busy={busy} disabled={!value.name.trim()} onSave={() => void save()} onSkip={() => void onSkip()} />
+    <Note>Logotyp och rapportfärger väljer du senare under Inställningar › Företag.</Note>
+    <StepActions busy={busy} disabled={!value.name.trim() || badRate} onSave={() => void save()} onSkip={() => void onSkip()} />
   </StepPanel>;
 }
 const SAFETY_FACTS = [
-  "Nya medlemmar börjar utan åtkomst. Ge behörigheter under Användare.",
+  "Nya medarbetare börjar utan åtkomst. Ge behörigheter under Användare.",
   "Varje person ser bara det den har rätt till. Servern kontrollerar det varje gång.",
-  "Byts ett lösenord loggas alla gamla inloggningar ut.",
+  "Byts ett lösenord avslutas alla gamla inloggningar.",
   "Företagets uppgifter är skilda från alla andra företags.",
 ];
 /** Local (kundresa 2026-11-07, L21): the work is in a file on the computer, so the Cloud lines do not hold there. */
@@ -421,7 +441,7 @@ function DisplayStep({ step, outcome, device, current, onDone, onSkip }: { step:
       {DEVICE_LEVELS[device].map((option) => <ChoiceCard key={option} name="setup-display" value={String(option)} checked={level === option} onChange={() => setLevel(option)}
         title={device === "phone" ? choiceName(device, option) : `${option} · ${choiceName(device, option)}`} description={choiceHint(device, option)} badge={start === option && option === level ? "Förval" : undefined} />)}
     </div>
-    <Note>Du kan byta när som helst under Inställningar → Mina inställningar.</Note>
+    <Note>Du kan byta när som helst under Inställningar › Mina inställningar.</Note>
     <StepActions busy={busy} onSave={() => { setBusy(true); void onDone(level).finally(() => setBusy(false)); }} onSkip={() => void onSkip()} />
   </StepPanel>;
 }
@@ -483,7 +503,7 @@ function StartStep({ step, outcome, local = false, cloudPath = false, admin = tr
       </li>)}
     </ul>
     <p className="mt-6 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{profile ? `Börja här som ${WORK_PROFILE[profile].label}` : "Börja här"}</p>
-    {waiting ? <p className="mt-2 text-sm" data-testid="setup-start-waiting">Administratören ger dig behörigheter. Sedan står dina jobb här.</p> : null}
+    {waiting ? <p className="mt-2 text-sm" data-testid="setup-start-waiting">Administratören ger dig behörigheter. Sedan står dina arbetsordrar här.</p> : null}
     {/* Short titles: three side by side from a wide screen, otherwise one under the other – a title never breaks. */}
     {waiting ? null : <ul className="mt-2 grid gap-3 xl:grid-cols-3" data-testid="setup-start-links">
       {links.map((link) => <li key={link.href + link.title}><Link href={link.href} onClick={() => void onLeave()} className="workflow-card tap-card block h-full p-3.5">
@@ -491,7 +511,7 @@ function StartStep({ step, outcome, local = false, cloudPath = false, admin = tr
         <span className="mt-1 block text-xs leading-5 text-muted-foreground">{link.text}</span>
       </Link></li>)}
     </ul>}
-    {profile ? <Note>Profilen ställer bara in vad som visas först. Allt annat finns kvar, och du ändrar det under Inställningar → Mina inställningar.</Note> : null}
+    {profile ? <Note>Profilen ställer bara in vad som visas först. Allt annat finns kvar, och du ändrar det under Inställningar › Mina inställningar.</Note> : null}
     {/* Moduler (kundresa 2026-11-07, M41): everything is on from the start; the last page leads to where functions are chosen. */}
     {admin && !local ? <Link href={SETUP_MODULES_LINK.href} onClick={() => void onLeave()} className="workflow-card tap-card mt-3 block p-3.5" data-testid="setup-modules-link">
       <span className="flex items-center justify-between gap-2 text-sm font-medium"><span className="min-w-0 truncate" title={SETUP_MODULES_LINK.title} data-card-title="">{SETUP_MODULES_LINK.title}</span><ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" /></span>

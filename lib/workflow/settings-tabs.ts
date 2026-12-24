@@ -98,7 +98,7 @@ export function productTabDefs(options: ProductTabOptions): SettingsTabDef[] {
     ...(options.landingEditor && options.landingPublished ? [{ view: "behavior_analytics", label: "Beteendeanalys" }] : []),
   ];
   return [
-    tab("product_overview", "Översikt", options.pricing ? "Det som behöver din uppmärksamhet: nya företag, betalningar, nycklar och driftlarm." : "Det som behöver din uppmärksamhet: nya företag, nycklar och driftlarm."),
+    tab("product_overview", "Översikt", options.pricing ? "Det som behöver din uppmärksamhet: nya företag, betalningar, nycklar och driftvarningar." : "Det som behöver din uppmärksamhet: nya företag, nycklar och driftvarningar."),
     ...(options.companies === false ? [] : [tab("customer_companies", "Kundföretag", options.pricing ? "Kundföretagen, deras ägare, abonnemang och krediter – aldrig deras arbete." : "Företagen i installationen och deras ägare – aldrig deras arbete.")]),
     // Priser; what AI costs is a part of it (lib/workflow/product-parts.ts). Without ee/'s prices the tab is the AI cost alone, under its own address.
     ...(options.pricing

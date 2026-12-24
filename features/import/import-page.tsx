@@ -90,7 +90,9 @@ function templateHref(target: keyof typeof TARGET_FIELDS | "catalogue" | "absenc
  * template and the catalogue panel – is shown and read only for the one who may import articles (catalogue:edit); the
  * server refuses the others anyway, and the page no longer asks it.
  */
-export function ImportPage({ canBuildForms = false, canImportArticles = false }: { canBuildForms?: boolean; canImportArticles?: boolean }) {
+export function ImportPage({ canBuildForms = false, canImportArticles = false, mayNot }: { canBuildForms?: boolean; canImportArticles?: boolean;
+  /** What the person may not create by hand and therefore not import: said when the file is read, not row by row after Importera. */
+  mayNot?: Partial<Record<ImportTarget, string>> }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [useAi, setUseAi] = useState(true);
   // The box is ticked only when AI is on for the company (kunder2 2026-10-18).
@@ -196,7 +198,7 @@ export function ImportPage({ canBuildForms = false, canImportArticles = false }:
     const control = entry.plan?.control;
     if (!control) return;
     try { window.sessionStorage.setItem(PENDING_FORM_IMPORT_KEY, JSON.stringify({ name: entry.file.name.replace(/\.[a-z0-9]+$/i, ""), sections: control.sections, limits: control.limits })); }
-    catch { update(entry.id, { error: "Webbläsaren kunde inte lämna över kontrollpunkterna. Importera dem i Skapa formulär (⋯ → Importera kontrollpunkter) i stället." }); return; }
+    catch { update(entry.id, { error: "Webbläsaren kunde inte lämna över kontrollpunkterna. Importera dem i Skapa formulär (⋯ › Importera kontrollpunkter) i stället." }); return; }
     router.push("/?view=forms&new=1");
   }, [router, update]);
 
@@ -236,7 +238,7 @@ export function ImportPage({ canBuildForms = false, canImportArticles = false }:
 
     <SavedFiles files={savedFiles} onChanged={loadSaved} />
 
-    {entries.map((entry) => <FileCard key={entry.id} entry={entry} canBuildForms={canBuildForms} canImportArticles={canImportArticles} catalogueVersion={catalogueVersion} onCatalogueChanged={(text) => { setCatalogueVersion((value) => value + 1); setEntries((current) => current.filter((item) => item.id !== entry.id)); notice(text); }}
+    {entries.map((entry) => <FileCard key={entry.id} entry={entry} mayNot={mayNot} canBuildForms={canBuildForms} canImportArticles={canImportArticles} catalogueVersion={catalogueVersion} onCatalogueChanged={(text) => { setCatalogueVersion((value) => value + 1); setEntries((current) => current.filter((item) => item.id !== entry.id)); notice(text); }}
       // Artiklar och priser has fields of its own: choosing it guesses its columns afresh (2026-10-08) – from the headings
       // and the content, on the server (2026-10-12).
       onTarget={(target) => void replan(entry, target, target === "catalogue" && entry.target !== "catalogue" ? null : entry.mapping)}
@@ -287,8 +289,8 @@ function ImportGuide({ canBuildForms, canImportArticles }: { canBuildForms: bool
   </ul>;
 }
 
-function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, onCatalogueChanged, onTarget, onMapping, onReplan, onItem, onApply, onImportForms, onAttach, onAttachTo, onOpenInBuilder, onRemove }: {
-  entry: Entry; canBuildForms: boolean; canImportArticles: boolean; catalogueVersion: number; onCatalogueChanged: (text: string) => void; onTarget: (target: ImportTarget) => void; onMapping: (mapping: Record<string, string | null>) => void; onReplan: (mapping: Record<string, string | null> | null, options: PriceOptions) => void; onItem: (index: number, patch: Partial<PlanItem>) => void;
+function FileCard({ entry, mayNot, canBuildForms, canImportArticles, catalogueVersion, onCatalogueChanged, onTarget, onMapping, onReplan, onItem, onApply, onImportForms, onAttach, onAttachTo, onOpenInBuilder, onRemove }: {
+  entry: Entry; mayNot?: Partial<Record<ImportTarget, string>>; canBuildForms: boolean; canImportArticles: boolean; catalogueVersion: number; onCatalogueChanged: (text: string) => void; onTarget: (target: ImportTarget) => void; onMapping: (mapping: Record<string, string | null>) => void; onReplan: (mapping: Record<string, string | null> | null, options: PriceOptions) => void; onItem: (index: number, patch: Partial<PlanItem>) => void;
   onApply: () => void; onImportForms: (duplicates: "skip" | "copy") => void; onAttach: () => void; onAttachTo: (task: SearchHit | null) => void; onOpenInBuilder: () => void; onRemove: () => void;
 }) {
   const { file, detection, plan, target } = entry;
@@ -309,6 +311,7 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
   }, [detection.candidates, file.kind, canImportArticles]);
   const itemsToCreate = plan?.items.filter((item) => !item.skip).length ?? 0;
   const done = Boolean(entry.results);
+  const refused = mayNot?.[target];
   return <Panel title={file.name} description={summary} className="overflow-hidden" icon={Icon}
     actions={<RemoveButton size="icon-sm" label={`Ta bort ${file.name} från listan`} onClick={onRemove} />}>
     <div className="space-y-4" data-testid="import-file">
@@ -339,6 +342,8 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
             </select><ChevronDown className="size-3.5" /></label>
         </div>
       </div>
+
+      {refused ? <p role="status" className="notice text-sm" data-testid="import-refused">Du får inte skapa {refused}. Be en administratör läsa in filen eller ge dig behörigheten.</p> : null}
 
       {/* Column mapping for a table. */}
       {fields && file.kind === "table" ? <details open={fieldMissing} className="field-group rounded-lg border" data-testid="import-mapping">
@@ -392,7 +397,7 @@ function FileCard({ entry, canBuildForms, canImportArticles, catalogueVersion, o
       {plan && plan.items.length && target !== "control_points" ? <div data-testid="import-plan">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm"><strong>{itemsToCreate}</strong> {itemsToCreate === 1 ? "rad skapas" : "rader skapas"}{plan.items.some((item) => item.skip) ? `, ${plan.items.filter((item) => item.skip).length} hoppas över` : ""}{plan.items.some((item) => item.issues.length) ? ` · ${plan.items.filter((item) => item.issues.length).length} med anmärkning` : ""}{plan.items.some((item) => item.issues.some((issue) => issue.startsWith("ogiltig e-post"))) ? ` · ${plan.items.filter((item) => item.issues.some((issue) => issue.startsWith("ogiltig e-post"))).length} med ogiltig e-post` : ""}{plan.truncated ? ` · bara de första ${plan.items.length} av ${plan.total} raderna åt gången` : ""}</p>
-          {!done ? <Button type="button" disabled={entry.busy || !itemsToCreate} onClick={onApply} data-testid="import-apply">{entry.busy ? <LoaderCircle className="animate-spin" /> : <Upload />}Importera {itemsToCreate}</Button> : null}
+          {!done ? <Button type="button" disabled={entry.busy || !itemsToCreate} disabledReason={refused ? `Du får inte skapa ${refused}.` : null} onClick={onApply} data-testid="import-apply">{entry.busy ? <LoaderCircle className="animate-spin" /> : <Upload />}Importera {itemsToCreate}</Button> : null}
         </div>
         <div className="mt-2 max-h-96 overflow-auto rounded-lg border">
           <table className="w-full min-w-[40rem] border-collapse text-sm">

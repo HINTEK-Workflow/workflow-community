@@ -29,8 +29,8 @@ export function ProjectEffortCells({ effort, budgetMinutes, quotedMinutes }: { e
   const cells = [
     { label: "Budget", value: budgetMinutes ? effortHours(budgetMinutes) : "–", hint: budgetMinutes ? "Projektets tidsbudget" : "Projektet har ingen tidsbudget", testId: "project-effort-budget" },
     { label: "Offererat", value: typeof quotedMinutes === "number" ? effortHours(quotedMinutes) : "–", hint: typeof quotedMinutes === "number" ? "Arbetstimmar i de godkända offertversionerna" : "Inga godkända offerter med arbetstimmar", testId: "project-effort-quoted" },
-    { label: "Uppskattat", value: effort.estimatedJobs ? effortHours(effort.estimatedMinutes) : "–", hint: effort.estimatedJobs ? `${effort.estimatedJobs} av ${effort.jobs} jobb har uppskattad tid` : "Inga jobb har uppskattad tid", testId: "project-effort-estimated" },
-    { label: "Bokat", value: effortHours(effort.bookedMinutes), hint: "Personalens bokningar på jobben", testId: "project-effort-booked" },
+    { label: "Uppskattat", value: effort.estimatedJobs ? effortHours(effort.estimatedMinutes) : "–", hint: effort.estimatedJobs ? `${effort.estimatedJobs} av ${effort.jobs} ${effort.jobs === 1 ? "arbetsorder" : "arbetsordrar"} har uppskattad tid` : "Inga arbetsordrar har uppskattad tid", testId: "project-effort-estimated" },
+    { label: "Bokat", value: effortHours(effort.bookedMinutes), hint: "Personalens bokningar på arbetsordrarna", testId: "project-effort-booked" },
     { label: "Rapporterat", value: effortHours(effort.reportedMinutes), hint: "Faktisk tid", testId: "project-effort-reported" },
   ];
   return <section aria-label="Budget, offererat, uppskattat, bokat och rapporterat" data-testid="project-effort" className="mt-4 space-y-2">
@@ -42,7 +42,7 @@ export function ProjectEffortCells({ effort, budgetMinutes, quotedMinutes }: { e
       </div>)}
     </dl>
     {effort.jobs ? <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <span data-testid="project-effort-done">{effort.completedJobs} av {effort.jobs} jobb färdigställda</span>
+      <span data-testid="project-effort-done">{effort.completedJobs} av {effort.jobs} arbetsordrar färdigställda</span>
       {effort.weighted ? <span data-testid="project-effort-weighted" className="inline-flex items-center gap-1"><Scale aria-hidden="true" className="size-3.5" />Procenten viktas efter uppskattad tid</span> : null}
       {unbooked ? <span data-testid="project-effort-unbooked" className={cn("inline-flex items-center gap-1 font-medium", indicatorText("warning"))}><AlertTriangle aria-hidden="true" className="size-3.5" />{unbooked}</span> : null}
     </p> : null}

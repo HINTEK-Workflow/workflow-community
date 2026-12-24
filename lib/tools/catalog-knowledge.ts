@@ -18,10 +18,10 @@ export const KNOWLEDGE_TOOL_CATALOG = {
 
   // ---------- Fakturaunderlag: väntar och klart att fakturera ----------
   list_company_invoice_bases: { title: "Företagets fakturaunderlag", effect: "read", apiScope: "quotes:read",
-    description: "Lista företagets fakturaunderlag, 25 per sida, senaste numret först: status DRAFT (utkast som väntar på att faktureras), INVOICED (fakturerat) eller all (förval). query söker på nummer (F-12), rubrik och kund. Varje rad har nummer, rubrik, status, summa exkl. moms, antal rader utan pris, kund och jobbet eller projektet. Försäljningspriser, aldrig inköpspris. Kräver Offerter – läsa. Finns bara med serverlagring.",
+    description: "Lista företagets fakturaunderlag, 25 per sida, senaste numret först: status DRAFT (utkast som väntar på att faktureras), INVOICED (fakturerat) eller all (förval). query söker på nummer (F-12), rubrik och kund. Varje rad har nummer, rubrik, status, summa exkl. moms, antal rader utan pris, kund och arbetsordern eller projektet. Försäljningspriser, aldrig inköpspris. Kräver Offerter – läsa. Finns bara med serverlagring.",
     input: z.object({ status: z.enum(["all", "DRAFT", "INVOICED"]).optional(), query: text(100).optional(), page }) },
   get_invoicing_overview: { title: "Att fakturera", effect: "read", apiScope: "quotes:read",
-    description: "Läget för faktureringen som på Översikt → Ekonomi: utkast till fakturaunderlag som väntar (antal och summa), färdigt arbete som ännu inte är fakturerat (per jobb eller projekt: ofakturerad tid, material- och utgiftsrader och uppskattat belopp när företaget har timpris) och offerter som väntar på svar, snart går ut eller är accepterade utan arbetsorder. Beloppen räknar Workflow, exkl. moms, och bara för den som får se priser. Kräver rätten Ekonomi. Finns bara med serverlagring.",
+    description: "Läget för faktureringen som på Översikt → Ekonomi: utkast till fakturaunderlag som väntar (antal och summa), färdigt arbete som ännu inte är fakturerat (per arbetsorder eller projekt: ofakturerad tid, material- och utgiftsrader och uppskattat belopp när företaget har timpris) och offerter som väntar på svar, snart går ut eller är accepterade utan arbetsorder. Beloppen räknar Workflow, exkl. moms, och bara för den som får se priser. Kräver rätten Ekonomi. Finns bara med serverlagring.",
     input: z.object({}) },
 
   // ---------- Underhåll: maskiner, planer, det som ska göras och historiken ----------

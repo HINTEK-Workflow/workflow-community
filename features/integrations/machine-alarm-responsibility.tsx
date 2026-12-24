@@ -77,7 +77,7 @@ export function MachineAlarmSection({ notify, part = "all" }: { notify: (text: s
         <div className="grid gap-1.5"><label htmlFor={`${prefix}-minutes`} className={label}>Minuter per steg</label>
           <Input id={`${prefix}-minutes`} inputMode="numeric" value={current.minutes} disabled={busy} onChange={(event) => setDraft({ ...current, minutes: event.target.value })} data-testid="machine-alarm-minutes" /></div>
         <Button type="submit" size="sm" disabled={busy || !changed} data-testid="machine-alarm-settings-save">Spara</Button>
-        <p className="text-xs text-muted-foreground sm:col-span-3">{`Klockan i appen visar alltid larmet. Dygnet runt gäller bara den som själv sagt ja under Mina inställningar → Notiser. ${ESCALATION_MINUTES_MIN}–${ESCALATION_MINUTES_MAX} minuter.`}</p>
+        <p className="text-xs text-muted-foreground sm:col-span-3">{`Klockan i appen visar alltid larmet. Dygnet runt gäller bara den som själv sagt ja under Mina inställningar › Notiser. ${ESCALATION_MINUTES_MIN}–${ESCALATION_MINUTES_MAX} minuter.`}</p>
       </form> : null}
       {!showContacts ? null : !data.objects.length ? <Empty compact title="Ingen källa är kopplad till en maskindel än" description="Koppla en källa eller en signal till en maskindel först. Utan larmansvar får alla som får maskinlarm larmet direkt." />
         : <ul className="divide-y rounded-lg border" aria-label="Larmansvar per maskindel">{data.objects.map((object) => <li key={object.id} className="p-3 text-sm" data-testid="machine-alarm-object">
@@ -123,7 +123,7 @@ function ContactEditor({ object, people, busy, onDirty, onCancel, onSave }: { ob
         <option value="">Ingen</option>{people.map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}
       </select></div>
     {same ? <p role="alert" className="text-xs text-destructive sm:col-span-2">Ansvarig och ersättare ska vara två olika personer.</p> : null}
-    <p className="text-xs text-muted-foreground sm:col-span-2">Här visas bara medlemmar som får läsa arbetsordrar. Om larmet också kommer med e-post eller push väljer var och en under Mina inställningar › Notiser.</p>
+    <p className="text-xs text-muted-foreground sm:col-span-2">Här visas bara medarbetare som får läsa arbetsordrar. Om larmet också kommer med e-post eller push väljer var och en under Mina inställningar › Notiser.</p>
     <div className="flex flex-wrap gap-2 sm:col-span-2">
       <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void cancel()}>Avbryt</Button>
       <Button type="submit" size="sm" disabled={busy || same} data-testid="machine-alarm-save" busy={busy} busyLabel="Sparar…">Spara</Button>

@@ -37,7 +37,7 @@ function demoWorkProfile(permissions: unknown) {
   return { admin, effective: effectiveWorkProfile(admin, null) };
 }
 
-export type TourStep = { view: View; href: string; title: string; text: string; asAdmin?: boolean };
+export type TourStep = { view: View; href: string; title: string; text: string; /** What a phone shows instead, where the page works otherwise there; it has no reading. */ phoneText?: string; asAdmin?: boolean };
 // Guided tour (2026-09-26): Översikt, Uppgifter, a project, Planering's Kalender, Tid and the company page (names as the menu, 2026-10-23).
 // Short texts (2026-11-30: "Guiden tar för stor plats framför allt i mobil"): two short sentences per step. Each text is also
 // read aloud by "Läs upp" (tour-voice.ts); a changed text needs its sound made again (public/demo-tour, Filmer\rundtur-rost).
@@ -45,7 +45,7 @@ export const DEMO_TOUR: TourStep[] = [
   { view: "stats", href: "/?view=stats", title: "Översikt", text: "På Översikt ser du hur veckan går. Under nyckeltalen står det som är mest bråttom." },
   { view: "tasks", href: "/?view=tasks", title: "Uppgifter", text: "Här ser var och en sitt eget arbete. Öppna en uppgift för att dokumentera, ta tid och signera." },
   { view: "project", href: "/?view=project&projectId=demo-project-laddplatser", title: "Projekt", text: "Projektet håller ihop kund, anläggning, uppgifter, planering och tid. Här ser du direkt vad som ligger efter." },
-  { view: "planning", href: "/?view=planning", title: "Planering", text: "Kalendern visar teamets vecka, med en färg per person. Dra en aktivitet till en annan dag för att flytta den." },
+  { view: "planning", href: "/?view=planning", title: "Planering", text: "Kalendern visar teamets vecka, med en färg per person. Dra en aktivitet till en annan dag för att flytta den.", phoneText: "Här ser du teamets vecka, dag för dag. Öppna en bokning för att se vem som gör den och när." },
   { view: "time", href: "/?view=time", title: "Tid", text: "Tiden registreras direkt, eller med start och paus i uppgiften. Min vecka jämför tiden med veckomålet." },
   { view: "customers", href: "/?view=customers&customerId=demo-customer-fasform", title: "Kundkort", text: "Kundkortet samlar kundens projekt, uppgifter, anläggningar och kontakter på ett ställe." },
   { view: "administration", href: "/?view=administration", title: "Användare", text: "Här styr administratören vilka som finns och vad de får göra. Rundturen är klar, nu kan du klicka runt själv.", asAdmin: true },
@@ -82,21 +82,27 @@ function reportTime() {
   sendDemoEvent(demoTimeKey((performance.now() - visit.startedAt) / 1000));
 }
 
-function exitDemo() {
+/** What the visitor can do after the demo (granskningen 2026-12-23: the demo ended without a way on). */
+export type DemoNext = "account" | "newsletter";
+const NEXT_TEXT: Record<DemoNext, { label: string; to: string }> = { account: { label: "Skapa konto", to: "konto" }, newsletter: { label: "Säg till när Cloud öppnar", to: "nyhetsbrev" } };
+
+function exitDemo(to = "") {
   sendDemoEvent("flow_exit");
   reportTime();
   // A full navigation lets the route clear the demo cookie and drops the in-memory demo data. Inside the app column's
   // frame (plan 1P) the whole window leaves, not only the frame.
-  (window.parent !== window ? window.parent : window).location.assign(DEMO_EXIT_HREF);
+  (window.parent !== window ? window.parent : window).location.assign(`${DEMO_EXIT_HREF}${to ? `&to=${to}` : ""}`);
 }
 
-function TourCard({ onGo }: { onGo: (step: TourStep) => void }) {
+function TourCard({ onGo, next }: { onGo: (step: TourStep) => void; next: DemoNext | null }) {
   const step = useTourStep();
   const current = step === null ? null : tour[step];
-  const { on: voiceOn, toggle: toggleVoice, word, available } = useTourVoice(step, current?.text ?? null);
-  if (step === null || !current) return null;
+  const phone = useNativeMode();
+  const shownText = current ? (phone && current.phoneText) || current.text : null;
+  const { on: voiceOn, toggle: toggleVoice, word, available } = useTourVoice(step, shownText);
+  if (step === null || !current || !shownText) return null;
   const last = step === tour.length - 1;
-  const words = current.text.split(/\s+/);
+  const words = shownText.split(/\s+/);
   // Smaller on a phone and a tablet (2026-11-30: "Guiden tar för stor plats framför allt i mobil men även i padda"): a narrow
   // strip over the bottom menu on a phone, a smaller card in the corner on a tablet, the same card as before on a computer.
   return (
@@ -121,7 +127,8 @@ function TourCard({ onGo }: { onGo: (step: TourStep) => void }) {
         <div className="flex gap-2">
           {step > 0 ? <Button type="button" size="sm" variant="outline" onClick={() => { setTourStep(step - 1); onGo(tour[step - 1]); }}><ArrowLeft />Tillbaka</Button> : null}
           {last
-            ? <Button type="button" size="sm" onClick={() => { sendDemoEvent("flow_tour_done"); setTourStep(null); }}>Klar</Button>
+            ? <><Button type="button" size="sm" variant={next ? "outline" : "default"} onClick={() => { sendDemoEvent("flow_tour_done"); setTourStep(null); }}>Klar</Button>
+              {next ? <Button type="button" size="sm" onClick={() => { sendDemoEvent("flow_tour_done"); exitDemo(NEXT_TEXT[next].to); }} data-testid="demo-tour-next">{NEXT_TEXT[next].label}</Button> : null}</>
             : <Button type="button" size="sm" onClick={() => { setTourStep(step + 1); onGo(tour[step + 1]); }}>Nästa</Button>}
         </div>
       </div>
@@ -156,7 +163,9 @@ function NotInDemo({ view }: { view: View }) {
  * The public demo: the real Cloud workspace rendered against the in-browser demo backend, with "Visa som"
  * for the four invented users and a guided tour. No login, identity, server storage or e-mail is involved.
  */
-export function DemoApp({ view, unavailable = false, missing = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
+export function DemoApp({ view, next = null, unavailable = false, missing = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
+  /** The way on after the demo; null in Community, where the visitor already has the installation. */
+  next?: DemoNext | null;
   /** Report the visit (which pages, how long) as anonymous numbers; false where the installation cannot count them. */
   report?: boolean;
   view: View; customerId?: string; projectId?: string; taskId?: string; taskType?: string; timeTaskId?: string;
@@ -183,6 +192,9 @@ export function DemoApp({ view, unavailable = false, missing = false, report = f
   // Stable between renders: the workspace reads again whenever its user object changes, so a new object on every address
   // change (a page opened over the page, a tab) would reload it and drop what is open.
   const shellUser = useMemo(() => ({ id: user.id, name: user.name, email: user.email, role: "USER", memberRole: user.role, workflowPermissions: user.permissions, organizationName: DEMO_COMPANY, invoicingOn: true, workProfile: demoWorkProfile(user.permissions), ...(modulesOff ? { modules: enabledModules(modulesOff) } : {}) }), [user, modulesOff]);
+  // A template from Mallar on a phone: the form to fill in, not the builder, which is made for a larger screen (granskningen 2026-12-23).
+  const template = view === "forms" ? searchParams.get("original") : null;
+  useEffect(() => { if (native && template) router.replace(`/?view=workflow_task&taskType=FORM&formId=${encodeURIComponent(template)}`); }, [native, template, router]);
   // Which page is shown, and the time when the visit ends (the page is hidden or left).
   useEffect(() => { sendDemoEvent(demoViewKey(view)); }, [view]);
   useEffect(reportDevice, []);
@@ -220,15 +232,15 @@ export function DemoApp({ view, unavailable = false, missing = false, report = f
   };
   return (
     <WorkspaceActionsProvider>
-      <AppShell user={shellUser} view={view} branding={{ companyName: DEMO_COMPANY, isHintek: false, logoUrl: null }} demo={{ onExit: exitDemo }}>
+      <AppShell user={shellUser} view={view} branding={{ companyName: DEMO_COMPANY, isHintek: false, logoUrl: null }} demo={{ onExit: () => exitDemo() }}>
         {/* At level 1 a page made for a larger screen says it is in display level 2 first, as in Workflow. */}
-        {view === "demo" ? <><DemoBellFeed resetKey={userId} /><DemoPage userId={userId} touring={tourStep !== null} onUser={switchUser} onTour={startTour} onExit={exitDemo} /><DemoIntro onChoose={chooseIntro} onSkip={skipIntro} /></>
+        {view === "demo" ? <><DemoBellFeed resetKey={userId} /><DemoPage userId={userId} touring={tourStep !== null} onUser={switchUser} onTour={startTour} onExit={() => exitDemo()} next={next ? { label: NEXT_TEXT[next].label, open: next === "account", onGo: () => exitDemo(NEXT_TEXT[next].to) } : null} /><DemoIntro onChoose={chooseIntro} onSkip={skipIntro} /></>
           : missing ? <PageMissing />
           : unavailable && !nativeHidesView(native, content, view, searchParams) ? <NotInDemo view={view} />
           : (view === "administration" || view === "operator_accounts" || view === "company" || view === "company_features") && !admin
           ? <Panel title="Bara för företagsadministratören"><p className="text-sm text-muted-foreground">Byt till Elna under <Link href={DEMO_PAGE_HREF} className="underline underline-offset-2">Demo</Link> för att se företagssidan.</p></Panel>
           : <Workspace key={userId} demo user={shellUser} view={view} customerId={customerId} projectId={projectId} taskId={taskId} taskType={taskType} timeTaskId={timeTaskId} />}
-        <TourCard onGo={go} />
+        <TourCard onGo={go} next={next} />
       </AppShell>
     </WorkspaceActionsProvider>
   );

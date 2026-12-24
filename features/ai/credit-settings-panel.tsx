@@ -153,8 +153,8 @@ export function AiCreditSettingsPanel({ show, onRead }: { show: AiCreditPart | n
     <p className="mt-2 text-xs text-muted-foreground" data-testid="ai-quota-example">Exempel: ett abonnemang på 149 kr i månaden ger {quotaExample(14_900)} i veckan, 499 kr ger {quotaExample(49_900)}.</p>
     {saveBar}
     <FoldRow className="mt-4 border-t pt-2" testId="ai-budget-more" summary={<span className="text-sm font-medium">Läs mer: så räknas kvoten</span>}>
-      <p className="text-xs leading-5 text-muted-foreground">Kvoten är andelen av månadspriset × 12 / 52, inom lägsta och högsta. Ett företag utan pris får den lägsta. Vid 80 % ser företagets admin en varning. Vid 100 % får du ett driftlarm. Har företaget valt att fortsätta med krediter pausas inget. Svar direkt ur Workflow fungerar alltid.</p>
-      <p className="text-xs leading-5 text-muted-foreground" data-testid="ai-included-text">Chatten, förslagen, Skriv och Granska med AI, import och dagsammanställningen drar inga krediter, upp till företagets veckokvot. Varje körning sparas ändå med leverantörens verkliga kostnad i AI-loggen. Larmen om budgeten går till Mottagare av driftlarm.</p>
+      <p className="text-xs leading-5 text-muted-foreground">Kvoten är andelen av månadspriset × 12 / 52, inom lägsta och högsta. Ett företag utan pris får den lägsta. Vid 80 % ser företagets admin en varning. Vid 100 % får du en driftvarning. Har företaget valt att fortsätta med krediter pausas inget. Svar direkt ur Workflow fungerar alltid.</p>
+      <p className="text-xs leading-5 text-muted-foreground" data-testid="ai-included-text">Chatten, förslagen, Skriv och Granska med AI, import och dagsammanställningen drar inga krediter, upp till företagets veckokvot. Varje körning sparas ändå med leverantörens verkliga kostnad i AI-loggen. Varningarna om budgeten går till Mottagare av driftvarningar.</p>
     </FoldRow>
   </section></Panel>;
 }

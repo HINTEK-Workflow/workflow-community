@@ -42,7 +42,7 @@ export function ObstacleDialog({ open, onOpenChange, docWord, busy, onConfirm }:
   };
   return <Modal open={open} onOpenChange={close} title="Rapportera hinder" size="compact">
     <form className={native ? "space-y-4" : "space-y-3"} onSubmit={(event) => { event.preventDefault(); void submit(); }} data-testid="obstacle-dialog">
-      <p className="text-sm text-muted-foreground">{docWord} markeras som hindrad, och de som ansvarar för jobbet och projektet får en notis. Du löser hindret med ett tryck när det är ur vägen.</p>
+      <p className="text-sm text-muted-foreground">{docWord} markeras som hindrad, och de som ansvarar för arbetsordern och projektet får en notis. Du löser hindret med ett tryck när det är ur vägen.</p>
       <fieldset className="grid gap-2" aria-label="Orsak">
         {OBSTACLE_REASONS.map((value) => <ChoiceCard key={value} name="obstacle-reason" value={value} checked={reason === value} onChange={() => setReason(value)} title={OBSTACLE_REASON_LABELS[value]} description={REASON_HINTS[value]} />)}
       </fieldset>

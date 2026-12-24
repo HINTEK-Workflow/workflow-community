@@ -16,6 +16,9 @@ import { EDITOR_PRIMARY_REASON_ID, EditorHeader, type EditorFact } from "@/featu
 import { customerFromProject, DealBasicsFields, SharedBasicsPanel } from "@/features/workflow/shared-basics";
 import type { CustomerPlaceChange } from "@/features/workflow/customer-field";
 import { FirstChangeSave } from "@/lib/workflow/use-first-change-save";
+import { useCreateOnce } from "@/lib/workflow/create-once";
+import { ChoiceCard } from "@/components/ui/choice-card";
+import { BASIS_CHOICES, BASIS_CHOICE_TITLES, type BasisChoice, type BasisChoiceView } from "@/lib/invoice-basis/by-quote";
 import { DialogPage } from "@/features/kfid/dialog-page";
 import { BASIS_PAGE_KEY, BASIS_PARAM } from "@/lib/invoice-basis/address";
 import { indicatorBadge } from "@/features/workflow/indicator-tone";
@@ -36,7 +39,7 @@ import { parsePercent } from "@/lib/workflow/material-prices";
 import { parseKronor, parseShare, QUOTE_LINE_KIND_LABELS, QUOTE_LINE_KINDS, QUOTE_VAT_PERCENT, quoteRotOf, REVERSE_VAT_LABEL, REVERSE_VAT_TEXT, type QuoteCustomerType, type QuoteLineKind } from "@/lib/quotes/model";
 import { DEFAULT_ROT_CAP, DEFAULT_ROT_PERCENT } from "@/lib/quotes/settings";
 import {
-  blankInvoiceLine, invoiceBasisTotals, invoiceBasisStatusText, invoiceLineHoursText, invoiceLineNumbers, invoiceLineSubtitle, invoiceReadyProblem, patchInvoiceLine, INVOICE_BASIS_MAX_LINES,
+  blankInvoiceLine, invoiceBasisTotals, invoiceBasisStatusText, invoiceLineHoursText, invoiceLineNumbers, invoiceLineSubtitle, invoiceReadyProblem, patchInvoiceLine, invoiceBasisInputSchema, INVOICE_BASIS_MAX_LINES,
   type InvoiceBasisLine, type InvoiceBasisListItem, type InvoiceBasisStatus, type InvoiceBasisSummary, type InvoiceBasisView, type InvoicePriceDefaults,
 } from "@/lib/invoice-basis/model";
 import { RemoveButton } from "@/components/ui/remove-button";
@@ -61,7 +64,7 @@ export const statusTone = (status: InvoiceBasisStatus) => status === "INVOICED" 
 /** The job or project a basis is made on. */
 export type InvoiceBasisRef = { taskId?: string; projectId?: string };
 /** How an empty basis is saved at its first change (the start of an invoice, Cloud): its id and number. */
-export type BlankInvoiceStart = { create: (input: { customerId: string | null; title: string }) => Promise<{ id: string; label: string }> };
+export type BlankInvoiceStart = { request: (input: { customerId: string | null; title: string; basis: unknown }) => { url: string; body: unknown } };
 /** What the view shows: a saved basis, the proposal of a new one for a job or project, or an empty one from the list. */
 export type InvoiceBasisTarget = { id: string } | { proposal: InvoiceBasisRef } | { blank: BlankInvoiceStart };
 const refQuery = (ref: InvoiceBasisRef) => ref.taskId ? `taskId=${encodeURIComponent(ref.taskId)}` : `projectId=${encodeURIComponent(ref.projectId ?? "")}`;
@@ -106,14 +109,17 @@ function useInvoiceBasis(target: InvoiceBasisTarget | null, onChanged: () => voi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const key = targetKey(target);
+  // Enligt offerten or enligt tid och material: the answer on this proposal; none yet = the server's first proposal.
+  const by = useRef<BasisChoice | null>(null);
   // An empty basis saved at its first change (2026-11-14): when it is read back, what was typed meanwhile stays.
   const adopting = useRef<string | null>(null);
   const draftNow = useRef<Draft | null>(null);
+  const once = useCreateOnce();
   useEffect(() => { draftNow.current = draft; });
   const load = useCallback(async (keep = false) => {
     if (!key) return;
     try {
-      const result = await api<{ basis: InvoiceBasisView }>(`/api/invoice-bases?${key}`, { cache: "no-store" });
+      const result = await api<{ basis: InvoiceBasisView }>(`/api/invoice-bases?${key}${by.current ? `&by=${by.current}` : ""}`, { cache: "no-store" });
       setBasis(result.basis);
       const typed = keep ? draftNow.current : null;
       setDraft(typed ? { ...typed, title: typed.title.trim() ? typed.title : result.basis.title } : draftOf(result.basis));
@@ -124,6 +130,7 @@ function useInvoiceBasis(target: InvoiceBasisTarget | null, onChanged: () => voi
     const kept = Boolean(adopting.current) && key === `id=${encodeURIComponent(adopting.current ?? "")}`;
     adopting.current = null;
     if (kept) { void load(true); return; }
+    by.current = null;
     setBasis(null); setDraft(null); setError("");
     void load();
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,7 +149,7 @@ function useInvoiceBasis(target: InvoiceBasisTarget | null, onChanged: () => voi
     if (!basis?.proposal || !draft || !target || !("proposal" in target)) return null;
     setBusy(true); setError("");
     try {
-      const created = await api<{ id: string; label: string }>("/api/invoice-bases", { method: "POST", body: JSON.stringify({ action: "create", ...target.proposal, proposal: basis.proposal, basis: fields(draft) }) });
+      const created = await api<{ id: string; label: string }>("/api/invoice-bases", { method: "POST", body: JSON.stringify({ action: "create", ...target.proposal, proposal: basis.proposal, ...(basis.choice ? { by: basis.choice.by } : {}), basis: fields(draft) }) });
       announce(`${created.label} är skapat.`);
       onChanged();
       return created;
@@ -156,15 +163,23 @@ function useInvoiceBasis(target: InvoiceBasisTarget | null, onChanged: () => voi
       return null;
     } finally { setBusy(false); }
   };
-  /** Nytt fakturaunderlag from the list: saved at the first change (or Spara) with the next number; what is typed follows at once. */
+  /** The other answer: the proposal is read again with its lines; what is on the screen stays until they are here. */
+  const choose = async (next: BasisChoice) => { by.current = next; setBusy(true); try { await load(); } finally { setBusy(false); } };
+  const blankFields = (next: Draft) => fields({ ...next, title: next.title.trim() || "Faktura" });
+  /** Whether the server would take the draft as it is: a row without a name yet waits instead of being refused (granskningen 2026-12-23). */
+  const complete = Boolean(draft && invoiceBasisInputSchema.safeParse(blankFields(draft)).success);
+  /** Nytt fakturaunderlag from the list: saved at the first change (or Spara) with the next number, everything in one step. */
   const createBlank = async (): Promise<{ id: string; label: string } | null> => {
     if (!basis?.blank || !draft || !target || !("blank" in target)) return null;
     setBusy(true); setError("");
     try {
-      const created = await target.blank.create({ customerId: draft.customerId, title: draft.title });
-      await api("/api/invoice-bases", { method: "POST", body: JSON.stringify({ action: "save", id: created.id, revision: 1, basis: fields({ ...draft, title: draft.title.trim() || "Faktura" }) }) });
+      const sent = blankFields(draft);
+      const { url, body } = target.blank.request({ customerId: draft.customerId, title: draft.title, basis: sent });
+      const { answer: created, repeated } = await once<{ id: string; label: string; revision: number }>(url, body);
+      // The first try had been saved although its answer was lost: what has been typed since follows. Refused, it stays unsaved in the editor.
+      const kept = !repeated || await api("/api/invoice-bases", { method: "POST", body: JSON.stringify({ action: "save", id: created.id, revision: created.revision, basis: sent }) }).then(() => true, (cause: Error) => { announce(cause.message, true); return false; });
       adopting.current = created.id;
-      announce(`${created.label} är sparat som utkast.`);
+      if (kept) announce(`${created.label} är sparat som utkast.`);
       onChanged();
       return created;
     } catch (cause) {
@@ -197,7 +212,7 @@ function useInvoiceBasis(target: InvoiceBasisTarget | null, onChanged: () => voi
     onChanged();
     return true;
   };
-  return { basis, draft, setDraft, dirty, busy, error, load, create, createBlank, save, invoice, remove, reset: () => { if (basis) setDraft(draftOf(basis)); } };
+  return { basis, draft, setDraft, dirty, complete, busy, error, load, choose, create, createBlank, save, invoice, remove, reset: () => { if (basis) setDraft(draftOf(basis)); } };
 }
 type BasisState = ReturnType<typeof useInvoiceBasis>;
 
@@ -265,7 +280,7 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
     : state.basis ? (native ? `Underlag ${state.basis.label}` : `Fakturaunderlag ${state.basis.label}`) : "Fakturaunderlag";
   const created = (id: string) => setCurrent({ id });
   const address = addressed && current && "id" in current ? { [BASIS_PARAM]: current.id } : undefined;
-  return <DialogPage pageKey={BASIS_PAGE_KEY} address={address} width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Jobbet" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
+  return <DialogPage pageKey={BASIS_PAGE_KEY} address={address} width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Arbetsordern" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
     <div className="space-y-5" data-testid="invoice-basis-view">
       {confirmElement}
       {!current ? <NativeBasisList summary={summary ?? null} onOpen={(next) => setCurrent({ id: next })} onCreate={subject ? () => setCurrent({ proposal: subject }) : undefined} />
@@ -405,10 +420,17 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
   const removeButton = editable && !unsaved ? <Button type="button" variant={native ? "ghost" : "outline"} className={native ? DESTRUCTIVE : "text-destructive"} disabled={state.busy} onClick={() => void remove()} data-testid="invoice-basis-delete"><Trash2 />Ta bort underlaget</Button> : null;
   // Fakturor (2026-11-04): shown only with the company's setting on and the right Fakturera; it asks the server itself.
   const invoiceAction = InvoiceFromBasis && !unsaved ? <InvoiceFromBasis key={`${basis.id}-${basis.revision}`} basisId={basis.id} dirty={state.dirty} quiet={!native && state.dirty} blocked={draft.lines.length ? null : "Lägg till minst en rad."} onChanged={() => void state.load()} /> : null;
-  const proposalNote = "Förslaget är inte sparat. Skapa underlaget ger nästa nummer och tar med tid, material och utgifter. Avbryt sparar inget.";
+  const proposalNote = basis.choice?.by === "quote" ? "Förslaget är inte sparat. Skapa underlaget ger nästa nummer. Avbryt sparar inget."
+    : "Förslaget är inte sparat. Skapa underlaget ger nästa nummer och tar med tid, material och utgifter. Avbryt sparar inget.";
+  // Enligt offerten or enligt tid och material: the rows are read again, so what the person has changed on them is asked about first.
+  const chooseBy = async (by: BasisChoice) => { if (state.busy || by === basis.choice?.by || state.dirty && !await confirm(DISCARD_QUESTION)) return; await state.choose(by); };
+  const choicePicker = basis.choice ? <BasisChoicePicker choice={basis.choice} busy={state.busy} onChoose={(by) => void chooseBy(by)} /> : null;
+  // No price per hour in the company: said where the price is missing, with the place it is saved for all (granskningen 2026-12-23).
+  const rateNote = editable && !(defaults?.hourlyRate ?? "").trim() && draft.lines.some((line) => line.kind === "LABOUR" && !line.unitPrice.trim())
+    ? <p className="notice my-2 text-sm" data-testid="invoice-basis-rate-note">Företaget har inget timpris, så arbetet räknas inte med i summan. Skriv timpriset på raden. Ett timpris för alla nya rader sparas av en administratör under Arbetssätt, Priser och offert.</p> : null;
   const actions = <DialogActions className={native ? undefined : "contents"} cancel={{ label: editable ? "Avbryt" : "Stäng", onClick: onClose }}
     primary={proposal ? { label: "Skapa underlaget", onClick: () => void createBasis(), busy: state.busy, busyLabel: "Skapar…", testId: "invoice-basis-create" }
-      : blank ? { label: "Spara", onClick: () => void createBlank(), busy: state.busy, busyLabel: "Sparar…", testId: "invoice-basis-save" }
+      : blank ? { label: "Spara", onClick: () => void createBlank(), busy: state.busy, busyLabel: "Sparar…", disabledReason: state.dirty ? null : "Skriv något först. Ett tomt underlag sparas inte.", testId: "invoice-basis-save" }
       : editable ? { label: "Spara", onClick: () => void state.save(), busy: state.busy, busyLabel: "Sparar…", disabledReason: state.dirty ? null : "Inget är ändrat.", testId: "invoice-basis-save" } : null} />;
   // A saved basis has the same order as Offert and Inköp (2026-12-14): Exportera, Markera som fakturerat, "…" with Ta bort, Spara,
   // Skapa faktura. One filled button: Spara while something is changed, else Skapa faktura. No Avbryt: the breadcrumbs lead back and ask
@@ -418,7 +440,7 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
     {invoiceAction}
   </>;
   // Ny … som utkast (Lika är rätt, 2026-11-14): the empty basis from the list is saved by itself at its first change.
-  const firstSave = <FirstChangeSave isNew={blank} dirty={state.dirty} ready={editable} busy={state.busy} change={draft} save={createBlank} />;
+  const firstSave = <FirstChangeSave isNew={blank} dirty={state.dirty} ready={editable && state.complete} busy={state.busy} change={draft} save={createBlank} />;
 
   if (native) {
     return <>
@@ -429,7 +451,9 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
           {facts.map(([label, value]) => <ListFact key={label} label={label}>{value}</ListFact>)}
         </ListGroup>
         {proposal ? <p className="notice my-2 text-sm" data-testid="invoice-basis-proposal-note">{proposalNote}</p> : null}
+        {choicePicker}
         {basis.quoteNote ? <p className="notice my-2 text-sm" data-testid="invoice-basis-quote-note">{basis.quoteNote}</p> : null}
+        {rateNote}
         {state.error ? <p role="alert" className="px-1 py-2 text-sm text-destructive">{state.error}</p> : null}
         <ListGroup title="Rader" testId="invoice-basis-native-lines">
           {editable && draft.lines.length < INVOICE_BASIS_MAX_LINES ? <>
@@ -508,7 +532,9 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
     />
     {proposal ? <p className="notice text-sm" data-testid="invoice-basis-proposal-note">{proposalNote}</p> : null}
     {basis.status === "INVOICED" ? <p className="notice text-sm" data-testid="invoice-basis-locked">Underlaget är fakturerat {invoiceDay(basis.invoicedAt)}{basis.invoicedByName ? ` av ${basis.invoicedByName}` : ""} och låst. Det som finns i det faktureras aldrig igen.</p> : null}
+    {choicePicker}
     {basis.quoteNote ? <p className="notice text-sm" data-testid="invoice-basis-quote-note">{basis.quoteNote}</p> : null}
+    {rateNote}
     {state.error ? <p role="alert" className="text-sm text-destructive">{state.error}</p> : null}
 
     <EditorAsideLayout testId="invoice-basis-layout" fit="table">
@@ -580,6 +606,15 @@ function BasisFields({ draft, vatBad, onChange, customerType }: { draft: Draft; 
   </>;
 }
 
+/** Vad ska faktureras? (2026-12-23): the accepted quote's rows or what is reported on the job, each with its sum excl. VAT. */
+function BasisChoicePicker({ choice, busy, onChoose }: { choice: BasisChoiceView; busy: boolean; onChoose: (by: BasisChoice) => void }) {
+  const text: Record<BasisChoice, string> = { quote: `Rader och priser från offert ${choice.quoteLabel}.`, work: "Den tid och det material som är rapporterat." };
+  const sum: Record<BasisChoice, number> = { quote: choice.quoteNet, work: choice.workNet };
+  return <div className="my-2 grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Vad ska faktureras?" data-testid="invoice-basis-choice">
+    {BASIS_CHOICES.map((by) => <ChoiceCard key={by} name="invoice-basis-choice" value={by} checked={choice.by === by} disabled={busy} onChange={() => onChoose(by)} title={BASIS_CHOICE_TITLES[by]} badge={`${formatSek(sum[by])} kr`} description={text[by]} testId={`invoice-basis-choice-${by}`} />)}
+  </div>;
+}
+
 /** "3 h 4 min" under an Arbete line's hours: the job reports minutes, the line counts decimal hours (QA 2026-10-10). */
 function HoursHint({ line, className }: { line: InvoiceBasisLine; className?: string }) {
   const text = invoiceLineHoursText(line);
@@ -615,7 +650,7 @@ function LineRow({ line, rot, unitListId, onPatch, onRemove, onEnterLast }: {
     {cell(labour ? "Timpris (kr)" : "À-pris (kr)", <span className="relative block"><Input inputMode="decimal" className={LINE_TABLE_NARROW_INPUT} value={line.unitPrice} aria-invalid={bad.price || undefined} onChange={(event) => onPatch({ unitPrice: event.target.value })} data-testid="invoice-line-price" /><PriceMark snapshot={line.catalogue} unitPrice={line.unitPrice} /></span>)}
     {cell("Påslag (%)", <Input inputMode="decimal" className={LINE_TABLE_NARROW_INPUT} value={line.markupPercent} aria-invalid={bad.markup || undefined} onChange={(event) => onPatch({ markupPercent: event.target.value })} onKeyDown={enterAddsLine(onEnterLast)} data-testid="invoice-line-markup" />)}
     <div role="cell" className={cn(LINE_TABLE_LABEL, "sm:col-span-3 sm:text-right @[50rem]:col-span-1")}><span className={LINE_TABLE_LABEL_TEXT}>Belopp</span>
-      <p className="flex min-h-[var(--control-h)] items-center text-sm tabular-nums sm:justify-end @[50rem]:justify-end" data-testid="invoice-line-amount">{amount === null ? <span className="font-normal text-muted-foreground">Inget pris</span> : <span className="truncate font-semibold text-foreground">{formatSek(amount)} kr</span>}</p>
+      <p className="flex min-h-[var(--control-h)] items-center text-sm tabular-nums sm:justify-end @[50rem]:justify-end" data-testid="invoice-line-amount">{amount === null ? <span className="font-normal text-muted-foreground">{labour && !line.unitPrice.trim() ? "Ange timpris" : "Inget pris"}</span> : <span className="truncate font-semibold text-foreground">{formatSek(amount)} kr</span>}</p>
     </div>
     <div role="cell" className="flex min-h-[var(--control-h)] items-center justify-end self-end @[50rem]:self-start">
       <RemoveButton label={`Ta bort raden ${line.name || ""}`.trim()} onClick={onRemove} data-testid="invoice-line-remove" />

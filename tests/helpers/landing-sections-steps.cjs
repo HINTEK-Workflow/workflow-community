@@ -435,6 +435,9 @@ async function runPublicPageFilm(publicPage, base, { pageFilm }) {
   const listen = (request) => requests.push(request.url());
   publicPage.on("request", listen);
   const firstSource = (video) => video.evaluate((node) => node.querySelector("source")?.getAttribute("src") ?? node.getAttribute("src"));
+  // The browser says that a narrow window's screen lies on its side, and a film on such a phone opens in full screen (2026-12-23): here
+  // the screen's orientation follows the window, as on a phone.
+  await publicPage.addInitScript(() => Object.defineProperty(ScreenOrientation.prototype, "type", { configurable: true, get: () => window.innerWidth > window.innerHeight ? "landscape-primary" : "portrait-primary" }));
   // A blank page between the passes: the player of the previous pass keeps fetching the film until its document is gone, and such a
   // request must not count as fetched before the click on the next page.
   const fresh = async (width) => {
@@ -549,7 +552,8 @@ async function runLandingFilmsPanel(page) {
 /**
  * The pop-up's controls (2026-11-22; smaller, 2.25rem, 2026-11-30: "Gör reglage knapparna mindre"): one row right
  * under the film – the 10 s buttons round, symbol only and in the middle,
- * named by their words; Nästa film on the same row, cut rather than wrapped – at 1280 × 720 and 390 × 844. ← → skip at once with
+ * named by their words; Nästa film on the same row, cut rather than wrapped, at 1280 × 720, and on a row of its own with the whole
+ * title at 390 × 844 (2026-12-23). ← → skip at once with
  * "+10 s" in the middle of the film, quick presses add up, and space neither closes the pop-up nor scrolls the page.
  */
 async function runFilmControls(publicPage, dialog) {
@@ -563,8 +567,18 @@ async function runFilmControls(publicPage, dialog) {
     const next = await dialog.getByTestId("landing-film-next").boundingBox();
     for (const [name, box] of [["back", back], ["forward", forward]]) assert.ok(Math.abs(box.width - box.height) < 1 && box.width >= 36, `${name} is a round button of at least 36 px at ${size.width} px`);
     assert.ok(Math.abs((back.x + forward.x + forward.width) / 2 - (video.x + video.width / 2)) < 2, `the 10 s buttons in the middle under the film at ${size.width} px`);
-    for (const box of [back, forward, next]) assert.ok(Math.abs(box.y - back.y) < 2 && box.y >= video.y + video.height && box.y - (video.y + video.height) < 24, `one row right under the film at ${size.width} px`);
-    assert.ok(next.x + next.width <= video.x + video.width + 1 && next.x >= forward.x + forward.width, `Nästa film to the right on the same row at ${size.width} px`);
+    if (size.width === 390) {
+      // An upright phone (2026-12-23): the turn text right under the film, then Nästa film on a row of its own with the whole title.
+      const rotate = await dialog.getByTestId("landing-film-rotate").boundingBox();
+      assert.ok(rotate.y >= video.y + video.height && rotate.y + rotate.height + 12 <= next.y, "the turn text under the film, apart from the buttons");
+      assert.ok(next.height >= 44 && next.width >= size.width - 32 && next.y + next.height <= back.y && Math.abs(back.y - forward.y) < 2, `Nästa film is a row of its own: ${JSON.stringify(next)}`);
+      const label = dialog.getByTestId("landing-film-next").locator(".landing-film-label");
+      assert.match(await label.innerText(), /^Nästa film: ./);
+      assert.ok(await label.evaluate((text) => text.scrollWidth <= text.clientWidth + 1 && getComputedStyle(text).whiteSpace === "normal"), "the whole title is shown");
+    } else {
+      for (const box of [back, forward, next]) assert.ok(Math.abs(box.y - back.y) < 2 && box.y >= video.y + video.height && box.y - (video.y + video.height) < 24, `one row right under the film at ${size.width} px`);
+      assert.ok(next.x + next.width <= video.x + video.width + 1 && next.x >= forward.x + forward.width, `Nästa film to the right on the same row at ${size.width} px`);
+    }
     await publicPage.screenshot({ path: path.join(shots(), `filmspelare-${size.width}.png`) });
   }
   assert.equal(await dialog.getByTestId("landing-film-back").innerText(), "", "symbol only");

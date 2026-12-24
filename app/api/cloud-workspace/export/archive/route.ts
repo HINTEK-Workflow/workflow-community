@@ -1,3 +1,4 @@
+import { requireFreshAuth } from "@/lib/auth/fresh-auth";
 import { context, failure, requireAdmin, requireCloudStorage } from "@/lib/kfid/server";
 import { cloudExportZipStream } from "@/lib/kfid/cloud-export";
 import { auditCompanyExport, prepareArchiveZip } from "@/lib/kfid/cloud-export-archive";
@@ -14,6 +15,8 @@ export async function GET() {
     const ctx = await context();
     requireCloudStorage(ctx);
     requireAdmin(ctx);
+    // The whole company leaves in one file: a password or a code first (2026-12-24).
+    await requireFreshAuth(ctx.user.id, ctx.auth);
     await auditCompanyExport(ctx, "archive");
     const zip = prepareArchiveZip({ organizationId: ctx.organizationId, organizationName: ctx.organization.name });
     const base = localWorkspaceBundleFilename(ctx.organization.name).replace(/\.hwf$/, "");

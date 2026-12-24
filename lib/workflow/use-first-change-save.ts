@@ -8,7 +8,8 @@ import { AUTOSAVE_DELAY_MS } from "./autosave";
  * its editor, nothing is saved while the person only looks, and the draft is saved by itself after the first change – after
  * the same calm pause as the work order's autosave (lib/workflow/autosave.ts). It is saved once; after that the editor works as
  * for any saved draft (Spara). `ready` is false while what the server needs is missing (an offert's rubrik), or on a phone at
- * level 1, where a new document is made with Skapa. A failed save is tried again at the next change.
+ * level 1, where a new document is made with Skapa. A failed save is tried again at the next change – and never before it, so a save the
+ * server refuses is not sent over and over (granskningen 2026-12-23).
  *
  * The created document keeps its editor (`adoptCreated` + `editorKey`): the address gets its id without the editor being
  * drawn anew, so what is typed while it is saved stays.
@@ -23,14 +24,16 @@ export function useFirstChangeSave({ isNew, dirty, ready, busy, change, save }: 
   save: () => Promise<unknown>;
 }) {
   const started = useRef(false);
+  const tried = useRef<{ change: unknown } | null>(null);
   const saveNow = useRef(save);
   useEffect(() => { saveNow.current = save; });
   // The same editor opened on a new document again (Nytt … after one made here): it is saved at its first change too.
-  useEffect(() => { if (!isNew) started.current = false; }, [isNew]);
+  useEffect(() => { if (!isNew) { started.current = false; tried.current = null; } }, [isNew]);
   useEffect(() => {
-    if (!isNew || !dirty || !ready || busy || started.current) return;
+    if (!isNew || !dirty || !ready || busy || started.current || (tried.current && Object.is(tried.current.change, change))) return;
     const timer = window.setTimeout(() => {
       started.current = true;
+      tried.current = { change };
       void saveNow.current().then((done) => { if (!done) started.current = false; }, () => { started.current = false; });
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);

@@ -13,6 +13,8 @@ import { withoutMaterialPrices } from "@/lib/workflow/material-prices";
 import type { MaterialRow } from "@/lib/workflow/expenses";
 import { quoteLineNumbers } from "@/lib/quotes/model";
 import { AI_NAME } from "@/lib/ai/assistant-name";
+import { toSwedishIso } from "@/lib/swedish-time";
+import { valueLabel } from "@/lib/tools/value-labels";
 
 /**
  * The read tools Workflow AI may call while it answers (plan 2026-10-01, fas 1): the same small tools as the API and
@@ -47,6 +49,10 @@ export type AssistantToolName = (typeof ASSISTANT_READ_TOOLS)[number];
 export const ASSISTANT_MAX_TOOL_CALLS = 3;
 export const TOOL_OUTPUT_MAX_CHARS = 6_000;
 const LIST_MAX = 12;
+/** The person's own time entries, newest first: enough for a week's rows, so the one to correct is there (2026-12-23). */
+const TIME_ENTRIES_MAX = 30;
+/** An instant as the tools return it (UTC). The model gets it as Swedish clock time, so it never has to convert – and never reads 06:00Z as six. */
+const UTC_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 /** The first source key a tool may hand out; the keys before it belong to the sources sent with the question. */
 const FIRST_TOOL_SOURCE = 7;
 const LAST_SOURCE = 20;
@@ -141,18 +147,18 @@ export function toolArgumentsFrom(argumentsJson: string, restore: (text: string)
  */
 export const AI_TOOL_HINTS: Partial<Record<AssistantToolName, string>> = {
   search: "Använd för ett namn, ett ordernummer eller en plats. Ge 1–3 utmärkande ord, inte hela frågan.",
-  get_task: "job är jobbets läge enligt Workflows egna regler: riskStep, completeBlockedBy (vad som saknas för Färdigställ, i ordning), startTimeBlockedBy (varför tiden inte kan startas), nextStep, bookings, cancelled (Utgått) och schedule – återge dem, gissa inte. Ett protokoll har results: avsnitt med kolumner och enheter, mätvärden per rad, gränser (limits) och reglernas bedömning (validation.deviations = utanför gräns, validation.missing = saknas). Återge reglernas bedömning, gör ingen egen.",
+  get_task: "job är uppgiftens läge enligt Workflows egna regler: riskStep, completeBlockedBy (vad som saknas för Färdigställ, i ordning), startTimeBlockedBy (varför tiden inte kan startas), nextStep, bookings, cancelled (Utgått) och schedule – återge dem, gissa inte. Ett protokoll har results: avsnitt med kolumner och enheter, mätvärden per rad, gränser (limits) och reglernas bedömning (validation.deviations = utanför gräns, validation.missing = saknas). Återge reglernas bedömning, gör ingen egen.",
   get_project: "Ger projektets alla uppgifter med status, klart-datum och framsteg; använd för frågor om vad som återstår i ett projekt.",
-  list_my_work: "Bara användarens egna uppgifter. filter action = behöver åtgärdas (avvikelser), active = pågående, planned = planerade, done = slutförda.",
+  list_my_work: "Bara användarens egna uppgifter. Vid många träffar, gå igenom varje sida med page till pages. Vid compact, läs detaljer med get_task vid behov. Redovisa antal behandlade, väntande och kvar. filter action = behöver åtgärdas (avvikelser), active = pågående, planned = planerade, done = slutförda.",
   list_notifications: "Det som är förfallet, snart ska vara klart, behöver åtgärdas eller följas upp, och ronder att göra.",
-  list_planned_activities: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan.",
-  list_time_entries: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan.",
+  list_planned_activities: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan. Tiderna är svensk tid.",
+  list_time_entries: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan; för en viss dag samma datum i båda. Varje post har sitt id (timeEntryId när en tid ska rättas eller tas bort) och start och slut i svensk tid. Högst 30 poster visas, de senaste först.",
   search_articles: "För frågor om vad en artikel kostar eller vilket artikel- eller E-nummer den har. Ge 1–3 ord ur benämningen eller numret. Ange pris exkl. moms med prisdatum, bekräftat datum och leverantör; gissa aldrig ett pris som inte finns i svaret.",
   get_article_price_history: "När användaren frågar hur ett pris har ändrats; articleId från search_articles.",
   list_documents: "För \"vilka dokument finns för kund X\": hitta kunden med search eller get_customer och ge customerId. För en maskin: hitta den med list_maintenance_parts och ge machinePartId. Svaret är bara dokumentens namn och fakta om dem; du kan aldrig läsa vad som står i ett dokument, så säg det om någon frågar om innehållet.",
   list_team_work: "För arbetsledarens frågor om hela lagets arbete: vad som är förfallet, snart ska vara klart, behöver åtgärdas eller väntar. Säg vad som stoppar och vem som är ansvarig, aldrig omdömen om personer.",
   search_help: "För frågor om hur något görs eller var något finns i Workflow. Ge frågans kärna med egna ord. Svara med stegen och knapparnas namn ur träffarna, och hänvisa till sidan; lova inget som inte står där.",
-  list_task_types: "För \"vilket formulär eller vilken kontroll ska jag använda\": företagets egna jobbtyper och publicerade formulär med krävd nivå. Föreslå aldrig standardtext eller tillverkarnamn.",
+  list_task_types: "För \"vilket formulär eller vilken kontroll ska jag använda\": företagets egna uppgiftstyper och publicerade formulär med krävd nivå. Föreslå aldrig standardtext eller tillverkarnamn.",
   list_quotes: "För frågor om offerter: vilka som väntar på svar, är accepterade eller går ut. Belopp exkl. moms som Workflow räknat; räkna aldrig själv.",
   get_quote: "En offerts rader med försäljningspris och belopp, moms och status. Lova aldrig ROT, pris eller leverans; offerten skickas av personen själv.",
   list_company_invoice_bases: "För frågor om fakturaunderlag: status DRAFT är utkast som väntar på att faktureras.",
@@ -161,11 +167,11 @@ export const AI_TOOL_HINTS: Partial<Record<AssistantToolName, string>> = {
   get_maintenance_part: "En maskins planer, kommande tillfällen, öppna arbetsordrar och historik. Återge, gissa inte orsaker.",
   list_maintenance_due: "Ange from och to (ÅÅÅÅ-MM-DD) räknat från today i indatan. late = försenat, dormant = vilande till sin dag.",
   list_machine_alarms: "Larmen och reglernas observationer. Förklara försiktigt vad de kan bero på och vad en person kan kontrollera; säg aldrig att en maskin är säker eller osäker att köra, och kvittera inget.",
-  count_work: "För \"hur många\", \"per kund/ansvarig/status/vecka\" och översikter över jobben: räknar alla rader, inte bara en sida. scope all för hela laget eller företaget, mine för användarens egna. Återge siffrorna; är complete false, säg att bara de första 2 000 räknades.",
+  count_work: "För \"hur många\", \"per kund/ansvarig/status/vecka\" och översikter över uppgifterna: räknar alla rader, inte bara en sida. scope all för hela laget eller företaget, mine för användarens egna. Återge siffrorna; är complete false, säg att bara de första 2 000 räknades.",
   count_work_period: "För hur mycket som skapades och blev klart under en period (förra månaden, i år, per vecka). Ange from och to räknat från today.",
   count_time: "För timmar per person, projekt, arbetsorder eller vecka. Ange from och to räknat från today. running är pågående timers som inte räknas.",
   count_deviations: "För hur många avvikelser, tillbud eller förbättringar som är öppna eller förfallna. Bara antal.",
-  list_customers: "För \"vilka kunder har vi\", kunder på en ort eller för att hitta en kund på en del av namnet. Ge 1–3 ord ur namnet eller orten, eller lämna query tom för hela listan. Namn och kontaktuppgifter är platshållare; använd dem oförändrade. Kundens kopplade arbete hämtar du med get_customer.",
+  list_customers: "För \"vilka kunder har vi\" eller \"mina kunder\", kunder på en ort eller för att hitta en kund på en del av namnet. Ge 1–3 ord ur namnet eller orten, eller lämna query tom för hela listan. Namn och kontaktuppgifter är platshållare; använd dem oförändrade. Kundens kopplade arbete hämtar du med get_customer.",
 };
 
 export function assistantToolDefinitions(policy: AiSharingPolicy): ProviderTool[] {
@@ -191,7 +197,8 @@ const TOOL_NAME_KIND: Partial<Record<AssistantToolName, AliasKind>> = { get_cust
 /** Names and places become placeholders, lists are cut, everything else is masked by pattern. */
 function aliased(alias: AliasMap, tool: AssistantToolName, value: unknown, parent: string, key: string): unknown {
   if (Array.isArray(value)) {
-    const max = isAggregateTool(tool) ? AGGREGATE_LIST_MAX : LIST_MAX;
+    const pageOfWork = tool === "list_my_work" && key === "items" && !parent;
+    const max = pageOfWork ? 24 : isAggregateTool(tool) ? AGGREGATE_LIST_MAX : tool === "list_time_entries" && key === "entries" ? TIME_ENTRIES_MAX : LIST_MAX;
     const rows = value.slice(0, max).map((item) => aliased(alias, tool, item, key || parent, ""));
     return value.length > max ? [...rows, `… och ${value.length - max} till`] : rows;
   }
@@ -199,9 +206,14 @@ function aliased(alias: AliasMap, tool: AssistantToolName, value: unknown, paren
     // A nested object named after what it is ("customer", "project") gives its "name" the right kind.
     const row = value as Row;
     const scope = key || parent;
-    return Object.fromEntries(Object.entries(row).map(([field, item]) => [field, aliased(alias, tool, item, scope, field)]));
+    // A field without a value says nothing the missing field does not (2026-12-23, kostnad): null and empty texts are left out.
+    return Object.fromEntries(Object.entries(row).filter(([, item]) => item !== null && item !== "").map(([field, item]) => [field, aliased(alias, tool, item, scope, field)]));
   }
   if (typeof value !== "string" || !value.trim()) return value;
+  if (UTC_INSTANT.test(value)) return toSwedishIso(value) ?? value;
+  // A fixed value in Workflow's own word ("I drift", never IN_SERVICE), so the answer is written with the words the pages use.
+  const word = valueLabel(key, value);
+  if (word) return word;
   const kind = key === "name" ? NAME_KIND[parent] ?? (parent ? undefined : TOOL_NAME_KIND[tool]) : FIELD_KIND[key];
   // Links carry ids, not names; they are not sent at all.
   if (key === "url" || key === "href") return undefined;
@@ -216,6 +228,8 @@ export function modelView(tool: AssistantToolName, result: Row): Row {
   // Kundlistan (steg 5, 2026-12-13): the customers with their places by name and kind. A place's whole way is left out: it is
   // made of other places' names, and one of them may be a row the list was cut before.
   if (tool === "list_customers" && Array.isArray(result?.customers)) return { ...result, customers: (result.customers as Row[]).map(customerForList) };
+  // The person's own time, newest first, so the list's cut keeps the latest entries (the ones a correction is about).
+  if (tool === "list_time_entries" && Array.isArray(result?.entries)) return { ...result, entries: [...(result.entries as Row[])].sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? ""))) };
   // A quote's lines (2026-11-21): the selling price and amount as Workflow counts them – the purchase price (à-pris), the markup
   // and the catalogue's own data never go to the AI provider, also when the person may see them.
   if (tool === "get_quote" && result?.quote && typeof result.quote === "object") return { ...result, quote: quoteForModel(result.quote as Row) };
@@ -364,6 +378,9 @@ export function toolStepText(name: string): string {
   return ongoing[verb!] ? [ongoing[verb!], ...rest].join(" ") : `Läser: ${title.toLocaleLowerCase("sv")}`;
 }
 
+/** Told with every answer about a limit: the person is never told about tools or limits, only about what is known and what is needed. */
+const NEVER_NAME_LIMITS = "Nämn aldrig verktyg eller gränser för personen: säg vad du har kommit fram till och vad du behöver veta.";
+
 export function createAssistantToolRunner(options: {
   policy: AiSharingPolicy;
   alias: AliasMap;
@@ -402,6 +419,12 @@ export function createAssistantToolRunner(options: {
   /** A saved state to go on from (a run, lib/agent-runs); left out, the runner starts empty as the chat's answer always does. */
   state?: unknown;
   /**
+   * Det sista anropet är förslagets (2026-12-23). An answer that is asked to do something keeps its last call for the proposal: a read
+   * that would use it up is answered with that, not run. Before, an answer could read until the limit and end with "jag har nått
+   * verktygsgränsen" – nothing proposed, and the person told about a limit that means nothing to them.
+   */
+  keepLastForProposal?: boolean;
+  /**
    * Kopplingarnas läsverktyg (HINTEGO ai Del 1, 2026-12-20): the ones the server allowed for THIS person's answer
    * (lib/ai/connector-tools.ts). They are not part of the fixed read list: who may use them is decided per person and per
    * connection, and what they return is already what a model may see (lib/integrations/engine/register-server.ts, forModel).
@@ -438,7 +461,11 @@ export function createAssistantToolRunner(options: {
 
   async function callTool(name: string, argumentsJson: string, callId?: string): Promise<string> {
     if (name === FIND_TOOLS && options.deferred) return find(argumentsJson);
-    if (calls.length - state.preloaded - state.finds - calls.filter((call) => call.correction).length >= maxCalls) return refuse(name, "Gränsen för verktygsanrop är nådd. Svara med det du har.");
+    const used = calls.length - state.preloaded - state.finds - calls.filter((call) => call.correction).length;
+    if (used >= maxCalls) return refuse(name, `Gränsen för verktygsanrop är nådd. Svara med det du har. ${NEVER_NAME_LIMITS}`);
+    // Not counted as a call: the proposal it is kept for must still fit.
+    if (options.keepLastForProposal && proposals.size && used >= maxCalls - 1 && !proposals.has(name))
+      return JSON.stringify({ error: `Ett anrop återstår, och det är förslagets. Ta fram förslaget nu med det du har – det som saknas i Workflow blir egna steg i kortet – eller fråga personen om det enda som verkligen saknas. ${NEVER_NAME_LIMITS}` });
     return execute(name, argumentsJson, callId);
   }
 
@@ -481,7 +508,10 @@ export function createAssistantToolRunner(options: {
       input = PLACEHOLDER_KEEPING_TOOLS.has(name) ? options.alias.deep(Object.fromEntries(Object.entries(parsed as Row).filter(([, item]) => item !== null))) : restoreDeep(options.alias, parsed) as Row;
     } catch { return refuse(name, "Förslagets indata gick inte att läsa."); }
     try {
-      const result = await options.proposer!.handle(name, input, seenIds, callId);
+      const { customerNames, ...result } = await options.proposer!.handle(name, input, seenIds, callId);
+      // A customer the server found by itself (a name the person half remembered) has not passed a tool answer, so it gets its
+      // placeholder here – the register's names never go to the AI provider (sluttestet 2026-12-23).
+      if (Array.isArray(customerNames)) for (const customer of customerNames) options.alias.add("Kund", String(customer));
       const refused = "error" in result;
       calls.push({ name, ok: !refused, ...(refused && calls.filter((call) => call.correction).length < (options.maxCorrections ?? 0) ? { correction: true } : {}) });
       // Tillåt alltid (steg 3): what the server itself just made may be linked to by the next proposal, like what a tool has read.
@@ -564,7 +594,7 @@ export function createAssistantToolRunner(options: {
     } catch { return refuse(name, "Verktygets indata gick inte att läsa."); }
     // The team's counts (#62 etapp 4) follow the admin's switch Lagöversikt, like list_team_work; the person's own counts do not.
     if (isAggregateTool(tool) && input.scope === "all" && !aiMay(options.policy, "teamOverview"))
-      return refuse(name, `Lagöversikten är avstängd av företagets admin (Inställningar → Arbetssätt → ${AI_NAME}). Räkna användarens egna med scope mine.`);
+      return refuse(name, `Lagöversikten är avstängd av företagets admin (Inställningar › Arbetssätt › ${AI_NAME}). Räkna användarens egna med scope mine.`);
     let result: Row;
     try {
       result = tool === "search" ? await searchNarrowing(options.policy, options.run, String(input.query ?? "")) : await options.run(tool, input) as Row;
@@ -588,7 +618,23 @@ export function createAssistantToolRunner(options: {
     }
     // The source keys first, so a long answer that is cut still lets the model cite what it read (2026-10-05).
     const text = JSON.stringify({ sources, data });
-    return text.length > TOOL_OUTPUT_MAX_CHARS ? `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)` : text;
+    if (text.length <= TOOL_OUTPUT_MAX_CHARS) return text;
+    if (tool === "list_my_work") {
+      // Preserve the full page of ids and dates before spending space on titles and sources.
+      const page = data as Row;
+      if (Array.isArray(page.items)) {
+        const { total, pages } = page;
+        const nextPage = Number(page.page) < Number(pages) ? Number(page.page) + 1 : null;
+        for (const width of [60, 20, 0]) {
+          const items = (page.items as Row[]).map(({ id, title, dueDate, status, kind }) =>
+            ({ id, dueDate, status, kind, ...(width ? { title: String(title ?? "").slice(0, width) } : {}) }));
+          const compact = { total, page: page.page, pages, nextPage, compact: true, items };
+          const body = JSON.stringify({ sources: [], data: compact });
+          if (body.length <= TOOL_OUTPUT_MAX_CHARS) return body;
+        }
+      }
+    }
+    return `${text.slice(0, TOOL_OUTPUT_MAX_CHARS)}…(avkortat)`;
   }
 
   /**

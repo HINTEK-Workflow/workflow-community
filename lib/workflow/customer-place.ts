@@ -50,7 +50,7 @@ export function placeChoice(places: readonly CustomerPlaceLike[] | null | undefi
 export function placeChoiceHint(places: readonly CustomerPlaceLike[] | null | undefined, customerId: string | null | undefined, placeId: string | null | undefined) {
   if (placeId) return "";
   const choice = placeChoice(places, customerId);
-  return choice.kind === "pick" ? `Kunden har ${choice.count} platser. Välj den som jobbet gäller.` : "";
+  return choice.kind === "pick" ? `Kunden har ${choice.count} platser. Välj den som arbetsordern gäller.` : "";
 }
 
 /**

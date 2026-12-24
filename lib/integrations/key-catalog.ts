@@ -68,9 +68,9 @@ export type KeyScope = (typeof KEY_SCOPES)[IssuedKind][number]["key"];
 export const EXTERNAL_PROVIDERS = [
   // Använd företagets egen AI-nyckel (2026-11-27): the OpenAI and Azure OpenAI keys are added, replaced and removed on their own
   // card under Inställningar → Arbetssätt → Workflow AI (lib/ai/company-key-server.ts), not in the list here.
-  { key: "openai", label: "OpenAI", offered: false, connection: "ai", use: `Används när Egen AI-nyckel är valt med OpenAI (Inställningar → Arbetssätt → ${AI_NAME}).` },
+  { key: "openai", label: "OpenAI", offered: false, connection: "ai", use: `Används när Egen AI-nyckel är valt med OpenAI (Inställningar › Arbetssätt › ${AI_NAME}).` },
   { key: "anthropic", label: "Anthropic", offered: false, connection: null, use: "Används inte: företagets egen AI-nyckel kan vara Azure OpenAI eller OpenAI. Ta bort den när den inte behövs." },
-  { key: "azure-openai", label: "Azure OpenAI", offered: false, connection: "ai", use: `Används när Egen AI-nyckel är valt med företagets egen Azure OpenAI (Inställningar → Arbetssätt → ${AI_NAME}).` },
+  { key: "azure-openai", label: "Azure OpenAI", offered: false, connection: "ai", use: `Används när Egen AI-nyckel är valt med företagets egen Azure OpenAI (Inställningar › Arbetssätt › ${AI_NAME}).` },
   { key: "microsoft-365", label: "Microsoft 365 / Graph", offered: false, connection: null, use: "Används inte: Workflow har ingen koppling till Microsoft 365. Ta bort den när den inte behövs." },
   // Beslut 16 (2026-11-01): no new Fortnox key until a real connection exists; one saved earlier keeps its row and can be removed.
   { key: "fortnox", label: "Fortnox", offered: FORTNOX_CONNECTION_READY, connection: "accounting", use: FORTNOX_CONNECTION_READY ? "Används när en offert eller ett fakturaunderlag skickas till Fortnox." : "Används inte. Ta bort den när den inte behövs." },
@@ -81,10 +81,10 @@ export const EXTERNAL_PROVIDERS = [
   { key: "other", label: "Annan tjänst", offered: false, connection: null, use: "Används inte – ta bort när den inte behövs." },
   // SMS (2026-12-01): the company's own SMS provider key, added, replaced and removed on its card under Inställningar → Notiser
   // (lib/sms/server.ts), not in the list here – so it is never one of Övriga nycklar.
-  { key: "sms:46elks", label: "SMS – 46elks", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
-  { key: "sms:generic", label: "SMS – Generic Mobile", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
-  { key: "sms:gatewayapi", label: "SMS – GatewayAPI", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
-  { key: "sms:prosms", label: "SMS – proSMS", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar → Notiser)." },
+  { key: "sms:46elks", label: "SMS – 46elks", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar › Notiser)." },
+  { key: "sms:generic", label: "SMS – Generic Mobile", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar › Notiser)." },
+  { key: "sms:gatewayapi", label: "SMS – GatewayAPI", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar › Notiser)." },
+  { key: "sms:prosms", label: "SMS – proSMS", offered: false, connection: "sms", use: "Används för företagets SMS-notiser (Inställningar › Notiser)." },
 ] as const satisfies readonly { key: string; label: string; offered: boolean; connection: KeyConnection | null; use: string }[];
 /** The areas of Kopplingar that hold a pasted key (and the cards elsewhere: AI under Arbetssätt, SMS under Notiser). */
 export type KeyConnection = "accounting" | "payroll" | "ai" | "sms";

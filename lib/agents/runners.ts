@@ -244,7 +244,7 @@ async function openDeviations(ctx: Context, env: RunEnv): Promise<RunPlan> {
     select: { id: true, number: true, title: true, dueDate: true, action: true }, orderBy: { number: "asc" }, take: 200,
   });
   const row = (item: (typeof rows)[number]) => ({ title: `#${item.number} ${item.title}`, detail: !item.action ? "Saknar åtgärd" : !item.dueDate ? "Saknar klart-datum" : `Skulle vara klar ${item.dueDate}`, href: "/?view=deviations" });
-  return { read: { avvikelser: rows.length }, report: { title: "Avvikelser utan åtgärd", summary: rows.length ? `${rows.length} öppna avvikelser saknar åtgärd eller datum, eller är försenade.` : "Alla öppna avvikelser har åtgärd och datum.", sections: rows.length ? [{ heading: "Att ta hand om", rows: rows.slice(0, MAX_ROWS).map(row) }] : [] }, effects: [], nothing: !rows.length };
+  return { read: { avvikelser: rows.length }, report: { title: "Avvikelser utan åtgärd", summary: rows.length ? `${rows.length} öppna avvikelser saknar åtgärd eller datum, eller är förfallna.` : "Alla öppna avvikelser har åtgärd och datum.", sections: rows.length ? [{ heading: "Att ta hand om", rows: rows.slice(0, MAX_ROWS).map(row) }] : [] }, effects: [], nothing: !rows.length };
 }
 
 async function pendingInvoicing(ctx: Context, env: RunEnv): Promise<RunPlan> {

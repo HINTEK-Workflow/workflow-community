@@ -6,8 +6,8 @@ import { hasWorkflowPermission, workflowSubjectForTask, type WorkflowPermissionS
 import { moduleOffText, refusesNewLink } from "@/lib/workflow/modules";
 import { readableTaskWhere } from "@/lib/workflow/task-access";
 import { timeTypeRules } from "@/lib/workflow/time-types-server";
-import { QUOTE_VAT_PERCENT, parseShare, quoteReverseVatOf, readLineCatalogue, type QuoteCustomerType } from "@/lib/quotes/model";
-import { quoteAccess, readPriceSettings, type QuoteCaller } from "@/lib/quotes/server";
+import { QUOTE_VAT_PERCENT, parseShare, quoteLabel, quoteReverseVatOf, readLineCatalogue, type QuoteCustomerType } from "@/lib/quotes/model";
+import { lineView, quoteAccess, readPriceSettings, type QuoteCaller } from "@/lib/quotes/server";
 import type { AccountingQuote } from "@/lib/quotes/accounting";
 import {
   invoiceBasisRot, invoiceBasisStored, invoiceBasisTaxOf, invoiceTaxFromInput, invoiceTaxFromQuote, invoiceTaxProblem, NO_INVOICE_TAX, type InvoiceBasisLine, type InvoiceBasisTax,
@@ -15,8 +15,10 @@ import {
   invoiceLineExactHours, workPlaceLine, materialsFromData, mergeLineSources, newBasisReason, notCompletedText, quoteLabelsOf, quoteNoteText,
   type InvoiceBasisListItem, type InvoiceBasisStatus, type InvoiceBasisSummary, type InvoiceBasisView, type InvoicePriceDefaults, type InvoiceSourceJob,
 } from "./model";
+import { basisChoiceView, byQuoteNote, linesByQuote, quoteNumbersIn, quoteSourceKey, quotesToInvoice, type AcceptedQuote, type BasisChoice } from "./by-quote";
 import { customerTitle } from "@/lib/kfid/customer-name";
 import { quoteCustomerDetails } from "@/lib/quotes/customer-details";
+import { claimIdempotencyKey, storeIdempotentAnswer, type IdempotencyClaim } from "@/lib/security/idempotency-server";
 
 /**
  * Fakturaunderlag från utfört arbete on the server (2026-10-10). Every query is bound to the caller's company.
@@ -54,7 +56,7 @@ async function loadSubject(db: Db, caller: InvoiceBasisCaller, ref: InvoiceBasis
   if (ref.taskId) {
     const task = await db.workflowTask.findFirst({ where: { id: ref.taskId, organizationId: caller.organizationId }, select: taskSelect });
     // A job the person may not read is answered as one that does not exist, like the job's own page.
-    if (!task || !canRead(caller, workflowSubjectForTask(task.kind, task.formArea))) throw new ApiError(404, "Jobbet hittades inte.");
+    if (!task || !canRead(caller, workflowSubjectForTask(task.kind, task.formArea))) throw new ApiError(404, "Arbetsordern hittades inte.");
     if (task.workOrderId) throw new ApiError(409, "Uppgiften hör till en arbetsorder. Tid och material faktureras på arbetsordern.");
     return { kind: "task", task };
   }
@@ -64,7 +66,7 @@ async function loadSubject(db: Db, caller: InvoiceBasisCaller, ref: InvoiceBasis
     if (!project) throw new ApiError(404, "Projektet hittades inte.");
     return { kind: "project", project };
   }
-  throw new ApiError(400, "Ange ett jobb eller ett projekt.");
+  throw new ApiError(400, "Ange en arbetsorder eller ett projekt.");
 }
 
 const PROJECT_JOB_LIMIT = 500;
@@ -104,6 +106,39 @@ async function workOf(db: Db, caller: InvoiceBasisCaller, subject: Subject) {
   const completed = all.filter((job) => job.status === "COMPLETED");
   return { all, completed, notCompleted: all.filter((job) => !CLOSED.includes(job.status)).length, timeBilling: billing };
 }
+
+/**
+ * The accepted quotes the work comes from (granskningen 2026-12-23): found through the work orders, their rows and the project,
+ * read as the newest accepted version of each number (an ÄTA replaces what it changes) with every work order made from it.
+ */
+async function acceptedQuotesOf(db: Db, caller: InvoiceBasisCaller, subject: Subject, work: { all: readonly InvoiceSourceJob[] }): Promise<AcceptedQuote[]> {
+  const quoteIds = [...new Set(work.all.flatMap((job) => job.materials.flatMap((row) => row.quoteRef?.quoteId ? [row.quoteRef.quoteId] : [])))];
+  const orderIds = work.all.map((job) => job.id).filter((id) => !id.startsWith("project:"));
+  const found = await db.quote.findMany({
+    where: { organizationId: caller.organizationId, status: "ACCEPTED", OR: [{ workOrderId: { in: orderIds } }, { id: { in: quoteIds } }, ...(subject.kind === "project" ? [{ projectId: subject.project.id }] : [])] },
+    select: { number: true }, distinct: ["number"], take: 100,
+  });
+  if (!found.length) return [];
+  const versions = await db.quote.findMany({
+    where: { organizationId: caller.organizationId, status: "ACCEPTED", number: { in: found.map((row) => row.number) } },
+    orderBy: [{ number: "asc" }, { version: "desc" }],
+    select: { id: true, number: true, version: true, workOrderId: true, lines: { orderBy: [{ position: "asc" }, { id: "asc" }], select: { id: true, kind: true, name: true, quantity: true, unit: true, unitPrice: true, markupPercent: true, catalogue: true, rotLabour: true, position: true } } },
+  });
+  const linked = versions.flatMap((quote) => quote.workOrderId ? [quote.workOrderId] : []);
+  const orders = await db.workflowTask.findMany({
+    where: { organizationId: caller.organizationId, kind: "WORK_ORDER", OR: [{ id: { in: linked } }, ...versions.map((quote) => ({ data: { path: ["details", "materials"], array_contains: [{ quoteRef: { quoteId: quote.id } }] } }))] },
+    take: PROJECT_JOB_LIMIT, select: { id: true, status: true, data: true },
+  });
+  return [...new Set(versions.map((quote) => quote.number))].map((number) => {
+    const own = versions.filter((quote) => quote.number === number);
+    const ids = new Set(own.map((quote) => quote.id));
+    return {
+      number, label: quoteLabel(own[0]), lines: own[0].lines.map(lineView),
+      orders: orders.filter((order) => own.some((quote) => quote.workOrderId === order.id) || materialsFromData(order.data).some((row) => row.quoteRef && ids.has(row.quoteRef.quoteId))).map(({ id, status }) => ({ id, status })),
+    };
+  });
+}
+const quoteLabelsFor = (quotes: readonly AcceptedQuote[], jobs: Parameters<typeof quoteLabelsOf>[0]) => [...new Set([...quoteLabelsOf(jobs), ...quotes.map((quote) => quote.label)])].sort();
 
 type Taken = Map<string, { basisId: string; number: number; status: InvoiceBasisStatus }>;
 /** Which of the keys are already on a basis of the company (in chunks, so a long project never makes one huge query). */
@@ -154,6 +189,8 @@ async function customerTypeFor(db: Db, organizationId: string, customerId: strin
 
 /** With ROT, a built list marks its Arbete lines as the ROT basis, as switching ROT on does on a quote. */
 const withRotMarks = (lines: readonly InvoiceBasisLine[], tax: InvoiceBasisTax): InvoiceBasisLine[] => tax.rotEnabled ? lines.map((line) => line.kind === "LABOUR" ? { ...line, rotLabour: true } : line) : [...lines];
+/** A quote says itself which of its lines are labour for ROT; only a quote without any mark is marked as the reported work is. */
+const markedForRot = (lines: readonly InvoiceBasisLine[], tax: InvoiceBasisTax, by: BasisChoice) => by === "quote" && lines.some((line) => line.rotLabour) ? withoutRotMarks(lines, tax) : withRotMarks(lines, tax);
 /** Without ROT no line keeps the mark. */
 const withoutRotMarks = (lines: readonly InvoiceBasisLine[], tax: InvoiceBasisTax): InvoiceBasisLine[] => tax.rotEnabled ? [...lines] : lines.map(({ rotLabour: _mark, ...line }) => { void _mark; return line; });
 
@@ -168,9 +205,12 @@ export async function invoiceBasisSummary(caller: InvoiceBasisCaller, ref: Invoi
   const subject = await loadSubject(prisma, caller, ref);
   const work = await workOf(prisma, caller, subject);
   const allKeys = invoiceSourceKeys(work.all);
-  const taken = await takenSources(prisma, caller.organizationId, allKeys);
+  const quotes = await acceptedQuotesOf(prisma, caller, subject, work);
+  const taken = await takenSources(prisma, caller.organizationId, [...allKeys, ...quotes.map((quote) => quoteSourceKey(quote.number))]);
   const completedKeys = invoiceSourceKeys(work.completed);
-  const available = completedKeys.filter((key) => !taken.has(key)).length;
+  // A quote to follow can be invoiced also when nothing is reported on its finished job.
+  const following = quotesToInvoice(quotes, work, new Set(taken.keys())).length;
+  const available = completedKeys.filter((key) => !taken.has(key)).length + following;
   const takenBy = [...new Set(completedKeys.flatMap((key) => { const hit = taken.get(key); return hit ? [invoiceBasisLabel(hit.number)] : []; }))];
   const takenIds = [...new Set([...taken.values()].map((hit) => hit.basisId))];
   const own: Prisma.InvoiceBasisWhereInput = subject.kind === "task" ? { taskId: subject.task.id } : { OR: [{ projectId: subject.project.id }, { taskId: { in: work.all.map((job) => job.id) } }] };
@@ -192,9 +232,9 @@ export async function invoiceBasisSummary(caller: InvoiceBasisCaller, ref: Invoi
   const project = subject.kind === "project";
   return {
     bases, canEdit: invoiceBasisAccess(caller).edit, available,
-    newReason: newBasisReason({ project, completedJobs: work.completed.length, candidates: completedKeys.length, available, takenBy }),
+    newReason: newBasisReason({ project, completedJobs: work.completed.length, candidates: completedKeys.length + following, available, takenBy }),
     notCompleted: project ? notCompletedText(work.notCompleted) : "",
-    quoteNote: quoteNoteText(quoteLabelsOf(work.all), project),
+    quoteNote: quoteNoteText(quoteLabelsFor(quotes, work.all), project),
     marked,
   };
 }
@@ -233,6 +273,8 @@ export async function getInvoiceBasis(caller: InvoiceBasisCaller, id: string): P
   const orders = row.task ? [{ materials: materialsFromData(row.task.data) }] : row.project ? (await prisma.workflowTask.findMany({
     where: { organizationId: caller.organizationId, projectId: row.project.id, kind: "WORK_ORDER" }, take: PROJECT_JOB_LIMIT, select: { data: true },
   })).map((order) => ({ materials: materialsFromData(order.data) })) : [];
+  // A basis that follows a quote says so, in place of the reminder not to invoice the same thing twice.
+  const followed = quoteNumbersIn((await prisma.invoiceBasisSource.findMany({ where: { organizationId: caller.organizationId, basisId: row.id, sourceKey: { startsWith: "quote:" } }, orderBy: { sourceKey: "asc" }, select: { sourceKey: true } })).map((source) => source.sourceKey));
   const lines = invoiceBasisLinesOf(row.lines);
   const vatPercent = decimal(row.vatPercent) ?? QUOTE_VAT_PERCENT;
   const tax = invoiceBasisTaxOf(row.lines);
@@ -245,23 +287,33 @@ export async function getInvoiceBasis(caller: InvoiceBasisCaller, id: string): P
     facility: row.facility ? { id: row.facility.id, name: row.facility.name } : null, projectLocked: projectLockedOf(row),
     customer: row.customer ? customerOf(row.customer) : null,
     canEdit: invoiceBasisAccess(caller).edit && row.status === "DRAFT",
-    quoteNote: quoteNoteText(quoteLabelsOf(orders), Boolean(row.project)),
+    quoteNote: followed.length ? byQuoteNote(followed.map((number) => quoteLabel({ number, version: 1 }))) : quoteNoteText(quoteLabelsOf(orders), Boolean(row.project)),
     priceDefaults: await priceDefaultsOf(caller.organizationId),
   };
 }
 
 /** What a new basis would take now: the lines built from the untaken work, or 409 with the reason none can be made. */
-async function buildNew(db: Db, caller: InvoiceBasisCaller, ref: InvoiceBasisRef, hourlyRate: string) {
+async function buildNew(db: Db, caller: InvoiceBasisCaller, ref: InvoiceBasisRef, hourlyRate: string, wanted?: BasisChoice) {
   const subject = await loadSubject(db, caller, ref);
   const work = await workOf(db, caller, subject);
   const keys = invoiceSourceKeys(work.completed);
-  const taken = await takenSources(db, caller.organizationId, keys);
-  const built = linesFromWork(work.completed, { taken: new Set(taken.keys()), hourlyRate, perJob: subject.kind === "project", timeBilling: work.timeBilling });
+  const quotes = await acceptedQuotesOf(db, caller, subject, work);
+  const taken = await takenSources(db, caller.organizationId, [...keys, ...quotes.map((quote) => quoteSourceKey(quote.number))]);
+  const options = { taken: new Set(taken.keys()), hourlyRate, perJob: subject.kind === "project", timeBilling: work.timeBilling };
+  const reported = linesFromWork(work.completed, options);
+  const following = quotesToInvoice(quotes, work, options.taken);
+  if (wanted === "quote" && !following.length) throw new ApiError(409, "Offerten kan inte längre faktureras härifrån. Läs in sidan igen.");
+  // The agreed price first: with an accepted quote that nothing is invoiced from yet, the proposal starts from the quote.
+  const by: BasisChoice = wanted ?? (following.length ? "quote" : "work");
+  const byQuote = following.length ? linesByQuote(following, work, options) : null;
+  const built = by === "quote" && byQuote ? byQuote : reported;
+  const choice = byQuote && reported.lines.length ? basisChoiceView(by, following, byQuote.lines, reported.lines) : undefined;
+  const quoteNote = by === "quote" ? byQuoteNote(following.map((quote) => quote.label)) : quoteNoteText(quoteLabelsFor(quotes, work.all), subject.kind === "project");
   if (!built.lines.length) {
     const takenBy = [...new Set([...taken.values()].map((hit) => invoiceBasisLabel(hit.number)))];
     throw new ApiError(409, newBasisReason({ project: subject.kind === "project", completedJobs: work.completed.length, candidates: built.candidates, available: 0, takenBy }));
   }
-  return { subject, work, built };
+  return { subject, work, built, by, choice, quoteNote };
 }
 
 /**
@@ -269,10 +321,10 @@ async function buildNew(db: Db, caller: InvoiceBasisCaller, ref: InvoiceBasisRef
  * new basis would take now, with the job's or project's facts. Nothing is written and nothing is taken; Avbryt leaves no
  * trace. `proposal` is the key Skapa underlaget sends back.
  */
-export async function invoiceBasisProposal(caller: InvoiceBasisCaller, ref: InvoiceBasisRef): Promise<InvoiceBasisView> {
+export async function invoiceBasisProposal(caller: InvoiceBasisCaller, ref: InvoiceBasisRef, wanted?: BasisChoice): Promise<InvoiceBasisView> {
   requireInvoiceBasis(caller, "edit");
   const priceDefaults = await priceDefaultsOf(caller.organizationId);
-  const { subject, work, built } = await buildNew(prisma, caller, ref, priceDefaults.hourlyRate);
+  const { subject, work, built, by, choice, quoteNote } = await buildNew(prisma, caller, ref, priceDefaults.hourlyRate, wanted);
   const customerId = subject.kind === "task" ? subject.task.customerId : subject.project.customerId;
   const facilityId = subject.kind === "task" ? subject.task.facilityId : subject.project.facilityId;
   const facility = facilityId ? await prisma.customerFacility.findFirst({ where: { id: facilityId, organizationId: caller.organizationId }, select: { id: true, name: true } }) : null;
@@ -280,7 +332,7 @@ export async function invoiceBasisProposal(caller: InvoiceBasisCaller, ref: Invo
   const now = new Date().toISOString();
   const customerType = customerTypeOf(customer);
   const carried = await taxFromQuote(prisma, caller, subject, work, customerType);
-  const lines = withRotMarks(built.lines, carried.tax);
+  const lines = markedForRot(built.lines, carried.tax, by);
   const vatPercent = carried.tax.reverseVat ? 0 : carried.vatPercent ?? QUOTE_VAT_PERCENT;
   return {
     id: "", number: 0, label: "", revision: 0,
@@ -291,8 +343,8 @@ export async function invoiceBasisProposal(caller: InvoiceBasisCaller, ref: Invo
     project: subject.kind === "project" ? { id: subject.project.id, name: subject.project.name } : null,
     facility, projectLocked: true,
     customer: customer ? customerOf(customer) : null,
-    canEdit: true, quoteNote: quoteNoteText(quoteLabelsOf(work.all), subject.kind === "project"), priceDefaults,
-    proposal: invoiceProposalKey(built.sources),
+    canEdit: true, quoteNote, priceDefaults,
+    proposal: invoiceProposalKey(built.sources), ...(choice ? { choice } : {}),
   };
 }
 
@@ -333,14 +385,14 @@ async function nextNumber(db: Db, organizationId: string): Promise<number> {
  * still what the proposal showed (`proposal`, else 409). Without it (tests) the built lines are kept as they are.
  * Someone who took the same source a moment earlier makes this one stop with 409.
  */
-export async function createInvoiceBasis(caller: InvoiceBasisCaller, ref: InvoiceBasisRef, draft?: { proposal: string; basis: unknown }): Promise<{ id: string; label: string }> {
+export async function createInvoiceBasis(caller: InvoiceBasisCaller, ref: InvoiceBasisRef, draft?: { proposal: string; basis: unknown }, wanted?: BasisChoice): Promise<{ id: string; label: string }> {
   requireInvoiceBasis(caller, "edit");
   const input = draft ? invoiceBasisInputSchema.parse(draft.basis) : null;
   const { hourlyRate } = await readPriceSettings(caller.organizationId);
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
-        const { subject, work, built } = await buildNew(tx, caller, ref, hourlyRate);
+        const { subject, work, built, by } = await buildNew(tx, caller, ref, hourlyRate, wanted);
         if (draft && invoiceProposalKey(built.sources) !== draft.proposal) throw new ApiError(409, PROPOSAL_CHANGED);
         // Omvänd byggmoms and ROT: the person's choice, else what the accepted quote said; the customer decides what may be chosen.
         const customerType = await customerTypeFor(tx, caller.organizationId, subject.kind === "task" ? subject.task.customerId : subject.project.customerId);
@@ -349,7 +401,7 @@ export async function createInvoiceBasis(caller: InvoiceBasisCaller, ref: Invoic
         const problem = invoiceTaxProblem(tax, customerType);
         if (problem) throw new ApiError(422, problem);
         // The person's list: every line keeps what its built line takes; a removed line's sources are taken all the same.
-        const marked = withRotMarks(built.lines, tax);
+        const marked = markedForRot(built.lines, tax, by);
         const lines = input ? withoutRotMarks(mergeLineSources(marked, input.lines), tax) : marked;
         const vatPercent = tax.reverseVat ? 0 : input ? parseShare(input.vatPercent) ?? QUOTE_VAT_PERCENT : carried.vatPercent ?? QUOTE_VAT_PERCENT;
         const number = await nextNumber(tx, caller.organizationId);
@@ -413,22 +465,25 @@ async function basisLinks(db: Db, caller: InvoiceBasisCaller, row: BasisRow, inp
 export async function saveInvoiceBasis(caller: InvoiceBasisCaller, id: string, revision: number, raw: unknown): Promise<{ id: string; revision: number }> {
   requireInvoiceBasis(caller, "edit");
   const input = invoiceBasisInputSchema.parse(raw);
-  return prisma.$transaction(async (tx) => {
-    const row = await draftRow(tx, caller, id);
-    const links = await basisLinks(tx, caller, row, input);
-    // Omvänd byggmoms and ROT: absent keeps what the basis has (a tool that does not know them changes nothing).
-    const tax = input.tax ? invoiceTaxFromInput(input.tax) : invoiceBasisTaxOf(row.lines);
-    const problem = invoiceTaxProblem(tax, links.customerType);
-    if (problem) throw new ApiError(422, problem);
-    const lines = withoutRotMarks(mergeLineSources(invoiceBasisLinesOf(row.lines), input.lines), tax);
-    const vatPercent = tax.reverseVat ? 0 : parseShare(input.vatPercent) ?? QUOTE_VAT_PERCENT;
-    const changed = await tx.invoiceBasis.updateMany({
-      where: { id, organizationId: caller.organizationId, revision, status: "DRAFT" },
-      data: { title: input.title, note: input.note, customerId: links.customerId, facilityId: links.facilityId, projectId: links.projectId, vatPercent: new Prisma.Decimal(vatPercent.toFixed(2)), lines: invoiceBasisStored(lines, tax) as unknown as Prisma.InputJsonValue, updatedById: caller.userId, revision: { increment: 1 } },
-    });
-    if (!changed.count) throw new ApiError(409, STALE);
-    return { id, revision: revision + 1 };
+  return prisma.$transaction((tx) => writeDraft(tx, caller, id, revision, input));
+}
+
+/** What Spara writes, inside its transaction – and what a new basis without a job is created with. */
+async function writeDraft(tx: Prisma.TransactionClient, caller: InvoiceBasisCaller, id: string, revision: number, input: InvoiceBasisInput): Promise<{ id: string; revision: number }> {
+  const row = await draftRow(tx, caller, id);
+  const links = await basisLinks(tx, caller, row, input);
+  // Omvänd byggmoms and ROT: absent keeps what the basis has (a tool that does not know them changes nothing).
+  const tax = input.tax ? invoiceTaxFromInput(input.tax) : invoiceBasisTaxOf(row.lines);
+  const problem = invoiceTaxProblem(tax, links.customerType);
+  if (problem) throw new ApiError(422, problem);
+  const lines = withoutRotMarks(mergeLineSources(invoiceBasisLinesOf(row.lines), input.lines), tax);
+  const vatPercent = tax.reverseVat ? 0 : parseShare(input.vatPercent) ?? QUOTE_VAT_PERCENT;
+  const changed = await tx.invoiceBasis.updateMany({
+    where: { id, organizationId: caller.organizationId, revision, status: "DRAFT" },
+    data: { title: input.title, note: input.note, customerId: links.customerId, facilityId: links.facilityId, projectId: links.projectId, vatPercent: new Prisma.Decimal(vatPercent.toFixed(2)), lines: invoiceBasisStored(lines, tax) as unknown as Prisma.InputJsonValue, updatedById: caller.userId, revision: { increment: 1 } },
   });
+  if (!changed.count) throw new ApiError(409, STALE);
+  return { id, revision: revision + 1 };
 }
 
 /**
@@ -473,12 +528,16 @@ export async function deleteInvoiceBasis(caller: InvoiceBasisCaller, id: string)
 /**
  * A basis without a job or project (2026-11-05: an invoice can be made from nothing). It takes no sources, so nothing can be
  * invoiced twice through it; the lines are written in the ordinary basis view. Refused for a customer in another company.
+ * `basis` is what is already filled in, saved in the same step: what the server refuses leaves no numbered basis behind, and `once`
+ * makes a repeated request answer with the basis it made (granskningen 2026-12-23: a row without a name made a new number every pause).
  */
-export async function createStandaloneInvoiceBasis(caller: InvoiceBasisCaller, input: { customerId?: string | null; title: string }): Promise<{ id: string; label: string }> {
+export async function createStandaloneInvoiceBasis(caller: InvoiceBasisCaller, input: { customerId?: string | null; title: string; basis?: unknown }, once: IdempotencyClaim | null = null): Promise<{ id: string; label: string; revision: number }> {
   requireInvoiceBasis(caller, "edit");
+  const content = input.basis === undefined ? null : invoiceBasisInputSchema.parse(input.basis);
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
+        await claimIdempotencyKey(tx, once);
         // Nytt fakturaunderlag is saved at the first change (2026-11-14): the customer may come later; the invoice needs one.
         const customer = input.customerId ? await tx.customer.findFirst({ where: { id: input.customerId, organizationId: caller.organizationId }, select: { id: true } }) : null;
         if (input.customerId && !customer) throw new ApiError(404, "Kunden hittades inte.");
@@ -486,8 +545,11 @@ export async function createStandaloneInvoiceBasis(caller: InvoiceBasisCaller, i
         const basis = await tx.invoiceBasis.create({ data: {
           organizationId: caller.organizationId, number, customerId: customer?.id ?? null, title: input.title.trim().slice(0, 200) || "Faktura",
           vatPercent: new Prisma.Decimal(QUOTE_VAT_PERCENT.toFixed(2)), lines: invoiceBasisStored([], NO_INVOICE_TAX) as unknown as Prisma.InputJsonValue, createdById: caller.userId, updatedById: caller.userId,
-        }, select: { id: true } });
-        return { id: basis.id, label: invoiceBasisLabel(number) };
+        }, select: { id: true, revision: true } });
+        const saved = content ? await writeDraft(tx, caller, basis.id, basis.revision, content) : basis;
+        const answer = { id: basis.id, label: invoiceBasisLabel(number), revision: saved.revision };
+        await storeIdempotentAnswer(tx, once, answer);
+        return answer;
       });
     } catch (error) {
       if (isUniqueViolation(error) && attempt < 3) continue;

@@ -41,9 +41,16 @@ export const DENIED_TOOLS: Partial<Record<ToolName, string>> = {
  */
 export const CHAT_ONLY_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>(["list_connector_library", "save_connector_draft", "test_connector_draft", "list_connector_functions", "run_connector_read", "run_connector_change"]);
 
+/**
+ * What is proposed by itself and never as a step in a card (sluttestet 2026-12-23): a draft connection and a change in another system.
+ * Their own card says which connection, which function and every value, and whether something is removed; a card's step cannot.
+ */
+export const PROPOSED_ALONE_TOOLS: ReadonlySet<string> = new Set<ToolName>(["save_connector_draft", "run_connector_change"]);
+export const PROPOSED_ALONE_REASON = "en koppling till ett annat system föreslås för sig med propose_action, inte som steg i ett kort.";
+
 /** What the words of a request may ask for that no agent ever does: refused in Kontrollera and in the chat, with the reason. */
 export const DENIED_ACTIONS: readonly { key: string; label: string; pattern: RegExp; reason: string }[] = [
-  { key: "sign", label: "Signera", pattern: /\bsignera\w*|\bsignatur\w*|\bintyga\w*/i, reason: "Agenter signerar aldrig. Det gör en person i jobbet." },
+  { key: "sign", label: "Signera", pattern: /\bsignera\w*|\bsignatur\w*|\bintyga\w*/i, reason: "Agenter signerar aldrig. Det gör en person i arbetsordern." },
   { key: "complete", label: "Färdigställa eller låsa", pattern: /färdigställ\w*|slutför\w*|\blås(a|er)?\b|stäng (arbetsorder|protokoll|kontroll)\w*|markera\w* (som )?klar/i, reason: "Agenter färdigställer eller låser aldrig en arbetsorder, ett protokoll eller en kontroll. Det gör en person." },
   { key: "safety", label: "Beslut om elsäkerhet", pattern: /godkänn\w* (mätvärd|mätning|protokoll|kontroll)\w*|får spänningssättas|spänningssätt\w*|elsäker\w* (beslut|bedömning|godkänn)\w*|bedöm\w* (om|att) .*(säker|farlig)/i, reason: "Agenter fattar aldrig beslut om elsäkerhet. Det gör en behörig person." },
   { key: "limits", label: "Gränsvärden", pattern: /gränsvärd\w*|\bnormvärd\w*|tillåtet värde/i, reason: "Agenter sätter aldrig gränsvärden. De kommer från instrumentet eller företagets gränsprofil." },
@@ -104,7 +111,7 @@ export const UNDOABLE_TOOLS: Partial<Record<ToolName, string>> = {
   update_task: "Sätter tillbaka fälten som de var.",
   update_project: "Sätter tillbaka fälten som de var.",
   update_customer: "Sätter tillbaka fälten som de var.",
-  cancel_task: "Återupptar jobbet.",
+  cancel_task: "Återupptar uppgiften.",
   report_obstacle: "Löser hindret.",
   // #62 etapp 5 (2026-12-09): the opposite tool of the catalog; the route refuses when something hangs on it since (Ta bort's own rule).
   create_quote: "Tar bort offertutkastet så länge det är ett utkast.",
@@ -123,7 +130,7 @@ export const isUndoableTool = (name: string) => Boolean(UNDOABLE_TOOLS[name as T
 const WORD_TOOLS: [RegExp, ToolName[]][] = [
   [/(skapa|gör|lägg (till|upp)|ny) (en |ett )?arbetsord(er|rar)/i, ["create_work_order"]],
   [/(ändra|uppdatera|flytta|sätt|byt)\w* .*(arbetsord|uppgift|jobb|status|klart senast|datum|start)|(sätt|tilldela|ge)\w* .*ansvarig/i, ["update_task"]],
-  [/utgår|utgå\b|ställ in (jobb|arbetsorder)/i, ["cancel_task"]],
+  [/utgår|utgå(?![a-zåäö])|ställ in (jobb|arbetsorder)/i, ["cancel_task"]],
   [/återuppta/i, ["restore_task"]],
   [/hinder/i, ["report_obstacle", "resolve_obstacle"]],
   [/(boka|planera)\w*/i, ["create_planned_activity"]],

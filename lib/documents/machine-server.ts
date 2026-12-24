@@ -56,7 +56,7 @@ const select = {
 } as const;
 type Loaded = Prisma.MachineDocumentGetPayload<{ select: typeof select }>;
 const viewOf = (row: Loaded, names: Map<string, string>): DocumentView => machineDocumentView(row, {
-  uploadedBy: names.get(row.uploadedById) ?? "Tidigare medlem",
+  uploadedBy: names.get(row.uploadedById) ?? "Tidigare medarbetare",
   machine: machineDocumentOwnerName(row.machinePart),
   place: row.machinePart.place?.name ?? row.machinePart.parent?.place?.name ?? null,
 });

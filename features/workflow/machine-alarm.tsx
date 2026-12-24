@@ -22,7 +22,7 @@ export function ClaimAlarmButton({ taskId, done, testId = "machine-alarm-claim",
     setBusy(true);
     try {
       const answer = await api<ClaimAnswer>("/api/workflow-tasks", { method: "POST", body: JSON.stringify({ action: "claim_machine_alarm", id: taskId }) });
-      announce(answer.ok ? "Du är ansvarig för arbetsordern." : answer.message || "Någon annan tar ordern.");
+      announce(answer.ok ? "Du är ansvarig för arbetsordern." : answer.message || "Någon annan tar arbetsordern.");
       done();
     } catch (error) {
       announce((error as Error).message, true);
@@ -42,7 +42,7 @@ export function CreateAlarmDeviationButton({ taskId, done }: { taskId: string; d
     setBusy(true);
     try {
       const answer = await api<{ number: number }>("/api/self-inspection", { method: "POST", body: JSON.stringify({ action: "create_deviation_from_alarm", taskId }) });
-      announce(`Avvikelse ${answer.number} är förd i avvikelseloggen och kopplad till ordern.`);
+      announce(`Avvikelse ${answer.number} är förd i avvikelseloggen och kopplad till arbetsordern.`);
       done();
     } catch (error) { announce((error as Error).message, true); done(); } finally { setBusy(false); }
   }
@@ -57,7 +57,7 @@ export function AutomaticOrderNotice({ canClaim, taskId, onClaimed, canCreateDev
   return <div className={cn("flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3", indicatorBadge("info"))} role="status" data-testid="machine-alarm-order">
     <div className="min-w-0 space-y-0.5">
       <p className="flex items-center gap-2 text-sm font-semibold"><Cog aria-hidden="true" className="size-4 shrink-0" />{fault ? "Automatisk arbetsorder från en felanmälan" : "Automatisk arbetsorder från ett maskinlarm"}</p>
-      <p className="text-xs">{canClaim ? `Ingen är ansvarig än. Tryck Jag tar den när du tar ordern${assign ? ", eller Tilldela" : ""}.` : "Skapad av systemet. Den stängs aldrig av sig själv."}</p>
+      <p className="text-xs">{canClaim ? `Ingen är ansvarig än. Tryck Jag tar den när du tar arbetsordern${assign ? ", eller Tilldela" : ""}.` : "Skapad av systemet. Den stängs aldrig av sig själv."}</p>
     </div>
     {canClaim || canCreateDeviation || assign ? <div className="flex flex-wrap gap-2">
       {canClaim ? <ClaimAlarmButton taskId={taskId} done={onClaimed} testId="machine-alarm-order-claim" variant="outline" /> : null}

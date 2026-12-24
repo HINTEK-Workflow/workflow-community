@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
+import { releaseBackGuard } from "@/lib/workflow/use-back-guard";
 import { useUnsavedGuard } from "@/lib/workflow/use-unsaved-guard";
 import { usePageActionsSlot } from "@/components/page-shell";
 import { useRegisterEditorActions } from "@/components/workspace-actions";
@@ -36,7 +37,7 @@ export function CustomerCreateDialog({ open, onOpenChange, save = cloudSaveCusto
   title?: string;
   message?: string;
 }) {
-  return <DialogPage open={open} onOpenChange={onOpenChange} pageKey="ny-kund" title={title} panelTitle="Kunduppgifter" size="form"
+  return <DialogPage open={open} onOpenChange={onOpenChange} pageKey="ny-kund" title={title} panelTitle="Kunduppgifter" size="form" askOnBack
     description="Kundens uppgifter används i alla projekt, arbetsordrar och protokoll där kunden är vald.">
     <CustomerCreateForm save={save} onSaved={onSaved} onClose={() => onOpenChange(false)} idPrefix={idPrefix} submitLabel={submitLabel} message={message} />
   </DialogPage>;
@@ -59,7 +60,7 @@ function CustomerCreateForm({ save, onSaved, onClose, idPrefix, submitLabel, mes
       const duplicate = save === cloudSaveCustomer ? await findDuplicateCustomer(value.name, value.company) : null;
       if (duplicate) {
         const answer = await confirm({ title: "Kunden finns redan", message: DUPLICATE_CUSTOMER_QUESTION, confirmLabel: "Skapa ändå", alternative: { label: "Öppna den som finns" } });
-        if (answer === "alternative") { onClose(); router.push(customerCardHref(duplicate.id)); return; }
+        if (answer === "alternative") { const off = releaseBackGuard(); onClose(); void off.then(() => router.push(customerCardHref(duplicate.id))); return; }
         if (!answer) return;
       }
       const customer = await save(value, null, { firstPlace: firstPlace && customerHasAddress(value) });

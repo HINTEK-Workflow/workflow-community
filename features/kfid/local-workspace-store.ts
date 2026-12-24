@@ -407,7 +407,7 @@ const localWorkspaceSchema = workspaceContentsSchema
       if (taskNeedsWorkOrder(task) && !(isDraftStatus(task.status) && !task.startedAt && !task.completedAt)) context.addIssue({ code: "custom", path: ["workflowTasks"], message: "En påbörjad uppgift saknar arbetsorder." });
       if (task.kind !== "WORK_ORDER" && task.timeEntries.length) context.addIssue({ code: "custom", path: ["workflowTasks"], message: "Tid ligger på en uppgift i stället för på dess arbetsorder." });
       if (task.roundScheduleId && (task.kind !== "WORK_ORDER" || (!task.roundOccurrence && roundPeriodError({ from: task.plannedStartDate, to: task.dueDate }))))
-        context.addIssue({ code: "custom", path: ["workflowTasks"], message: "En rond hör till en arbetsorder med giltig period." });
+        context.addIssue({ code: "custom", path: ["workflowTasks"], message: "En rond måste höra till en arbetsorder med giltig period." });
     }
     // Hör till arbetsorder (Fas 2): a link names a work order in the same file, never a work order itself or the task.
     for (const task of workspace.workflowTasks) {
@@ -419,8 +419,8 @@ const localWorkspaceSchema = workspaceContentsSchema
     const plannedActivityIds = new Set<string>();
     for (const activity of workspace.plannedActivities) {
       if (plannedActivityIds.has(activity.id)) context.addIssue({ code: "custom", path: ["plannedActivities"], message: "Dubblett i planeringsregistret." });
-      if (activity.projectId && !projectIds.has(activity.projectId)) context.addIssue({ code: "custom", path: ["plannedActivities"], message: "En planerad aktivitet hänvisar till ett projekt som saknas." });
-      if (activity.workflowTaskId && !workflowTaskIds.has(activity.workflowTaskId)) context.addIssue({ code: "custom", path: ["plannedActivities"], message: "En planerad aktivitet hänvisar till en uppgift som saknas." });
+      if (activity.projectId && !projectIds.has(activity.projectId)) context.addIssue({ code: "custom", path: ["plannedActivities"], message: "En bokning hänvisar till ett projekt som saknas." });
+      if (activity.workflowTaskId && !workflowTaskIds.has(activity.workflowTaskId)) context.addIssue({ code: "custom", path: ["plannedActivities"], message: "En bokning hänvisar till en uppgift som saknas." });
       plannedActivityIds.add(activity.id);
     }
     const attachmentIds = new Set<string>();
@@ -583,7 +583,7 @@ export function saveLocalProjectRecord(
       workspace = { ...workspace, workflowTasks: workspace.workflowTasks.map((task) => moved.has(task.id)
         ? { ...task, customerId: toCustomerId, facilityId: movedJobPlace({ facilityId: task.facilityId ?? null, facilityCustomerId: ownerOf(task.facilityId) }, toCustomerId, input.facilityId ?? null), version: task.version + 1, updatedAt: now }
         : task) };
-      customerChangeSummary = `Projektets kund ändrades från ${change.fromName} till ${change.toName}${moved.size ? `; ${moved.size} jobb flyttades till den nya kunden` : ""}`;
+      customerChangeSummary = `Projektets kund ändrades från ${change.fromName} till ${change.toName}${moved.size ? `; ${moved.size} ${moved.size === 1 ? "arbetsorder" : "arbetsordrar"} flyttades till den nya kunden` : ""}`;
     }
   }
   // Beställare and Kontaktperson follow the customer (2026-10-10), like Arbetsplats / anläggning follows the place.
@@ -793,7 +793,7 @@ export function setLocalProjectClosed(workspace: LocalWorkspaceDocument, project
       tasks: workspace.workflowTasks.filter((task) => task.projectId === projectId),
       activities: workspace.plannedActivities.filter((activity) => activity.projectId === projectId),
     });
-    if (status.state !== "READY_TO_CLOSE") throw new Error("Projektet kan avslutas först när alla uppgifter är slutförda och ingen planering är aktiv.");
+    if (status.state !== "READY_TO_CLOSE") throw new Error("Projektet kan avslutas först när alla uppgifter är färdigställda och ingen planering är aktiv.");
   }
   const now = new Date().toISOString();
   return { ...workspace, projects: workspace.projects.map((item) => item.id === projectId ? { ...item, closedAt: closed ? now : null, updatedAt: now, events: [...item.events, { id: crypto.randomUUID(), kind: closed ? "CLOSED" as const : "REOPENED" as const, summary: closed ? projectClosedSummary(reason) : "Projektet återöppnades", taskId: null, actorName, createdAt: now }] } : item) };
@@ -824,9 +824,9 @@ function validateLocalPlannedActivityReferences(workspace: LocalWorkspaceDocumen
   const changed = !previous || previous.startsAt !== activity.startsAt || previous.endsAt !== activity.endsAt || previous.projectId !== activity.projectId
     || previous.workflowTaskId !== activity.workflowTaskId;
   if (active && changed && workflowTask?.status === "COMPLETED")
-    throw new Error("Uppgiften är slutförd. Återöppna den innan du planerar mer arbete på den.");
+    throw new Error("Uppgiften är färdigställd. Återöppna den innan du planerar mer arbete på den.");
   if (active && changed && isTaskCancelled(workflowTask?.status))
-    throw new Error("Jobbet har utgått. Återuppta det innan du planerar arbete på det.");
+    throw new Error("Det här har utgått. Återuppta det innan du planerar arbete på det.");
   const frameProject = project ?? workspace.projects.find((item) => item.id === taskProjectId);
   const frameError = active && changed ? planningFrameError(activity, frameProject) : null;
   if (frameError && !activity.frameExceptionReason) throw new Error(`${frameError} Ange en motivering för att göra ett undantag.`);
@@ -861,8 +861,8 @@ export function saveLocalPlannedActivity(
   const data = { ...parsed, assignments: plannedActivityAssignments(parsed), assignedToUserIds: plannedActivityAssignments(parsed).map((assignment) => assignment.userId) };
   const exception = validateLocalPlannedActivityReferences(workspace, data);
   const current = data.id ? workspace.plannedActivities.find((item) => item.id === data.id) : undefined;
-  if (data.id && !current) throw new Error("Den planerade aktiviteten hittades inte i den lokala arbetsytan.");
-  if (current?.deletedAt) throw new Error("Den planerade aktiviteten är borttagen och kan inte ändras.");
+  if (data.id && !current) throw new Error("Bokningen hittades inte i den lokala arbetsytan.");
+  if (current?.deletedAt) throw new Error("Bokningen är borttagen och kan inte ändras.");
   if (current && data.version !== current.version) throw new Error("Planeringen har ändrats. Öppna arbetsytan igen.");
   const now = new Date().toISOString();
   const kind = current ? "UPDATED" : "CREATED";
@@ -898,7 +898,7 @@ export function removeLocalPlannedActivity(
   actorName = "",
 ) {
   const current = workspace.plannedActivities.find((item) => item.id === id);
-  if (!current || current.deletedAt) throw new Error("Den planerade aktiviteten hittades inte i den lokala arbetsytan.");
+  if (!current || current.deletedAt) throw new Error("Bokningen hittades inte i den lokala arbetsytan.");
   if (version !== current.version) throw new Error("Planeringen har ändrats. Öppna arbetsytan igen.");
   const now = new Date().toISOString();
   const activity: LocalPlannedActivity = { ...current, version: current.version + 1, deletedAt: now, updatedAt: now };
@@ -919,7 +919,7 @@ export function saveLocalWorkSchedule(
   actorName = "",
 ) {
   const minutes = weeklyWorkMinutesOverrideSchema.parse(input.minutes);
-  if (input.scope === "ORGANIZATION" && minutes === null) throw new Error("Organisationens veckoarbetstid måste anges.");
+  if (input.scope === "ORGANIZATION" && minutes === null) throw new Error("Företagets veckoarbetstid måste anges.");
   const previousMinutes = input.scope === "ORGANIZATION" ? workspace.organization.weeklyWorkMinutes : workspace.localIdentity.weeklyWorkMinutes;
   if (previousMinutes === minutes) return workspace;
   const createdAt = new Date().toISOString();
@@ -972,7 +972,7 @@ export function saveLocalWorkflowTaskRecord(base: LocalWorkspaceDocument, input:
   if (parsed.id && !current) throw new Error("Uppgiften hittades inte i den lokala arbetsytan.");
   if (current && current.version !== parsed.version) throw new Error("Uppgiften har ändrats. Öppna arbetsytan igen.");
   if (current?.status === "COMPLETED") throw new Error("Återöppna uppgiften innan du ändrar den.");
-  if (isTaskCancelled(current?.status)) throw new Error("Jobbet har utgått. Återuppta det innan du ändrar det.");
+  if (isTaskCancelled(current?.status)) throw new Error("Det här har utgått. Återuppta det innan du ändrar det.");
   if (current && current.kind !== parsed.kind) throw new Error("Uppgiftstypen kan inte ändras.");
   // A work order changes project through the project's Flytta; a task follows its work order (Arbetsordern styr, 2026-10-26).
   if (current?.kind === "WORK_ORDER" && current.projectId !== parsed.projectId) throw new Error("Flytta arbetsordern via projektet, så att bytet hamnar i historiken.");
@@ -998,7 +998,7 @@ export function saveLocalWorkflowTaskRecord(base: LocalWorkspaceDocument, input:
   if (parsed.projectId && workspace.projects.find((item) => item.id === parsed.projectId)?.closedAt) throw new Error("Projektet är avslutat. Återöppna projektet innan du lägger till eller ändrar uppgifter i det.");
   // Same frame rules as Cloud: the project's customer, and a new or changed "Klart senast" within the frame.
   const frameProject = parsed.projectId ? workspace.projects.find((item) => item.id === parsed.projectId) : undefined;
-  if (frameProject?.customerId && parsed.customerId !== frameProject.customerId) throw new Error("En uppgift i projektet har projektets kund.");
+  if (frameProject?.customerId && parsed.customerId !== frameProject.customerId) throw new Error("En uppgift i projektet måste ha projektets kund.");
   const dueError = frameProject && (!current || current.dueDate !== parsed.dueDate || current.projectId !== parsed.projectId) ? taskDueDateError(parsed.dueDate, frameProject) : null;
   if (dueError) throw new Error(dueError);
   // Start på alla jobb (plan 1M): the same as Cloud – a new job starts today inside the project's frame; a saved Start is never cleared.
@@ -1119,8 +1119,8 @@ export function updateLocalWorkflowTimer(workspace: LocalWorkspaceDocument, clic
   const taskId = timeOwnerId(clicked);
   const current = workspace.workflowTasks.find((item) => item.id === taskId);
   if (!current) throw new Error("Arbetsordern hittades inte i den lokala arbetsytan.");
-  if (isTaskCancelled(current.status)) throw new Error(current.id === clicked.id ? "Jobbet har utgått. Återuppta det för att skriva tid." : "Tiden räknas på arbetsordern " + current.title + ", som har utgått.");
-  if (current.status === "COMPLETED") throw new Error(current.id === clicked.id ? "En slutförd uppgift kan inte tidrapporteras." : "Tiden räknas på arbetsordern " + current.title + ", som är färdigställd. Återöppna den för att skriva tid.");
+  if (isTaskCancelled(current.status)) throw new Error(current.id === clicked.id ? "Det här har utgått. Återuppta det för att skriva tid." : "Tiden räknas på arbetsordern " + current.title + ", som har utgått.");
+  if (current.status === "COMPLETED") throw new Error(current.id === clicked.id ? "En färdigställd uppgift kan inte tidrapporteras." : "Tiden räknas på arbetsordern " + current.title + ", som är färdigställd. Återöppna den för att skriva tid.");
   const riskRefusal = command === "START" ? localRiskStepRefusal(workspace.workflowTasks, current, "start") : null;
   if (riskRefusal) throw new Error(riskRefusal);
   // Säkerhetsavstämning (2026-10-27, punkt 4): a round occurrence's check, as Cloud.
@@ -1289,7 +1289,7 @@ export function setLocalWorkflowTaskCancelled(workspace: LocalWorkspaceDocument,
   } else delete next.cancellation;
   next = { ...next, progress: workflowTaskProgress(next), revisions: [...current.revisions, { id: crypto.randomUUID(), version, createdAt: now, snapshot: { title: current.title, description: current.description, status, progress: workflowTaskProgress(next), data: current.data, completedAt: null } }] };
   const updated = { ...workspace, timeEntryEvents, workflowTasks: workspace.workflowTasks.map((task) => task.id === taskId ? next : task) };
-  const summary = input.cancel ? `Jobbet ${current.title} utgår: ${input.reason.trim()}` : `Jobbet ${current.title} återupptogs`;
+  const summary = input.cancel ? `${current.title} utgår: ${input.reason.trim()}` : `${current.title} återupptogs`;
   return current.projectId ? appendLocalProjectEvent(updated, current.projectId, "UPDATED", summary.slice(0, 500), taskId) : updated;
 }
 

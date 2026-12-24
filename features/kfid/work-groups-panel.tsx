@@ -38,14 +38,14 @@ export function WorkGroupsPanel({ people }: { /** The company's active people, b
   const list = useListMarks({ items: data?.groups ?? [], idOf: (group) => group.id, nameOf: (group) => group.name, can: () => Boolean(data?.canEdit) });
   const { marked } = list;
   const remove = () => list.run({ confirm, noun: ["grupp", "grupper"], after: load,
-    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name}?`, message: "Jobb som ingen i gruppen har tagit får ingen ansvarig. Jobb som någon har tagit behåller sin ansvariga.", confirmLabel: "Ta bort", tone: "danger" }
-      : { title: `Ta bort ${marked.length} grupper?`, message: "Jobb som ingen i grupperna har tagit får ingen ansvarig. Jobb som någon har tagit behåller sin ansvariga.", list: markedNames(marked.map((group) => group.name)), confirmLabel: "Ta bort", tone: "danger" },
+    question: marked.length === 1 ? { title: `Ta bort ${marked[0]!.name}?`, message: "Uppgifter som ingen i gruppen har tagit får ingen ansvarig. Uppgifter som någon har tagit behåller sin ansvariga.", confirmLabel: "Ta bort", tone: "danger" }
+      : { title: `Ta bort ${marked.length} grupper?`, message: "Uppgifter som ingen i grupperna har tagit får ingen ansvarig. Uppgifter som någon har tagit behåller sin ansvariga.", list: markedNames(marked.map((group) => group.name)), confirmLabel: "Ta bort", tone: "danger" },
     work: (ids) => removeEach(ids, (id) => api("/api/work-groups", { method: "POST", body: JSON.stringify({ action: "delete", id }) })) });
   const marksHead = listMarksHead({ marks: list.marks, testId: "work-groups", actions: <>
     <MarkedButton icon={Pencil} reason={markOne(marked.length, "en grupp")} busy={list.busy} onClick={() => setEditing(marked[0]!)} testId="work-groups-edit-marked">Redigera</MarkedButton>
     <MarkedButton danger reason={marked.length ? null : markFirst("grupper")} busy={list.busy} onClick={() => void remove()} testId="work-groups-remove-marked">Ta bort</MarkedButton>
   </> });
-  return <Panel icon={UsersRound} title="Grupper" collapsible foldKey="work-groups" count={data ? data.groups.length : undefined} description="Välj en grupp som ansvarig i arbetsordrar, driftronder, underhållsplaner, avvikelser och bokningar. Gruppen styr vem som får jobbet, inte vad personerna får göra."
+  return <Panel icon={UsersRound} title="Grupper" collapsible foldKey="work-groups" count={data ? data.groups.length : undefined} description="Välj en grupp som ansvarig i arbetsordrar, driftronder, underhållsplaner, avvikelser och bokningar. Gruppen styr vem som får uppgiften, inte vad personerna får göra."
     actions={data?.canEdit ? <Button type="button" size="sm" variant="outline" onClick={() => setEditing("new")} data-testid="work-group-new"><Plus />Ny grupp</Button> : null}>
     <div data-testid="work-groups">
       {confirmElement}
@@ -99,7 +99,7 @@ function WorkGroupDialog({ group, people, onClose, onSaved }: { group: WorkGroup
         <p className="text-xs text-muted-foreground">En person kan vara med i flera grupper.</p>
       </fieldset>
       <Field id="work-group-lead" label="Gruppansvarig" value={lead} options={["", ...members.map((person) => person.id)]} optionLabels={Object.fromEntries([["", "Ingen"], ...members.map((person) => [person.id, person.name])])}
-        onChange={setLeadUserId} help="Valfritt. Får påminnelserna när ingen har tagit ett jobb eller när det är försenat, och kan dela ut gruppens jobb. Utan gruppansvarig går påminnelserna till administratörerna." />
+        onChange={setLeadUserId} help="Valfritt. Får påminnelserna när ingen har tagit en uppgift eller när den är förfallen, och kan dela ut gruppens uppgifter. Utan gruppansvarig går påminnelserna till administratörerna." />
       <DialogActions cancel={{ onClick: onClose }} primary={{ label: group ? "Spara" : "Skapa", type: "submit", busy, busyLabel: "Sparar…", disabledReason: problem, testId: "work-group-save" }} />
     </form>
   </Modal>;

@@ -5,8 +5,17 @@ async function openStep(page, title, { timeout = 30000 } = {}) {
   await card.waitFor({ timeout });
   // A finished order has no arrow: its cards are open.
   const folded = card.locator(":scope > .panel-header [role=button][aria-expanded=false]");
-  if (await folded.count()) await folded.click();
-  await card.locator(":scope > .panel-content").waitFor({ timeout });
+  const content = card.locator(":scope > .panel-content");
+  // Right after Skapa the simple new page (its card open) gives way to the order's own page (its card folded): look again
+  // until the card's content is shown, instead of trusting the first look.
+  const until = Date.now() + timeout;
+  for (;;) {
+    if (await folded.count()) await folded.click({ timeout: 2_000 }).catch(() => undefined);
+    if (!(await page.getByTestId("work-order-new").count()) && await content.isVisible()) return;
+    if (Date.now() > until) break;
+    await page.waitForTimeout(100);
+  }
+  await content.waitFor({ timeout: 1_000 });
 }
 
 module.exports = { openStep };

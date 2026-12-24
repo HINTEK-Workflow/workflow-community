@@ -285,7 +285,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     const task = taskById.get(entry.taskId);
     if (task?.archived) return "Projektet är arkiverat. Återställ det för att ändra tiden.";
     if (task?.status === "COMPLETED" && !isAdmin) return "Uppgiften är färdigställd. Be en administratör korrigera tiden.";
-    if (task?.status === "CANCELLED" && !isAdmin) return "Jobbet har utgått. Be en administratör korrigera tiden.";
+    if (task?.status === "CANCELLED" && !isAdmin) return "Det här har utgått. Be en administratör korrigera tiden.";
     return "";
   };
 
@@ -459,7 +459,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
     const entry = teamEntries.find((row) => teamEntryHref(row) === open.href) ?? null;
     const editable = team?.canEdit === true;
     return <TimeEntryPreview open={open} entry={entry} loaded={loaded} job={entry ? taskById.get(entry.taskId) : undefined}
-      person={entry ? team?.members.find((member) => member.id === entry.userId)?.name ?? "Tidigare medlem" : undefined}
+      person={entry ? team?.members.find((member) => member.id === entry.userId)?.name ?? "Tidigare medarbetare" : undefined}
       actions={entry && editable ? { locked: lockedReason(entry), busy, onEdit: () => openEditor(entry), onDelete: () => openDelete(entry) } : null}
       loadHistory={entry && (editable || entry.userId === currentUserId) ? loadHistory : null} />;
   }}><div className="space-y-6">
@@ -501,7 +501,7 @@ export function TimeReport({ local, focusTaskId, tab = "mine" }: { local?: Local
         {/* Weekend time counts toward the week total and appears only when reported, keeping the weekday layout compact. */}
         {reportedWeek.days.slice(5).some((day) => day.seconds > 0) ? <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="weekend-time"><span className="text-muted-foreground">Helg:</span>{reportedWeek.days.slice(5).map(({ date: day, seconds }) => <button key={dateKey(day)} type="button" aria-pressed={selectedDayKey === dateKey(day)} aria-label={`Visa ${longDay(day)}`} onClick={() => toggleDay(day)} className={cn("rounded-lg border px-2.5 py-1 capitalize hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selectedDayKey === dateKey(day) ? "border-primary/50 bg-secondary" : "bg-card")}>{weekdayShort(day)} {dayOfMonth(day)} · <span className="font-semibold normal-case">{hoursLabel(seconds)}</span></button>)}</div> : null}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-          {noFixedHours ? <span>Ingen fast arbetstid</span> : weeklyTarget === null ? <span>Ordinarie veckoarbetstid läses in.</span> : <span>Veckomål: {minutes(weeklyTarget * 60)}{schedule?.memberWeeklyWorkMinutes !== null ? " · personligt undantag" : " · organisationsstandard"}</span>}
+          {noFixedHours ? <span>Ingen fast arbetstid</span> : weeklyTarget === null ? <span>Ordinarie veckoarbetstid läses in.</span> : <span>Veckomål: {minutes(weeklyTarget * 60)}{schedule?.memberWeeklyWorkMinutes !== null ? " · personligt undantag" : " · företagets standard"}</span>}
           <Button type="button" size="sm" variant="ghost" className="h-auto p-0 font-medium text-primary hover:bg-transparent hover:underline" disabled={!schedule} onClick={() => setScheduleOpen(true)}><Clock />Arbetstid</Button>
         </div>
       </Panel>
@@ -640,7 +640,7 @@ function NativeTimeList({ loaded, entries, taskById, anchor, onWeek, weekMinutes
         ? await api<{ stopped?: StoppedTimer[] }>("/api/workflow-time", { method: "POST", body: JSON.stringify({ action: "project_timer", projectId: startTask.id, command: "START", keepShort: choice.keepShort }) })
         : await api<{ stopped?: StoppedTimer[] }>("/api/workflow-tasks", { method: "POST", body: JSON.stringify({ action: "timer", id: startTask.id, command: "START", keepShort: choice.keepShort }) });
       announceTimerChange(result.stopped ?? []); onChanged();
-    } catch (issue) { announce((issue as Error).message, true, [{ label: "Öppna jobbet", run: () => router.push(jobHref(startTask.id, startTask.kind)) }]); }
+    } catch (issue) { announce((issue as Error).message, true, [{ label: "Öppna arbetsordern", run: () => router.push(jobHref(startTask.id, startTask.kind)) }]); }
     finally { setBusy(false); }
   }
   // M2 (2026-10-12): the two usual choices as big tiles, the timer and Kalender as rows. Teamets tid, Arbetstid and
@@ -657,12 +657,12 @@ function NativeTimeList({ loaded, entries, taskById, anchor, onWeek, weekMinutes
       {shortStopCard}{switchCard}
       {running ? <div role="listitem"><NativeTimerCard clock={formatTimerClock(timerElapsedSeconds(running.startedAt, now))} title={running.taskTitle} href={jobHref(running.taskId, running.kind)} busy={busy} onStop={() => void pause()} testId="native-time-running" stopTestId="native-time-pause" /></div>
         : choices.length ? <>
-          {searchable ? <div role="listitem" className="px-4 pt-3"><NativeSearch value={jobSearch} onChange={setJobSearch} label="Sök jobb" placeholder="Sök jobb eller projekt" /></div> : null}
-          {searchable && !shownChoices.length ? <ListEmpty>Inget jobb matchar sökningen.</ListEmpty> : null}
-          {shownChoices.length > 1 || (startTask && !shownChoices.some((task) => task.id === startTask.id)) ? <NativePickerRow label="Jobb" display={startTask ? optionLabel(startTask, choices) : "Välj jobb"} stacked testId="native-time-start-job">
-            <select aria-label="Jobb att starta tid på" value={startTask?.id ?? ""} onChange={(event) => setChosenId(event.target.value)}>{startTask ? null : <option value="" disabled>Välj jobb</option>}
+          {searchable ? <div role="listitem" className="px-4 pt-3"><NativeSearch value={jobSearch} onChange={setJobSearch} label="Sök arbetsorder" placeholder="Sök arbetsorder eller projekt" /></div> : null}
+          {searchable && !shownChoices.length ? <ListEmpty>Ingen arbetsorder matchar sökningen.</ListEmpty> : null}
+          {shownChoices.length > 1 || (startTask && !shownChoices.some((task) => task.id === startTask.id)) ? <NativePickerRow label="Arbetsorder" display={startTask ? optionLabel(startTask, choices) : "Välj arbetsorder"} stacked testId="native-time-start-job">
+            <select aria-label="Arbetsorder att starta tid på" value={startTask?.id ?? ""} onChange={(event) => setChosenId(event.target.value)}>{startTask ? null : <option value="" disabled>Välj arbetsorder</option>}
               {startTask && !shownChoices.some((task) => task.id === startTask.id) ? <option value={startTask.id}>{optionLabel(startTask, choices)}</option> : null}
-              {([["Mina jobb", groupedChoices.mine], ["Senast rapporterade", groupedChoices.recent], [groupedChoices.mine.length || groupedChoices.recent.length ? "Alla jobb" : "", groupedChoices.rest]] as const).map(([label, group]) => !group.length ? null
+              {([["Mina arbetsordrar", groupedChoices.mine], ["Senast rapporterade", groupedChoices.recent], [groupedChoices.mine.length || groupedChoices.recent.length ? "Alla arbetsordrar" : "", groupedChoices.rest]] as const).map(([label, group]) => !group.length ? null
                 : label ? <optgroup key={label} label={label}>{group.map((task) => <option key={task.id} value={task.id}>{optionLabel(task, choices)}</option>)}</optgroup>
                 : group.map((task) => <option key={task.id} value={task.id}>{optionLabel(task, choices)}</option>))}
             </select>
@@ -839,7 +839,7 @@ function TeamTime({ team, tasks, timeTypes, taskById, busy, onEdit, onDelete, lo
     return (!person || entry.userId === person) && (!project || entry.projectName === project) && (!task || entry.taskId === task) && (!type || resolveTimeType(timeTypes, entry.timeTypeId)?.id === type) && (!from || day >= from) && (!to || day <= to);
   }), [from, person, project, rows, task, to, type, timeTypes]);
   const totalSeconds = filtered.reduce((sum, entry) => sum + entry.durationSec, 0);
-  const personName = (userId: string) => names.get(userId) ?? "Tidigare medlem";
+  const personName = (userId: string) => names.get(userId) ?? "Tidigare medarbetare";
   // Teamet without admin rights reads the team's time; correcting it stays with admins (2026-10-28).
   const editable = team.canEdit === true;
   const exportCsv = () => downloadCsv("teamets-tidrapport.csv", [csvHeader(timeTypes, true), ...filtered.map((entry) => csvRow(entry, timeTypes, personName(entry.userId)))]);
@@ -1031,7 +1031,7 @@ function TimeEntryForm({ onCancel, tasks, timeTypes = NO_TYPES, workdayStartMinu
   const startInstant = fromSwedishDateTimeInputKeeping(startedAt, entry?.startedAt); const endInstant = fromSwedishDateTimeInputKeeping(endedAt, entry?.endedAt);
   // Time is what has been worked; the server allows a few minutes of clock difference (as here).
   const timeProblem = !startInstant || !endInstant ? (startedAt && endedAt ? NONEXISTENT_TIME_ERROR : "Ange start och slut.") : anchor !== "now" && endInstant.getTime() > now.getTime() + 5 * 60_000 ? "Sluttiden ligger i framtiden. Skriv tid som redan är arbetad." : "";
-  const saveReason = locked || (!taskId ? "Välj arbetsorder eller projekt först." : timeProblem ? timeProblem : reasonRequired && !reason.trim() ? (entry ? "Skriv en kommentar till ändringen först." : byId.get(taskId)?.status === "COMPLETED" ? "Jobbet är färdigställt. Skriv en kommentar först." : "Skriv en kommentar till korrigeringen först.") : "");
+  const saveReason = locked || (!taskId ? "Välj arbetsorder eller projekt först." : timeProblem ? timeProblem : reasonRequired && !reason.trim() ? (entry ? "Skriv en kommentar till ändringen först." : byId.get(taskId)?.status === "COMPLETED" ? "Det här är färdigställt. Skriv en kommentar först." : "Skriv en kommentar till korrigeringen först.") : "");
   const deleteReasonRequired = entry ? timeCorrectionRequiresReason({ actorIsAdmin: isAdmin, actorOwnsEntry: ownsEntry(entry.userId), source: taskState(byId.get(entry.taskId)) }) : false;
   const [confirm, confirmElement] = useConfirm();
   const removeEntry = async () => {
@@ -1089,11 +1089,11 @@ function TimeEntryForm({ onCancel, tasks, timeTypes = NO_TYPES, workdayStartMinu
         <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <select aria-label="Arbetsorder eller projekt" value={taskId} onChange={(event) => setTaskId(event.target.value)} required>
           {taskId ? null : <option value="" disabled>{query && !shownTasks.length ? "Inga träffar" : "Välj arbetsorder eller projekt"}</option>}
-          {mineChoices.length ? <optgroup label="Mina jobb">{mineChoices.map((task) => <option key={`mine-${task.id}`} value={task.id}>{optionLabel(task, tasks)}</option>)}</optgroup> : null}{projects.map((project) => <optgroup key={project} label={project}>{shownTasks.filter((task) => projectName(task) === project).map((task) => <option key={task.id} value={task.id} disabled={!selectable(task) && task.id !== entry?.taskId}>{optionLabel(task, tasks)}{task.workOrder ? ` → tid på ${task.workOrder.title || "arbetsordern"}` : ""}{task.status === "COMPLETED" ? " (färdigställd)" : ""}{task.archived ? " (arkiverat projekt)" : ""}</option>)}</optgroup>)}
+          {mineChoices.length ? <optgroup label="Mina arbetsordrar">{mineChoices.map((task) => <option key={`mine-${task.id}`} value={task.id}>{optionLabel(task, tasks)}</option>)}</optgroup> : null}{projects.map((project) => <optgroup key={project} label={project}>{shownTasks.filter((task) => projectName(task) === project).map((task) => <option key={task.id} value={task.id} disabled={!selectable(task) && task.id !== entry?.taskId}>{optionLabel(task, tasks)}{task.workOrder ? ` → tid på ${task.workOrder.title || "arbetsordern"}` : ""}{task.status === "COMPLETED" ? " (färdigställd)" : ""}{task.archived ? " (arkiverat projekt)" : ""}</option>)}</optgroup>)}
         </select>
       </span> : <>{searchable ? <Input type="search" value={taskQuery} onChange={(event) => setTaskQuery(event.target.value)} placeholder="Sök arbetsorder eller projekt" aria-label="Sök arbetsorder eller projekt" data-testid="time-task-search" /> : null}<select className="form-select" aria-label="Arbetsorder eller projekt" value={taskId} onChange={(event) => setTaskId(event.target.value)} required>
         {taskId ? null : <option value="" disabled>{query && !shownTasks.length ? "Inga träffar" : "Välj arbetsorder eller projekt"}</option>}
-        {mineChoices.length ? <optgroup label="Mina jobb">{mineChoices.map((task) => <option key={`mine-${task.id}`} value={task.id}>{optionLabel(task, tasks)}</option>)}</optgroup> : null}{projects.map((project) => <optgroup key={project} label={project}>{shownTasks.filter((task) => projectName(task) === project).map((task) => <option key={task.id} value={task.id} disabled={!selectable(task) && task.id !== entry?.taskId}>{optionLabel(task, tasks)}{task.workOrder ? ` → tid på ${task.workOrder.title || "arbetsordern"}` : ""}{task.status === "COMPLETED" ? " (färdigställd)" : ""}{task.archived ? " (arkiverat projekt)" : ""}</option>)}</optgroup>)}
+        {mineChoices.length ? <optgroup label="Mina arbetsordrar">{mineChoices.map((task) => <option key={`mine-${task.id}`} value={task.id}>{optionLabel(task, tasks)}</option>)}</optgroup> : null}{projects.map((project) => <optgroup key={project} label={project}>{shownTasks.filter((task) => projectName(task) === project).map((task) => <option key={task.id} value={task.id} disabled={!selectable(task) && task.id !== entry?.taskId}>{optionLabel(task, tasks)}{task.workOrder ? ` → tid på ${task.workOrder.title || "arbetsordern"}` : ""}{task.status === "COMPLETED" ? " (färdigställd)" : ""}{task.archived ? " (arkiverat projekt)" : ""}</option>)}</optgroup>)}
       </select></>}
       {byId.get(taskId)?.workOrder ? <span className="block font-normal text-muted-foreground" data-testid="time-on-work-order">Uppgiften hör till arbetsorder {byId.get(taskId)!.workOrder!.title || "(utan rubrik)"}; tiden sparas där.</span> : null}
     </label>
@@ -1145,14 +1145,14 @@ function NativeWorkSchedule({ schedule, busy, error, onSave, onClose, timeTypes,
       </ListGroup>
     </form>
     {schedule.canEditOrganization ? <>
-      <ListGroup title="Organisationens standard" footer="Standarden gäller alla medlemmar som inte har ett eget undantag.">
+      <ListGroup title="Företagets standard" footer="Standarden gäller alla medarbetare som inte har ett eget undantag.">
         {field("Timmar per vecka", organizationHours, setOrganizationHours, undefined, "native-schedule-organization")}
       </ListGroup>
       {draft.showsWorkday ? <div className="px-4 pt-2"><WorkdayFields start={draft.workStart} end={draft.workEnd} problem={draft.workdayProblem} onStart={draft.setWorkStart} onEnd={draft.setWorkEnd} /></div> : null}
     </> : null}
     {error ? <p className="px-4 pt-2 text-sm text-destructive" role="alert">{error}</p> : null}
     <ListGroup title="Historik">
-      {schedule.events.length ? schedule.events.map((event) => <ListRow key={event.id} twoLines title={`${event.scope === "ORGANIZATION" ? "Organisationsstandard" : "Personligt undantag"}: ${hoursText(event.previousMinutes)} → ${hoursText(event.nextMinutes)}`}
+      {schedule.events.length ? schedule.events.map((event) => <ListRow key={event.id} twoLines title={`${event.scope === "ORGANIZATION" ? "Företagets standard" : "Personligt undantag"}: ${hoursText(event.previousMinutes)} → ${hoursText(event.nextMinutes)}`}
         subtitle={`${event.actorName || "Okänd person"} · ${dateTime(event.createdAt)}`} />) : <ListEmpty>Inga ändringar är sparade ännu.</ListEmpty>}
     </ListGroup>
     {timeTypes ? <div className="px-4 pt-4"><TimeTypesSection onChanged={onTypesChanged} /></div> : null}
@@ -1172,9 +1172,9 @@ function WorkScheduleForm({ schedule, busy, error, onCancel, onSave, workday }: 
   return <form className="space-y-5" noValidate onSubmit={(event) => { event.preventDefault(); if (draft.problem) return; void onSave(draft.parts()); }}>
     <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Din arbetstid</p><p className="mt-1 text-xs text-muted-foreground">Lämna fältet tomt för att använda företagets standard.</p><label className="mt-3 block text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={memberHours} onChange={(event) => setMemberHours(event.target.value)} placeholder={`${schedule.organizationWeeklyWorkMinutes / 60}`} /></label>
       {workday ? <NoFixedHoursField checked={noFixedHours} onChange={setNoFixedHours} /> : null}</div>
-    {schedule.canEditOrganization && <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Organisationens standard</p><p className="mt-1 text-xs text-muted-foreground">Standarden gäller alla medlemmar som inte har ett eget undantag.</p><div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex-1 text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={organizationHours} onChange={(event) => setOrganizationHours(event.target.value)} /></label></div></div>}
+    {schedule.canEditOrganization && <div className="rounded-xl border bg-muted/30 p-4"><p className="text-sm font-semibold">Företagets standard</p><p className="mt-1 text-xs text-muted-foreground">Standarden gäller alla medarbetare som inte har ett eget undantag.</p><div className="mt-3 flex flex-wrap items-end gap-2"><label className="flex-1 text-xs font-medium text-muted-foreground">Timmar per vecka<Input type="text" inputMode="decimal" value={organizationHours} onChange={(event) => setOrganizationHours(event.target.value)} /></label></div></div>}
     {draft.showsWorkday ? <WorkdayFields start={draft.workStart} end={draft.workEnd} problem={draft.workdayProblem} onStart={draft.setWorkStart} onEnd={draft.setWorkEnd} /> : null}
-    <section className="rounded-xl border bg-muted/20 p-4" aria-labelledby="schedule-history-heading"><h3 id="schedule-history-heading" className="text-sm font-semibold">Historik</h3><p className="mt-1 text-xs text-muted-foreground">De senaste ändringarna av standarden och ditt eget undantag.</p>{schedule.events.length ? <ol className="mt-3 space-y-2">{schedule.events.map((event) => <li key={event.id} className="text-xs"><p className="font-medium text-foreground">{event.scope === "ORGANIZATION" ? "Organisationsstandard" : "Personligt undantag"}: {formatHours(event.previousMinutes)} → {formatHours(event.nextMinutes)}</p><p className="mt-1 text-muted-foreground">{event.actorName || "Okänd person"} · {dateTime(event.createdAt)}</p></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">Inga ändringar är sparade ännu.</p>}</section>
+    <section className="rounded-xl border bg-muted/20 p-4" aria-labelledby="schedule-history-heading"><h3 id="schedule-history-heading" className="text-sm font-semibold">Historik</h3><p className="mt-1 text-xs text-muted-foreground">De senaste ändringarna av standarden och ditt eget undantag.</p>{schedule.events.length ? <ol className="mt-3 space-y-2">{schedule.events.map((event) => <li key={event.id} className="text-xs"><p className="font-medium text-foreground">{event.scope === "ORGANIZATION" ? "Företagets standard" : "Personligt undantag"}: {formatHours(event.previousMinutes)} → {formatHours(event.nextMinutes)}</p><p className="mt-1 text-muted-foreground">{event.actorName || "Okänd person"} · {dateTime(event.createdAt)}</p></li>)}</ol> : <p className="mt-3 text-xs text-muted-foreground">Inga ändringar är sparade ännu.</p>}</section>
     {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
     {/* On the page the row moves to the standard top (Avbryt, then the main action), as on every form page. */}
     <DialogActions cancel={{ onClick: onCancel }} primary={{ label: "Spara", icon: <Save />, type: "submit", busy, disabledReason: draft.problem, testId: "schedule-save" }} />

@@ -108,6 +108,7 @@ test("a card is carried out only when EVERY step is Tillåt alltid, and blocked 
   assert.deepEqual(mayApplyAlways(facts({ permissions: some, kind: "CARD", payload: card("create_work_order", "update_task") })), { ok: true });
   assert.deepEqual(mayApplyAlways(facts({ permissions: some, kind: "CARD", payload: card("create_work_order", "update_project") })), { ok: false, why: "choice" });
   // The kind's own setting never speaks for a card or a single change: only the tools do.
+  assert.deepEqual(mayApplyAlways(facts({ permissions: some, kind: "CARD", payload: { ...card("create_work_order", "update_task"), photo: { step: 1 } } })), { ok: false, why: "choice" });
   const kinds = readRunPermissions({ kinds: { WORK_ORDER: "always" } });
   assert.equal(proposalChoice(kinds, "ACTION", { tool: "create_work_order" }), "ask");
   assert.equal(proposalChoice(readRunPermissions({ kinds: { WORK_ORDER: "block" } }), "WORK_ORDER", {}), "block");

@@ -17,6 +17,7 @@ import {
 } from "./model";
 import { splitPage } from "@/lib/list-filter";
 import { customerTitle } from "@/lib/kfid/customer-name";
+import { claimIdempotencyKey, storeIdempotentAnswer, type IdempotencyClaim } from "@/lib/security/idempotency-server";
 
 /**
  * Offert (2026-10-09, steg B) on the server. Every query is bound to the caller's company; a quote's lines point
@@ -321,21 +322,23 @@ function lineRows(organizationId: string, quoteId: string, input: QuoteInput) {
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 /** A new draft with the company's next number; the valid-until date and terms start from the company's settings. */
-export async function createQuote(caller: QuoteCaller, raw: unknown, today = todayInSweden()): Promise<{ id: string }> {
+export async function createQuote(caller: QuoteCaller, raw: unknown, today = todayInSweden(), once: IdempotencyClaim | null = null): Promise<{ id: string; revision: number }> {
   requireQuotes(caller, "edit");
   const input = quoteInputSchema.parse(raw);
   const settings = await readPriceSettings(caller.organizationId);
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
+        await claimIdempotencyKey(tx, once);
         const links = await checkReferences(tx, caller, input);
         const last = await tx.quote.aggregate({ where: { organizationId: caller.organizationId }, _max: { number: true } });
         const quote = await tx.quote.create({ data: {
           organizationId: caller.organizationId, number: (last._max.number ?? 0) + 1, version: 1, ...links,
           title: input.title, description: input.description, validUntil: input.validUntil || addDays(today, settings.validDays),
           terms: input.terms || settings.terms, ...moneyFields(input), createdById: caller.userId, updatedById: caller.userId,
-        }, select: { id: true } });
+        }, select: { id: true, revision: true } });
         if (input.lines.length) await tx.quoteLine.createMany({ data: lineRows(caller.organizationId, quote.id, input) });
+        await storeIdempotentAnswer(tx, once, quote);
         return quote;
       });
     } catch (error) {

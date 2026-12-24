@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       if (provider === MICROSOFT_PROVIDER) await requireFreshAuth(user.id, auth);
       if (!mayRemoveSignInWay(await signInWays(user.id))) throw new ApiError(409, LAST_SIGN_IN_WAY);
       await prisma.authAccount.delete({ where: { id } });
-      if (provider === MICROSOFT_PROVIDER) await recordSecurityEvent({ type: "microsoft_unlinked", userId: user.id, actorId: user.id, headers: request.headers });
+      await recordSecurityEvent({ type: provider === MICROSOFT_PROVIDER ? "microsoft_unlinked" : "google_unlinked", userId: user.id, actorId: user.id, headers: request.headers });
     } else if (input.action === "microsoft_link_start") {
       // Koppla Microsoft-konto (2026-10-11): as for Google, from this session with a fresh confirmation, 10 minutes.
       await requireFreshAuth(user.id, auth);

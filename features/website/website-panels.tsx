@@ -215,7 +215,7 @@ export type ConnectionState = {
 /** The first steps before a site is connected: one short line each. */
 export function ConnectionSteps() {
   return <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground" data-testid="site-connection-steps">
-    <li>I WordPress: gå till Användare → Profil → Applikationslösenord och skapa ett med namnet Workflow.</li>
+    <li>I WordPress: gå till Användare › Profil › Applikationslösenord och skapa ett med namnet Workflow.</li>
     <li>Här: fyll i webbplatsens adress, ditt användarnamn i WordPress och lösenordet. Tryck Spara.</li>
     <li>Tryck Kontrollera.</li>
   </ol>;

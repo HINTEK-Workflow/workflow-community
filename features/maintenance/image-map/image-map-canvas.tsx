@@ -888,7 +888,7 @@ function DrawAidToggles({ aids, onAids }: { aids: DrawAids; onAids: (aids: DrawA
   const names: Record<keyof DrawAids, { label: string; hint: string }> = {
     snap: { label: "Fäst", hint: "Fäst mot hörn, mitten av en vägg och punkter på en vägg. Alt släpper tillfälligt." },
     ortho: { label: "Räta vinklar", hint: "Rita i 0°, 45° och 90° från förra hörnet. Av: valfri vinkel. Skift ger räta vinklar tillfälligt." },
-    grid: { label: "Rutnät", hint: "Visa rutnätet (1 m, eller 10 m när man har zoomat ut)." },
+    grid: { label: "Rutnät", hint: "Visa rutnätet (1 m, eller 10 m när du har zoomat ut)." },
   };
   return <MapToggles label="Rithjälp" names={names} shown={Object.keys(names) as (keyof DrawAids)[]} on={aids} onToggle={(key) => onAids({ ...aids, [key]: !aids[key] })} data="aid" testId="image-map-aids" />;
 }

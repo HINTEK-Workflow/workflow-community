@@ -153,7 +153,7 @@ export async function POST(request: Request) {
     }
     const schedule = input.schedule;
     if (!(await prisma.formTemplate.findFirst({ where: { id: schedule.templateId, ...visibleFormsWhere(ctx.organizationId) }, select: { id: true } }))) throw new ApiError(400, "Formuläret hittades inte.");
-    if (schedule.assignedToUserId && !(await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: schedule.assignedToUserId, isActive: true }, select: { id: true } }))) throw new ApiError(400, "Den ansvariga är inte medlem i företaget.");
+    if (schedule.assignedToUserId && !(await prisma.organizationMember.findFirst({ where: { organizationId: ctx.organizationId, userId: schedule.assignedToUserId, isActive: true }, select: { id: true } }))) throw new ApiError(400, "Den ansvariga är inte medarbetare i företaget.");
     // Grupper (2026-12-04): a person or a group of the company; the group's name stands for Ansvarig.
     if (schedule.assignedGroupId) {
       if (schedule.assignedToUserId) throw new ApiError(400, "Välj en person eller en grupp som ansvarig, inte båda.");

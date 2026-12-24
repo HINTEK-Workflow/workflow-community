@@ -10,6 +10,7 @@ import { parseListSort } from "@/lib/list-filter";
 import { workListCountsAllowed } from "@/lib/workflow/work-list";
 import { createWorkOrderFromQuote, projectQuoteSummary, quoteMaterialSource, quoteWorkOrderSummary } from "@/lib/quotes/flow-server";
 import { markQuoteNoticeSeen, sendQuoteLink, setQuoteLinkClosed } from "@/lib/quotes/customer-link-server";
+import { answerOnce, idempotencyClaim } from "@/lib/security/idempotency-server";
 
 export const dynamic = "force-dynamic";
 
@@ -104,7 +105,7 @@ export async function POST(request: Request) {
     }
     requireQuotes(who, "edit");
     await requireCloudWriteAccess(ctx);
-    if (input.action === "create") return NextResponse.json(await createQuote(who, input.quote));
+    if (input.action === "create") return await answerOnce(idempotencyClaim(request, { organizationId: ctx.organizationId, userId: ctx.user.id }, "quote:create", input.quote), (once) => createQuote(who, input.quote, undefined, once));
     if (input.action === "save") return NextResponse.json(await updateQuote(who, input.id, input.revision, input.quote));
     if (input.action === "status") return NextResponse.json(await changeQuoteStatus(who, input.id, input.revision, input.to));
     if (input.action === "new_version") return NextResponse.json(await newQuoteVersion(who, input.id));

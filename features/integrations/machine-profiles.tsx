@@ -150,7 +150,7 @@ export function MachineSamplesPage({ source, onClose, notify }: { source: { id: 
     try { await api("/api/machine-sources", { method: "POST", body: JSON.stringify({ action: "delete_samples", id: source.id }) }); notify("Proven är borttagna."); await load(); } catch (cause) { notify((cause as Error).message, true); }
   };
   return <DialogPage pageKey="prov" size="page" open onOpenChange={(next) => { if (!next) onClose(); }} title={`Prov – ${source.name}`} panelTitle="Fångade prov"
-    description="Meddelandena som källan skickade medan Fånga prov var på. De raderas efter 24 timmar och skickas aldrig till AI.">
+    description="Meddelandena som källan skickade medan Fånga prov var på. De tas bort efter 24 timmar och skickas aldrig till AI.">
     <div className="space-y-3" data-testid="machine-samples">
       {error ? <p role="alert" className="notice text-destructive">{error}</p> : !data ? <RowsSkeleton rows={2} dense label="Hämtar proven…" />
         : <>

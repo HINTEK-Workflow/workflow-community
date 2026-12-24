@@ -65,6 +65,14 @@ test("popup ceiling: no Modal is drawn as a large box", () => {
   assert.deepEqual(wide, [], "no Modal asks for a width over 32.5rem");
 });
 
+test("popup ceiling: only the project form and the boxes that show a film are wider (2026-12-24)", () => {
+  const wide = modalTags().filter(({ tag }) => /\swide(?:\s|=|>)/.test(tag)).map(({ where }) => where.replace(/\\/g, "/").replace(/:\d+$/, ""));
+  assert.deepEqual(wide.sort(), ["features/ai/help-in-dialog.tsx", "features/demo/demo-intro.tsx", "features/kfid/ui.tsx"], "FormPage passes it on");
+  const pages = ["app", "components", "features", "ee"].filter((dir) => existsSync(path.join(root, dir))).flatMap((dir) => sources(path.join(root, dir)))
+    .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/<FormPage title="([^"]+)"[^>]*\swide\s/g)].map((match) => match[1]));
+  assert.deepEqual(pages.sort(), ["Nytt projekt", "Redigera projekt"]);
+});
+
 test("popup ceiling: the shared Modal caps every box on displays 2 and 3", () => {
   const ui = readFileSync(path.join(root, "features/kfid/ui.tsx"), "utf8");
   assert.match(ui, /w-\[min\(calc\(100%-2rem\),32\.5rem\)\] max-h-\[85dvh\] max-w-\[32\.5rem\]/, "the width and height of Nytt projekt for every box");

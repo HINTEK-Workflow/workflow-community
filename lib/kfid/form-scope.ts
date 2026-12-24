@@ -30,5 +30,5 @@ export function promoteBlock(template: PromoteCandidate, organization: { id: str
   if (template.baseTemplateId) return "Det här är en version av ett befintligt Workflow-original. Ändra originalet under Workflow-original i stället.";
   // An imported form never becomes a Workflow original (2026-10-06): a name can be copied, so no exception by name.
   if (template.importedFrom === null || template.importedFrom === undefined) return null;
-  return "Formuläret är importerat från en fil och kan inte bli ett Workflow-original. Bygg det i Workflows egen organisation.";
+  return "Formuläret är importerat från en fil och kan inte bli ett Workflow-original. Bygg det i Workflows eget företag.";
 }

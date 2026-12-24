@@ -63,13 +63,18 @@ export async function checkAiBudget(now = new Date()) {
     let mails = 0;
     if (due.length) {
       const threshold = due[due.length - 1];
-      if (await sendAlarm(budgetAlarmText({ threshold, spentOre, budgetKr: settings.monthlyBudgetKr, link: absoluteUrl("/?view=ai_admin&part=budget") }))) mails++;
-      const sent = state.budget?.month === month ? state.budget.sent : [];
-      await saveState({ budget: { month, sent: [...new Set([...sent, ...due])] } });
+      // Remembered only when it was sent: with Driftvarningar off nothing goes, and switched on later the month's warning still comes.
+      if (await sendAlarm(budgetAlarmText({ threshold, spentOre, budgetKr: settings.monthlyBudgetKr, link: absoluteUrl("/?view=ai_admin&part=budget") }))) {
+        mails++;
+        const sent = state.budget?.month === month ? state.budget.sent : [];
+        await saveState({ budget: { month, sent: [...new Set([...sent, ...due])] } });
+      }
     }
     if (spikeDue({ todayOre, lastSevenDaysOre, day, state })) {
-      if (await sendAlarm(spikeAlarmText({ todayOre, lastSevenDaysOre, link: absoluteUrl("/?view=ai_admin") }))) mails++;
-      await saveState({ spikeDay: day });
+      if (await sendAlarm(spikeAlarmText({ todayOre, lastSevenDaysOre, link: absoluteUrl("/?view=ai_admin") }))) {
+        mails++;
+        await saveState({ spikeDay: day });
+      }
     }
     return { spentOre, budgetKr: settings.monthlyBudgetKr, mails };
   } catch (error) {

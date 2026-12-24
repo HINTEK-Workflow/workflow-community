@@ -15,7 +15,7 @@ export type PlanKind = (typeof PLAN_KINDS)[number];
 export const PLAN_KIND_INFO: Record<PlanKind, { label: string; area: PanelArea }> = {
   "work-order": { label: "Arbetsorder", area: "work-order" },
   round: { label: "Driftrond", area: "round" },
-  activity: { label: "Planerad aktivitet", area: "calendar" },
+  activity: { label: "Bokning", area: "calendar" },
   milestone: { label: "Projektets slutdatum", area: "project" },
 };
 export const ROUND_PROTOCOL_LABEL = "Gör dagens rond";
@@ -49,7 +49,9 @@ export type PlanItem = {
 /** One time entry as Jag shows it: on what, from–to (Swedish clock), its minutes, and where it opens. */
 export type TimeLine = { id: string; title: string; href: string; start: string; end: string | null; minutes: number;
   /** What the time was on, for Skriv tid (the time report opened on it): a work order or a project. */
-  taskId?: string | null; projectId?: string | null };
+  taskId?: string | null; projectId?: string | null;
+  /** The work order is finished or cancelled: time cannot go on there (Fortsätt is not offered). */
+  closed?: boolean };
 
 export type MeRow = { id: string; title: string; detail: string; href: string; late?: boolean };
 export type MeTabData = {

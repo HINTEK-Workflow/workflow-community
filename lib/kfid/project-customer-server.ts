@@ -42,9 +42,9 @@ export async function planProjectCustomerChange(actor: Actor, input: { projectId
   if (change.blocked || !input.move) throw new ProjectCustomerChangeRequired(change);
   const movable = jobs.filter((job) => job.status !== "COMPLETED");
   const denied = movable.filter((job) => !(actor.admin || hasWorkflowPermission(actor.workflowPermissions, workflowSubjectForTask(job.kind, job.formArea), "edit")));
-  if (denied.length) throw new ApiError(403, `Du saknar behörighet att ändra ${denied.length === 1 ? "ett av jobben" : `${denied.length} av jobben`} (${denied.slice(0, 3).map((job) => job.title).join(", ")}${denied.length > 3 ? " …" : ""}). Be en företagsadministratör att byta kund.`);
+  if (denied.length) throw new ApiError(403, `Du saknar behörighet att ändra ${denied.length === 1 ? "en av arbetsordrarna" : `${denied.length} av arbetsordrarna`} (${denied.slice(0, 3).map((job) => job.title).join(", ")}${denied.length > 3 ? " …" : ""}). Be en företagsadministratör att byta kund.`);
   const moves = movable.map((job) => ({ id: job.id, facilityId: movedJobPlace({ facilityId: job.facilityId, facilityCustomerId: job.facility?.customerId ?? null }, to, input.toFacilityId) }));
-  const summary = `Projektets kund ändrades från ${change.fromName} till ${change.toName}${moves.length ? `; ${moves.length} jobb flyttades till den nya kunden` : ""}${change.quotes ? `; ${change.quotes} ${change.quotes === 1 ? "offert behöll" : "offerter behöll"} sin kund` : ""}`;
+  const summary = `Projektets kund ändrades från ${change.fromName} till ${change.toName}${moves.length ? `; ${moves.length} ${moves.length === 1 ? "arbetsorder" : "arbetsordrar"} flyttades till den nya kunden` : ""}${change.quotes ? `; ${change.quotes} ${change.quotes === 1 ? "offert behöll" : "offerter behöll"} sin kund` : ""}`;
   return { moves, summary };
 }
 

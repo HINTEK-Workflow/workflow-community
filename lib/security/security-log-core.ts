@@ -23,6 +23,9 @@ export const SECURITY_EVENT_TYPES = {
   // Passkeys och Microsoft (2026-10-11).
   passkey_added: "Passkey tillagd",
   passkey_removed: "Passkey borttagen",
+  // Google the same way (2026-12-24).
+  google_linked: "Google-konto kopplat",
+  google_unlinked: "Google-konto bortkopplat",
   microsoft_linked: "Microsoft-konto kopplat",
   microsoft_unlinked: "Microsoft-konto bortkopplat",
   microsoft_tenant_policy: "Microsoft-inloggning låst till katalog ändrat",

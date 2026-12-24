@@ -320,7 +320,7 @@ export function scheduleBookingOf(activity: { id: string; workflowTaskId: string
 export function scheduleChangeSummary(title: string, next: SchedulePeriod & { estimatedMinutes: number | null }) {
   const parts = [next.plannedStartDate ? `start ${next.plannedStartDate}` : "utan start", next.dueDate ? `klart senast ${next.dueDate}` : "utan Klart senast"];
   if (next.estimatedMinutes !== null) parts.push(`uppskattat ${hoursText(next.estimatedMinutes)} h`);
-  return `Tidplanen för ${title || "jobbet"} ändrades: ${parts.join(", ")}`;
+  return `Tidplanen för ${title || "arbetsordern"} ändrades: ${parts.join(", ")}`;
 }
 
 /** The time plan's change of one job (server, demo): Start, Klart senast, Uppskattad tid and, outside the frame, a reason. */
@@ -404,7 +404,7 @@ export const bookingText = (booking: Pick<ScheduleBooking, "people" | "title" | 
 /** The refusal of a move with its bookings when this person may not move some of them: the whole move is refused. */
 export function bookingMoveRefusal(blocked: readonly Pick<ScheduleBooking, "people" | "title" | "startDay" | "endDay">[]) {
   if (!blocked.length) return null;
-  return `Bokningarna kan inte flyttas med: ${blocked.map(bookingText).join(", ")}. Andras bokningar flyttas bara av projektansvarig, projektets ställföreträdare eller en företagsadministratör. Välj Flytta bara jobbet, eller be någon av dem flytta bokningarna.`;
+  return `Bokningarna kan inte flyttas med: ${blocked.map(bookingText).join(", ")}. Andras bokningar flyttas bara av projektansvarig, projektets ställföreträdare eller en företagsadministratör. Välj Flytta bara arbetsordern, eller be någon av dem flytta bokningarna.`;
 }
 
 /** At most this many predecessors per job ("Börjar efter"); the input schema and the database say the same. */
@@ -416,16 +416,16 @@ export const MAX_PREDECESSORS = 20;
  */
 export function predecessorError(jobId: string, predecessorIds: readonly string[], projectJobs: readonly { id: string; predecessorIds?: readonly string[] | null }[]): string | null {
   const byId = new Map(projectJobs.map((job) => [job.id, job]));
-  if (new Set(predecessorIds).size !== predecessorIds.length) return "Samma jobb står två gånger under Börjar efter.";
-  if (predecessorIds.length > MAX_PREDECESSORS) return `Ett jobb kan börja efter högst ${MAX_PREDECESSORS} andra jobb.`;
-  if (predecessorIds.includes(jobId)) return "Ett jobb kan inte börja efter sig självt.";
-  if (predecessorIds.some((id) => !byId.has(id))) return "Börjar efter kan bara peka på jobb i samma projekt.";
+  if (new Set(predecessorIds).size !== predecessorIds.length) return "Samma arbetsorder står två gånger under Börjar efter.";
+  if (predecessorIds.length > MAX_PREDECESSORS) return `En arbetsorder kan börja efter högst ${MAX_PREDECESSORS} andra arbetsordrar.`;
+  if (predecessorIds.includes(jobId)) return "En arbetsorder kan inte börja efter sig själv.";
+  if (predecessorIds.some((id) => !byId.has(id))) return "Börjar efter kan bara peka på arbetsordrar i samma projekt.";
   // A circle: one of the predecessors (or one of theirs) already starts after this job.
   const seen = new Set<string>();
   const stack = [...predecessorIds];
   while (stack.length) {
     const id = stack.pop()!;
-    if (id === jobId) return "Börjar efter skulle ge en cirkel: ett av jobben börjar redan efter det här jobbet.";
+    if (id === jobId) return "Börjar efter skulle ge en cirkel: en av arbetsordrarna börjar redan efter den här arbetsordern.";
     if (seen.has(id)) continue;
     seen.add(id);
     stack.push(...(byId.get(id)?.predecessorIds ?? []));

@@ -314,6 +314,7 @@ export const authOptions: NextAuthOptions = {
       if (jar.get(GOOGLE_LINK_COOKIE)) jar.delete(GOOGLE_LINK_COOKIE);
       if (linkingUserId) {
         const linked = await linkGoogleAccount(linkingUserId, profile as GoogleOAuthProfile | undefined);
+        if (linked.ok) await recordSecurityEvent({ type: "google_linked", userId: linkingUserId, actorId: linkingUserId, headers: await requestHeaders() });
         return linked.ok ? true : `/?view=settings&googleLink=${linked.error}`;
       }
 

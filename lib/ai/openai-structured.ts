@@ -91,7 +91,8 @@ export function makeResponsesProvider(config: { id: string; getClient: () => Pro
       }, { signal: request.signal, onText: onText ? (delta) => { streamed = true; onText(delta); } : undefined });
       const usage = usageOf(response);
       // A turn cut off by the output limit may hold a half call: nothing is run, the answer fails with the reason (2026-12-08).
-      if (response.status === "incomplete") checkedAnswer(response, "", request.schema, checked);
+      // The reason goes with what the cut turn used, so the loop can count it and make the turn once more (lib/agent-runs/turn.ts).
+      if (response.status === "incomplete") { try { checkedAnswer(response, "", request.schema, checked); } catch (error) { throw Object.assign(error as Error, { usage }); } }
       const calls = response.output.filter((item) => item.type === "function_call");
       return {
         providerResponseId: response.id, usage, streamed,

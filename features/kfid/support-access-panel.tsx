@@ -37,7 +37,7 @@ export function SupportAccessPanel({ companyId }: { companyId: string }) {
     <div className="space-y-3 text-sm" data-testid="support-reading">
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       {!status && !error ? <p className="text-muted-foreground" role="status">Hämtar…</p> : null}
-      {status && !status.open ? <p className="text-muted-foreground" data-testid="support-reading-closed">Företaget har inte gett supporten åtkomst. Be företagets administratör ge den under Användare → Säkerhet.</p> : null}
+      {status && !status.open ? <p className="text-muted-foreground" data-testid="support-reading-closed">Företaget har inte gett supporten åtkomst. Be företagets administratör ge den under Användare › Säkerhet.</p> : null}
       {status?.open ? <>
         <p data-testid="support-reading-open">Öppen till {formatSwedish(status.open.expiresAt, { dateStyle: "medium", timeStyle: "short" })}. Bara läsning.</p>
         <div className="flex flex-wrap gap-2">{status.parts.map((part) => <Button key={part.key} type="button" variant={page?.part === part.key ? "default" : "outline"} size="sm" disabled={busy} onClick={() => void read(part.key)} data-testid={`support-reading-${part.key}`}>{part.label}</Button>)}</div>

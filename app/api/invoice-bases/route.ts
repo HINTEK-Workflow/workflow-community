@@ -5,6 +5,7 @@ import { finishesStartedWork } from "@/lib/workflow/modules";
 import {
   createInvoiceBasis, deleteInvoiceBasis, getInvoiceBasis, invoiceBasisBlank, invoiceBasisProposal, listInvoiceBases, invoiceBasisSummary, markInvoiceBasisInvoiced, requireInvoiceBasis, saveInvoiceBasis, type InvoiceBasisCaller,
 } from "@/lib/invoice-basis/server";
+import { BASIS_CHOICES } from "@/lib/invoice-basis/by-quote";
 import { invoiceBasisListQuery } from "@/lib/invoice-basis/model";
 import { workListCountsAllowed } from "@/lib/workflow/work-list";
 
@@ -26,6 +27,8 @@ const caller = (ctx: Context): InvoiceBasisCaller => ({
 const noStore = { "Cache-Control": "private, no-store" };
 const id = z.string().trim().min(1).max(100);
 const revision = z.number().int().min(1);
+/** Enligt offerten or enligt tid och material; left out, the server follows the quote when there is one to follow. */
+const choice = z.enum(BASIS_CHOICES).optional();
 
 export async function GET(request: Request) {
   try {
@@ -44,7 +47,7 @@ export async function GET(request: Request) {
     }
     const taskId = url.searchParams.get("taskId"), projectId = url.searchParams.get("projectId");
     const ref = taskId ? { taskId: id.parse(taskId) } : { projectId: id.parse(projectId) };
-    if (url.searchParams.get("proposal") === "1") return NextResponse.json({ basis: await invoiceBasisProposal(who, ref) }, { headers: noStore });
+    if (url.searchParams.get("proposal") === "1") return NextResponse.json({ basis: await invoiceBasisProposal(who, ref, choice.parse(url.searchParams.get("by") ?? undefined)) }, { headers: noStore });
     return NextResponse.json(await invoiceBasisSummary(who, ref), { headers: noStore });
   } catch (error) {
     return failure(error);
@@ -52,8 +55,8 @@ export async function GET(request: Request) {
 }
 
 const requestSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("create"), taskId: id.optional(), projectId: id.optional(), proposal: z.string().trim().min(1).max(100), basis: z.unknown() })
-    .refine((value) => Boolean(value.taskId) !== Boolean(value.projectId), "Ange ett jobb eller ett projekt."),
+  z.object({ action: z.literal("create"), taskId: id.optional(), projectId: id.optional(), proposal: z.string().trim().min(1).max(100), by: choice, basis: z.unknown() })
+    .refine((value) => Boolean(value.taskId) !== Boolean(value.projectId), "Ange en arbetsorder eller ett projekt."),
   z.object({ action: z.literal("save"), id, revision, basis: z.unknown() }),
   z.object({ action: z.literal("invoice"), id, revision }),
   z.object({ action: z.literal("delete"), id }),
@@ -68,7 +71,7 @@ export async function POST(request: Request) {
     requireInvoiceBasis(who, "edit");
     await requireCloudWriteAccess(ctx);
     if (!finishesStartedWork("invoicing", input)) requireModule(ctx, "invoicing");
-    if (input.action === "create") return NextResponse.json(await createInvoiceBasis(who, { taskId: input.taskId, projectId: input.projectId }, { proposal: input.proposal, basis: input.basis }));
+    if (input.action === "create") return NextResponse.json(await createInvoiceBasis(who, { taskId: input.taskId, projectId: input.projectId }, { proposal: input.proposal, basis: input.basis }, input.by));
     if (input.action === "save") return NextResponse.json(await saveInvoiceBasis(who, input.id, input.revision, input.basis));
     if (input.action === "invoice") return NextResponse.json(await markInvoiceBasisInvoiced(who, input.id, input.revision));
     await deleteInvoiceBasis(who, input.id);

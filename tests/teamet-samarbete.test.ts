@@ -75,7 +75,7 @@ test("Teamets notiser: bookings, absence and the month in the bell, and gone whe
   assert.equal(teamNotifications([row(teamNoticeKey({ type: "ABSENCE_SET", ref: "a1", byUserId: "boss", at, extra: absenceExtra({ from: "2026-11-03", to: "2026-11-03" }) }), { absenceExists: false })], at, day).length, 0, "removed again");
   const reported = teamNotifications([row(teamNoticeKey({ type: "ABSENCE_REPORTED", ref: "a2", byUserId: "emp", at, extra: absenceExtra({ from: "2026-11-02", to: "2026-11-03" }, 3) }), { byName: "QA Medarbetare", absenceExists: true })], at, day);
   assert.equal(reported[0].title, "QA Medarbetare är frånvarande 2 nov–3 nov");
-  assert.match(reported[0].detail ?? "", /3 planerade jobb påverkas/);
+  assert.match(reported[0].detail ?? "", /3 planerade arbetsordrar påverkas/);
   assert.equal(reported[0].needsAction, true);
 
   const month = { status: "SUBMITTED", note: "", personName: "QA Medarbetare", label: "oktober 2026" };
@@ -155,7 +155,7 @@ test("F8 booking warning: already booked or away, without titles or reasons", ()
   assert.deepEqual(bookingDays({ startsAt: "2026-11-02T06:00:00Z", endsAt: "2026-11-04T15:00:00Z" }, day), ["2026-11-02", "2026-11-03", "2026-11-04"]);
 });
 
-test("F4 Välj jobb: mine first, then lately reported, then the rest – never cut off, and searchable", () => {
+test("F4 Välj arbetsorder: mine first, then lately reported, then the rest – never cut off, and searchable", () => {
   const job = (id: string, title: string, over: Partial<TimeChoice> = {}): TimeChoice => ({ id, title, kind: "WORK_ORDER", timeEntries: [], ...over });
   const many = Array.from({ length: 300 }, (_, index) => job(`j${index}`, `A-jobb ${String(index).padStart(3, "0")}`));
   const own = job("own", "UT2-TEAM-Byt armaturer plan -1", { mine: true, project: { name: "UT2-TEAM-Belysningsbyte garage" } });

@@ -38,9 +38,9 @@ export type ServerJobEdition = "cloud" | "community";
 
 export const SERVER_JOBS: readonly ServerJobDefinition[] = [
   { key: "monitor", name: "Övervakning", description: "Kontrollerar appen, certifikaten, disken, backuperna och jobben och larmar per e-post.", place: "host", cron: "*/5 * * * *", lastNote: "Syns i serverns logg" },
-  { key: "nightly-backup", name: "Nattbackup", description: "Kopia av databasen och filerna på servern, kontrollerad innan den sparas. Övervakningen larmar om den är för gammal.", place: "host", cron: "15 1 * * *", edition: "community", lastNote: "Syns i serverns logg" },
+  { key: "nightly-backup", name: "Nattbackup", description: "Kopia av databasen och filerna på servern, kontrollerad innan den sparas. Övervakningen varnar om den är för gammal.", place: "host", cron: "15 1 * * *", edition: "community", lastNote: "Syns i serverns logg" },
   { key: "ai:digest", name: "Dagsammanställning", description: "Skickar dagens sammanställning till de företag som valt den.", place: "app", cron: "30 1 * * *", confirm: true },
-  { key: "keys:alerts", name: "Driftlarm om nycklar och servrar", description: "Larmar om nycklar som går ut och servrar som behöver uppdateras.", place: "app", cron: "45 6 * * *", community: { description: "Larmar om nycklar som snart går ut eller har slutat fungera." } },
+  { key: "keys:alerts", name: "Driftvarningar om nycklar och servrar", description: "Varnar om nycklar som går ut och servrar som behöver uppdateras.", place: "app", cron: "45 6 * * *", community: { description: "Varnar om nycklar som snart går ut eller har slutat fungera." } },
   { key: "secrets:sync", name: "Centrala nycklar", description: "Kontrollerar nycklarna mot nyckelvalvet och larmar vid avvikelser.", place: "app", cron: "*/10 * * * *", community: { cron: "10 4 * * *", description: "Kontrollerar att de förseglade nycklarna går att öppna och larmar annars." } },
   { key: "history:retention", name: "Historik och lagringstid", description: "Rensar historik och loggar efter företagens lagringstid.", place: "app", cron: "30 3 * * *", confirm: true },
   { key: "companies:closure", name: "Radering efter avslut", description: "Besked, påminnelser och radering för företag vars avtal har upphört.", place: "app", cron: "15 4 * * *", confirm: true, edition: "cloud" },
@@ -49,7 +49,7 @@ export const SERVER_JOBS: readonly ServerJobDefinition[] = [
   { key: "billing:delinquency", name: "Förfallna fakturor", description: "Påminner om och hanterar fakturor som har förfallit.", place: "app", cron: "0 7 * * *", confirm: true, edition: "cloud" },
   { key: "billing:card-retries", name: "Nya kortförsök", description: "Försöker dra kortbetalningar som misslyckades igen.", place: "app", cron: "0 8 * * *", confirm: true, edition: "cloud" },
   { key: "integrity:check", name: "Integritetskontroll", description: "Kontrollerar att data och filer hänger ihop.", place: "app", cron: "0 5 * * 1" },
-  { key: "credits:check", name: "Kreditplånböcker", description: "Stämmer av krediternas saldo och larmar om något inte stämmer.", place: "app", cron: "20 5 * * *", edition: "cloud" },
+  { key: "credits:check", name: "Kreditplånböcker", description: "Stämmer av krediternas saldo och varnar om något inte stämmer.", place: "app", cron: "20 5 * * *", edition: "cloud" },
   { key: "mailings:send", name: "Utskick", description: "Skickar nyhetsbrev och viktig information ur kön.", place: "app", cron: "*/5 * * * *", confirm: true },
   { key: "notices:send", name: "Notiser", description: "Skickar påminnelser per e-post och push till dem som valt det.", place: "app", cron: "*/15 6-19 * * *", confirm: true },
   { key: "register:sync", name: "Artikelregistret", description: "Hämtar ändringar i det gemensamma artikelregistret.", place: "app", cron: "*/10 * * * *" },

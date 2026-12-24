@@ -610,7 +610,7 @@ function Recipients({ draft, members, choice, onChange }: { draft: MissionDraft;
     <p className="text-xs text-muted-foreground">Bara kollegor i företaget, och bara de som själva får läsa det agenten läser.</p>
     <div className="flex flex-wrap gap-x-4 gap-y-1">{RECIPIENT_ROLES.map((role) => <CheckboxRow key={role} className="min-h-9" checked={chosen.roles.includes(role)} onCheckedChange={(on) => setRoles(role, on === true)} data-testid={`agents-recipient-role-${role}`} label={RECIPIENT_ROLE_LABEL[role]} />)}</div>
     {members.length ? <div className="flex max-h-48 flex-wrap gap-x-4 gap-y-1 overflow-y-auto">{members.map((member) => <CheckboxRow key={member.id} className={cn("min-h-9", excluded.has(member.id) && "text-muted-foreground")} rowProps={{ title: excluded.get(member.id) }} checked={chosen.userIds.includes(member.id)} onCheckedChange={(on) => setUser(member.id, on === true)} data-testid={`agents-recipient-${member.id}`} label={member.name} />)}</div>
-      : <p className="text-xs text-muted-foreground">Det finns inga andra aktiva medlemmar i företaget.</p>}
+      : <p className="text-xs text-muted-foreground">Det finns inga andra aktiva medarbetare i företaget.</p>}
     {choice?.excluded.length ? <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-700 dark:text-amber-300" data-testid="agents-recipients-excluded">{choice.excluded.map((item) => <li key={item.id}>{item.reason}</li>)}</ul> : null}
   </fieldset>;
 }

@@ -19,6 +19,18 @@ const proposals = CHAT_PROPOSAL_TOOLS.map((name) => CHAT_PROPOSAL_DEFINITIONS[na
 const names = (tools: readonly { name: string }[]) => tools.map((tool) => tool.name);
 const select = (question: string, more: Partial<Parameters<typeof selectAssistantTools>[0]> = {}) => selectAssistantTools({ read, proposals, question, ...more });
 
+test("a single swapped pair can recover a deferred tool without expanding the allowed list", () => {
+  const tools = [{ ...read[0]!, name: "sample", description: "hydraulmotor" }];
+  assert.deepEqual(names(findTools("hydra lumotor", [])), []);
+  assert.deepEqual(names(findTools("hydraulomtor", tools)), ["sample"]);
+  assert.deepEqual(findTools("hjul", tools), []);
+});
+
+test("a revision after a decision can propose an update without a new creation verb", () => {
+  const turn = select("gör det var tredje månad i stället", { recentUser: ["oljenivå"] });
+  assert.ok(names(turn.definitions).includes("propose_action"));
+});
+
 // The 23 read tools and 10 proposal tools every question carried before (inventering #62, avsnitt 4: ≈ 22 200 characters).
 const BEFORE = toolDefinitionsSize([...read.filter((tool) => !tool.name.startsWith("count_")), ...proposals]);
 

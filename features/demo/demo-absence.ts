@@ -87,9 +87,9 @@ export function demoAbsence(ctx: Ctx, request: Request) {
     if (!viewer.team && !viewer.admin) throw new DemoAbsenceError(403, "Det är arbetsledaren som planerar om.");
     const input = handleSchema.parse(body);
     const row = demoAffected(ctx).find((item) => item.key === input.key);
-    if (!row) throw new DemoAbsenceError(409, "Jobbet påverkas inte längre – läs in sidan igen.");
+    if (!row) throw new DemoAbsenceError(409, "Det här påverkas inte längre – läs in sidan igen.");
     const absence = ctx.db.absences.find((item) => item.id === row.absenceId)!;
-    if (input.choice === "wait") { absence.handled = [...absence.handled, row.key]; return { ok: true, message: "Jobbet ligger kvar som det är." }; }
+    if (input.choice === "wait") { absence.handled = [...absence.handled, row.key]; return { ok: true, message: "Det ligger kvar som det är." }; }
     if (row.kind === "booking") {
       const activity = ctx.db.activities.find((item) => item.id === row.id)!;
       if (input.choice === "reassign") {

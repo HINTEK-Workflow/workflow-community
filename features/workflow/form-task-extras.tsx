@@ -103,7 +103,7 @@ export function FormLimitsPanel({ document, values, onValues, templateId, facili
     ? <Input className="h-9 w-20" inputMode="decimal" aria-label={`${label}: ${document.limits.find((limit) => limit.key === key)?.label}`} value={editing[key][field]} onChange={(event) => setEditing({ ...editing, [key]: { ...editing[key], [field]: event.target.value } })} />
     : <span className="tabular-nums">{numberText(current(key)?.[field] ?? null) || "–"}</span>;
   return <Panel title="Gränsvärden" collapsible defaultCollapsed={!document.limits.some((limit) => current(limit.key)?.high !== null || current(limit.key)?.low !== null)}
-    description={facilityId ? `Gäller ${facilityName || "anläggningen"}${object ? ` · ${object}` : ""}. Anläggningens egna värden gäller före företagets under Inställningar → Arbetssätt → Värden och referenser.` : "Företagets värden från Inställningar → Arbetssätt → Värden och referenser. Koppla protokollet till en anläggning för att använda anläggningens egna."}
+    description={facilityId ? `Gäller ${facilityName || "anläggningen"}${object ? ` · ${object}` : ""}. Anläggningens egna värden gäller före företagets under Inställningar › Arbetssätt › Värden och referenser.` : "Företagets värden från Inställningar › Arbetssätt › Värden och referenser. Koppla protokollet till en anläggning för att använda anläggningens egna."}
     icon={Gauge}
     actions={canEdit && !editing ? <Button type="button" size="sm" variant="outline" onClick={startEditing} data-testid="form-limits-edit"><Pencil />Ändra för anläggningen</Button> : undefined}>
     {confirmElement}

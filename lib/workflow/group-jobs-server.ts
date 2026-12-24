@@ -24,13 +24,13 @@ export type GroupJobCaller = { organizationId: string; user: { id: string; name:
 export async function takeGroupJob(caller: GroupJobCaller, taskId: string, handOutTo: string | null = null) {
   if (caller.integration) throw new ApiError(403, "Det här görs av en person i appen.");
   const clicked = await prisma.workflowTask.findFirst({ where: { id: taskId, organizationId: caller.organizationId }, select: { id: true, kind: true, workOrderId: true, formArea: true } });
-  if (!clicked) throw new ApiError(404, "Jobbet hittades inte.");
+  if (!clicked) throw new ApiError(404, "Arbetsordern hittades inte.");
   // Seeing the job comes first: someone who may not read it is told it is not there.
   const subject = workflowSubjectForTask(clicked.kind, clicked.formArea);
-  if (!caller.admin && !hasWorkflowPermission(caller.workflowPermissions, subject, "read")) throw new ApiError(404, "Jobbet hittades inte.");
+  if (!caller.admin && !hasWorkflowPermission(caller.workflowPermissions, subject, "read")) throw new ApiError(404, "Arbetsordern hittades inte.");
   const targetId = clicked.kind !== "WORK_ORDER" && clicked.workOrderId ? clicked.workOrderId : clicked.id;
   const job = await prisma.workflowTask.findFirst({ where: { id: targetId, organizationId: caller.organizationId } });
-  if (!job) throw new ApiError(404, "Jobbet hittades inte.");
+  if (!job) throw new ApiError(404, "Arbetsordern hittades inte.");
   const userId = handOutTo ?? caller.user.id;
   const inGroup = job.assignedGroupId ? await isWorkGroupMember(caller.organizationId, job.assignedGroupId, userId) : false;
   if (handOutTo) {
@@ -57,9 +57,9 @@ export async function takeGroupJob(caller: GroupJobCaller, taskId: string, handO
       where: { id: job.id, organizationId: caller.organizationId, version: job.version, assignedGroupId: job.assignedGroupId, ...(handOutTo ? {} : { assignedToUserId: null }), status: { notIn: ["COMPLETED", "CANCELLED"] } },
       data: { assignedToUserId: userId, assignedToName: name, version: { increment: 1 }, updatedBy: caller.user.id },
     });
-    if (!changed.count) throw new ApiError(409, "Någon annan har redan tagit jobbet, eller så har det ändrats. Läs in det igen.");
+    if (!changed.count) throw new ApiError(409, "Någon annan har redan tagit uppgiften, eller så har den ändrats. Läs in den igen.");
     await tx.workflowTaskRevision.create({ data: { taskId: job.id, version: nextVersion, createdBy: caller.user.id,
-      snapshot: { title: job.title, description: job.description, status: job.status, progress: job.progress, data: job.data, assignedToUserId: userId, assignedToName: name, completedAt: null, note: handOutTo ? `Utdelat till ${name}.` : `${name} tog jobbet.` } as Prisma.InputJsonValue } });
+      snapshot: { title: job.title, description: job.description, status: job.status, progress: job.progress, data: job.data, assignedToUserId: userId, assignedToName: name, completedAt: null, note: handOutTo ? `Utdelat till ${name}.` : `${name} tog uppgiften.` } as Prisma.InputJsonValue } });
     await recordChange(tx, { organizationId: caller.organizationId, entityType: "TASK", entityId: job.id, actorId: caller.user.id, action: "UPDATED",
       before: taskSnapshot(job), after: taskSnapshot({ ...job, assignedToUserId: userId, assignedToName: name }) });
     await recordAssignment(tx, { organizationId: caller.organizationId, taskId: job.id, previousUserId: job.assignedToUserId, nextUserId: userId, actorId: caller.user.id, previousGroupId: job.assignedGroupId, nextGroupId: job.assignedGroupId });

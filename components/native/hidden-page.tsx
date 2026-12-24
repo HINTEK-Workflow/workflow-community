@@ -15,7 +15,7 @@ export function NativeHiddenPage({ title, onSwitch, busy = false, phone = false 
     {/* The top bar names the page (M1); no large title repeats it. */}
     {phone ? <ListGroup>
       <ListRow type="neutral" icon={MonitorSmartphone} title="Sidan är gjord för en större skärm" subtitle="Den går att öppna här också" chevron={false} wrap />
-    </ListGroup> : <ListGroup footer="Sidan finns i visning 2 (Lagom). Byt under Mer → Visning.">
+    </ListGroup> : <ListGroup footer="Sidan finns i visning 2 (Lagom). Byt under Mer › Visning.">
       <ListRow type="neutral" icon={MonitorSmartphone} title={`${title} finns i visning 2`} subtitle="Byt visning för att öppna den här" chevron={false} wrap />
     </ListGroup>}
     <div className="px-1 pt-4">

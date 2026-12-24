@@ -54,7 +54,12 @@ test("the customer's page is in parts under the band's tabs; its header has Ring
   assert.match(browser, /<Panel title=\{placeName\(place\)\} description=\{where\}/, "the open place is an ordinary Panel beside it");
   assert.doesNotMatch(browser, /place-children-list"[\s\S]*?place-content-row/, "the objects are listed in the tree only");
   assert.doesNotMatch(card, /customer-new-project/, "no Nytt projekt on the card (2026-10-14)");
-  assert.match(card, /summary=\{\{ \.\.\.quotes, canCreate: false \}\}/, "no Ny offert on the card's Offerter");
+  assert.match(card, /summary=\{\{ \.\.\.quotes, canCreate: false \}\}/, "Ny offert stands in the heading, not a second time on the card's Offerter");
+  // Ny arbetsorder och Ny offert i sidhuvudet (2026-12-23): with the customer filled in, only with the right, never for the
+  // company's own places or a customer that is archived or in the papperskorg.
+  assert.match(card, /const active = !own && !customer\.deletedAt && !customer\.archivedAt;/);
+  assert.match(card, /canCreateWorkOrder && active \? subPage\(`\/\?view=workflow_task&taskType=WORK_ORDER&customerId=/);
+  assert.match(card, /quotes\?\.canCreate && active \? subPage\(newQuoteHref\(customer\.id\)\)/);
   // Anläggningar som träd (2026-10-15): one tree that folds out, on the computer and the phone, and no place form page.
   assert.match(card, /<PlaceBrowser places=\{data\.facilities\}/, "the places as one tree that folds out");
   assert.doesNotMatch(card, /pageKey="plats"/, "no page of its own for the place form");

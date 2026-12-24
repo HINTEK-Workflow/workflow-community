@@ -167,7 +167,7 @@ export async function saveMetaConnection(actor: Actor, input: { appId?: string; 
   const appId = input.appId?.trim();
   if (appId !== undefined && appId && !APP_ID.test(appId)) throw new ApiError(400, "Appens id är bara siffror. Kopiera det från appens sida hos Meta.");
   const appSecret = typeof input.appSecret === "string" ? input.appSecret.trim() : input.appSecret;
-  if (appSecret && !APP_SECRET.test(appSecret)) throw new ApiError(400, "Appens hemlighet ser inte rätt ut. Kopiera den från Appinställningar → Grundläggande.");
+  if (appSecret && !APP_SECRET.test(appSecret)) throw new ApiError(400, "Appens hemlighet ser inte rätt ut. Kopiera den från Appinställningar › Grundläggande.");
   const userToken = input.userToken?.trim();
   if (userToken !== undefined && !TOKEN.test(userToken)) throw new ApiError(400, "Token ser inte rätt ut. Kopiera hela token från Graph API Explorer.");
 
@@ -909,10 +909,10 @@ async function preparePublish(actor: Actor, id: string, mode: "test" | "live", o
   const connection = await row(organizationId);
   const { linkedInPublishBlock, linkedInPublishingOn, publishToLinkedIn } = await import("@/lib/linkedin/server");
   // Nothing is looked at before the company has switched publishing on somewhere.
-  if (!connection?.publishingApproved && !(await linkedInPublishingOn(organizationId))) throw new ApiError(403, "Publicering är avstängd. Slå på den under Kopplingar → Webb och sociala medier.");
+  if (!connection?.publishingApproved && !(await linkedInPublishingOn(organizationId))) throw new ApiError(403, "Publicering är avstängd. Slå på den under Kopplingar › Webb och sociala medier.");
   const post = await postOf(organizationId, id);
   const usesMeta = post.toFacebook || post.toInstagram;
-  if (usesMeta && !connection?.publishingApproved) throw new ApiError(403, "Publicering till Facebook och Instagram är avstängd. Slå på den under Kopplingar → Webb och sociala medier, eller välj bort Facebook och Instagram.");
+  if (usesMeta && !connection?.publishingApproved) throw new ApiError(403, "Publicering till Facebook och Instagram är avstängd. Slå på den under Kopplingar › Webb och sociala medier, eller välj bort Facebook och Instagram.");
   const pageToken = usesMeta ? await openKey(organizationId, KEY.page, connection!.pageTokenCipher) : null;
   if (usesMeta && (!connection!.pageId || !pageToken)) throw new ApiError(409, "Välj en Facebooksida under Kopplingar först.");
   if (usesMeta && connection!.status === "invalid") throw new ApiError(409, connection!.statusMessage ?? "Kopplingen fungerar inte. Hämta en ny token.");

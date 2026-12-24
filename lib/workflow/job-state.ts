@@ -54,7 +54,7 @@ export type JobStateInput = {
 const shortOf = (ids: RiskQuestionId[], asked: readonly RiskQuestion[]) => ids.map((id) => { const question = asked.find((item) => item.id === id); return question ? riskQuestionLabel(question) : id; });
 
 function riskView(task: JobStateInput["task"], state: RiskStepState) {
-  if (!state.applies) return { applies: false as const, text: "Jobbet har inget riskbedömningssteg (en riskbedömning, eller skapat innan steget fanns)." };
+  if (!state.applies) return { applies: false as const, text: "Det finns inget riskbedömningssteg här (en riskbedömning, eller skapat innan steget fanns)." };
   const check = riskCheckOf(task.data);
   const asked = askedRiskQuestions(check);
   const level = state.exception ? "Ej gjord" : state.extendedRequired || check?.level === "extended" || check?.extendedTaskId ? "Utökad" : "Förenklad";
@@ -63,7 +63,7 @@ function riskView(task: JobStateInput["task"], state: RiskStepState) {
     : state.via === "work-order" && state.exception ? "Ej gjord på arbetsordern: arbetet redan utfört."
     : state.via === "work-order" ? "Klar via arbetsorderns riskbedömning."
       : state.via === "extended" ? "Klar: den utökade riskbedömningen är färdigställd."
-        : state.via === "completed" ? "Jobbet är färdigställt."
+        : state.via === "completed" ? "Det här är färdigställt."
           : `Klar: förenklad, bekräftad${check?.confirmedBy ? ` av ${check.confirmedBy}` : ""}.`;
   return {
     applies: true as const, done: state.done, level, text,
@@ -91,11 +91,11 @@ export function jobState(input: JobStateInput) {
   const next = !cancelled && flow ? nextStepLine({ flow, issues, riskRefusal: completeRisk, blocked: input.projectFrozen ? null : input.level?.work ?? null }) : null;
 
   // Färdigställ: what the route refuses, in the order the page tells it (a block on the work, the requirements, the risk step).
-  const completeBlockers: string[] = cancelled ? ["Jobbet har utgått. Återuppta det först."]
-    : completed ? ["Jobbet är redan färdigställt."]
+  const completeBlockers: string[] = cancelled ? ["Det här har utgått. Återuppta det först."]
+    : completed ? ["Det här är redan färdigställt."]
       : [
         ...(input.projectFrozen === "archived" ? ["Projektet är arkiverat. Återställ projektet först."] : input.projectFrozen === "closed" ? ["Projektet är avslutat. Återöppna projektet först."] : []),
-        ...(input.mayEdit === false ? ["Du har inte behörighet att ändra den här sortens jobb."] : []),
+        ...(input.mayEdit === false ? ["Du har inte behörighet att ändra den här sortens uppgift."] : []),
         ...(input.level?.complete ? [input.level.complete] : []),
         ...issues.slice(0, LIST_MAX).map((issue) => issue.message),
         ...(issues.length > LIST_MAX ? [`… och ${issues.length - LIST_MAX} krav till.`] : []),
@@ -107,8 +107,8 @@ export function jobState(input: JobStateInput) {
   const startRisk = workOrder ? (workOrder.riskDone ? null : workOrder.refusal || `Gör riskbedömningen innan du startar tiden. Tiden räknas på arbetsordern ”${workOrder.title || "Arbetsorder"}”, och dess riskbedömning är inte klar.`)
     : risk.applies ? riskStepRefusal(risk, "start") : null;
   const startBlockers: string[] = [
-    ...(input.mayEdit === false ? ["Du har inte behörighet att ändra den här sortens jobb."] : []),
-    ...(isTaskCancelled(ownerStatus) ? [workOrder ? `Tiden räknas på arbetsordern ”${workOrder.title}”, som har utgått.` : "Jobbet har utgått. Återuppta det för att skriva tid."] : []),
+    ...(input.mayEdit === false ? ["Du har inte behörighet att ändra den här sortens uppgift."] : []),
+    ...(isTaskCancelled(ownerStatus) ? [workOrder ? `Tiden räknas på arbetsordern ”${workOrder.title}”, som har utgått.` : "Det här har utgått. Återuppta det för att skriva tid."] : []),
     ...(ownerStatus === "COMPLETED" ? [workOrder ? `Tiden räknas på arbetsordern ”${workOrder.title}”, som är färdigställd. Återöppna den för att skriva tid.` : "En färdigställd uppgift kan inte tidrapporteras."] : []),
     ...(input.level?.start ? [input.level.start] : []),
     ...(startRisk ? [startRisk] : []),
@@ -120,7 +120,7 @@ export function jobState(input: JobStateInput) {
   const late = !cancelled && !completed && Boolean(input.today) && isLateTask({ status: String(task.status), dueDate: task.dueDate ? String(task.dueDate) : "" }, String(input.today));
   return {
     status: JOB_STATUS_LABELS[task.status] ?? task.status,
-    ...(cancelled ? { cancelled: { at: task.cancelledAt ? new Date(task.cancelledAt).toISOString() : null, reason: task.cancelReason ?? "", text: "Jobbet har utgått: det görs inte, räknas inte som öppet eller förfallet och kan återupptas (Återuppta)." } } : {}),
+    ...(cancelled ? { cancelled: { at: task.cancelledAt ? new Date(task.cancelledAt).toISOString() : null, reason: task.cancelReason ?? "", text: "Utgått: det görs inte, räknas inte som öppet eller förfallet och kan återupptas (Återuppta)." } } : {}),
     riskStep: riskView(task, risk),
     canStartTime: startBlockers.length === 0,
     ...(startBlockers.length ? { startTimeBlockedBy: startBlockers } : {}),
@@ -128,7 +128,7 @@ export function jobState(input: JobStateInput) {
     ...(completeBlockers.length ? { completeBlockedBy: completeBlockers } : {}),
     ...(next ? { nextStep: { step: next.step, text: next.text } } : {}),
     time: {
-      runsOn: workOrder ? `arbetsordern ”${workOrder.title || "Arbetsorder"}”` : "jobbet självt",
+      runsOn: workOrder ? `arbetsordern ”${workOrder.title || "Arbetsorder"}”` : "arbetsordern själv",
       timerRunning: Boolean(task.timerRunning), totalMinutes: Math.round((task.totalDurationSec ?? 0) / 60),
     },
     schedule: {

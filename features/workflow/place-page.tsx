@@ -112,9 +112,9 @@ function LimitedPlace({ data }: { data: LimitedPlaceData }) {
     <div className="space-y-3 text-sm" data-testid="place-limited">
       {address ? <p className="[overflow-wrap:anywhere]">{address}</p> : null}
       <ContactActions destination={{ address: place.address, postalCode: place.postalCode, city: place.city, latitude: place.position?.latitude ?? null, longitude: place.position?.longitude ?? null }} testId="place-navigate" />
-      {data.jobs.length ? <ul className="divide-y rounded-lg border" aria-label="Dina jobb här" data-testid="place-limited-jobs">{data.jobs.map((job) => <li key={job.id}><Link className="tap-card block truncate px-3 py-2" href={job.href}>{job.title}</Link></li>)}</ul> : null}
+      {data.jobs.length ? <ul className="divide-y rounded-lg border" aria-label="Dina arbetsordrar här" data-testid="place-limited-jobs">{data.jobs.map((job) => <li key={job.id}><Link className="tap-card block truncate px-3 py-2" href={job.href}>{job.title}</Link></li>)}</ul> : null}
       {due.length ? <ul className="divide-y rounded-lg border" aria-label="Påbörjade ronder här" data-testid="place-limited-rounds">{due.map((round) => <li key={round.id}><Link className="tap-card block truncate px-3 py-2" href={roundHref(round, round.current!, place.id)}>{round.title}</Link></li>)}</ul> : null}
-      {!data.jobs.length && !due.length ? <p role="status" className="notice" data-testid="place-scan-none">Inget planerat jobb här.</p> : null}
+      {!data.jobs.length && !due.length ? <p role="status" className="notice" data-testid="place-scan-none">Ingen planerad arbetsorder här.</p> : null}
       {data.customer ? <Button asChild variant="outline"><Link href={customerPlaceHref(data.customer.id, place.id)}>{data.customer.name}</Link></Button> : null}
     </div>
   </Panel>;

@@ -260,7 +260,7 @@ export function useShortStopGuard() {
     if (timerElapsedSeconds(startedAt, new Date(Date.now() + offsetMs)) >= 60) return { keepShort: false, short: false };
     // Before a switch to another job the question names both jobs: the person may not know the time runs elsewhere.
     const answer = await confirm(switchFrom
-      ? { title: "Tiden går på ett annat jobb", message: `Tiden har gått i några sekunder på ${switchFrom.from}. Spara den som en post på en minut eller släng den, och starta på ${switchFrom.to}?`, confirmLabel: "Spara och byt", cancelLabel: "Avbryt", alternative: { label: "Släng och byt" } }
+      ? { title: "Tiden går på en annan arbetsorder", message: `Tiden har gått i några sekunder på ${switchFrom.from}. Spara den som en post på en minut eller släng den, och starta på ${switchFrom.to}?`, confirmLabel: "Spara och byt", cancelLabel: "Avbryt", alternative: { label: "Släng och byt" } }
       : { title: "Under en minut", message: "Tiden har bara gått i några sekunder. Spara som en minut, släng, eller låt den fortsätta?", confirmLabel: "Spara ändå", cancelLabel: "Fortsätt tiden", alternative: { label: "Släng" } });
     if (answer === "alternative") return { keepShort: false, short: true };
     return answer ? { keepShort: true, short: true } : false;
@@ -282,8 +282,8 @@ export function useStartTimerGuard() {
     const other = source?.timers.find((timer) => timer.taskId !== target.taskId) ?? null;
     if (!other) return { keepShort: false, short: false };
     const offset = source?.clockOffsetMs ?? 0;
-    if (timerElapsedSeconds(other.startedAt, new Date(Date.now() + offset)) < 60) return allowStop(other.startedAt, offset, { from: other.taskTitle, to: target.title || "det här jobbet" });
-    const ok = await confirm({ title: "Tiden går på ett annat jobb", message: `Tiden går på ${other.taskTitle}. Stoppa den och starta på ${target.title || "det här jobbet"}?`, confirmLabel: "Stoppa och byt", cancelLabel: "Avbryt" });
+    if (timerElapsedSeconds(other.startedAt, new Date(Date.now() + offset)) < 60) return allowStop(other.startedAt, offset, { from: other.taskTitle, to: target.title || "den här arbetsordern" });
+    const ok = await confirm({ title: "Tiden går på en annan arbetsorder", message: `Tiden går på ${other.taskTitle}. Stoppa den och starta på ${target.title || "den här arbetsordern"}?`, confirmLabel: "Stoppa och byt", cancelLabel: "Avbryt" });
     return ok ? { keepShort: false, short: false } : false;
   }, [allowStop, confirm, source]);
   return { allowStart, element: <>{switchCard}{shortStopCard}</> };

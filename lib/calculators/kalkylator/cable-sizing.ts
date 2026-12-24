@@ -26,7 +26,7 @@ const nominal = (choices: Choices) => (choices.phases === "1" ? "230" : "400");
 export const cableSizingModule: CalcModule = defineCalculator({
   id: "cable-sizing",
   name: "Kabeldimensionering",
-  summary: "Minsta area för ström, spänningsfall och kortslutningsstålighet.",
+  summary: "Minsta area för ström, spänningsfall och kortslutningstålighet.",
   groups: {
     load: { title: "Last och skydd" },
     cable: { title: "Kabel" },
@@ -89,7 +89,7 @@ export const cableSizingModule: CalcModule = defineCalculator({
   help: [
     "Kabeln måste klara tre saker samtidigt: strömmen (Iz minst lika stor som belastningen och skyddets märkström), spänningsfallet och kortslutningsströmmen under frånkopplingstiden.",
     "Strömvärdena Iz anger du själv, en rad per area (area och ström), eller väljer företagets egen tabell om den är inlagd under Värden och referenser. Workflow levererar ingen tabell. Utan tabell visas bara de areor som spänningsfallet och kortslutningen kräver.",
-    "Konstanten k för kortslutningsstålighet anger du själv. Annars räknas den ur materialet och kabelns temperaturer före och vid kortslutning enligt databladet (eller företagets värden). Workflow anger inga temperaturer. Ledartemperaturen i drift är din egen eller företagets; utan värde används 20 °C, och det står i resultatet.",
+    "Konstanten k för kortslutningstålighet anger du själv. Annars räknas den ur materialet och kabelns temperaturer före och vid kortslutning enligt databladet (eller företagets värden). Workflow anger inga temperaturer. Ledartemperaturen i drift är din egen eller företagets; utan värde används 20 °C, och det står i resultatet.",
     "Med parallella ledare gäller areor och Iz per ledare, och strömmen antas delas lika. Korrektionsfaktorn ska täcka att ledarna ligger ihop. Kortslutningskontrollen räknar med hela strömmen, så den ligger på säkra sidan.",
     "Resultatet är ett beräkningsunderlag. Dimensioneringen avgörs av en behörig person.",
   ],
@@ -103,8 +103,8 @@ export const cableSizingModule: CalcModule = defineCalculator({
     const notes: Note[] = [];
     const kMissing = numbers.faultCurrent !== undefined && numbers.faultTime !== undefined && numbers.k === undefined;
     if (numbers.faultCurrent !== undefined && numbers.faultTime !== undefined && numbers.k !== undefined) duty = { faultCurrentA: numbers.faultCurrent, durationS: numbers.faultTime, k: numbers.k };
-    else if (kMissing) notes.push({ tone: "missing", text: "Kortslutningsståligheten kontrolleras inte: ange kabelns k, eller ledartemperaturen före kortslutning och den högsta vid kortslutning enligt kabelns datablad. Företagets värden läggs in under", link: COMPANY_VALUES_LINK });
-    else if (numbers.faultCurrent !== undefined || numbers.faultTime !== undefined) notes.push({ tone: "info", text: "Ange både kortslutningsström och frånkopplingstid för att kontrollera kortslutningsståligheten." });
+    else if (kMissing) notes.push({ tone: "missing", text: "Kortslutningståligheten kontrolleras inte: ange kabelns k, eller ledartemperaturen före kortslutning och den högsta vid kortslutning enligt kabelns datablad. Företagets värden läggs in under", link: COMPANY_VALUES_LINK });
+    else if (numbers.faultCurrent !== undefined || numbers.faultTime !== undefined) notes.push({ tone: "info", text: "Ange både kortslutningsström och frånkopplingstid för att kontrollera kortslutningståligheten." });
     const parallel = parallelOf(choices, "parallel");
     if (parallel > 1) notes.push({ tone: "info", text: `Areor och Iz gäller per ledare, med ${parallel} parallella ledare per fas.` });
     const result = sizeCable({

@@ -105,3 +105,63 @@ export function formatSwedish(value: DateInput, options: Intl.DateTimeFormatOpti
 }
 export const formatSwedishDate = (value: DateInput, options: Intl.DateTimeFormatOptions = { dateStyle: "short" }) => formatSwedish(value, options);
 export const formatSwedishTime = (value: DateInput, options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" }) => formatSwedish(value, options);
+
+/**
+ * An instant as ISO text in Swedish wall-clock time with its offset ("2026-12-23T07:00+01:00"; the seconds only when they are not
+ * zero). For a reader that must never convert from UTC itself – HINTEGO ai read "06:00Z" as six o'clock (2026-12-23). Null: no instant.
+ */
+export function toSwedishIso(value: DateInput) {
+  const instant = toDate(value).getTime();
+  if (!Number.isFinite(instant)) return null;
+  const parts = swedishParts(instant);
+  const minutes = Math.round(offsetAt(instant) / 60_000);
+  const offset = `${minutes < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`;
+  return `${String(parts.year).padStart(4, "0")}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}${parts.second ? `:${pad(parts.second)}` : ""}${offset}`;
+}
+
+/**
+ * An ISO time as an instant. With Z or an offset it is the instant it says; WITHOUT a zone it is Swedish wall-clock time
+ * ("2026-12-23T07:00" is seven in Sweden, summer and winter). Null: unreadable, or a clock time that never happens (02:00–02:59 the
+ * night the clock is put forward).
+ */
+export function swedishInstant(value: string): Date | null {
+  const text = value.trim();
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+    const instant = new Date(text);
+    return /^\d{4}-\d{2}-\d{2}T/.test(text) && Number.isFinite(instant.getTime()) ? instant : null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(text);
+  if (!match) return null;
+  const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0));
+  const result = swedishDate(year!, month!, day!, hour!, minute!, second!);
+  if (!Number.isFinite(result.getTime())) return null;
+  const shown = swedishParts(result);
+  return shown.day === day && shown.hour === hour && shown.minute === minute ? result : null;
+}
+
+export const SWEDISH_WEEKDAYS = ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"] as const;
+
+/**
+ * The day each weekday name means, counted from today in Swedish time (2026-12-23: "på onsdag" said on a Wednesday became
+ * today). `coming`: the next such day strictly after today (1–7 days ahead) – "på onsdag", "till fredag". `past`: the latest such day
+ * strictly before today – "i onsdags", "förra fredagen". Day keys, ÅÅÅÅ-MM-DD.
+ */
+export function swedishWeekdayDates(now: DateInput = new Date()) {
+  const today = swedishParts(now).weekday;
+  const coming: Record<string, string> = {};
+  const past: Record<string, string> = {};
+  SWEDISH_WEEKDAYS.forEach((name, weekday) => {
+    coming[name] = swedishDayKey(addSwedishDays(now, ((weekday - today + 7) % 7) || 7));
+    past[name] = swedishDayKey(addSwedishDays(now, -(((today - weekday + 7) % 7) || 7)));
+  });
+  return { coming, past };
+}
+
+/** A day (ÅÅÅÅ-MM-DD) with its weekday, as a person reads it: "ons 30 dec. 2026". The text itself when it is no day. */
+export function swedishDayText(day: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return day;
+  return formatSwedish(swedishDate(Number(match[1]), Number(match[2]), Number(match[3]), 12), { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+/** An instant with its weekday and Swedish clock time: "ons 23 dec. 07:00". */
+export const swedishDayTimeText = (value: DateInput) => formatSwedish(value, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

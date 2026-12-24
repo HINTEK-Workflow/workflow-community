@@ -239,7 +239,7 @@ export function FormRenderer({ document, values, onChange: changeValues, readOnl
     <p className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle className="size-4" />{shownDeviations.length === 1 ? "1 avvikelse" : `${shownDeviations.length} avvikelser`}</p>
     <ul className="list-disc space-y-1 pl-5 text-sm">{shownDeviations.map((item) => <li key={`${item.blockId}-${item.rowId ?? ""}-${item.message}`}>{item.message}</li>)}</ul>
     {evaluation.alerts.length ? <ul className={cn("list-disc space-y-1 pl-5 text-sm", indicatorText("warning"))}>{evaluation.alerts.map((item) => <li key={`${item.blockId}-${item.rowId ?? ""}-${item.column ?? ""}`}>Varning: {item.message}</li>)}</ul> : null}
-    <label className="block space-y-1.5 text-xs font-medium">Kommentar till avvikelserna (krävs för att slutföra)<textarea id="form-deviations" className="form-textarea bg-card" value={values.deviationComment} disabled={readOnly} onChange={(event) => onChange({ ...values, deviationComment: event.target.value })} /></label>
+    <label className="block space-y-1.5 text-xs font-medium">Kommentar till avvikelserna (krävs för att färdigställa)<textarea id="form-deviations" className="form-textarea bg-card" value={values.deviationComment} disabled={readOnly} onChange={(event) => onChange({ ...values, deviationComment: event.target.value })} /></label>
   </section> : null;
 
   return <div className="@container space-y-6" data-testid="form-renderer">

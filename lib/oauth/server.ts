@@ -193,7 +193,7 @@ export async function exchangeToken(form: URLSearchParams, authorization: string
     if (!claimed.count) throw new OAuthError(400, "invalid_grant", "Koden är redan använd.");
     // The person may have left the company after approving: a proper invalid_grant, never a 500 from the membership trigger.
     const grant = await grantForClaimedCode(prisma, { ...stored, clientId: client.id });
-    if (!grant) throw new OAuthError(400, "invalid_grant", "Personen är inte längre medlem i företaget.");
+    if (!grant) throw new OAuthError(400, "invalid_grant", "Personen är inte längre medarbetare i företaget.");
     await prisma.oAuthClient.update({ where: { id: client.id }, data: { lastUsedAt: new Date() } });
     return issueTokens(grant.id, grant.scopes);
   }

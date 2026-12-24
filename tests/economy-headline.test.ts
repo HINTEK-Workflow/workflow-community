@@ -65,13 +65,13 @@ test("Läget i ekonomin: unbilled work, the late ones, drafts, won quotes and ex
   const figures = economyFigures(data);
   assert.deepEqual([figures.unbilled, figures.late, figures.drafts, figures.withoutWorkOrder, figures.expiring], [3, 2, 2, 1, 1]);
   assert.equal(economyActionCount(figures), 7);
-  assert.equal(economySentence(data), "Tre jobb har färdig tid utan fakturaunderlag, 12,5 h (≈ 8 125\u00a0kr). Två av dem har väntat över 30 dagar – börja där. "
+  assert.equal(economySentence(data), "Tre arbetsordrar har färdig tid utan fakturaunderlag, 12,5 h (≈ 8 125\u00a0kr). Två av dem har väntat över 30 dagar – börja där. "
     + "Två utkast är inte fakturerade. En vunnen offert saknar arbetsorder. En offert går ut inom 14 dagar.");
 });
 
 test("Läget i ekonomin: no amounts without the price right or a rate; the goal only with both", () => {
   const unbilled = { hourlyRate: false, totalSeconds: 3600, totalEstimate: null, groups: 1, rows: [row("a", 1)], hidden: 0, more: 0 };
-  assert.equal(economySentence(tab({ unbilled })), "Ett jobb har färdig tid utan fakturaunderlag, 1 h.");
+  assert.equal(economySentence(tab({ unbilled })), "En arbetsorder har färdig tid utan fakturaunderlag, 1 h.");
   const goal = tab({ goals: { invoicedPerMonth: 100_000, quoteWinRatePercent: null }, invoiced: { months: [{ key: "2026-10", label: "okt", count: 3, net: 70_000 }], partial: false } });
   assert.equal(economyFigures(goal).goalShare, 70);
   assert.match(economySentence(goal), /70 % av månadens mål är fakturerat\.$/);
@@ -137,8 +137,8 @@ test("Ofakturerat material: the estimate needs the rate only for time", () => {
 
 test("Läget i ekonomin: material in the sentence", () => {
   const both = tab({ unbilled: { hourlyRate: true, totalSeconds: 7200, totalEstimate: 2030, totalMaterialRows: 3, groups: 2, rows: [row("a", 1)], hidden: 0, more: 0 } });
-  assert.equal(economySentence(both), "Två jobb har färdig tid eller material utan fakturaunderlag, 2 h och 3 materialrader (≈ 2 030\u00a0kr).");
+  assert.equal(economySentence(both), "Två arbetsordrar har färdig tid eller material utan fakturaunderlag, 2 h och 3 materialrader (≈ 2 030\u00a0kr).");
   const only = tab({ unbilled: { hourlyRate: false, totalSeconds: 0, totalEstimate: 730, totalMaterialRows: 1, groups: 1, rows: [row("a", 1, 0)], hidden: 0, more: 0 } });
-  assert.equal(economySentence(only), "Ett jobb har material utan fakturaunderlag, 1 materialrad (≈ 730\u00a0kr).");
+  assert.equal(economySentence(only), "En arbetsorder har material utan fakturaunderlag, 1 materialrad (≈ 730\u00a0kr).");
   assert.equal(economyFigures(tab({ access: { prices: false, readBases: false, createBases: false, readQuotes: false }, unbilled: only.unbilled })).unbilledEstimate, null);
 });

@@ -312,7 +312,7 @@ class RoundWork {
     const usage = round.turn?.usage;
     const ledger = { organizationId: this.run.organizationId, runId: round.aiRunId, actorId: this.run.ownerId };
     let charged = 0;
-    const current = await prisma.aiRun.findFirst({ where: { id: round.aiRunId, organizationId: this.run.organizationId }, select: { status: true, chargedCredits: true } });
+    const current = await prisma.aiRun.findFirst({ where: { id: round.aiRunId, organizationId: this.run.organizationId }, select: { status: true, chargedCredits: true, inputTokens: true, cachedInputTokens: true, outputTokens: true } });
     if (current?.status === "COMPLETED") charged = current.chargedCredits ?? 0;
     else if (current?.status === "RESERVED" || current?.status === "RUNNING") {
       let settled = false;
@@ -352,11 +352,11 @@ class RoundWork {
     if (round) {
       // A round taken up again after an interruption. Its ledger run decides: still open – go on from the last saved call; already
       // settled – the answer is saved, only the next status was not; given back (the sweep) – the round starts anew.
-      const ledger = await prisma.aiRun.findFirst({ where: { id: round.aiRunId, organizationId: run.organizationId }, select: { status: true, chargedCredits: true } });
+      const ledger = await prisma.aiRun.findFirst({ where: { id: round.aiRunId, organizationId: run.organizationId }, select: { status: true, chargedCredits: true, inputTokens: true, cachedInputTokens: true, outputTokens: true } });
       if (ledger?.status === "COMPLETED") {
         const answer = await prisma.aiMessage.findUnique({ where: { runId: round.aiRunId }, select: { id: true } });
         if (answer) await linkProposalsToMessage(run, answer.id);
-        return this.afterRound({ answered: Boolean(answer), charged: ledger.chargedCredits ?? 0, question: readRunToolsState(round.tools).question, reserved: round.reservedCredits });
+        return this.afterRound({ answered: Boolean(answer), charged: ledger.chargedCredits ?? 0, usage: ledger, question: readRunToolsState(round.tools).question, reserved: round.reservedCredits });
       }
       if (ledger?.status !== "RESERVED" && ledger?.status !== "RUNNING") { this.loop.round = null; round = null; }
       else log(run, `round ${round.n} taken up again`);
@@ -409,7 +409,8 @@ class RoundWork {
 
     // The tools: what the company allows, chosen for the goal as the chat chooses for a question, and the run's own two.
     const proposalNames = allowedProposalTools(chatProposalToolNames(policy), (agentId) => agents.get(agentId) ?? null) as ChatProposalTool[];
-    const userTexts = earlier.filter((item) => item.role === "USER").map((item) => item.content);
+    const replies = startAt < 0 ? [] : earlier.slice(startAt + 1).filter((item) => item.role === "USER").map((item) => item.content);
+    const userTexts = [...(assignment?.texts ?? [run.goal]), ...replies];
     // Kopplingarnas läsverktyg (HINTEGO ai Del 1): the same per-person rule as in the chat. Nobody watches a run, so nothing can be
     // shown beside its answer: a connection whose answers may not be sent to the AI provider is refused before anything is fetched.
     const connectorNames = await assistantConnectorTools(ctx);
@@ -618,7 +619,7 @@ class RoundWork {
       }
       if (!settled) await compensateFailedAiRun({ ...ledger, failureCode: "ROUND_UNSETTLED" }, deps.now());
     }
-    return this.afterRound({ answered: Boolean(answer), charged, question: tools.question(), reserved: active.reservedCredits });
+    return this.afterRound({ answered: Boolean(answer), charged, usage, question: tools.question(), reserved: active.reservedCredits });
   }
 
   /** The photo for the round's model calls: from this process's memory, or read again from its work order with the person's rights. */
@@ -632,13 +633,23 @@ class RoundWork {
   private lost(): never { throw new LostRun(); }
 
   /** The round is over and settled: the next status from facts (lib/agent-runs/model.ts), saved with the round's end. */
-  private async afterRound(input: { answered: boolean; charged: number; question: { text: string; options: string[] } | null; reserved: number }): Promise<ProcessResult> {
+  private async afterRound(input: { answered: boolean; charged: number;
+    usage: { inputTokens: number | null; cachedInputTokens: number | null; outputTokens: number | null }; question: { text: string; options: string[] } | null; reserved: number }): Promise<ProcessResult> {
     const { run, deps } = this;
     const n = this.loop.round?.n ?? this.loop.rounds;
     const aiRunId = this.loop.round?.aiRunId ?? null;
     this.charged += input.charged;
     this.loop.round = null;
-    const roundEnd: NewRunEvent = { action: RUN_EVENTS.round, aiRunId, data: { round: n, phase: "end", credits: input.charged, answered: input.answered } };
+    // Tokens and credits are per round. Time and calls are cumulative, including resumed work.
+    const roundEnd: NewRunEvent = {
+      action: RUN_EVENTS.round, aiRunId,
+      data: {
+        round: n, phase: "end", credits: input.charged, answered: input.answered,
+        inputTokens: input.usage.inputTokens, cachedInputTokens: input.usage.cachedInputTokens, outputTokens: input.usage.outputTokens,
+        totalToolCalls: this.toolCalls, totalActiveMs: this.activeMs + Math.max(0, deps.now().getTime() - this.mark),
+        askedPerson: Boolean(input.question), stepsLeft: planStepsLeft(this.plan).length,
+      },
+    };
     const base: RunPatch = { addCredits: input.charged, draftText: null, aiRunId: null, release: true };
     // Decided from facts – and decided anew when the person writes to the run at the very moment it would end or start to wait for
     // Godkänn: the write that ends the round refuses then (the run's row is locked), so what the person wrote is read by a round.

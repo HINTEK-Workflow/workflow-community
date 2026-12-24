@@ -17,6 +17,7 @@ import { resolvePdfDocument } from "@/lib/pdf-templates/model";
 import { allocateInvoiceNumber, BLANK_INVOICE_SETTINGS, buildCredit, buildInvoice, freezeInvoiceTexts, invoiceContentOf, invoiceDetailsSchema, invoicePaymentState, PAID_DAY_LATER, paidDayProblem, sentToOf, standaloneInvoiceSchema, INVOICE_PAGE_SIZE, ocrNumber, sellerProblems, startNumberProblem, type InvoiceBasisState, type InvoiceContent, type InvoiceDetails, type InvoiceEventItem, type InvoiceListSort, type InvoiceListFilter, type InvoiceListItem, type InvoicePage, type InvoicePrepare, type InvoiceSettings, type InvoiceSettingsView, type InvoiceSource, type InvoiceView, type InvoiceKind } from "@/lib/customer-invoice/model";
 import { invoiceSellerOf } from "@/lib/customer-invoice/seller";
 import { z } from "zod";
+import type { IdempotencyClaim } from "@/lib/security/idempotency-server";
 
 /**
  * Fakturor on the server (owner's decision 2026-11-04, docs/beslut/faktura.md). Cloud only; every query is bound to the caller's
@@ -175,11 +176,11 @@ export async function invoiceOffer(caller: InvoiceCaller): Promise<{ canTurnOn: 
 }
 
 /** Ny faktura: a basis without a job or project, written in the basis view (2026-11-05). */
-export async function createStandaloneInvoice(caller: InvoiceCaller, raw: unknown): Promise<{ id: string; label: string }> {
+export async function createStandaloneInvoice(caller: InvoiceCaller, raw: unknown, once: IdempotencyClaim | null = null): Promise<{ id: string; label: string; revision: number }> {
   requireRight(caller, "edit");
   requireInvoiceBasis(caller, "edit");
   await requireOn(prisma, caller.organizationId);
-  return createStandaloneInvoiceBasis(caller, standaloneInvoiceSchema.parse(raw));
+  return createStandaloneInvoiceBasis(caller, standaloneInvoiceSchema.parse(raw), once);
 }
 
 /** Whether the list has a way in: only with the setting on and the right. */

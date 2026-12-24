@@ -19,9 +19,13 @@ export type PanelSteps = {
 /** The card each step of a work order is done in. Färdigställ is a button in Utförande (2026-10-30, punkt 4). */
 export const WORK_ORDER_STEP_PANEL: Readonly<Record<string, string>> = { order: "Grunduppgifter", plan: "Grunduppgifter", risk: "Riskbedömning", work: "Utförande", sign: "Signering och avslut", complete: "Utförande" };
 
-/** The steps' cards that fold on a work order, or null when it is finished: then nothing is left to lead to, and all of it is shown to be read. */
+/**
+ * The steps' cards that fold on a work order. A finished one folds only Grunduppgifter (resan, #81): what was done, the risk assessment
+ * and the signing are what one opens it to read.
+ */
 export function workOrderPanelSteps({ flow, rows, remaining, unsaved = false }: { flow: Flow; rows: readonly JobStepRow[]; remaining: Record<string, StepRemaining>; unsaved?: boolean }): PanelSteps | null {
-  if (flow.done || !flow.current) return null;
+  if (flow.done) return { states: { [WORK_ORDER_STEP_PANEL.order]: { text: "Klart", tone: "success", current: false } }, unsaved };
+  if (!flow.current) return null;
   const openPanel = WORK_ORDER_STEP_PANEL[flow.current.key];
   const row = (screen: JobStepRow["screen"]) => rows.find((item) => item.screen === screen);
   const left = (key: string) => remaining[key]?.missing.length ? remaining[key].text : "";

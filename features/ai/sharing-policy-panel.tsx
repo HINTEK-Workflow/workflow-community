@@ -250,14 +250,14 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
       {canManage && chat === "own" ? <CompanyKeyPanel key={`own-key-${Boolean(policy.requireEu)}`} notify={toast} chosenAbove /> : null}
 
       {/* Låt er egen AI arbeta i Workflow (MCP) (#62 etapp 3, 2026-12-09): the company's own AI app, independent of the chat
-          above, saved at once through the same route as under Kopplingar → API och MCP. Paused AI does not stop it: it is the company's own. */}
+          above, saved at once through the same route as under Kopplingar › API och MCP. Paused AI does not stop it: it is the company's own. */}
       {mcpAllowed !== null && instance.features.integrations ? <Panel icon={Bot} title="Er egen AI-app" description="Till exempel Claude eller ChatGPT. Valet gäller oberoende av valet ovan.">
         <div data-testid="ai-mcp">
           <CheckboxRow id="ai-mcp-allowed" data-testid="ai-mcp-allowed" rowTestId="ai-mcp-allowed-row" checked={mcpAllowed} disabled={!canManage || busy}
             onCheckedChange={(value) => void changeMcp(value === true, confirm)} label="Låt er egen AI arbeta i Workflow (MCP)"
             description="Er AI-tjänst får läsa det personen själv får se, med riktiga namn och värden, och behandlar det under ert eget avtal. Tjänsten kan ligga utanför EU. Av: MCP-nycklar och anslutna appar fungerar inte." />
           <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            {canManage ? <><span data-testid="ai-mcp-keys-link">Nycklar och anslutna appar finns i menyn under Kopplingar → API och MCP.</span> </> : null}
+            {canManage ? <><span data-testid="ai-mcp-keys-link">Nycklar och anslutna appar finns i menyn under Kopplingar › API och MCP.</span> </> : null}
             <HelpInDialog topic="own-ai" title="Din egen AI-app" testId="ai-mcp-guide-link">Så kopplar ni Claude eller ChatGPT</HelpInDialog>
           </p>
         </div>

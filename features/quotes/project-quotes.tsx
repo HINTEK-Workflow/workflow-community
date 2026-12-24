@@ -66,7 +66,7 @@ export function ProjectQuotes({ projectId }: { projectId: string }) {
         {!summary.agreed.length ? <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">Ingen offert i projektet är accepterad än. Jämförelsen visar accepterade offerter (senaste ÄTA räknas).</p> : <>
           <p className="mb-2 text-xs text-muted-foreground">Räknar {summary.agreed.map((item) => item.label).join(", ")}. Material per benämning och enhet; arbete och övrigt jämförs längst ned.</p>
           <QuoteComparisonView comparison={comparison} testId="project-quote"
-            labourScope="Avslutad tid på projektets arbetsordrar. Rapporterat under Projektprogression räknar all tid på projektets jobb, även kontroller, riskbedömningar och tid som pågår." />
+            labourScope="Avslutad tid på projektets arbetsordrar. Rapporterat under Projektprogression räknar all tid i projektet, även kontroller, riskbedömningar och tid som pågår." />
         </>}
       </div> : null}
     </div>

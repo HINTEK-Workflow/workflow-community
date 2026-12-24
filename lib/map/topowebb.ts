@@ -188,7 +188,7 @@ export async function checkMap(): Promise<{ ok: boolean; message: string; at: st
       value.zoom = { min: Math.min(...zooms), max: Math.max(...zooms) };
       result = { ok: true, message: `Lantmäteriet svarar. Kartan finns i nivåerna ${value.zoom.min}–${value.zoom.max}.`, at };
     } catch (cause) {
-      result = { ok: false, message: cause instanceof RangeUnsupported ? `${cause.message} Kartan kan inte hämtas utan att hela filen laddas ned (140–175 GB), så den är avstängd.` : (cause as Error).message || "Lantmäteriet svarade inte.", at };
+      result = { ok: false, message: cause instanceof RangeUnsupported ? `${cause.message} Kartan kan inte hämtas utan att hela filen laddas ner (140–175 GB), så den är avstängd.` : (cause as Error).message || "Lantmäteriet svarade inte.", at };
     }
   }
   await save({ ...value, lastCheck: result, ...(result.ok ? { alertedAt: undefined } : {}) });

@@ -46,7 +46,7 @@ const solarAdapter: WholesaleApiAdapter = {
   get note() { return `Ansluten: Procurement Services V1 med klient-id och hemlighet för ${publicInstance().name}. Katalogen (grunddata, utan pris), kategorier och lagersaldo.`; },
   enabled: solarApiEnabled,
   async preflight() {
-    if (!(await solarApiEnabled())) return { ok: false, reason: "inactive", message: "Solars API-anslutning är inte aktiverad. Slå på den under Tjänster och nycklar → Solar innan katalogen hämtas." };
+    if (!(await solarApiEnabled())) return { ok: false, reason: "inactive", message: "Solars API-anslutning är inte aktiverad. Slå på den under Tjänster och nycklar › Solar innan katalogen hämtas." };
     const config = await solarCatalogue();
     if (!config.ok) return config.reason === "no-key"
       ? { ok: false, reason: "no-key", message: "Solars klient-id och hemlighet är inte inlagda." }

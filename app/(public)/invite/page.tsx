@@ -28,7 +28,7 @@ export default async function InvitePage({
   return (
     <AuthShell
       title="Företagsinbjudan"
-      description="Verifiera din adress innan ett medlemskap aktiveras."
+      description="Verifiera din e-postadress för att få åtkomst till företaget."
     >
       <div className="space-y-5">
         {!deliveryEnabled ? (
@@ -66,7 +66,7 @@ export default async function InvitePage({
                 {formatSwedish(invitation.expiresAt, { dateStyle: "short", timeStyle: "short" })}.
               </AlertDescription>
             </Alert>
-            <InvitationAcceptForm token={token} />
+            <InvitationAcceptForm token={token} hasAccount={invitation.hasAccount} />
           </>
         )}
       </div>

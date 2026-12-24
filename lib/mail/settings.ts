@@ -47,9 +47,9 @@ export const mailSettingsInput = z.object({
   alerts: z.boolean(),
   /** Left out by an older page: the saved value is kept. */
   notices: z.boolean().optional(),
-  alertEmail: z.union([z.literal(""), z.string().trim().email("Ange en giltig adress för driftlarm.")]),
+  alertEmail: z.union([z.literal(""), z.string().trim().email("Ange en giltig adress för driftvarningar.")]),
 }).superRefine((value, ctx) => {
-  if (value.alerts && !value.alertEmail) ctx.addIssue({ code: "custom", path: ["alertEmail"], message: "Driftlarm behöver en mottagaradress." });
+  if (value.alerts && !value.alertEmail) ctx.addIssue({ code: "custom", path: ["alertEmail"], message: "Driftvarningar behöver en mottagaradress." });
 });
 export type MailSettingsInput = z.infer<typeof mailSettingsInput>;
 
@@ -143,7 +143,7 @@ export function testMailTarget(input: unknown, config: Pick<MailConfig, "alertEm
   if (to === undefined || to === "me") return { kind: "me", to: ownEmail };
   if (to !== "alerts") return { error: "Okänd mottagare för testmejlet." };
   const address = config.alertEmail.trim();
-  return address ? { kind: "alerts", to: address } : { error: "Spara en mottagare av driftlarm först." };
+  return address ? { kind: "alerts", to: address } : { error: "Spara en mottagare av driftvarningar först." };
 }
 
 // The password is sealed with AES-256-GCM under a key derived from the installation's secret.

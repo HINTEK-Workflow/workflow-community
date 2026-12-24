@@ -33,17 +33,28 @@ function cardNote(payload: Row, result: Row): { text: string; refs: NoteRef[] } 
   const steps = Array.isArray(payload.steps) ? payload.steps as Row[] : [];
   const done = Array.isArray(result.steps) ? result.steps as Row[] : [];
   const refs: NoteRef[] = [];
+  // Keep the plan and its actual parent together even if long links push the last step out of the note.
+  const targets: string[] = [];
   const lines = steps.map((step, index) => {
     const outcome = row(done[index]);
     const tool = String(step.tool ?? "");
-    if (outcome.status === "done") { const made = madeBy(tool, row(outcome.created), outcome.url); refs.push(...made.refs); return `steg ${index + 1} klart – ${made.text}`; }
+    if (outcome.status === "done") {
+      const made = madeBy(tool, row(outcome.created), outcome.url);
+      refs.push(...made.refs);
+      const partId = row(outcome.input).partId;
+      const planId = made.refs[0]?.id;
+      if (tool === "create_maintenance_plan" && planId && typeof partId === "string" && ID.test(partId))
+        targets.push(`planId ${planId} på partId ${partId}`);
+      return `steg ${index + 1} klart – ${made.text}`;
+    }
     if (outcome.status === "failed") return `steg ${index + 1} (${toolTitle(tool)}) gick inte: ${String(outcome.message ?? "").slice(0, 160)}`;
     if (outcome.status === "undone") return `steg ${index + 1} (${toolTitle(tool)}) ångrat`;
     return `steg ${index + 1} (${toolTitle(tool)}) inte gjort`;
   });
+  if (typeof result.verification === "string" && result.verification) targets.push(result.verification);
   const photo = row(result.photo);
-  if (photo.saved === true) lines.push(`bilden är sparad på det som steg ${String(photo.step)} skapade`);
-  return { text: lines.join("; "), refs };
+  if (photo.saved === true) lines.push(row(payload.photo).existingPartId ? "bilden är sparad på den befintliga delen" : `bilden är sparad på det som steg ${String(photo.step)} skapade`);
+  return { text: [...targets, ...lines].join("; "), refs };
 }
 
 /** One proposal as a note for the model: what it was and what the person did with it. Null for what is no longer of interest. */
@@ -63,6 +74,8 @@ export function proposalNote(proposal: ProposalNoteRow): { text: string; refs: N
     const stopped = typeof result.failedAt === "number";
     return { text: cut(`${by}: ${what}. ${stopped ? "Kortet stannade – " : ""}${card.text}.`, 900), refs: card.refs };
   }
+  // A change in another system whose answer never came: never told as done, and not proposed again before the person has looked.
+  if (result.unclear === true) return { text: cut(`${by}: ${what}. Det är oklart om ändringen blev gjord i det andra systemet. Föreslå den inte igen förrän personen har kontrollerat där.`), refs: [] };
   if (proposal.kind === "ACTION") {
     const made = madeBy(String(payload.tool ?? result.tool ?? ""), row(result.created), result.url);
     return { text: cut(`${by}: ${what}. Gjort – ${made.text}.`), refs: made.refs };

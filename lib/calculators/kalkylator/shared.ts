@@ -184,7 +184,7 @@ const neutralTemperature = (): Fallback => ({ value: REFERENCE_TEMPERATURE, orig
 /** The voltage factor c: the person's, the company's or the neutral 1,0. */
 export const cFactorInput = (id: string, label: string, which: "largest" | "smallest", group: string, help?: string): CalcInput => ({
   kind: "number", id, label, dimension: "ratio", min: 0, minExclusive: true, max: 10, group,
-  help: help ?? "T.ex. enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0.",
+  help: help ?? "Till exempel enligt IEC 60909-0 – värdet anges av företaget. Tomt fält: företagets värde, annars 1,0.",
   fallback: (_choices, ctx) => companyFallback(which === "largest" ? ctx.company.cMax : ctx.company.cMin) ?? neutralC(),
 });
 

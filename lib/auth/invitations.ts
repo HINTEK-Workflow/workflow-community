@@ -5,6 +5,7 @@ import { sendSystemEmail } from "@/lib/mail/mailer";
 import { mailConfig } from "@/lib/mail/settings-server";
 import { buildOrganizationInvitationEmail, invitationSubject } from "@/lib/mail/templates";
 import { hashPassword } from "@/lib/auth/password";
+import { claimUnverifiedAccount } from "@/lib/auth/claim-account";
 import { createRawToken, expiresInHours, hashToken } from "@/lib/auth/tokens";
 import { serverExtensions } from "@/lib/extensions/server";
 import { LOGIN_RULE_REFUSAL, loginRuleAllows } from "@/lib/auth/access";
@@ -106,7 +107,10 @@ export async function inspectInvitationToken(rawToken: string) {
     !invitation.organization.isActive
   )
     return null;
+  // An account whose address is already confirmed keeps its password, so the page does not ask for one (granskningen 2026-12-23).
+  const account = await prisma.user.findUnique({ where: { email: invitation.email }, select: { emailVerifiedAt: true } });
   return {
+    hasAccount: Boolean(account?.emailVerifiedAt),
     email: invitation.email,
     name: invitation.name,
     organizationName: invitation.organization.name,
@@ -123,7 +127,7 @@ export async function invitationTokenUsed(rawToken: string) {
 
 export async function acceptInvitationWithToken(
   rawToken: string,
-  password: string,
+  password: string | null,
   options: { newsletter?: boolean } = {},
 ) {
   if (!(await invitationDeliveryEnabled()))
@@ -134,7 +138,7 @@ export async function acceptInvitationWithToken(
 
   await refreshRegistrationGate();
   const tokenHash = hashToken(rawToken);
-  const passwordHash = await hashPassword(password);
+  const passwordHash = password ? await hashPassword(password) : null;
   const candidate = await prisma.organizationInvitation.findUnique({
     where: { tokenHash },
     select: { organizationId: true },
@@ -178,7 +182,7 @@ export async function acceptInvitationWithToken(
 
     const existing = await tx.user.findUnique({
       where: { email: invitation.email },
-      select: { id: true, role: true, passwordHash: true },
+      select: { id: true, role: true, emailVerifiedAt: true },
     });
     if (existing?.role === UserRole.SUPERADMIN)
       return {
@@ -202,13 +206,16 @@ export async function acceptInvitationWithToken(
         message: "Kontot är redan kopplat till företaget.",
       } as const;
 
+    // A new account, and one whose address nobody has confirmed, needs the password chosen here.
+    if (!existing?.emailVerifiedAt && !passwordHash) return { ok: false, message: "Välj ett lösenord med minst 12 tecken." } as const;
+
     const now = new Date();
+    if (existing && !existing.emailVerifiedAt) await claimUnverifiedAccount(tx, existing.id, { passwordHash, now });
     const account = existing
       ? await tx.user.update({
           where: { id: existing.id },
           data: {
-            emailVerifiedAt: now,
-            ...(existing.passwordHash ? {} : { passwordHash }),
+            emailVerifiedAt: existing.emailVerifiedAt ?? now,
             ...(options.newsletter ? { newsletterOptInAt: now } : {}),
           },
         })

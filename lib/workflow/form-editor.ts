@@ -133,7 +133,7 @@ export function createBlock(type: Exclude<LibraryType, "section">, document: Pic
     case "attachment": return { id, type: "images", key: uniqueKey(document, "Bilder"), label: "Bilder", minCount: 0, help: "", accept: "images", pdfInline: true, ...layout };
     case "signature": return { id, type: "signature", key: uniqueKey(document, "Signatur"), label: "Utförd av", required: true, help: "", statement: "", placeholder: "", role: "other", distinctFrom: "", ...layout, width: "half" };
     case "computed": return { id, type: "computed", key: uniqueKey(document, "Resultat"), label: "Resultat", formula: "1 + 1", unit: "", passCondition: false, help: "", bands: [], limitKey: "", trend: false, ...layout, width: "third" };
-    case "note": return { id, type: "note", title: "Infokort", text: "Skriv stöd för den som fyller i, t.ex. gränsvärden eller hur något bedöms.", visibility: layout.visibility, showIf: noCondition(), width: "full", style: "folded" };
+    case "note": return { id, type: "note", title: "Infokort", text: "Skriv stöd för den som fyller i, till exempel gränsvärden eller hur något bedöms.", visibility: layout.visibility, showIf: noCondition(), width: "full", style: "folded" };
     case "summary": return { id, type: "summary", label: "Sammanfattning / avvikelser", help: "", visibility: layout.visibility, showIf: noCondition() };
     case "matrix": return { id, type: "matrix", label: "Riskmatris 5 × 5", size: 5, xLabel: "Sannolikhet", yLabel: "Konsekvens", visibility: layout.visibility, showIf: noCondition(), width: "full", tall: false, bands: [
       { from: 1, label: "Låg", tone: "success" }, { from: 5, label: "Måttlig", tone: "warning" }, { from: 10, label: "Hög", tone: "danger" }, { from: 17, label: "Mycket hög", tone: "critical" },

@@ -11,7 +11,8 @@ import { acceptInvitationAction } from "@/features/auth/actions";
 import { initialAuthFormState } from "@/features/auth/form-state";
 import { SubmitButton } from "@/features/auth/components/submit-button";
 
-export function InvitationAcceptForm({ token }: { token: string }) {
+/** `hasAccount`: the address already has a confirmed account, which keeps its password – then nothing is asked for here. */
+export function InvitationAcceptForm({ token, hasAccount = false }: { token: string; hasAccount?: boolean }) {
   const [state, formAction] = useActionState(
     acceptInvitationAction,
     initialAuthFormState,
@@ -39,6 +40,7 @@ export function InvitationAcceptForm({ token }: { token: string }) {
           <AlertDescription>{state.message}</AlertDescription>
         </Alert>
       )}
+      {hasAccount ? <p className="text-sm text-muted-foreground" data-testid="invite-has-account">Du har redan ett konto med den här adressen. Efteråt loggar du in som vanligt.</p> : <>
       <div className="space-y-2">
         <Label htmlFor="invite-password">Välj lösenord</Label>
         <div className="relative">
@@ -54,7 +56,7 @@ export function InvitationAcceptForm({ token }: { token: string }) {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Minst 12 tecken. För ett befintligt konto behålls nuvarande lösenord.
+          Minst 12 tecken.
         </p>
       </div>
       <div className="space-y-2">
@@ -68,6 +70,7 @@ export function InvitationAcceptForm({ token }: { token: string }) {
           required
         />
       </div>
+      </>}
       <CheckboxRow variant="card" name="newsletter" labelClassName="font-medium" label="Ja, skicka nyheter om Workflow till min e-post"
             descriptionClassName="text-xs" description="Ändringar och förbättringar i appen. Du kan ändra det när som helst under Mina inställningar." />
       <SubmitButton pendingLabel="Aktiverar…">Acceptera inbjudan</SubmitButton>

@@ -20,10 +20,10 @@ export function retentionLabel(months: HistoryRetentionMonths) {
 export const HISTORY_CATEGORIES = [
   { key: "versions", label: "Tidigare versioner av uppgifter, protokoll och kontroller", note: "Den senaste versionen behålls alltid." },
   { key: "project", label: "Projekthistorik", note: "Händelser som skapat, kopplat och arkiverat. Beslutsloggen behålls." },
-  { key: "planning", label: "Planeringshistorik", note: "Ändringar av planerade aktiviteter." },
+  { key: "planning", label: "Planeringshistorik", note: "Ändringar av bokningar." },
   { key: "time", label: "Ändringshistorik för tidrapporter", note: "Själva tidposterna behålls." },
   // Spårbarhet K3.3 (2026-11-27): the administration log of members, settings and keys follows Lagringstid för loggar.
-  { key: "administration", label: "Administrationshistorik", note: "Ändringar av arbetstider och formulär. Loggen över medlemmar, inställningar och nycklar följer lagringstiden för loggar." },
+  { key: "administration", label: "Administrationshistorik", note: "Ändringar av arbetstider och formulär. Loggen över medarbetare, inställningar och nycklar följer lagringstiden för loggar." },
   { key: "ai", label: `Chattar med ${AI_NAME}`, note: "Hela konversationer vars senaste meddelande är äldre. Kostnadsloggen för AI-körningar behålls." },
 ] as const;
 export type HistoryCategory = (typeof HISTORY_CATEGORIES)[number]["key"];

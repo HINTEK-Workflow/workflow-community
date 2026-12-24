@@ -23,6 +23,8 @@ export type RulePlan =
   | { kind: "tool"; tool: ToolName; input: Record<string, unknown>; heading: string }
   /** One thing by name: the engine searches and, with one clear match, answers with its details. */
   | { kind: "lookup"; query: string; prefer: "project" | "customer" | "task" | "any"; heading: string }
+  /** What only a person does – Färdigställ and signing (2026-12-23): said shortly, with the link to the job. Never the model's. */
+  | { kind: "self"; what: "complete" }
   /** A request to create or change something: the assistant does not change data; it says where to do it. */
   | { kind: "action"; what: "work_order" | "project" | "customer" | "planning" | "time" | "task" | "form" | "other" }
   | { kind: "ai"; reason: "interpretation" | "open-question"; searchQuery: string | null };
@@ -32,10 +34,23 @@ const normalize = (text: string) => text.toLowerCase().normalize("NFC").replace(
 /** Words that ask for interpretation, summarising or analysis – those go to the AI model. */
 // Stems without a closing \b: JavaScript's \b treats å, ä and ö as non-word characters ("föreslå" would never match).
 const AI_WORDS = /\b(sammanfatta|sammanställ|analysera|analys|jämför|förklara|varför|hur kommer det sig|föreslå|förslag|skriv|formulera|bedöm|tolka|resonera|vad tycker du|rekommendera|utvärdera|granska)/;
-const ACTION_WORDS = /^(skapa|lägg till|lägg in|registrera|boka|planera in|starta|ändra|uppdatera|rätta|ta bort|radera|flytta|avsluta|slutför|signera)\b/;
+const ACTION_WORDS = /^(skapa|lägg till|lägg in|lägg upp|registrera|rapportera|tidrapportera|skriv tid|skriv in tid|skriv upp tid|boka|planera in|starta|ändra|uppdatera|rätta|ta bort|radera|flytta|avsluta|slutför|signera)\b/;
+/** Färdigställ, signera and Slutför are the person's own: "färdigställ och signera min senaste arbetsorder", "kan du signera den". */
+const SELF_ONLY = /^(?:(?:kan|kunde|vill|skulle) du |snälla )?(?:färdigställa?|signera|slutföra?|klarmarkera)(?=\s|$)/;
+// \b does not see å, ä and ö as letters: a word that starts or ends with one of them needs its edges written out (tests/ai-swedish-word-edges.test.ts).
+const EDGE0 = "(?<![a-zåäö0-9])";
+const EDGE1 = "(?![a-zåäö0-9])";
+/**
+ * "Vilka kunder har jag?", "Vilka är mina kunder?", "offerter" (2026-12-23: only "vilka kunder har vi" was known, and every
+ * other way of asking became a word search that found nothing). One frame for a question that asks for a whole list by its noun:
+ * an optional question word, whose they are, the noun, and "har jag", "finns det" or "är registrerade".
+ */
+const listQuestion = (noun: string) => new RegExp(`^(?:(?:vilka|visa|lista|hur många)\\s+)?(?:är\\s+)?(?:(?:mina|våra|alla|företagets|era)\\s+)?(?:${noun})(?:\\s+(?:har|finns|är)(?:\\s+(?:jag|vi|ni|man|det|företaget))?)?(?:\\s+(?:här|registrerade|inlagda|upplagda|i workflow|i systemet))?$`);
+const CUSTOMER_LIST = listQuestion("kunder(?:na)?|kundregistret");
+const QUOTE_LIST = listQuestion("offerter(?:na)?");
 const STOP_WORDS = new Set(["jag", "du", "vi", "min", "mitt", "mina", "en", "ett", "den", "det", "de", "om", "för", "på", "i", "till", "med", "och", "eller", "som", "vad", "hur", "var", "när", "vilka", "vilken", "vilket", "är", "har", "kan", "ska", "finns", "alla", "någon", "något", "visa", "sök", "hitta", "leta", "efter", "lista", "status", "läget", "info", "information", "berätta", "ge", "mig", "gärna", "snälla", "tack"]);
 /** Everyday topics that are not work in Workflow. */
-const OUTSIDE_WORKFLOW = /\b(väder|vädret|väderprognos|prognos(en)?|regn|regnar|snö|snöar|blåsigt|temperatur(en)? ute|grader ute|soligt|nyhet(er|erna)?|sport|fotboll|hockey|matchen|resultat(et)? i|aktie|aktier|börs(en)?|bitcoin|valuta(kurs)?|recept|middag|lunch|restaurang|film|filmer|serie|serier|musik|låt(en)?|skämt|vits|dikt|horoskop|lotto|trav|semester|flyg|tåg(et)?|hotell|vem vann|vem är kung|huvudstad|översätt)\b/;
+const OUTSIDE_WORKFLOW = /(?<![a-zåäö0-9])(väder|vädret|väderprognos|prognos(en)?|regn|regnar|snö|snöar|blåsigt|temperatur(en)? ute|grader ute|soligt|nyhet(er|erna)?|sport|fotboll|hockey|matchen|resultat(et)? i|aktie|aktier|börs(en)?|bitcoin|valuta(kurs)?|recept|middag|lunch|restaurang|film|filmer|serie|serier|musik|låt(en)?|skämt|vits|dikt|horoskop|lotto|trav|semester|flyg|tåg(et)?|hotell|vem vann|vem är kung|huvudstad|översätt)(?![a-zåäö0-9])/;
 /**
  * Words about work, places of work and installations – a question with any of them may need AI. Since 2026-11-28 also the words of
  * drift and underhåll in VA, fjärrvärme, elnät, vattenkraft, gata och park ("Bräddade det vid regnet i natt?", "Hur går snöröjningen?").
@@ -48,7 +63,7 @@ const WEEKDAYS = ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag",
  * AI model and cost credits). A word of five letters or more that is not one of these but one typo away (two for long
  * words) is read as the nearest one, so the rules answer it directly and for free.
  */
-const VOCABULARY = ["arbetsorder", "arbetsordrar", "arbetsordern", "arbetsordrarna", "uppgift", "uppgifter", "uppgiften", "uppgifterna", "kontroll", "kontroller", "kontrollen", "kontrollerna", "protokoll", "protokollet", "riskbedömning", "riskbedömningar", "projekt", "projektet", "projekten", "kunder", "kunden", "kunderna", "kundregistret", "planering", "planeringen", "planerat", "planerade", "påminnelser", "påminnelse", "förfallet", "försenat", "försenade", "förfallna", "förfallen", "tidrapport", "tidrapporten", "timmar", "pågående", "slutförda", "slutföra", "slutför", "färdigställa", "färdigställd", "avslutade", "arkiverade", "veckan", "vecka", "månaden", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag", "imorgon", "ansvarig", "status", "statusen", "notiser", "många", "rapporterad", "rapporterat", "behöver", "åtgärdas", "driftronder", "ronder"];
+const VOCABULARY = ["arbetsorder", "arbetsordrar", "arbetsordern", "arbetsordrarna", "uppgift", "uppgifter", "uppgiften", "uppgifterna", "kontroll", "kontroller", "kontrollen", "kontrollerna", "protokoll", "protokollet", "riskbedömning", "riskbedömningar", "projekt", "projektet", "projekten", "kunder", "kunden", "kunderna", "kundregistret", "planering", "planeringen", "planerat", "planerade", "påminnelser", "påminnelse", "förfallet", "försenat", "försenade", "förfallna", "förfallen", "tidrapport", "tidrapporten", "timmar", "pågående", "slutförda", "slutföra", "slutför", "färdigställa", "färdigställd", "avslutade", "arkiverade", "veckan", "vecka", "månaden", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag", "imorgon", "ansvarig", "status", "statusen", "notiser", "många", "rapporterad", "rapporterat", "behöver", "åtgärdas", "driftronder", "ronder", "rapportera"];
 const VOCABULARY_SET = new Set(VOCABULARY);
 /**
  * Ordinary Swedish words that are one letter from a word of the vocabulary and must never be "corrected" (#69, 2026-12-11: "under"
@@ -159,6 +174,7 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
   // memory proposal, the notice to a colleague and the search in the person's own earlier conversations – not a word search or the
   // list of reminders. Without AI the usual answer without AI is given.
   if (asksToRememberOrTell(question) || asksAboutEarlierTalk(question)) return { kind: "ai", reason: "interpretation", searchQuery: null };
+  if (SELF_ONLY.test(t)) return { kind: "self", what: "complete" };
   if (ACTION_WORDS.test(t)) {
     const what = /\barbetsorder\b/.test(t) ? "work_order" : /\bprojekt/.test(t) ? "project" : /\bkund/.test(t) ? "customer" : /\b(planering|aktivitet|möte|boka|planera)/.test(t) ? "planning"
       : /\b(tid|timmar|tidrapport)\b/.test(t) ? "time" : /\b(formulär|kontrolltyp|uppgiftstyp)/.test(t) ? "form" : /\b(uppgift|kontroll|riskbedömning|protokoll)/.test(t) ? "task" : "other";
@@ -171,7 +187,7 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
   if (t.split(" ").length <= 7 && /(?:^|\s)öppna(?=\s|$)/.test(t) && /\b(arbetsordrar|arbetsorder|arbetsordern|jobb|jobben|uppgifter)\b/.test(t)
     && !/\b(mina|min|mitt|jag|mig)\b/.test(t) && !/\b(projekt(et)?|arbetsordern [a-zåäö]|kund(en)?)\s+\S/.test(t)) {
     const query = kindWord(t);
-    return { kind: "tool", tool: "list_my_work", input: { filter: "open", scope: "all", ...(query ? { query } : {}) }, heading: query === "arbetsorder" ? "Öppna arbetsordrar" : "Öppna jobb" };
+    return { kind: "tool", tool: "list_my_work", input: { filter: "open", scope: "all", ...(query ? { query } : {}) }, heading: query === "arbetsorder" ? "Öppna arbetsordrar" : "Öppna uppgifter" };
   }
   // Hur gör jag (2026-11-21), then fakturering, offerter, underhåll och maskinlarm: lib/ai/assistant-rules-knowledge.ts.
   const help = helpPlan(t, question);
@@ -190,7 +206,7 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
     const query = (quoted ?? explicitSearch![2]).trim();
     if (/^kund(en|er)?\s+/.test(query)) return { kind: "lookup", query: query.replace(/^kund(en|er)?\s+/, "").slice(0, 100), prefer: "customer", heading: "Kunder" };
     if (/^projekt(et)?\s+/.test(query)) return { kind: "lookup", query: query.replace(/^projekt(et)?\s+/, "").slice(0, 100), prefer: "project", heading: "Projekt" };
-    if (/^(mina |alla )?(uppgifter|arbetsordrar|arbetsorder|projekt|kunder|påminnelser|notiser)$/.test(query)) return planAnswer(query, now);
+    if (/^(mina |alla )?(uppgifter|arbetsordrar|arbetsorder|projekt|kunder|påminnelser|notiser)$/.test(query) || CUSTOMER_LIST.test(query) || QUOTE_LIST.test(query)) return planAnswer(query, now);
     // "Visa mina pågående arbetsordrar" is the person's list, not a search for the phrase (2026-10-05).
     if (/^(mina|alla) (pågående|planerade|öppna|slutförda|färdigställda|klara|försenade|förfallna) (uppgifter|arbetsordrar|arbetsorder|kontroller|protokoll|riskbedömningar)$|^(pågående|avslutade|arkiverade) projekt$/.test(query)) return planAnswer(query, now);
     // "Visa X" wants the thing itself; "sök X" wants the list.
@@ -199,7 +215,7 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
   }
   // Common questions that used to reach a search for the whole phrase or the AI model (2026-10-05): what is left
   // in a named project, what needs action, what is not finished, customers in a town.
-  const projectLeft = /\b(kvar|återstår|att göra|när ska|när blir|när är)\b/.test(t) ? /\bprojekt(?:et)?\s+(.+?)(?:\s+(?:vara|bli|är)\s+(?:klart|färdigt|slut))?(?:\s+(?:vara|bli)\s+klar)?$/.exec(t) : null;
+  const projectLeft = new RegExp(`${EDGE0}(kvar|återstår|att göra|när ska|när blir|när är)${EDGE1}`).test(t) ? /\bprojekt(?:et)?\s+(.+?)(?:\s+(?:vara|bli|är)\s+(?:klart|färdigt|slut))?(?:\s+(?:vara|bli)\s+klar)?$/.exec(t) : null;
   if (projectLeft && projectLeft[1].trim().length >= 2) {
     const name = projectLeft[1].trim().slice(0, 100);
     return { kind: "lookup", query: name, prefer: "project", heading: `Om ”${name}”` };
@@ -241,9 +257,9 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
   }
   const counting = /\bhur många\b|\bantal\b/.test(t);
   const workNoun = /\b(uppgifter|uppgift|arbetsordrar|arbetsorder|jobb|kontroller|kontroll|protokoll|riskbedömningar|riskbedömning)\b/;
-  if (/\b(mina|min)\s+(\S+\s+)?(uppgifter|arbetsordrar|arbetsorder|jobb|kontroller|protokoll|riskbedömningar)\b|\bvad (ska|behöver|bör) jag göra\b|\batt göra\b|\bmitt arbete\b/.test(t)
+  if (/\b(mina|min)\s+(\S+\s+)?(uppgifter|arbetsordrar|arbetsorder|jobb|kontroller|protokoll|riskbedömningar)\b|\b(vilka|visa|lista)\s+(\S+\s+)?(uppgifter|arbetsordrar|jobb|kontroller|protokoll|riskbedömningar)\s+har jag\b|\bvad (ska|behöver|bör) jag göra\b|\batt göra\b|\bmitt arbete\b/.test(t)
     || ((counting || /\bhar jag (några|någon|något)\b/.test(t)) && workNoun.test(t) && !/\bprojekt/.test(t))) {
-    const filter = /\b(slutförda|klara|färdiga|avslutade)\b/.test(t) ? "done" : /\bpågående\b/.test(t) ? "active" : /\bplanerade\b/.test(t) ? "planned" : /\b(åtgärd|behöver åtgärdas)\b/.test(t) ? "action" : counting && /\b(alla|totalt|sammanlagt)\b/.test(t) ? "all" : "open";
+    const filter = /\b(slutförda|klara|färdiga|avslutade)\b/.test(t) ? "done" : /\bpågående\b/.test(t) ? "active" : /\bplanerade\b/.test(t) ? "planned" : new RegExp(`${EDGE0}(åtgärd|åtgärdas|åtgärda)${EDGE1}`).test(t) ? "action" : counting && /\b(alla|totalt|sammanlagt)\b/.test(t) ? "all" : "open";
     const query = kindWord(t);
     const noun = query === "arbetsorder" ? "arbetsordrar" : query === "riskbedömning" ? "riskbedömningar" : query === "kontroll" ? "kontroller och protokoll" : "uppgifter";
     const heading = counting ? `Antal ${noun}` : filter === "done" ? `Dina färdigställda ${noun}` : filter === "action" ? `${noun[0].toUpperCase()}${noun.slice(1)} som behöver åtgärdas` : `Dina ${noun}`;
@@ -265,7 +281,8 @@ export function planAnswer(question: string, now = new Date()): RulePlan {
   }
   const customer = /^(kund(en)?|kunder(na)?)\s+(.{2,})$/.exec(t);
   if (customer) return { kind: "lookup", query: customer[4].slice(0, 100), prefer: "customer", heading: `Kunder som matchar ”${customer[4].slice(0, 100)}”` };
-  if (/^(kunder(na)?|kundregistret|mina kunder|alla kunder|vilka kunder har vi|hur många kunder( har vi)?)$/.test(t)) return { kind: "tool", tool: "list_customers", input: { limit: 25 }, heading: counting ? "Antal kunder" : "Kunder" };
+  if (CUSTOMER_LIST.test(t)) return { kind: "tool", tool: "list_customers", input: { limit: 25 }, heading: counting ? "Antal kunder" : "Kunder" };
+  if (QUOTE_LIST.test(t)) return { kind: "tool", tool: "list_quotes", input: { status: "open" }, heading: "Öppna offerter" };
   // A short question without a question word is a lookup: one clear match gives details, otherwise the search results.
   const words = t.split(" ");
   if (words.length <= 4 && !/\b(vad|hur|varför|när|kan|ska|borde)\b/.test(t)) {
@@ -301,7 +318,7 @@ export const HELP_ANSWER = [
   "• ”Planering i morgon”, ”planering nästa vecka” eller ”vad händer på torsdag”",
   "• ”Pågående projekt”, ”projekt Strömgatan” eller ”status på Strömgatan”",
   "• ”Kund Elvägen”, ”vem är ansvarig för Centralen” eller ”sök Transformator T2”",
-  "• ”Vad saknas?” eller ”nästa steg” när du står på ett jobb",
+  "• ”Vad saknas?” eller ”nästa steg” när du står på en arbetsorder",
   `Du kan också be mig sammanfatta, skriva eller tolka, när företaget har slagit på ${AI_NAME}.`,
 ].join("\n");
 

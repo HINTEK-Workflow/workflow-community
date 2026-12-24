@@ -9,6 +9,7 @@ import {
   addPurchaseLines, changePurchaseStatus, companyMaterialMarkup, createPurchase, deletePurchase, getPurchase, listPurchases, openDrafts, purchaseRefsStatus, requirePurchases,
   setLineDelivered, syncDocumentLines, updatePurchase, type PurchaseCaller,
 } from "@/lib/purchases/server";
+import { answerOnce, idempotencyClaim } from "@/lib/security/idempotency-server";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
     const input = requestSchema.parse(await body(request));
     if (!finishesStartedWork("purchasing", input)) requireModule(ctx, "purchasing");
     switch (input.action) {
-      case "create": return NextResponse.json(await createPurchase(who, input.purchase));
+      case "create": return await answerOnce(idempotencyClaim(request, { organizationId: ctx.organizationId, userId: ctx.user.id }, "purchase:create", input.purchase), (once) => createPurchase(who, input.purchase, null, once));
       case "save": return NextResponse.json(await updatePurchase(who, input.id, input.revision, input.purchase));
       case "add_lines": return NextResponse.json(await addPurchaseLines(who, { id: input.id, create: input.create }, input.lines, input.source ?? null));
       case "sync": return NextResponse.json(await syncDocumentLines(who, input.id, input.source, input.lines, input.forget ?? []));

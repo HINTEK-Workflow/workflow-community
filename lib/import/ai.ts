@@ -40,7 +40,7 @@ export async function aiImportAvailability(ctx: Context) {
   const provider = await aiProviderStatus(ctx.organizationId);
   const agent = getWorkflowAgent("document-import");
   const policy = await getAiSharingPolicy(ctx.organizationId);
-  if (!policy.enabled || !policy.shareDocuments) return { ok: false as const, reason: `Företagets admin har inte slagit på delning av dokument med ${AI_NAME} (Inställningar → Arbetssätt → ${AI_NAME}).` };
+  if (!policy.enabled || !policy.shareDocuments) return { ok: false as const, reason: `Företagets administratör har inte slagit på delning av dokument med ${AI_NAME} (Inställningar › Arbetssätt › ${AI_NAME}).` };
   if (!provider.enabled || !provider.configured || agent?.lifecycle !== "ENABLED") return { ok: false as const, reason: "AI-modellen är inte påslagen på servern ännu. Reglerna gör analysen." };
   if (aiCreditsChargedFor("included") && (ctx.wallet?.balance ?? 0) <= 0) return { ok: false as const, reason: "Företaget saknar AI-krediter. Reglerna gör analysen." };
   return { ok: true as const, reason: "" };

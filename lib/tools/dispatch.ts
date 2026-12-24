@@ -8,7 +8,7 @@ import { hitRateLimit, RATE_RULES } from "@/lib/security/rate-limit";
 import { ToolError } from "@/lib/tools/call-route";
 import { KEY_SCOPES } from "@/lib/integrations/key-catalog";
 import { isToolName, keyMayRun, toolFieldNames, toolScope, TOOL_CATALOG, TOOL_NAMES, type ToolName } from "@/lib/tools/catalog";
-import { MCP_PENDING_MAX, MCP_PROPOSAL_FRESH_MS, MCP_PROPOSAL_RESOURCE, proposeMcpWrite } from "@/lib/mcp/approval";
+import { MCP_PENDING_MAX, MCP_PROPOSAL_FRESH_MS, MCP_PROPOSAL_RESOURCE, proposeMcpWrite, type McpCard } from "@/lib/mcp/approval";
 import { snapshotBefore } from "@/lib/ai/action-snapshot";
 import { origin as appOrigin } from "@/lib/oauth/server";
 import { unknownFields, unknownFieldWarnings } from "@/lib/tools/field-help";
@@ -106,9 +106,12 @@ export async function dispatchTool(principal: IntegrationPrincipal, name: string
 async function proposeMcpWriteFor(principal: IntegrationPrincipal, name: ToolName, input: unknown) {
   // Kopplingarnas verktyg (HINTEGO ai Del 1): what could never be approved – the wrong person, a definition that breaks the rules, a
   // key in it – is refused now, with the reason, instead of waiting as a proposal that fails at Godkänn.
+  // Its lines are what the card shows: the connection, the function, every value and whether something is removed (sluttestet 2026-12-23).
+  let card: McpCard | null = null;
   if (isConnectorProposalTool(name)) {
     const checked = await runAsPrincipal(principal, async () => connectorProposal(await context(), name, TOOL_CATALOG[name].input.safeParse(input ?? {}).data ?? {}));
     if ("problem" in checked) throw new ToolError(checked.status ?? 400, checked.problem);
+    card = { lines: checked.lines, removes: checked.removes };
   }
   const since = new Date(Date.now() - MCP_PROPOSAL_FRESH_MS);
   const person = { organizationId: principal.organizationId, createdById: principal.actingUserId };
@@ -125,6 +128,7 @@ async function proposeMcpWriteFor(principal: IntegrationPrincipal, name: ToolNam
     }),
     log: async (detail) => { await prisma.administrationEvent.create({ data: { actorId: principal.actingUserId, organizationId: principal.organizationId, action: "integration_call", detail } }); },
     origin: appOrigin(),
+    card,
   });
   if ("refusal" in outcome) throw new ToolError(outcome.refusal.status, outcome.refusal.message);
   return outcome.answer;

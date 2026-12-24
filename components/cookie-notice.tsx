@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useInstance } from "@/components/instance-provider";
 import { PUBLIC_START_ROUTE } from "@/lib/public-site";
 import { BOTTOM_BAR_SELECTOR, COOKIE_DETAILS_EVENT, COOKIE_NOTICE_STORAGE_KEY, COOKIE_NOTICE_VERSION, cookieNoticeBottom, visibleCookieGroups } from "@/lib/cookies";
-import { measuredPageNow, readConsent, reportConsentChoice, subscribeConsent, subscribeMeasuredPage, takeCarriedConsent, writeConsent } from "@/lib/analytics/consent-client";
+import { cookieNoticeHeld, measuredPageNow, readConsent, reportConsentChoice, subscribeConsent, subscribeMeasuredPage, takeCarriedConsent, writeConsent } from "@/lib/analytics/consent-client";
 import type { ConsentChoice } from "@/lib/analytics/catalog";
 
 /**
@@ -75,6 +75,7 @@ export function CookieNotice({ statistics = false }: { statistics?: boolean }) {
   const seen = useSyncExternalStore(() => () => {}, readSeen, () => true);
   const consent = useSyncExternalStore(subscribeConsent, readConsent, (): ConsentChoice | null => "necessary");
   const measured = useSyncExternalStore(subscribeMeasuredPage, measuredPageNow, () => false);
+  const held = useSyncExternalStore(subscribeMeasuredPage, cookieNoticeHeld, () => false);
   const [closed, setClosed] = useState(false);
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -117,7 +118,7 @@ export function CookieNotice({ statistics = false }: { statistics?: boolean }) {
           data-testid="consent-dialog" onEscapeKeyDown={(event) => event.preventDefault()} onPointerDownOutside={(event) => event.preventDefault()} onInteractOutside={(event) => event.preventDefault()}>
           <Dialog.Title className="flex items-center gap-2 text-lg font-semibold"><Cookie className="size-5 text-primary" aria-hidden="true" />Tillåt statistik?</Dialog.Title>
           <Dialog.Description className="mt-3 text-sm leading-6 text-muted-foreground">
-            Vi mäter hur besökare tar sig runt på de publika sidorna, till exempel startsidan, för att göra dem bättre. Mätningen sker på vår egen server, utan tredje part, och kräver ditt samtycke: ingenting laddas eller sätts förrän du har valt. Kakor som behövs för att logga in och skydda kontot sätts alltid. Du kan ändra dig när som helst med kakknappen.
+            Vi mäter hur besökare tar sig runt på de publika sidorna, till exempel startsidan, för att göra dem bättre. Mätningen sker på vår egen server, utan tredje part, och kräver ditt samtycke. Utan det räknar vi bara antalet besök och klick per dag, utan kakor och utan att kunna se vem som gjort dem. Kakor som behövs för att logga in och skydda kontot sätts alltid. Du kan ändra dig när som helst med kakknappen.
           </Dialog.Description>
           <details className="mt-4 rounded-xl border text-xs" data-testid="consent-what">
             <summary className="cursor-pointer p-3 font-medium text-foreground">Vad sparas om du tillåter statistik?</summary>
@@ -144,7 +145,7 @@ export function CookieNotice({ statistics = false }: { statistics?: boolean }) {
         <Button type="button" onClick={() => statistics ? choose("necessary") : acknowledge()} data-testid="cookie-notice-ok">OK</Button>
       </div>
     </div> : null}
-    {!decided && !blocking && !slim ? <div role="region" aria-label="Kakor" data-testid="cookie-notice" style={lift ? { bottom: lift } : undefined} data-above-bar={lift ? "" : undefined}
+    {!decided && !blocking && !slim ? held ? null : <div role="region" aria-label="Kakor" data-testid="cookie-notice" style={lift ? { bottom: lift } : undefined} data-above-bar={lift ? "" : undefined}
       className="cookie-notice fixed left-3 z-[60] w-[calc(100%-1.5rem)] max-w-sm rounded-2xl border bg-card p-5 text-sm shadow-xl print:hidden sm:left-6">
       <p className="flex items-center gap-2 font-semibold text-foreground"><Cookie className="size-4 text-primary" aria-hidden="true" />Vi använder kakor</p>
       {statistics

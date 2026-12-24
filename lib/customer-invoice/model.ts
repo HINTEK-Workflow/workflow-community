@@ -152,7 +152,7 @@ export type InvoiceDetails = z.output<typeof invoiceDetailsSchema>;
 export type InvoiceProblem = { key: string; text: string };
 
 const COMPANY_PLACE = "Företagsuppgifter";
-const SETTINGS_PLACE = "Inställningar → Arbetssätt → Fakturering";
+const SETTINGS_PLACE = "Inställningar › Arbetssätt › Fakturering";
 /** A limited company must state its registered office on an invoice; its organisation number starts with 5, and a name may say so. */
 export const sellerIsLimitedCompany = (seller: Pick<InvoiceSeller, "name" | "organizationNumber">) => /^5\d{5}-?\d{4}$/.test(seller.organizationNumber.trim()) || /\b(ab|aktiebolag)\b/i.test(seller.name);
 const VAT_NUMBER = /^[A-Za-z]{2}[0-9A-Za-z]{2,13}$/;
@@ -436,7 +436,9 @@ export type InvoiceView = InvoiceListItem & {
 export type InvoiceBasisState = { enabled: true; canIssue: boolean; invoice: { id: string; label: string; state: InvoicePaymentState; sentOn: string | null; sentTo: string } | null; refusal: string };
 /** Ny faktura: who it is to and what it is for; the lines are written in the basis view. */
 /** Nytt fakturaunderlag (Lika är rätt, 2026-11-14): saved at the first change, so the customer and the title may still be empty. */
-export const standaloneInvoiceSchema = z.object({ customerId: z.string().trim().min(1).max(100).nullable().optional(), title: z.string().trim().max(200).default("") });
+export const standaloneInvoiceSchema = z.object({ customerId: z.string().trim().min(1).max(100).nullable().optional(), title: z.string().trim().max(200).default(""),
+  /** What is already filled in, checked and saved with it in one step (invoiceBasisInputSchema). */
+  basis: z.unknown().optional() });
 /** What the page needs to fill in an invoice from a basis, and to count and check it on the way. */
 export type InvoicePrepare = { source: InvoiceSource; defaults: { performedFrom: string; performedOn: string; paymentDays: string; workPlace: string; email: string }; connected: string; revision: number; lineVatPercent: number; /** The basis's customer, for the link to what is missing about them. */ customerId?: string | null };
 export type InvoiceSettingsView = { settings: InvoiceSettings; connected: string; sellerProblems: InvoiceProblem[]; canEdit: boolean };

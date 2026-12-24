@@ -75,15 +75,15 @@ export async function loadMeTab(ctx: Context, now: Date, options: { month?: stri
 
 const TIME_LINE_SELECT = {
   id: true, startedAt: true, endedAt: true, durationSec: true, taskId: true, projectId: true, timeTypeId: true,
-  task: { select: { title: true, kind: true } }, sourceTask: { select: { title: true } }, project: { select: { name: true } },
+  task: { select: { title: true, kind: true, status: true } }, sourceTask: { select: { title: true } }, project: { select: { name: true } },
 } as const;
 type TimeLineRow = { id: string; startedAt: Date; endedAt: Date | null; durationSec: number; taskId: string | null; projectId: string | null; timeTypeId: string | null;
-  task: { title: string; kind: string } | null; sourceTask: { title: string } | null; project: { name: string } | null };
+  task: { title: string; kind: string; status: string } | null; sourceTask: { title: string } | null; project: { name: string } | null };
 /** The entry with what it was on: the task it was written in (else its work order), or the project's own time. */
 const lineOf = (entry: TimeLineRow): TimeEntryLine => ({
   id: entry.id, startedAt: entry.startedAt, endedAt: entry.endedAt, durationSec: entry.durationSec,
   title: entry.sourceTask?.title || entry.task?.title || entry.project?.name || "Tid",
-  kind: entry.taskId ? entry.task?.kind ?? "WORK_ORDER" : null, ownerId: entry.taskId ?? entry.projectId ?? "",
+  kind: entry.taskId ? entry.task?.kind ?? "WORK_ORDER" : null, status: entry.task?.status, ownerId: entry.taskId ?? entry.projectId ?? "",
 });
 
 /** The readable rounds (Cloud's round read without deviations and places), or none without the right to read rounds. */

@@ -65,7 +65,8 @@ export default async function LegalDocumentPage({ params }: { params: Promise<{ 
             {/* Signed in without a separate public site "/" is Workflow itself, already linked above. */}
             {(!signedIn && features.landingEditor) || (signedIn && !siteLinks.length && start !== "/") ? <Link href={start} className="public-link" data-testid="legal-start">Till startsidan</Link> : null}
           </p> : null}
-          <h1 className="text-[2rem] font-bold leading-[1.2] tracking-[-0.01em]">{shown.title}</h1>
+          {/* A long title (Personuppgiftsbiträdesavtal) breaks inside the word on a phone; the page was wider than the screen. */}
+          <h1 lang="sv" className="hyphens-auto text-[clamp(1.5rem,7vw,2rem)] font-bold leading-[1.2] tracking-[-0.01em] [overflow-wrap:anywhere]">{shown.title}</h1>
           <div className="mt-4 rounded-lg bg-[#f4f7fb] px-4 py-3 text-sm leading-[1.65] text-[#46566b]" data-testid="legal-version">
             <p>{version}</p>
             <LegalLinks current={document} label="Andra dokument" className="mt-1" linkClassName="public-link aria-[current=page]:!text-foreground" />

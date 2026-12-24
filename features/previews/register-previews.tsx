@@ -129,7 +129,7 @@ export function PlacePreview({ open, known }: { open: ListSplitPane; known?: Kno
     facts={place ? [address ? { label: "Adress", value: address } : null, data?.customer && !data.customer.deleted ? { label: "Kund", value: data.customer.name } : null] : undefined}>
     <PreviewText>{place?.description}</PreviewText>
     {data ? <PreviewRows title="Driftronder" rows={data.rounds.filter((round) => round.active).slice(0, FEW).map((round) => ({ id: round.id, name: round.title, note: round.ruleText, value: round.next ? `Nästa ${listDate(round.next)}` : undefined }))} /> : null}
-    {data ? <PreviewRows title={data.limited ? "Dina jobb här" : "Senast gjort här"} total={data.history?.total ?? jobs.length}
+    {data ? <PreviewRows title={data.limited ? "Dina arbetsordrar här" : "Senast gjort här"} total={data.history?.total ?? jobs.length}
       rows={jobs.slice(0, FEW).map((job) => ({ id: job.id, name: job.title, href: job.href, value: <Badge variant="outline" className={indicatorBadge("neutral")}>{JOB_STATUS_LABELS[job.status] ?? job.status}</Badge> }))} /> : null}
   </ListPreviewPane>;
 }

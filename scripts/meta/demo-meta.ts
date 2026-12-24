@@ -23,7 +23,7 @@ async function main() {
   ];
   const fake = await startFakeMeta({ port, pages });
   console.log(`Låtsas-Meta kör på ${fake.url} (bara den här datorn). Det som "publiceras" syns på ${fake.url}/`);
-  console.log("Klistra in under Inställningar → Kopplingar → Webb och sociala medier → Facebook och Instagram:");
+  console.log("Klistra in under Inställningar › Kopplingar › Webb och sociala medier › Facebook och Instagram:");
   console.log(`  Appens id:         ${fake.appId}`);
   console.log(`  Appens hemlighet:  ${fake.appSecret}`);
   console.log(`  Token:             ${fake.shortToken}`);

@@ -65,7 +65,7 @@ export function RiskClassesTab({ view, busy, run }: { view: SelfInspectionView; 
           <li>Varje roll har en nivå (1–3). Personens nivå är den högsta bland rollerna.</li>
           <li>Nivåer märkta ”förslag” är Workflows förslag tills företaget väljer en egen.</li>
           <li>Ingen får arbeta i en uppgift som kräver högre nivå än den egna.</li>
-          <li>Under handledning får man göra uppgifter över sin nivå när en handledare med rätt nivå är ansvarig.</li>
+          <li>Under handledning får en person göra uppgifter över sin nivå när en handledare med rätt nivå är ansvarig.</li>
           <li>Inget spärras förrän minst en person har en roll.</li>
         </ul></details>
         <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="self-inspection-levels-state">
@@ -74,7 +74,7 @@ export function RiskClassesTab({ view, busy, run }: { view: SelfInspectionView; 
         </p>
         {unplaced.length > 0 && <p className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-200" data-testid="self-inspection-levels-unplaced" role="status">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>Utan roll kan man inte tilldelas, starta, fylla i, slutföra eller signera uppgifter som kräver en nivå: {unplaced.map((person) => person.name).join(", ")}. Ge dem en roll under Program.</span>
+          <span>Utan roll kan en person inte tilldelas, starta, fylla i, färdigställa eller signera uppgifter som kräver en nivå: {unplaced.map((person) => person.name).join(", ")}. Ge dem en roll under Program.</span>
         </p>}
       </div>
     </Panel>

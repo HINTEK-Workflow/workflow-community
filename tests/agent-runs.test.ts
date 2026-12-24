@@ -283,7 +283,8 @@ test("a turn saves the model's calls before any tool runs, and a turn from that 
   const looped = await runToolLoop(makeToolTurn(again.model), requestWith({ maxToolCalls: 2 }));
   assert.deepEqual(again.log.map((item) => item.toolChoice), ["auto", "auto", "none"]);
   assert.equal(looped.turns, 3);
-  assert.equal(again.log.every((item) => !item.parallel), true, "the chat never asks for several tools at once");
+  // 2026-12-23 (kostnad): the chat's loop lets the model ask for several tools in one call; the run keeps its own switch (PARALLEL_READS).
+  assert.equal(again.log.every((item) => item.parallel === limits.CHAT_PARALLEL_CALLS), true, "the chat's loop follows its own switch");
 });
 
 function runTools(over: Partial<Parameters<typeof createRunTools>[0]> = {}) {

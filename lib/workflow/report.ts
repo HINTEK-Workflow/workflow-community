@@ -84,6 +84,8 @@ export type WorkflowReportTask = {
    * blank form and a preview have none and print the form alone.
    */
   protocolNumber?: string;
+  /** A work order's protocols (granskningen 2026-12-23): the customer sees which there are; each is its own document. */
+  protocols?: readonly { number: string; name: string; status: WorkflowTaskStatus }[];
   /** When the task was finished. */
   completedAt?: string | null;
   /** Kundens kvittens (beslut 6): name and time, on the work order, printed also on the protocols it holds. */

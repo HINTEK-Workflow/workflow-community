@@ -39,7 +39,7 @@ export const SOURCE_CARDS: readonly SourceCardDefinition[] = [
   { type: "machines", label: "Maskinöversikt", icon: "LayoutGrid", description: "Flera maskiners läge som små rutor.", shapes: ["machines"], size: { minW: 6, minH: 3 }, start: { w: 12, h: 6 } },
   { type: "machine_events", label: "Maskinlarm", icon: "BellRing", description: "De senaste larmen och händelserna från maskinkopplingen.", shapes: ["events"], size: { minW: 6, minH: 3 }, start: { w: 8, h: 6 } },
   { type: "machine_signal", label: "Mätvärde", icon: "Activity", description: "Ett mätvärde från maskinen, eller stopp och larm per dag, som diagram.", shapes: ["series"], size: { minW: 6, minH: 4 }, start: { w: 12, h: 6 } },
-  { type: "upkeep", label: "Underhållsjobb", icon: "Wrench", description: "Förfallna och kommande underhållsjobb med antal och en kort lista.", shapes: ["summary"], size: { minW: 6, minH: 4 }, start: { w: 8, h: 7 } },
+  { type: "upkeep", label: "Underhållsarbete", icon: "Wrench", description: "Förfallna och kommande underhållsarbeten med antal och en kort lista.", shapes: ["summary"], size: { minW: 6, minH: 4 }, start: { w: 8, h: 7 } },
   { type: "faults", label: "Felanmälningar", icon: "MessageSquareWarning", description: "Nya och öppna felanmälningar från operatörerna.", shapes: ["summary"], size: { minW: 6, minH: 4 }, start: { w: 8, h: 7 } },
   { type: "pdf", label: "PDF", icon: "FileText", description: "Sidorna i en PDF, en vald sida eller en i taget i tur och ordning.", shapes: ["document"], size: { minW: 4, minH: 4 }, start: { w: 8, h: 10 } },
   { type: "sheet", label: "Kalkylblad", icon: "FileSpreadsheet", description: "En CSV- eller Excelfil som tabell eller diagram.", shapes: ["table", "series"], size: { minW: 6, minH: 3 }, start: { w: 12, h: 6 } },

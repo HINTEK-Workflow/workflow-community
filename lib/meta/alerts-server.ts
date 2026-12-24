@@ -34,11 +34,11 @@ export async function runMetaAlerts(options: { now?: Date; link: string; brand: 
       select: { user: { select: { email: true } } },
     });
     const { subject, line } = metaAlertText(state, row);
-    const help = "Hämta en ny token i Graph API Explorer och klistra in den under Inställningar → Kopplingar → Webb och sociala medier:";
+    const help = "Hämta en ny token i Graph API Explorer och klistra in den under Inställningar › Kopplingar › Webb och sociala medier:";
     for (const admin of admins) {
       if (!admin.user.email) continue;
       await options.send({ to: admin.user.email, subject: `[${options.brand}] ${subject}`, text: `${line}\n\n${help}\n${options.link}`,
-        html: `<p>${escape(line)}</p><p>Hämta en ny token i Graph API Explorer och klistra in den under <a href="${escape(options.link)}">Inställningar → Kopplingar → Webb och sociala medier</a>.</p>` });
+        html: `<p>${escape(line)}</p><p>Hämta en ny token i Graph API Explorer och klistra in den under <a href="${escape(options.link)}">Inställningar › Kopplingar › Webb och sociala medier</a>.</p>` });
       mails++;
     }
     await prisma.administrationEvent.create({ data: { actorId: "system:meta-alerts", organizationId, action, detail: `Larm skickat: ${line}`.slice(0, 500) } });

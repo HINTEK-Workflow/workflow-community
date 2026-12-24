@@ -81,9 +81,9 @@ export async function POST(request: Request) {
     try {
       await deliverSystemEmail(transporter, config.from, alarm ? {
         to: target.to,
-        subject: "Provlarm från Workflow",
-        text: `Det här är ett provlarm från ${name}. Larmen om driften kommer fram till den här adressen.`,
-        html: `<p>Det här är ett provlarm från ${name.replace(/[<>&]/g, "")}. Larmen om driften kommer fram till den här adressen.</p>`,
+        subject: "Provvarning från Workflow",
+        text: `Det här är en provvarning från ${name}. Varningarna om driften kommer fram till den här adressen.`,
+        html: `<p>Det här är en provvarning från ${name.replace(/[<>&]/g, "")}. Varningarna om driften kommer fram till den här adressen.</p>`,
       } : {
         to: target.to,
         subject: `Testmejl från ${name}`,
@@ -91,11 +91,11 @@ export async function POST(request: Request) {
         html: `<p>E-posten fungerar. Det här testmejlet skickades från ${name.replace(/[<>&]/g, "")}.</p>`,
       });
     } catch {
-      throw new ApiError(502, `${alarm ? "Provlarmet" : "Testmejlet"} kunde inte skickas. Kontrollera server, port, kryptering, användarnamn och lösenord.`);
+      throw new ApiError(502, `${alarm ? "Provvarningen" : "Testmejlet"} kunde inte skickas. Kontrollera server, port, kryptering, användarnamn och lösenord.`);
     }
     if (alarm) {
       await prisma.administrationEvent.create({
-        data: { actorId: ctx.user.id, organizationId: ctx.organizationId, action: "mail_settings", detail: "Skickade ett provlarm till mottagaren av driftlarm." },
+        data: { actorId: ctx.user.id, organizationId: ctx.organizationId, action: "mail_settings", detail: "Skickade en provvarning till mottagaren av driftvarningar." },
       });
     }
     return NextResponse.json({ ok: true, to: target.to });

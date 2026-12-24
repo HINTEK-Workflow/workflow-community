@@ -21,7 +21,7 @@ test("open jobs with the old customer need the explicit choice; quotes are named
   assert.equal(result.blocked, false);
   assert.equal(result.open, 2);
   assert.equal(result.quotes, 1);
-  assert.match(result.message, /^2 jobb i projektet har kunden Brf A\. Flytta jobben till Brf B, eller behåll kunden\./);
+  assert.match(result.message, /^2 arbetsordrar i projektet har kunden Brf A\. Flytta arbetsordrarna till Brf B, eller behåll kunden\./);
   assert.match(result.message, /1 offert i projektet har kunden Brf A\. Offerter flyttas inte/);
   const quotesOnly = change([], [{ status: "DRAFT", customerId: "a" }, { status: "ACCEPTED", customerId: "a" }]);
   assert.equal(quotesOnly?.open, 0);
@@ -32,7 +32,7 @@ test("completed work never changes customer, so it blocks the change with a reas
   const result = change([job("1", "a"), job("2", "a", "COMPLETED")]);
   assert.equal(result?.blocked, true);
   assert.equal(result?.completed, 1);
-  assert.match(result?.message ?? "", /^Kunden kan inte bytas\. 1 färdigställt jobb i projektet har kunden Brf A/);
+  assert.match(result?.message ?? "", /^Kunden kan inte bytas\. 1 färdigställd arbetsorder i projektet har kunden Brf A/);
   assert.equal(projectCustomerChange({ fromCustomerId: null, toCustomerId: "b", fromName: "", toName: "Brf B", jobs: [job("1", "a")] })?.fromName, "en annan kund");
 });
 

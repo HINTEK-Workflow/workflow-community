@@ -31,7 +31,7 @@ test("standard bar: title is the open page, back names the page above; home has 
   assert.equal(standardBarFor([]), null);
   assert.deepEqual(standardBarFor([{ label: "Översikt" }, { label: "Arbetsordrar" }]), { title: "Arbetsordrar", backLabel: "Hem" });
   assert.deepEqual(standardBarFor([{ label: "Översikt" }, { label: "Arbetsordrar" }, { label: "AO 12" }]), { title: "AO 12", backLabel: "Arbetsordrar" });
-  assert.equal(backLabelFor("Jobbet", "Arbetsordrar"), "Jobbet");
+  assert.equal(backLabelFor("Arbetsordern", "Arbetsordrar"), "Arbetsordern");
   assert.equal(backLabelFor(undefined, "Arbetsordrar"), "Arbetsordrar");
   assert.equal(backLabelFor("  ", undefined), "Tillbaka");
 });
@@ -94,7 +94,7 @@ test("back label: short names, never Översikt/Verktyg/Mina projekt; tab roots h
   assert.equal(shortPageName("Mina projekt"), "Projekt");
   assert.equal(shortPageName("Tidrapport"), "Tid");
   // The lists are called as their menu buttons since 2026-10-23.
-  assert.equal(shortPageName("Uppgifter"), "Jobb");
+  assert.equal(shortPageName("Uppgifter"), "Arbetsordrar");
   assert.equal(shortPageName("Projekt"), "Projekt");
   assert.equal(isTabRootTrail([{ label: "Översikt" }, { label: "Tid" }]), true);
   assert.equal(isTabRootTrail([{ label: "Översikt" }, { label: "Uppgifter" }]), true);
@@ -107,12 +107,13 @@ test("back label: short names, never Översikt/Verktyg/Mina projekt; tab roots h
   const labels = { stats: "Översikt", projects: "Mina projekt", tasks: "Mina uppgifter" };
   assert.equal(backLabelForAddress("/", labels), "Hem");
   assert.equal(backLabelForAddress("/?view=projects", labels), "Projekt");
-  assert.equal(backLabelForAddress("/?view=tasks", labels), "Jobb");
+  assert.equal(backLabelForAddress("/?view=tasks", labels), "Arbetsordrar");
   assert.equal(backLabelForAddress("/?view=project&projectId=p1", labels), "Projektet");
   assert.equal(backLabelForAddress("/?view=customers&customerId=c1", labels), "Kunden");
-  assert.equal(backLabelForAddress("/?view=workflow_task&taskId=t1", labels), "Jobbet");
-  // A work order is a job too (2026-10-14): never "Arbetsordern" beside "Jobbet".
-  assert.equal(backLabelForAddress("/?view=workflow_task&taskType=WORK_ORDER&taskId=t1", labels), "Jobbet");
+  assert.equal(backLabelForAddress("/?view=workflow_task&taskId=t1", labels), "Arbetsordern");
+  // Arbetsorder and Uppgift (2026-12-23): a protocol is a task in the work order, never called by the work order's name.
+  assert.equal(backLabelForAddress("/?view=workflow_task&taskType=FORM&taskId=t1", labels), "Uppgiften");
+  assert.equal(backLabelForAddress("/?view=workflow_task&taskType=WORK_ORDER&taskId=t1", labels), "Arbetsordern");
   assert.equal(backLabelForAddress("/?view=nope", labels), null);
   assert.equal(backLabelForAddress(null, labels), null);
 });
@@ -128,7 +129,7 @@ test("back label follows the real target: the visit before, a page's own name on
   // A customer card reached after Avbryt: the visit before is Hem.
   assert.equal(label({ previous: "/?view=stats", here: "/?view=customers&customerId=1", viewLabels: labels }), "Hem");
   // A job's step goes back to the job: the visit before is the same page, so its own name stands.
-  assert.equal(label({ own: "Jobbet", previous: "/?view=workflow_task&taskId=1", here: "/?view=workflow_task&taskId=1&step=2", viewLabels: labels }), "Jobbet");
+  assert.equal(label({ own: "Arbetsordern", previous: "/?view=workflow_task&taskId=1", here: "/?view=workflow_task&taskId=1&step=2", viewLabels: labels }), "Arbetsordern");
   // Nothing before: the page above is opened, named by the page's own word, then the trail, then the address itself.
   assert.deepEqual(resolveBackTarget({ own: "Hem", previous: null, fallback: "/?view=stats", here: "/?view=rounds", viewLabels: labels }), { via: "open", href: "/?view=stats", label: "Hem" });
   assert.equal(label({ previous: null, fallback: "/?view=tools", here: "/?view=rounds", parent: { href: "/?view=tools", label: "Mer" }, viewLabels: labels }), "Mer");

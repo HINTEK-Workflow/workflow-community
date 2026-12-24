@@ -43,11 +43,30 @@ export type FormCardData = { name: string; description: string; color: string; i
  * A published form as it appears under Ny uppgift. The builder shows the same card before publishing, so the
  * superadmin sees exactly what customers will see.
  */
-export function FormTypeCardContent({ form, corner, children, meta }: { form: FormCardData; corner?: ReactNode; children?: ReactNode;
+export function FormTypeCardContent({ form, corner, children, meta, compact = false }: { form: FormCardData; corner?: ReactNode; children?: ReactNode;
+  /** Ny uppgift (resan, #81): a low card to choose from – icon, name and two lines; the category is the section's own heading. */ compact?: boolean;
   /** A small link on the card's last line, left of who made the form (Värden för den här kontrollen). */ meta?: ReactNode }) {
   const usage = form.allowStandalone && form.allowInProject ? null : form.allowInProject ? "Kopplas till ett projekt" : "Används utan projekt";
   // A global original says who made it (2026-11-10, M3): the built-in ones Workflow, the installation's own its operator.
   const origin = form.hintek ? `${form.publisher || "HINTEK"} Original` : form.source === "COMMUNITY" && form.author ? `Community · ${form.author}` : form.publisher ? `Utgivare: ${form.publisher}` : null;
+  const level = form.risk ? <RiskClassMark value={form.risk.value} suggested={form.risk.suggested} onClick={form.onRiskClass} /> : null;
+  const ownVersion = form.origin === "companyVersion" ? <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="form-origin">Er version</Badge> : null;
+  if (compact) return <>
+    <div className="flex items-start gap-3">
+      <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", formColorClass(form.color))}><FormIcon icon={form.icon} className="size-4" /></span>
+      <div className="min-w-0 flex-1">
+        <h2 className="section-title truncate" title={form.name || undefined} data-card-title="">{form.name || "Namnlöst formulär"}</h2>
+        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground" title={form.description || undefined}>{form.description || (form.publisher ? `Formulär från ${form.publisher}.` : "Ingen beskrivning ännu.")}</p>
+        {usage ? <p className="mt-1 text-xs text-muted-foreground">{usage}.</p> : null}
+      </div>
+      {corner ? <span className="relative z-10 shrink-0">{corner}</span> : null}
+    </div>
+    {children}
+    <div className="mt-auto pt-1">
+      <CardFoot meta={level || ownVersion || meta ? <span className="relative z-10 flex min-w-0 flex-wrap items-center gap-2">{level}{ownVersion}{meta}</span> : undefined}
+        label={origin} version={form.version} testId={form.hintek ? "hintek-original" : "form-publisher"} />
+    </div>
+  </>;
   return <>
     <div className="flex items-start justify-between gap-3">
       <span className={cn("flex size-11 items-center justify-center rounded-xl", formColorClass(form.color))}><FormIcon icon={form.icon} className="size-5" /></span>
@@ -55,8 +74,8 @@ export function FormTypeCardContent({ form, corner, children, meta }: { form: Fo
           cards and not on others): the level first, the category under it – the same place on every card, and two rows fit the
           icon's height so the title does not move. */}
       <span className="relative z-10 flex min-w-0 flex-col items-end gap-1">
-        {form.risk ? <RiskClassMark value={form.risk.value} suggested={form.risk.suggested} onClick={form.onRiskClass} /> : null}
-        {form.origin === "companyVersion" ? <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="form-origin">Er version</Badge> : null}
+        {level}
+        {ownVersion}
         {corner ?? (form.origin === "companyVersion" ? null : <Badge variant="outline">{formCategoryLabel(form.category)}</Badge>)}
       </span>
     </div>

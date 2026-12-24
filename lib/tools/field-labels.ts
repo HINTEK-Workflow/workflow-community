@@ -3,6 +3,9 @@
  * senast: 12 dec → 19 dec" – never as the tool's internal names. Pure, so the server (when it saves the proposal), the card and the
  * tests read the same labels. Ids are never shown; the record they name is the card's heading.
  */
+import { swedishDayText, swedishDayTimeText } from "@/lib/swedish-time";
+import { valueLabel } from "@/lib/tools/value-labels";
+
 const LABELS: Readonly<Record<string, string>> = {
   title: "Rubrik", name: "Namn", description: "Beskrivning", note: "Anteckning", comment: "Kommentar", text: "Text",
   status: "Status", priority: "Prioritet", dueDate: "Klart senast", plannedStartDate: "Start", startDate: "Start", endDate: "Slut",
@@ -20,7 +23,13 @@ const LABELS: Readonly<Record<string, string>> = {
   day: "Ny dag", shelfText: "Hyllplats", articleNo: "Artikelnummer", supplierName: "Leverantör", minQuantity: "Lägsta saldo",
   validUntil: "Giltig till", terms: "Villkor", lines: "Rader", addLines: "Nya rader", to: "Ny status", occurrence: "Tillfälle",
   frequency: "Hur ofta", interval: "Var", weekdays: "Veckodagar", time: "Klockslag", durationMinutes: "Beräknad tid", anyDay: "Någon dag i veckan",
+  // 2026-12-23: every field of a tool that changes something has its Swedish name (tests/tool-labels.test.ts) – "Company: Ja" stood on a card.
+  executionNotes: "Utfört arbete", latitude: "Latitud", longitude: "Longitud", label: "Benämning", value: "Värde", workSite: "Arbetsplats", reference: "Referens",
+  company: "Företag", mobile: "Mobil", accountingCustomerNumber: "Kundnummer i bokföringen", decidedOn: "Beslutsdatum", decidedBy: "Beslutat av",
+  unitPrice: "À-pris", markupPercent: "Påslag (%)", category: "Kategori", key: "Kortnamn", definition: "Kopplingens innehåll", function: "Funktion", input: "Indata",
 };
+/** Whether a field has its own Swedish name here (ids are never shown and need none). */
+export const hasFieldLabel = (key: string) => key in LABELS;
 
 /** The field's name as the person sees it in Workflow; an unknown field gets its own name split into words. */
 export function fieldLabel(key: string) {
@@ -30,16 +39,30 @@ export function fieldLabel(key: string) {
   return words ? words[0]!.toUpperCase() + words.slice(1) : key;
 }
 
-/** A value in short words: a list or an object as its count, an empty value as "–". */
-export function fieldValue(value: unknown): string {
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A value in the words a person reads: a list or an object as its count, an empty value as "–", a fixed value in Workflow's own
+ * word for it (`key` is the field), a day with its weekday and an instant as Swedish clock time – never a code and never UTC.
+ */
+export function fieldValue(value: unknown, key = ""): string {
   if (value === null || value === undefined || value === "") return "–";
   if (typeof value === "boolean") return value ? "Ja" : "Nej";
   if (Array.isArray(value)) return value.length === 1 ? "1 rad" : `${value.length} rader`;
   if (typeof value === "object") return "ändras";
-  return String(value).slice(0, 140);
+  if (typeof value === "string" && DAY.test(value)) return swedishDayText(value);
+  if (typeof value === "string" && INSTANT.test(value)) return swedishDayTimeText(value);
+  return (valueLabel(key, value) ?? String(value)).slice(0, 140);
 }
 
-export type ActionLine = { label: string; from?: string; to: string };
+/** `whole`: the card shows the value uncut (what a change sends to another system). */
+export type ActionLine = { label: string; from?: string; to: string; whole?: true };
+/** A line as the cards write it; a long one is cut with … so it is seen that something is left out. */
+export function actionLineText(line: ActionLine): string {
+  const text = `${line.label}: ${line.from !== undefined ? `${line.from} → ` : ""}${line.to}`;
+  return line.whole || text.length <= 200 ? text : `${text.slice(0, 199)}…`;
+}
 
 /**
  * The lines of a proposed change: each field the change sets, with what it is now when the server could read it. Ids are left out
@@ -47,8 +70,8 @@ export type ActionLine = { label: string; from?: string; to: string };
  */
 export function actionLines(input: Record<string, unknown>, before: Record<string, unknown> | null): ActionLine[] {
   return Object.entries(input).filter(([key]) => !/Id$/.test(key)).slice(0, 10).map(([key, value]) => {
-    const to = fieldValue(value);
-    const had = before && key in before ? fieldValue(before[key]) : undefined;
+    const to = fieldValue(value, key);
+    const had = before && key in before ? fieldValue(before[key], key) : undefined;
     return had !== undefined && had !== to ? { label: fieldLabel(key), from: had, to } : { label: fieldLabel(key), to };
   });
 }

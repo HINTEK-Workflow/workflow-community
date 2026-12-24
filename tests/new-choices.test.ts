@@ -19,7 +19,7 @@ test("Ny offers Kund and Offert beside the jobs, by the person's rights (plan 1A
   assert.deepEqual(mobileNewChoices({ workOrder: false, task: false, project: false, customer: true, quote: false }).map((choice) => choice.label), ["Kund"]);
 });
 
-test("Nytt jobb on a project: work order and task carry the project, customer and place; no Koppla befintlig uppgift (2026-10-26)", () => {
+test("Ny arbetsorder on a project: work order and task carry the project, customer and place; no Koppla befintlig uppgift (2026-10-26)", () => {
   const choices = projectJobChoices({ id: "p 1", customerId: "c-1", facilityId: null }, { workOrder: true, task: true, link: true });
   assert.deepEqual(choices.map((choice) => choice.label), ["Ny arbetsorder", "Ny uppgift", "Flytta arbetsorder hit"]);
   assert.ok(!choices.some((choice) => /Koppla befintlig uppgift/.test(choice.label)), "a task follows its work order; only a work order moves");

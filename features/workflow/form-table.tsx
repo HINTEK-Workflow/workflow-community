@@ -110,7 +110,7 @@ export function FormTable(props: TableProps) {
   const heading = <>{title}{block.help && !quiet && layout !== "cards" ? <p className="text-xs text-muted-foreground">{block.help}</p> : null}</>;
   const canAdd = block.rowMode === "free" && !readOnly;
   const examples = rows.flatMap((row, index) => row.example ? [index + 1] : []);
-  const exampleNotice = examples.length ? <p className={cn("rounded-lg border px-3 py-2 text-xs", indicatorBadge("warning"))} data-testid="form-example-notice">Exempeldata i rad {examples.join(", ")} – exempelraden räknas inte och måste tas bort före slutförande. Ersätt den med verkliga värden.</p> : null;
+  const exampleNotice = examples.length ? <p className={cn("rounded-lg border px-3 py-2 text-xs", indicatorBadge("warning"))} data-testid="form-example-notice">Exempeldata i rad {examples.join(", ")} – exempelraden räknas inte och måste tas bort före färdigställande. Ersätt den med verkliga värden.</p> : null;
   const exampleButton = canAdd && block.allowExample && rowOptions?.showExamples && !examples.length && !chrome
     ? <Button type="button" size="sm" variant="outline" onClick={addExample}><ClipboardList />Exempelrad</Button> : null;
   const totals = evaluation.totals[block.key];

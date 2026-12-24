@@ -92,7 +92,7 @@ export async function saveWorkGroup(caller: Admin, raw: unknown) {
   const problem = workGroupProblem({ leadUserId: input.leadUserId, memberIds });
   if (problem) throw new ApiError(422, problem);
   const members = memberIds.length ? await prisma.organizationMember.findMany({ where: { organizationId: caller.organizationId, userId: { in: memberIds }, ...activeMember }, select: { userId: true } }) : [];
-  if (members.length !== memberIds.length) throw new ApiError(400, "Någon i gruppen är inte aktiv medlem i företaget.");
+  if (members.length !== memberIds.length) throw new ApiError(400, "Någon i gruppen är inte aktiv medarbetare i företaget.");
   const name = input.name.replace(/\s+/g, " ").trim();
   const same = await prisma.workGroup.findFirst({ where: { organizationId: caller.organizationId, name: { equals: name, mode: "insensitive" }, ...(input.id ? { id: { not: input.id } } : {}) }, select: { id: true } });
   if (same) throw new ApiError(409, "Det finns redan en grupp med det namnet.");

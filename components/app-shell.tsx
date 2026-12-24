@@ -787,11 +787,12 @@ export function AppShell({
         <WorkflowBrand branding={branding} />
       </div>
       <nav aria-label="Huvudmeny" className="flex flex-1 flex-col px-3 pt-4">
-        {/* Fäll in menyn i sidled (beslut 2026-12-11) on a computer: on the Arbetsyta row, the height of the sub-menu's fold button
+        {/* Fäll in menyn i sidled (beslut 2026-12-11) on a computer: on the company's row, the height of the sub-menu's fold button
             (2026-12-18: "dessa två skall även ligga på samma höjd"). Its height and margins (app/globals.css) put the button's middle on the sub-menu's top row. */}
         <div className="workspace-menu-top flex items-center gap-2 pl-3">
-          <p className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
-            {user?.organizationName ? `Arbetsyta · ${user.organizationName}` : "Arbetsyta"}
+          <p className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground" title={user?.organizationName || undefined}>
+            {/* Only the company's name (2026-12-23). */}
+            {user?.organizationName}
           </p>
           {user ? <span className="workspace-menu-fold-slot shrink-0"><FoldOwnerProvider ownerId={user.id}><MenuFold /></FoldOwnerProvider></span> : null}
         </div>
@@ -829,7 +830,7 @@ export function AppShell({
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><LogOut className="size-4" /></span>
             <span>{demo ? "Avsluta demot" : "Logga ut"}</span>
           </button> : null}
-          {demo ? null : <div className="workspace-sidebar-version-row flex items-center justify-between gap-2 px-3">{/* Under Logga ut, for a quick look (2026-10-23); also under Hjälp → Om Workflow. */}<p className="workspace-sidebar-version text-xs text-muted-foreground" data-testid="menu-version">Version {process.env.NEXT_PUBLIC_APP_VERSION}</p><CookieButton className="size-8" /></div>}
+          {demo ? null : <div className="workspace-sidebar-version-row flex items-center justify-between gap-2 px-3">{/* Under Logga ut, for a quick look (2026-10-23); also under Hjälp › Om Workflow. */}<p className="workspace-sidebar-version text-xs text-muted-foreground" data-testid="menu-version">Version {process.env.NEXT_PUBLIC_APP_VERSION}</p><CookieButton className="size-8" /></div>}
         </div>
       </nav>
       {/* The demo explains its invented data. */}
@@ -902,7 +903,7 @@ export function AppShell({
           {/* Kalkylatorn (2026-10-08) sits beside Sök on every width; the Räkneverktyg page is gone for now. */}
           {/* Level 1 on a phone (2026-10-09): a calm bar with the brand, the running timer and the bell, only on Hem
               (2026-10-15; the shell's data-native-bare hides it elsewhere); Sök and the calculator are under Mer (their
-              windows stay here and open from there), the account is Mer → Konto. */}
+              windows stay here and open from there), the account is Mer › Konto. */}
           {/* The running timer (steg 2, 2026-10-22: only the clock and the time, with a fixed width) has a place left of
               Sök that is always there on a computer, empty while no time runs, so nothing moves when a time starts or stops.
               No global "+ Ny" here (2026-10-23: the menu already reaches every list, and each list has its own "+ Ny …";
@@ -961,7 +962,7 @@ export function AppShell({
                       {user.email}
                     </p>
                     <p className="mt-1 text-xs font-normal text-muted-foreground">
-                      {user.role === "SUPERADMIN" ? "Produktadministratör" : user.memberRole === "OWNER" || user.memberRole === "ADMIN" ? "Företagsadministratör" : "Medarbetare"}
+                      {user.role === "SUPERADMIN" ? "Superadmin" : user.memberRole === "OWNER" || user.memberRole === "ADMIN" ? "Företagsadministratör" : "Medarbetare"}
                       {user.organizationName ? ` · ${user.organizationName}` : ""}
                     </p>
                   </DropdownMenu.Label>

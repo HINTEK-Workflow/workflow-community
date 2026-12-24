@@ -37,7 +37,7 @@ test("a finished project with a future start date says so instead of 'Avsluta pr
   const flow = projectFlow({ closed: false, archived: false, taskCount: 1, startedCount: 0, completedCount: 1, startsOn: "2026-10-30" });
   assert.ok(flow.steps.some((step) => /Projektet startar 2026-10-30/.test(step.hint ?? "")));
   const tips = adviseFlow({ kind: "PROJECT", flow, saved: true, completed: false, today, project: { taskCount: 1, openCount: 0, closed: false, startsOn: "2026-10-30", editHref: "/?view=project&edit=1" } });
-  assert.equal(tips[0]?.title, "Alla jobb är klara");
+  assert.equal(tips[0]?.title, "Alla arbetsordrar är klara");
   assert.match(tips[0]?.text ?? "", /startar 2026-10-30/);
   assert.equal(tips[0]?.action?.label, "Ändra startdatum");
   assert.ok(!tips.some((tip) => tip.id === "project-close"));

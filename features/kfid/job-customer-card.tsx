@@ -20,7 +20,7 @@ export function JobCustomerCard({ data }: { data: Pick<JobCustomerCardData, "cus
   const addressOf = (place: Pick<ContactFields, "address" | "postalCode" | "city">) => [place.address, [place.postalCode, place.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const contact: [string, string | undefined][] = [["Företag", customer.company], ["Kontaktperson", customer.name], ["Adress", addressOf(customer)], ["E-post", customer.email], ["Telefon", customer.phone], ["Mobil", customer.mobile]];
   return <div className="space-y-6" data-testid="job-customer-card">
-    <PageHeader title={title} description="Det du behöver för ditt jobb hos kunden." />
+    <PageHeader title={title} description="Det du behöver för ditt arbete hos kunden." />
     <CardColumns>
       <Panel icon={Contact} title="Kontaktuppgifter">
         <dl className="grid gap-3 text-sm @lg:grid-cols-2">
@@ -29,9 +29,9 @@ export function JobCustomerCard({ data }: { data: Pick<JobCustomerCardData, "cus
       </Panel>
       <Panel icon={MapPin} title="Plats">
         {data.places.length ? <ul className="space-y-2 text-sm" data-testid="job-customer-places">{data.places.map((place) => <li key={place.id}><p className="font-medium [overflow-wrap:anywhere]">{place.name}</p><p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{addressOf(place)}</p></li>)}</ul>
-          : <p className="text-sm text-muted-foreground">Jobbet har ingen plats.</p>}
+          : <p className="text-sm text-muted-foreground">Arbetsordern har ingen plats.</p>}
       </Panel>
-      <Panel icon={ClipboardList} title="Dina jobb här">
+      <Panel icon={ClipboardList} title="Dina arbetsordrar här">
         <ul className="divide-y rounded-lg border text-sm">{data.jobs.map((job) => <li key={job.id}><Link className="tap-card block truncate px-3 py-2" href={`/?view=workflow_task&taskId=${encodeURIComponent(job.id)}&taskType=${encodeURIComponent(job.kind)}`}>{job.title}</Link></li>)}</ul>
       </Panel>
     </CardColumns>

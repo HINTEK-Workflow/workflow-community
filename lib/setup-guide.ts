@@ -69,7 +69,7 @@ export const SETUP_MODULES_LINK: SetupStartLink = { href: "/?view=company_featur
 
 /** The three first things to do, by what the company stores where. Short titles: they stand side by side on a wide screen. */
 export type SetupStartLink = { href: string; title: string; text: string };
-const SETUP_INVITE_LINK: SetupStartLink = { href: "/?view=administration", title: "Bjud in kollegor", text: "De börjar utan åtkomst tills du ger dem behörigheter." };
+const SETUP_INVITE_LINK: SetupStartLink = { href: "/?view=administration", title: "Bjud in kollegor", text: "Du väljer vad var och en får göra." };
 export function setupStartLinks(local: boolean, modules?: readonly string[] | null, profile?: { admin: boolean; steps: readonly SetupStartLink[] }): SetupStartLink[] {
   // The yrkesprofil's first steps (2026-11-04); an admin first sets up the company, so inviting the colleagues stays first there.
   if (!local && profile?.steps.length) return profile.admin ? [SETUP_INVITE_LINK, ...profile.steps.slice(0, 2)] : profile.steps.slice(0, 3);
@@ -80,7 +80,8 @@ export function setupStartLinks(local: boolean, modules?: readonly string[] | nu
     ...(moduleInList(modules, "customers") ? [{ href: "/?view=customers", title: "Lägg in en kund", text: "Kundregistret sparas i samma fil." }] : []),
   ] : [
     SETUP_INVITE_LINK,
-    ...(moduleInList(modules, "projects") ? [{ href: "/?view=new_project", title: "Skapa ett projekt", text: "Ramen för uppgifter, tid och planering." }] : []),
+    ...(moduleInList(modules, "customers") ? [{ href: "/?view=customers", title: "Lägg in en kund", text: "Kunden följer med till arbetsorder, offert och faktura." }]
+      : moduleInList(modules, "projects") ? [{ href: "/?view=new_project", title: "Skapa ett projekt", text: "Ramen för uppgifter, tid och planering." }] : []),
     { href: "/?view=new_task", title: "Kontroll eller arbetsorder", text: "Välj bland Workflows kontroller eller bygg en egen." },
   ];
 }

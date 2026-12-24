@@ -858,14 +858,32 @@ html:has(.landing-scroll-bar[data-shown]) { --landing-top: 7.75rem; }
   .landing-film-side-button { width: 2.25rem; padding-inline: 0; justify-content: center; flex-shrink: 0; }
   .landing-film-side-button .landing-film-label { display: none; }
 }
-/* Mobilanpassad (2026-11-27: "I mobilen blir filmen inte mobilanpassad"). Upright phone: a line under the film says to turn it.
-   Phone on its side (low and wide): the film takes the whole height, and the bar (Dela, Stäng) and the buttons stand in a narrow column
-   to its right instead of above and under it, which left a 16:9 film less than half the screen's width. */
+/* Mobilanpassad (2026-11-27: "I mobilen blir filmen inte mobilanpassad"). Upright phone: a line right under the film says to
+   turn it, with more room to the buttons than to the film. A low window on a computer: the film takes the whole height, and the bar
+   (Dela, Stäng) and the buttons stand in a narrow column to its right instead of above and under it, which left a 16:9 film less than
+   half the screen's width. A phone on its side: the next block. */
 .landing-film-rotate { display: none; }
 @media (max-width: 639px) and (orientation: portrait) {
-  .landing-film-rotate { display: block; margin: 0; padding-inline: .75rem; text-align: center; font-size: .875rem; color: rgb(255 255 255 / .75); }
+  .landing-film-rotate { display: block; margin: -.25rem 0 .75rem; padding-inline: .75rem; text-align: center; font-size: .8125rem; color: rgb(255 255 255 / .75); }
+  /* Nästa film (2026-12-23): a row of its own first among the buttons, "Nästa film: <titel>" with the whole title, at least 44 px. */
+  .landing-film-dialog-side-end { display: contents; }
+  .landing-film-dialog-side-end > [data-testid="landing-film-all"] { grid-column: 3; justify-self: end; }
+  .landing-film-dialog .landing-film-next { grid-column: 1 / -1; order: -1; width: 100%; height: auto; min-height: 2.75rem; padding: .5rem .875rem; gap: .5rem; border-radius: .75rem; font-size: .875rem; text-align: left; white-space: normal; }
+  .landing-film-dialog .landing-film-next .landing-film-label { display: block; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 }
-@media (orientation: landscape) and (max-height: 520px) {
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  /* A phone on its side (2026-12-23: "så fort man vrider på mobilen skall det vara helskärm"): where the browser gives no full
+     screen of its own (lib/use-film-fullscreen.ts) the film is as large as the visible page and the phone's edges allow, on black and
+     without buttons. Only a round × stays, in the black field beside a 16:9 film. Turned back everything is as before. */
+  .landing-lightbox.landing-film-dialog { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: #000000; }
+  .landing-film-dialog-box { width: 100%; min-width: 0; align-items: center; justify-content: center; }
+  .landing-film-dialog-stage { width: min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
+  .landing-film-dialog-video { border-radius: 0; box-shadow: none; }
+  .landing-film-dialog-controls, .landing-film-dialog-bar > p, .landing-film-share-wrap, .landing-film-share-manual { display: none; }
+  .landing-film-dialog-bar { position: absolute; z-index: 2; top: calc(env(safe-area-inset-top) + .25rem); right: calc(env(safe-area-inset-right) + .25rem); padding: 0; }
+  .landing-film-dialog-bar [data-testid="landing-film-close"] { width: 2.5rem; padding-inline: 0; gap: 0; background: rgb(8 15 28 / .6); font-size: 0; }
+}
+@media (orientation: landscape) and (max-height: 520px) and (pointer: fine) {
   .landing-lightbox.landing-film-dialog { padding: calc(env(safe-area-inset-top) + .5rem) calc(env(safe-area-inset-right) + .5rem) calc(env(safe-area-inset-bottom) + .5rem) calc(env(safe-area-inset-left) + .5rem); }
   .landing-film-dialog-box { display: grid; width: 100%; height: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "stage bar" "stage controls"; gap: .5rem; }
   .landing-film-dialog-bar { grid-area: bar; flex-direction: column; align-items: stretch; padding-inline: 0; }
@@ -1263,9 +1281,7 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   .workspace-main [data-slot="button"], .workspace-modal [data-slot="button"], .workspace-profile-menu [role="menuitem"] { min-height: 2.75rem; }
   .workspace-main [data-slot="button"][data-size^="icon"], .workspace-modal [data-slot="button"][data-size^="icon"] { min-width: 2.75rem; }
   .workspace-main [role="checkbox"], .workspace-modal [role="checkbox"] { width: 1.5rem; height: 1.5rem; }
-  .context-help summary { width: 2.75rem; height: 2.75rem; border: 1px solid var(--border); border-radius: 50%; }
-  .context-help > div { top: 3rem; max-width: calc(100vw - 3rem); }
-  .context-help[data-side="top"] > div { top: auto; bottom: 3rem; }
+  .context-help { width: 2.75rem; height: 2.75rem; border: 1px solid var(--border); border-radius: 50%; }
   .control-moments > div { border-radius: .875rem; }
   .control-moments label { min-height: 2.75rem; flex: 1; font-weight: 500; }
   .customer-link-button { height: 2.75rem; min-width: 2.75rem; }
@@ -1443,8 +1459,8 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
     100% { border-top-color: transparent; }
   }
 }
-/* Bred filmruta (Modal wide, 2026-11-30): demons introduktion får vara 720 px bred från 640 px, ett dokumenterat undantag
-   från popuptaket på 520 px (POPUP_MAX) så att filmen syns ordentligt. Hela rutan är lika bred i alla steg, så att den inte hoppar. */
+/* Bred ruta (Modal wide): demons introduktion (2026-11-30, filmen) och projektets formulär (2026-12-24, för trångt på
+   dator) får vara 720 px breda från 640 px, två dokumenterade undantag från popuptaket på 520 px (POPUP_MAX). Hela rutan är lika bred i alla steg, så att den inte hoppar. */
 @media (min-width: 640px) {
   .workspace-modal[data-modal-wide]:not([data-native-view]) { width: min(calc(100% - 2rem), 45rem); max-width: 45rem; }
 }
@@ -1484,7 +1500,9 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
 /* Telefonen på sidan (2026-11-30: filmen i helskärm på telefon och surfplatta): filmen täcker hela skärmen, svart runt om, tills
    telefonen vänds tillbaka. Webbläsarens egen helskärm används när den tillåter det. */
 @media (orientation: landscape) and (max-height: 520px) {
-  .demo-intro-film { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none; margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
+  .demo-intro-film { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; max-width: none; margin: 0; border: 0; border-radius: 0; aspect-ratio: auto;
+    /* The player's own controls clear of the phone's notch and rounded corners; the black goes all the way out. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 }
 .workspace-view-overlay { background: color-mix(in srgb, var(--foreground) 12%, transparent); backdrop-filter: none; }
 /*

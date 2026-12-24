@@ -127,7 +127,7 @@ export function ProgramTab({ view, busy, run, pdf, onDirtyChange, editing, onEdi
       {editor ? <EditorMoreMenu items={[
         { label: "Spara utkast", onSelect: () => parts.save?.onSave(), disabled: busy || !parts.save?.dirty, className: "sm:hidden" },
         ...(view.canApprove ? [{ label: approveLabel, onSelect: () => setApproving(true), disabled: !canApproveNow, className: "sm:hidden" }] : []),
-        ...(current ? [{ label: "Ladda ned PDF", onSelect: () => void pdf(current), disabled: busy, className: "sm:hidden" }] : []),
+        ...(current ? [{ label: "Ladda ner PDF", onSelect: () => void pdf(current), disabled: busy, className: "sm:hidden" }] : []),
         { label: "Kasta osparade ändringar", onSelect: () => parts.save?.onDiscard(), disabled: !parts.save?.dirty, danger: true },
         // Only where Stäng is not in the bar (a phone): ⋯ holds what the bar has no room for and the rare actions, never a second
         // copy of a button in sight (2026-12-19, punkt 5: the same as in the other editors).
@@ -247,7 +247,7 @@ export function NativeProgram({ view, busy, run, pdf }: { view: SelfInspectionVi
     {content ? <ListGroup title="Innehåll" testId="native-program-contents">{toc.map((entry) => <ListRow key={entry.anchor} title={entry.label} href={href(entry.anchor)} twoLines />)}</ListGroup>
       : <ListGroup><ListEmpty>Inget är fastställt ännu. Medarbetarna ser programmet när en version har fastställts.</ListEmpty></ListGroup>}
     {current ? <NativeActions footer={view.canEdit ? editNote : undefined}>
-      <DownloadButton variant="ghost" disabled={busy} onClick={() => void pdf(current)}>Ladda ned PDF</DownloadButton>
+      <DownloadButton variant="ghost" disabled={busy} onClick={() => void pdf(current)}>Ladda ner PDF</DownloadButton>
     </NativeActions> : null}
     {view.confirmations && current ? <ListGroup title="Vilka har läst" testId="self-inspection-confirmations">{view.confirmations.map((item) => <ListRow key={item.personId} title={item.name}
       pill={{ label: item.confirmedAt ? `Läst ${siDate(item.confirmedAt)}` : "Inte bekräftat", tone: item.confirmedAt ? "success" : "neutral" }} />)}</ListGroup> : null}
@@ -908,7 +908,7 @@ function ApproveDialog({ view, busy, run, onClose, onApproved }: { view: SelfIns
   const template = program.checks.filter((check) => check.kind === "TEMPLATE");
   return <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={`Fastställ version ${number}`} size="compact">
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Utkastet sparas som version {number} och kan inte ändras efteråt. Texten, rollerna, personerna och deras kompetens sparas som de är nu, så senare ändringar påverkar inte versionen. Alla medlemmar ser den nya versionen och påminns om att läsa den.</p>
+      <p className="text-sm text-muted-foreground">Utkastet sparas som version {number} och kan inte ändras efteråt. Texten, rollerna, personerna och deras kompetens sparas som de är nu, så senare ändringar påverkar inte versionen. Alla medarbetare ser den nya versionen och påminns om att läsa den.</p>
       {(missing.length > 0 || template.length > 0) && <div className={cn("rounded-xl border p-4 text-sm", indicatorBadge("warning"))} data-testid="self-inspection-warnings" role="status">
         {missing.length > 0 && <><p className="font-semibold">{CHECK_KINDS.MISSING.label} ({missing.length})</p><ul className="mt-1 list-disc space-y-0.5 pl-5">{missing.map((check) => <li key={check.text}>{check.text}</li>)}</ul></>}
         {template.length > 0 && <p className={cn(missing.length > 0 && "mt-2")}>{CHECK_KINDS.TEMPLATE.label}: {template.length}</p>}

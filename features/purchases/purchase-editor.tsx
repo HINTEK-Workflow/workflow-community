@@ -28,9 +28,10 @@ import { ArticleBrowserDialog, type ArticleAdd } from "@/features/catalogue/arti
 import { EditorHeader, type EditorFact } from "@/features/workflow/editor-header";
 import { customerFromProject, DealBasicsFields, SharedBasicsPanel } from "@/features/workflow/shared-basics";
 import { adoptCreated, editorKey, FirstChangeSave } from "@/lib/workflow/use-first-change-save";
+import { useCreateOnce } from "@/lib/workflow/create-once";
 import { indicatorBadge, type IndicatorTone } from "@/features/workflow/indicator-tone";
 import {
-  lineSupplier, purchaseEditable, purchaseLineAmount, purchaseName, PURCHASE_STATUS_LABELS, purchaseTotals, type PurchaseAction, type PurchaseLineView, type PurchaseStatus, type PurchaseView,
+  lineSupplier, purchaseEditable, purchaseInputSchema, purchaseLineAmount, purchaseName, PURCHASE_STATUS_LABELS, purchaseTotals, type PurchaseAction, type PurchaseLineView, type PurchaseStatus, type PurchaseView,
 } from "@/lib/purchases/model";
 import { quantityProblem } from "@/lib/quotes/model";
 import { fromMaterialRows } from "@/lib/wholesale/sources";
@@ -93,6 +94,7 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
   const unitListId = "purchase-unit-suggestions";
   // Ny … som utkast (2026-11-14): the purchase this editor just created, and what was sent; the draft typed meanwhile stays.
   const adopting = useRef<{ id: string; sent: string } | null>(null);
+  const once = useCreateOnce();
   const draftNow = useRef<Draft | null>(null);
   useEffect(() => { draftNow.current = draft; });
 
@@ -137,7 +139,7 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
   const status: PurchaseStatus = purchase?.status ?? "DRAFT";
   const editable = purchaseEditable(status) && (purchase?.canEdit ?? true);
   // The bottom bar's and the floating navigation's Spara and Avbryt press the page's own buttons (2026-10-27).
-  useRegisterEditorActions({ save: () => document.querySelector<HTMLButtonElement>("[data-testid=purchase-save]")?.click(), canSave: Boolean(draft) && editable && (purchase ? dirty : true), busy, dirty,
+  useRegisterEditorActions({ save: () => document.querySelector<HTMLButtonElement>("[data-testid=purchase-save]")?.click(), canSave: Boolean(draft) && editable && dirty, busy, dirty,
     cancel: draft && !purchaseId ? () => void cancelNew() : undefined });
   if (denied) return <div className="space-y-4"><PageHeader className="mb-0" title="Inköp" /><NoAccess /></div>;
   if (error && !draft) return <div className="space-y-4"><PageHeader className="mb-0" title="Inköp" /><p role="alert" className="notice text-destructive">{error}</p></div>;
@@ -180,11 +182,13 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
     try {
       if (!purchase) {
         await releaseBack();
-        const created = await api<{ id: string }>("/api/purchases", { method: "POST", body: JSON.stringify({ action: "create", purchase: payloadOf(draft, false) }) });
+        const { answer: created, repeated } = await once<{ id: string; revision?: number }>("/api/purchases", { action: "create", purchase: payloadOf(draft, false) });
+        // The first try had been saved although its answer was lost: what has been typed since follows. Refused, it stays unsaved in the editor.
+        const kept = !repeated || await api("/api/purchases", { method: "POST", body: JSON.stringify({ action: "save", id: created.id, revision: created.revision ?? 1, purchase: payloadOf(draft, false) }) }).then(() => true, (cause: Error) => { announce(cause.message, true); return false; });
         setDirty(false);
-        announce("Inköpet är sparat.");
+        if (kept) announce("Inköpet är sparat.");
         adoptCreated(created.id);
-        adopting.current = { id: created.id, sent: JSON.stringify(draft) };
+        adopting.current = { id: created.id, sent: kept ? JSON.stringify(draft) : "" };
         router.replace(`/?view=purchase&purchaseId=${encodeURIComponent(created.id)}`);
         return created.id;
       }
@@ -247,7 +251,7 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
   return <div className={cn("space-y-5", STANDARD_PAGE_WIDTH)} data-testid="purchase-editor" data-status={status} data-standard-page="">
     {confirmCard}
     {/* Nytt inköp opens as a draft and is saved by itself at the first change. */}
-    <FirstChangeSave isNew={!purchase && !purchaseId} dirty={dirty} ready={editable} busy={busy} change={draft} save={save} />
+    <FirstChangeSave isNew={!purchase && !purchaseId} dirty={dirty} ready={editable && !quantityIssueOf(draft) && purchaseInputSchema.safeParse(payloadOf(draft, false)).success} busy={busy} change={draft} save={save} />
     <EditorHeader
       title={purchase ? purchaseName({ title: draft.title, label: purchase.label }) : draft.title.trim() || "Nytt inköp"}
       detail={<span className={cn("inline-flex rounded-full border px-2.5 py-0.5 font-medium", indicatorBadge(purchaseStatusTone(status)))} data-testid="purchase-status">{PURCHASE_STATUS_LABELS[status]}</span>}
@@ -272,7 +276,7 @@ export function PurchaseEditor({ purchaseId, projectId, projects, customers }: {
         menu: { label: "Ta bort utkastet", icon: Trash2, disabled: busy, onSelect: () => void remove(), testId: "purchase-delete" } } : undefined}
       moreTestId="purchase-more"
       cancelAction={purchaseId ? undefined : <Button type="button" variant="outline" disabled={busy} onClick={() => void cancelNew()} data-testid="purchase-new-cancel">Avbryt</Button>}
-      primaryAction={editable ? <Button type="button" className="min-w-28" disabled={busy || (!dirty && Boolean(purchase))} onClick={() => void save()} data-testid="purchase-save"><Save />Spara</Button> : undefined}
+      primaryAction={editable ? <Button type="button" className="min-w-28" disabled={busy} disabledReason={dirty ? null : purchase ? "Inget är ändrat." : "Skriv något först. Ett tomt inköp sparas inte."} onClick={() => void save()} data-testid="purchase-save"><Save />Spara</Button> : undefined}
     />
     {purchase && !editable ? <p className="notice flex items-start gap-2" role="status" data-testid="purchase-locked"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       {status === "ORDERED" ? `Beställt ${purchase.orderedAt ? formatSwedish(purchase.orderedAt, { dateStyle: "medium" }) : ""}. Raderna är låsta. Bocka av dem när de kommer. Öppna igen för att ändra.` : status === "DELIVERED" ? "Alla rader har kommit." : "Inköpet är makulerat."}

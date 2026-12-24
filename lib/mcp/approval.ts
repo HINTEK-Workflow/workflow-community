@@ -44,9 +44,9 @@ export const mcpSourceName = (principal: Pick<IntegrationPrincipal, "keyName" | 
 export const isMcpPayload = (payload: unknown): payload is McpActionPayload =>
   Boolean(payload) && typeof payload === "object" && (payload as Row).via === "MCP" && typeof (payload as Row).tool === "string";
 
-export function mcpActionPayload(principal: Pick<IntegrationPrincipal, "keyName" | "via"> & Partial<Pick<IntegrationPrincipal, "keyId">>, name: ToolName, input: Row, before: Row | null): McpActionPayload {
+export function mcpActionPayload(principal: Pick<IntegrationPrincipal, "keyName" | "via"> & Partial<Pick<IntegrationPrincipal, "keyId">>, name: ToolName, input: Row, before: Row | null, card?: McpCard | null): McpActionPayload {
   const definition = TOOL_CATALOG[name];
-  return { tool: name, input, title: definition.title, lines: actionLines(input, before), removes: definition.effect === "delete", via: "MCP", source: mcpSourceName(principal),
+  return { tool: name, input, title: definition.title, lines: card?.lines ?? actionLines(input, before), removes: card?.removes ?? definition.effect === "delete", via: "MCP", source: mcpSourceName(principal),
     ...(principal.keyId ? { keyId: principal.keyId, keyKind: principal.via === "oauth" ? "oauth" as const : "key" as const } : {}) };
 }
 
@@ -84,6 +84,9 @@ export const MCP_PENDING_OUTPUT_SCHEMA = {
   required: ["status", "proposalId", "tool", "title", "approveUrl", "expiresAt", "message"],
 } as const;
 
+/** What the card says when the tool's own fields do not tell it: a change through a connection (lib/tools/connector-proposals.ts). */
+export type McpCard = { lines: ActionLine[]; removes: boolean };
+
 /** The database and reading steps, passed in by lib/tools/dispatch.ts (the tests pass their own). Nothing here runs a tool. */
 export type McpWriteSteps = {
   /** This person's pending MCP proposals from the last day, newest first. */
@@ -93,6 +96,8 @@ export type McpWriteSteps = {
   save(payload: McpActionPayload): Promise<{ id: string; createdAt: Date }>;
   log(detail: string): Promise<void>;
   origin: string;
+  /** The card's own lines, and whether it removes something, already worked out by the caller (sluttestet 2026-12-23). */
+  card?: McpCard | null;
 };
 
 /** JSON with every object's keys sorted, so two equal values give the same text whatever order their keys came in. */
@@ -121,7 +126,7 @@ export async function proposeMcpWrite(principal: Pick<IntegrationPrincipal, "key
   if (same) return { answer: mcpPendingAnswer(same, same.payload as McpActionPayload, steps.origin, true) };
   if (waiting.length >= MCP_PENDING_MAX) return { refusal: { status: 429, message: `${MCP_PENDING_MAX} ändringar väntar redan på Godkänn i Workflow. Be personen godkänna eller avvisa dem först.` } };
   const before = await steps.snapshot(input).catch(() => null);
-  const payload = mcpActionPayload(principal, name, input, before);
+  const payload = mcpActionPayload(principal, name, input, before, steps.card);
   const saved = await steps.save(payload);
   await steps.log(`${payload.source} föreslog ${payload.title.toLowerCase()} (${name}). Det väntar på Godkänn.`);
   return { answer: mcpPendingAnswer(saved, payload, steps.origin, false) };

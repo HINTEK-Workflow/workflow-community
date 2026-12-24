@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/features/kfid/ui";
+import { HelpLabel } from "@/features/workflow/context-help";
 import { announce } from "@/lib/workflow/toast";
 import { formRiskKey, isRiskClass, proposedRiskClass, RISK_CLASS_TEXTS, RISK_CLASSES, riskProposalText, type RiskClass } from "@/lib/self-inspection/levels";
 import { useRiskLevels } from "./work";
@@ -23,7 +24,7 @@ export function RiskClassSetting({ formId, category }: { formId: string | null; 
   const key = formRiskKey(formId);
   const own = levels?.riskClasses[key];
   const proposal = proposedRiskClass({ kind: "FORM", formId, category });
-  return <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">Krävd nivå
+  return <div className="grid gap-1.5 text-xs font-medium text-muted-foreground"><HelpLabel htmlFor="form-meta-riskClass" label="Krävd nivå" help="Bara den vars nivå når upp till den får arbeta i protokollet. Med Ingen nivå får alla det." />
     <select id="form-meta-riskClass" data-testid="form-risk-class" className="form-select" disabled={busy || !levels} value={isRiskClass(own) ? String(own) : ""}
       onChange={async (event) => {
         setBusy(true);
@@ -33,8 +34,8 @@ export function RiskClassSetting({ formId, category }: { formId: string | null; 
       <option value="">{OPTION_PROPOSAL(proposal)}</option>
       {RISK_CLASSES.map((item) => <option key={item} value={item}>{RISK_CLASS_TEXTS[item]}</option>)}
     </select>
-    <span className="text-xs font-normal">Gäller direkt. Bara den vars nivå når upp till den får arbeta i protokollet; med Ingen nivå får alla det.</span>
-  </label>;
+    <span className="text-xs font-normal">Gäller direkt.</span>
+  </div>;
 }
 
 /** From a card under Ny uppgift: choose the class for that task type. */

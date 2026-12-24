@@ -24,7 +24,7 @@ const KINDS: readonly { value: string; label: string; test: RegExp }[] = [
   { value: "history", label: "Historik och lagring", test: /retention|history_|erased|export|archive/ },
   { value: "security", label: "Inloggning och säkerhet", test: /two_factor|login|microsoft|password|access_review|support_access/ },
   { value: "keys", label: "Nycklar och kopplingar", test: /key|central_|oauth|integration|connection|machine_source|azure|provider/ },
-  { value: "ai", label: "Workflow AI och agenter", test: /^ai_|_ai|agent/ },
+  { value: "ai", label: "HINTEGO ai och agenter", test: /^ai_|_ai|agent/ },
   { value: "time", label: "Arbetstid", test: /time|work_schedule|workday|payroll|absence|rhythm/ },
 ];
 const OTHER = { value: "other", label: "Övrigt" };

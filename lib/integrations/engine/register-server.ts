@@ -124,6 +124,10 @@ export async function changeProblem(person: Person, name: string, rawInput: unkn
   }
 }
 
+/** Whether a failed call may still have been carried out: everything but a call that never left Workflow and a plain no (4xx). */
+export const mayHaveReached = (result: { outcome: string; status: number | null }) =>
+  result.status === null ? !["blocked", "dns", "request"].includes(result.outcome) : result.status < 400 || result.status >= 500;
+
 /**
  * Runs a call that creates, changes or removes – only after the person's own Godkänn, in the person's own session (the caller
  * checks that). Everything is checked again here, as when the proposal was laid. The answer is the status line alone: what another
@@ -135,6 +139,10 @@ export async function changeAfterApproval(person: Person, name: string, rawInput
   const input = parseFunctionInput(op, rawInput);
   if (!input.ok) throw new ApiError(400, input.problem);
   const result = await runCompanyOperation(person.organizationId, connection.key, op.id, input.input, transport, sourceOf(person));
+  // No answer, or one that does not say no: the other system may have made the change all the same. It is then never sent again by
+  // itself – the proposal is closed as unclear, and the person looks in the other system (sluttestet 2026-12-23).
+  if (!result.ok && mayHaveReached(result)) return { ok: false, unclear: true, function: entry.name, title: entry.title, connection: connection.name, effect: op.effect,
+    message: `${connection.name}: ${result.message} Det går inte att se om ändringen blev gjord. Kontrollera i ${connection.name} innan du gör om den.`, url: SETTINGS_HREF };
   if (!result.ok) throw new ApiError(502, `${connection.name}: ${result.message}`);
   return { ok: true, function: entry.name, title: entry.title, connection: connection.name, effect: op.effect, message: result.message, url: SETTINGS_HREF };
 }

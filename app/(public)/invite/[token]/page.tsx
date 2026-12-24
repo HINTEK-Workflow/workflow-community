@@ -16,7 +16,7 @@ export default async function InviteByPathPage({ params }: { params: Promise<{ t
   if (invitation) redirect(`/invite?token=${encodeURIComponent(token)}`);
   const used = token ? await invitationTokenUsed(token).catch(() => false) : false;
   return (
-    <AuthShell title="Företagsinbjudan" description="Verifiera din adress innan ett medlemskap aktiveras.">
+    <AuthShell title="Företagsinbjudan" description="Verifiera din e-postadress för att få åtkomst till företaget.">
       <div className="space-y-5">
         {used ? (
           <Alert data-testid="invite-used">

@@ -483,7 +483,7 @@ export async function POST(request: Request) {
         await tx.workflowTaskRevision.create({ data: { taskId: task.id, version: nextVersion, createdBy: ctx.user.id, snapshot: json({ title: task.title, description: task.description, status, progress, data, completedAt: null, ...(cancel ? { cancelReason: reason } : {}) }) } });
         await recordChange(tx, { organizationId: ctx.organizationId, entityType: "TASK", entityId: task.id, actorId: ctx.user.id, action: "UPDATED",
           before: taskSnapshot({ ...task, data }), after: taskSnapshot({ ...task, ...fields, data }) });
-        if (task.projectId) await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: task.projectId, kind: "UPDATED", summary: (cancel ? `Jobbet ${task.title} utgår: ${reason}` : `Jobbet ${task.title} återupptogs`).slice(0, 500), taskId: task.id, actorName, createdBy: ctx.user.id } });
+        if (task.projectId) await tx.projectEvent.create({ data: { organizationId: ctx.organizationId, projectId: task.projectId, kind: "UPDATED", summary: (cancel ? `${task.title} utgår: ${reason}` : `${task.title} återupptogs`).slice(0, 500), taskId: task.id, actorName, createdBy: ctx.user.id } });
         // Utgår stops everyone's running time on the job; the entries enter the time history as on completion.
         if (!cancel) return [];
         const running = await tx.workflowTimeEntry.findMany({ where: { taskId: task.id, endedAt: null } });
@@ -500,7 +500,7 @@ export async function POST(request: Request) {
       if (!task) throw new ApiError(404, "Uppgiften hittades inte.");
       const subject = workflowSubjectForTask(task.kind, task.formArea);
       // A completed control stays as it was signed; it is continued with Spara som (MEMORY: controls are immutable).
-      if (subject === "kfid") throw new ApiError(409, "En slutförd kontroll återöppnas inte. Använd Spara som för att fortsätta i en ny kontroll.");
+      if (subject === "kfid") throw new ApiError(409, "En färdigställd kontroll återöppnas inte. Använd Spara som för att fortsätta i en ny kontroll.");
       requireWorkflowPermission(ctx, subject, "reopen");
       if (task.status !== "COMPLETED") return NextResponse.json({ ok: true });
       // Roller med nivå (2026-10-07): a task above the person's level is not reopened to be worked on.
@@ -539,8 +539,8 @@ export async function POST(request: Request) {
       try {
       const { clicked, owner: task } = await loadTimeOwner(ctx, input.id);
       requireWorkflowPermission(ctx, workflowSubjectForTask(clicked.kind, clicked.formArea), "edit");
-      if (isTaskCancelled(task.status)) throw new ApiError(409, task.id === clicked.id ? "Jobbet har utgått. Återuppta det för att skriva tid." : `Tiden räknas på arbetsordern ${task.title}, som har utgått.`);
-      if (task.status === "COMPLETED") throw new ApiError(409, task.id === clicked.id ? "En slutförd uppgift kan inte tidrapporteras." : `Tiden räknas på arbetsordern ${task.title}, som är färdigställd. Återöppna den för att skriva tid.`);
+      if (isTaskCancelled(task.status)) throw new ApiError(409, task.id === clicked.id ? "Det här har utgått. Återuppta det för att skriva tid." : `Tiden räknas på arbetsordern ${task.title}, som har utgått.`);
+      if (task.status === "COMPLETED") throw new ApiError(409, task.id === clicked.id ? "En färdigställd uppgift kan inte tidrapporteras." : `Tiden räknas på arbetsordern ${task.title}, som är färdigställd. Återöppna den för att skriva tid.`);
       // Roller med nivå (2026-10-07): starting the time is starting the work; pausing one's own time is always allowed.
       if (input.command === "START") await requireTaskLevel(ctx.organizationId, task, ctx.user, "start");
       // … and the linked task the person works in (Fas 2), when the time runs on its work order.
@@ -733,7 +733,7 @@ export async function POST(request: Request) {
       if (!current) throw new ApiError(404, "Uppgiften hittades inte.");
       if (current.kind !== task.kind) throw new ApiError(409, "Uppgiftstypen kan inte ändras.");
       if (current.status === "COMPLETED") throw new ApiError(409, "Återöppna uppgiften innan du ändrar den.");
-      if (isTaskCancelled(current.status)) throw new ApiError(409, "Jobbet har utgått. Återuppta det innan du ändrar det.");
+      if (isTaskCancelled(current.status)) throw new ApiError(409, "Det här har utgått. Återuppta det innan du ändrar det.");
       // After creation a work order changes project only through the project's Flytta, which always writes history; a task
       // follows its work order (moved to another order, it takes that order's project).
       if (current.kind === "WORK_ORDER" && current.projectId !== task.projectId) throw new ApiError(409, "Flytta arbetsordern via projektet, så att bytet hamnar i historiken.");

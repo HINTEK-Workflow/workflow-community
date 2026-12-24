@@ -239,7 +239,7 @@ export function CatalogueImportCard({ file, headers, mapping, preview, options, 
 
   if (supplierError) return <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("warning"))} data-testid="catalogue-import-denied">{supplierError}</p>;
   if (!suppliers) return <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="size-4 animate-spin" />Hämtar leverantörer…</p>;
-  if (!canEdit) return <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("warning"))} data-testid="catalogue-import-denied">Du saknar behörighet att importera artiklar och priser. Företagets administratör kan ge behörigheten Artiklar och priser → Redigera.</p>;
+  if (!canEdit) return <p role="alert" className={cn("rounded-lg border p-3 text-sm", indicatorBadge("warning"))} data-testid="catalogue-import-denied">Du saknar behörighet att importera artiklar och priser. Företagets administratör kan ge behörigheten Artiklar och priser › Redigera.</p>;
   const count = (value: number) => value.toLocaleString("sv-SE");
   // Kolumnförslag (2026-10-12): a column taken from the content (not its heading) is the person's to confirm.
   const guessed = (preview?.columns?.suggestions ?? []).filter((item) => item.source === "content" && mapping[item.field] === item.column);
@@ -592,7 +592,7 @@ export function CataloguePanel({ version, onChanged, onPick }: { version: number
               <option value="missing">Saknas i senaste prisfilen</option>
             </select>
           </div>
-          {filter === "unmatched" ? <p className="mt-2 text-xs text-muted-foreground" data-testid="catalogue-filter-note">Artiklar utan E-nummer, RSK, EAN eller tillverkarens nummer kan inte jämföras med samma vara hos en annan grossist. Lägg till numret i filen så matchas de nästa gång.</p> : null}
+          {filter === "unmatched" ? <p className="mt-2 text-xs text-muted-foreground" data-testid="catalogue-filter-note">Artiklar utan E-nummer, RSK, EAN eller tillverkarens nummer kan inte jämföras med samma artikel hos en annan grossist. Lägg till numret i filen så matchas de nästa gång.</p> : null}
           {filter === "missing" ? <p className="mt-2 text-xs text-muted-foreground" data-testid="catalogue-filter-note">Artiklar som leverantörens senaste prisfil inte hade med. De behåller sitt senaste pris. Kontrollera med grossisten om de har utgått.</p> : null}
           {data.articles.length ? <div className="mt-2 overflow-auto rounded-lg border"><table className="w-full min-w-[40rem] border-collapse text-sm">
             <thead><tr className="bg-[var(--panel-header)] text-left text-xs"><th className="border-b px-2 py-2 font-semibold">Artikel</th><th className="border-b px-2 py-2 font-semibold">Leverantör</th><th className="border-b px-2 py-2 text-right font-semibold">À-pris</th><th className="border-b px-2 py-2 font-semibold">Källa och prisdatum</th></tr></thead>

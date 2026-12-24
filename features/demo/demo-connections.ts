@@ -80,7 +80,7 @@ const input = (body: unknown) => (body && typeof body === "object" ? body as Rec
 export function demoIntegrationKeys(ctx: Ctx, request: Req) {
   admin(ctx);
   if (request.method !== "GET") throw new DemoConnectionsError(403, "Nycklar skapas inte i demot. I Workflow visas en ny nyckel en enda gång.");
-  if (request.url.searchParams.get("scope") === "server") throw new DemoConnectionsError(403, "Serverns nycklar hör till produktägarens sidor.");
+  if (request.url.searchParams.get("scope") === "server") throw new DemoConnectionsError(403, "Serverns nycklar hör till Installation.");
   const iso1 = (days: number) => new Date(ctx.now.getTime() - days * 86_400_000).toISOString();
   return {
     keys: [{

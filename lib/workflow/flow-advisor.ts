@@ -77,7 +77,7 @@ export function adviseFlow(context: AdvisorContext): Advice[] {
       tips.push({ id: "project-overdue", priority: 3, title: "Projektet är förfallet", text: `Slutdatumet ${context.dueDate} har passerat och ${plural(openCount, "uppgift är", "uppgifter är")} kvar. Flytta datumet eller fördela arbetet.` });
     // One message per thing (2026-10-02): the green "Klar att avsluta" box already says this, next to the button.
     if (taskCount > 0 && openCount === 0 && startsOn)
-      tips.push({ id: "project-starts-later", priority: 2, title: "Alla jobb är klara", text: `Projektet startar ${startsOn}. Ändra startdatum för att kunna avsluta det.`, ...(editHref ? { action: { label: "Ändra startdatum", do: { kind: "link" as const, href: editHref } } } : {}) });
+      tips.push({ id: "project-starts-later", priority: 2, title: "Alla arbetsordrar är klara", text: `Projektet startar ${startsOn}. Ändra startdatum för att kunna avsluta det.`, ...(editHref ? { action: { label: "Ändra startdatum", do: { kind: "link" as const, href: editHref } } } : {}) });
     else if (taskCount > 0 && openCount === 0 && !readyToCloseShown)
       tips.push({ id: "project-close", priority: 2, title: "Alla uppgifter är färdigställda", text: "Avsluta projektet så räknas det som klart i översikten och i statistiken.", action: { label: "Till Avsluta", do: { kind: "focus", target: "project-close" } } });
     if (!taskCount)
@@ -99,7 +99,7 @@ export function adviseFlow(context: AdvisorContext): Advice[] {
   if (step === "risk")
     tips.push({ id: "risk-step", priority: 2, title: "Gör riskbedömningen först", text: `${context.flow.current?.hint ?? ""} Tiden kan startas och uppgiften färdigställas när riskbedömningen är klar.`.trim(), action: { label: "Gör riskbedömningen", do: { kind: "focus", target: "task-risk-step" } } });
   else if (context.timerAvailable && context.saved && !context.timerRunning && context.otherTimer && step && step !== "complete")
-    tips.push({ id: "other-timer", priority: 2, title: "Din tid går på ett annat jobb", text: `Tiden registreras just nu på ”${context.otherTimer.title}”. Starta tid här så pausas den andra tidtagningen.`, action: { label: "Starta tid här", do: { kind: "start-timer" } } });
+    tips.push({ id: "other-timer", priority: 2, title: "Din tid går på en annan arbetsorder", text: `Tiden registreras just nu på ”${context.otherTimer.title}”. Starta tid här så pausas den andra tidtagningen.`, action: { label: "Starta tid här", do: { kind: "start-timer" } } });
   else if (context.timerAvailable && context.saved && !context.timerRunning && !context.totalDurationSec && (step === "work" || step === "fill" || step === "measure"))
     tips.push({ id: "start-timer", priority: context.kind === "WORK_ORDER" ? 2 : 1, title: "Ingen tid registrerad", text: context.kind === "WORK_ORDER" ? "Starta tid när du arbetar, så hamnar den på arbetsordern och i projektet utan att du behöver skriva in den efteråt." : "Starta tid när du arbetar. Den räknas på arbetsordern och syns i projektet.", action: { label: "Starta tid", do: { kind: "start-timer" } } });
   if (context.kind === "WORK_ORDER" && context.deviationsNoted && step === "sign")

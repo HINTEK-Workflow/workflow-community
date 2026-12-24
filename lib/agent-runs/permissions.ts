@@ -20,7 +20,7 @@ export const DEFAULT_RUN_CHOICE: RunChoice = "ask";
 export const ALWAYS_KINDS = ["WORK_ORDER", "WORK_ORDER_FILL", "TIME_ENTRY", "PROJECT_PLANNING", "QUOTE", "POST_DRAFT", "PLACE_NAMEPLATE"] as const;
 /** The proposal kinds that always ask (or are blocked), with the reason the person reads. */
 export const ASK_ONLY_KINDS: Readonly<Record<string, string>> = {
-  RISK_HAZARDS: "Rör säkerheten på jobbet och frågar därför alltid.",
+  RISK_HAZARDS: "Rör säkerheten i arbetet och frågar därför alltid.",
   AGENT_MISSION: "En agent arbetar sedan på egen hand och frågar därför alltid.",
   // Steg 5 (2026-12-13): what is remembered goes with every later question, and a notice reaches another person.
   MEMORY: "Det som sparas i minnet följer med i senare frågor och frågar därför alltid.",
@@ -133,6 +133,8 @@ export function proposalChoice(permissions: RunPermissions, kind: string, payloa
   }
   if (!tools.length) return DEFAULT_RUN_CHOICE;
   if (tools.some((tool) => toolChoice(permissions, tool) === "block")) return "block";
+  // A photo needs the person's choice in the browser, even for an otherwise reversible card.
+  if (kind === "CARD" && payload && typeof payload === "object" && "photo" in payload && payload.photo) return DEFAULT_RUN_CHOICE;
   return tools.every((tool) => toolMayBeAlways(tool) && toolChoice(permissions, tool) === "always") ? "always" : DEFAULT_RUN_CHOICE;
 }
 

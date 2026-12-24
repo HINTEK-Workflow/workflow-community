@@ -46,14 +46,14 @@ const include = {
 } as const;
 type Loaded = Prisma.CustomerDocumentGetPayload<{ include: typeof include }>;
 
-/** Who uploaded, by name (a member who has left: "Tidigare medlem"); also the machines' documents (./machine-server.ts). */
+/** Who uploaded, by name (a member who has left: "Tidigare medarbetare"); also the machines' documents (./machine-server.ts). */
 export async function uploaderNames(organizationId: string, ids: string[]) {
   if (!ids.length) return new Map<string, string>();
   const members = await prisma.organizationMember.findMany({ where: { organizationId, userId: { in: [...new Set(ids)] } }, select: { userId: true, user: { select: { name: true, email: true } } } });
   return new Map(members.map((member) => [member.userId, member.user.name || member.user.email]));
 }
 const viewOf = (row: Loaded, names: Map<string, string>): DocumentView =>
-  documentView(row, { customer: customerTitle(row.customer), place: row.place?.name ?? null, uploadedBy: names.get(row.uploadedById) ?? "Tidigare medlem" });
+  documentView(row, { customer: customerTitle(row.customer), place: row.place?.name ?? null, uploadedBy: names.get(row.uploadedById) ?? "Tidigare medarbetare" });
 
 /** The customer a document is filed on: the company's own, not removed (unless only read), never the company's own record. */
 async function customerFor(ctx: Context, customerId: string, options: { writing: boolean }) {

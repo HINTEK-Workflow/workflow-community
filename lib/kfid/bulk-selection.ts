@@ -139,7 +139,7 @@ export function customerRemovalWarning(action: "delete" | "purge", invoices: Rea
   const kept = "Fakturorna sparas enligt bokföringsreglerna och finns kvar under Fakturor vad du än gör med kunden.";
   if (action === "purge") return {
     title: `${who} ${count}`,
-    message: `${kept} Raderas kunden permanent försvinner kopplingen mellan kunden och fakturorna, men fakturorna står kvar med köparens namn. Vill du hellre behålla kunden kan du återställa den och arkivera den.`,
+    message: `${kept} Tas kunden bort permanent försvinner kopplingen mellan kunden och fakturorna, men fakturorna står kvar med köparens namn. Vill du hellre behålla kunden kan du återställa den och arkivera den.`,
   };
   return {
     title: `${who} ${count}`,

@@ -21,8 +21,8 @@ const page = (view: ViewKey, query = "", label: string = VIEW_LABEL[view]) => ({
 type Page = ReturnType<typeof page>;
 /** The words a person uses for a page → the page. Whole phrases only, so "öppna projektet Nybygget" is a record, not the list. */
 const PAGES: [RegExp, Page][] = [
-  [/^(mina |de |alla mina )?(försenade|förfallna) arbetsordrar(na)?$/, page("tasks", "&type=work_orders&filter=overdue&scope=mine", "Försenade arbetsordrar")],
-  [/^(mina |de |alla mina )?(försenade|förfallna) (jobb(en)?|uppgifter(na)?)$/, page("tasks", "&type=all&filter=overdue&scope=mine", "Försenade jobb")],
+  [/^(mina |de |alla mina )?(försenade|förfallna) arbetsordrar(na)?$/, page("tasks", "&type=work_orders&filter=overdue&scope=mine", "Förfallna arbetsordrar")],
+  [/^(mina |de |alla mina )?(försenade|förfallna) (jobb(en)?|uppgifter(na)?)$/, page("tasks", "&type=all&filter=overdue&scope=mine", "Förfallna uppgifter")],
   [/^(översikt(en)?|startsidan|hem)$/, page("stats")],
   [/^(mina |alla )?(arbetsordrar(na)?|ao)$/, page("work_orders")],
   [/^(mina |alla )?(uppgifter(na)?|jobb(en)?)$/, page("tasks")],

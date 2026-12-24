@@ -37,16 +37,18 @@ export function HolderLine({ workOrder, readable = true, testId = "task-holder-l
   </p>;
 }
 
-export function SharedBasicsPanel({ holder, holderReadable, description, testId = "shared-basics", children }: {
+export function SharedBasicsPanel({ holder, holderReadable, description, testId = "shared-basics", keepOpen, children }: {
   /** The work order a task belongs to: the panel then says the data is shared. */
   holder?: { id: string; title: string } | null;
   holderReadable?: boolean;
   description?: string;
   testId?: string;
+  /** Open from the start on a tablet too, where the task page folds every card but the current step's: the card is the whole page. */
+  keepOpen?: boolean;
   children: ReactNode;
 }) {
   // The work order's colour when the data is the work order's; a draft's own Grunduppgifter take the page's (card-headers [ii]).
-  return <Panel icon={holder ? ClipboardList : NotebookText} area={holder ? "work-order" : undefined} title="Grunduppgifter" description={description}>
+  return <Panel icon={holder ? ClipboardList : NotebookText} area={holder ? "work-order" : undefined} title={holder ? "Grunduppgifter från arbetsordern" : "Grunduppgifter"} description={description} keepOpen={keepOpen}>
     <div className="grid gap-4" data-testid={testId}>
       {/* The same test id as the locked line it replaces (2026-10-26), so a task's page still names its work order there. */}
       {holder ? <HolderLine workOrder={holder} readable={holderReadable} testId="task-work-order-line" /> : null}
@@ -124,9 +126,9 @@ export function SharedBasicsFields({ value, customers, projects, members, disabl
       {members.length || assigneeOptions || groupChoices.length ? <label className={label}>{assigneeOptions?.label ?? "Ansvarig"}<select id={id("assignee")} className="form-select" value={assigneeValue(value)} disabled={disabled} aria-describedby={someoneLeftOut ? id("assignee-hint") : undefined}
         onChange={(event) => onResponsible(event.target.value)}>
         <option value="">{assigneeOptions?.empty ?? "Inte tilldelad"}</option>
-        {assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa jobbet" : memberNote?.(member) ?? ""}</option>)}
+        {assignable.map((member) => <option key={member.id} value={member.id}>{member.name}{member.canRead === false ? " – får inte läsa uppgiften" : memberNote?.(member) ?? ""}</option>)}
         {groupChoices.length ? <optgroup label="Grupper">{groupChoices.map((group) => <option key={group.id} value={groupValue(group.id)}>{groupOptionLabel(group)}</option>)}</optgroup> : null}
-      </select>{assigneeNote}{someoneLeftOut ? <span id={id("assignee-hint")} className="block font-normal">Listan visar de som får läsa jobbet.</span> : null}</label>
+      </select>{assigneeNote}{someoneLeftOut ? <span id={id("assignee-hint")} className="block font-normal">Listan visar de som får läsa uppgiften.</span> : null}</label>
         : <label className={label}>Ansvarig<Input id={id("assignee")} value={value.assignedToName} disabled={disabled} onChange={(event) => onResponsible("", event.target.value)} /></label>}
       {/* Tidplan: Start, then Klart senast – the job's period. */}
       {schedule ?? <>

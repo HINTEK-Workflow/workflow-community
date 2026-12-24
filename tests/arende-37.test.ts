@@ -66,7 +66,7 @@ test("Avsluta projekt: what stops, what stays, and an optional reason in Händel
   assert.equal(projectClosedSummary(null), "Projektet avslutades");
   assert.equal(projectClosedSummary("  Godkänt av\nbeställaren "), "Projektet avslutades. Skäl: Godkänt av beställaren");
   assert.equal(projectClosedSummary("x".repeat(500)).length, "Projektet avslutades. Skäl: ".length + PROJECT_CLOSE_REASON_MAX);
-  assert.match(PROJECT_CLOSE_EFFECTS.stops, /lägga till eller koppla jobb/);
+  assert.match(PROJECT_CLOSE_EFFECTS.stops, /lägga till eller koppla arbetsordrar/);
   assert.match(PROJECT_CLOSE_EFFECTS.stays, /blir kvar/);
   const page = text("features/kfid/workflow-projects.tsx");
   assert.match(page, /data-testid="project-close-dialog"/);

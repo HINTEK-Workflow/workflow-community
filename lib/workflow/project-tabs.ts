@@ -9,7 +9,7 @@ import type { ProjectScreen } from "./native-mode";
 export const PROJECT_TABS = ["oversikt", "jobb", "planering", "tid", "ekonomi", "logg"] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 export const PROJECT_TAB_LABEL: Record<ProjectTab, string> = {
-  oversikt: "Översikt", jobb: "Jobb", planering: "Planering", tid: "Tid och material", ekonomi: "Ekonomi", logg: "Logg",
+  oversikt: "Översikt", jobb: "Arbetsordrar", planering: "Planering", tid: "Tid och material", ekonomi: "Ekonomi", logg: "Logg",
 };
 
 /** `time`/`materials`: one of them is enough for Tid och material; `quotes`/`invoicing` the same for Ekonomi. */

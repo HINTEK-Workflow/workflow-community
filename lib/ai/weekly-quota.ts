@@ -81,6 +81,6 @@ export const quotaKrText = kr;
 export function quotaAlarmText(input: { company: string; quotaOre: number; link: string }) {
   return {
     subject: `Ett företag har använt hela veckans kvot för ${AI_NAME}`,
-    text: `${input.company} har använt hela veckans kvot för ${AI_NAME} (${kr(input.quotaOre)}). AI-svaren är pausade för företaget till måndag 00:00, om inte företaget har valt att fortsätta med krediter.\nKvoten ändras under Installation → Priser → AI-kostnad och användning → Budget och kvoter, eller för företaget under Kundföretag:\n${input.link}`,
+    text: `${input.company} har använt hela veckans kvot för ${AI_NAME} (${kr(input.quotaOre)}). AI-svaren är pausade för företaget till måndag 00:00, om inte företaget har valt att fortsätta med krediter.\nKvoten ändras under Installation › Priser › AI-kostnad och användning › Budget och kvoter, eller för företaget under Kundföretag:\n${input.link}`,
   };
 }

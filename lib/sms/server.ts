@@ -206,7 +206,7 @@ export async function companyNoticeView(organizationId: string, viewerId: string
     allowed: allowedTable(settings.allowed),
     // An admin sees only whether a person has a verified number – never the number.
     members: members.map((member) => ({ userId: member.userId, name: names.get(member.userId) ?? "", verified: verified.has(member.userId), sms: smsChoice.has(member.userId) })),
-    log: log.map((entry) => ({ id: entry.id, at: entry.createdAt.toISOString(), kind: smsLogKind(entry.key), recipient: names.get(entry.userId) ?? "Tidigare medlem", status: entry.status ?? "queued", parts: entry.parts ?? 0, test: entry.test })),
+    log: log.map((entry) => ({ id: entry.id, at: entry.createdAt.toISOString(), kind: smsLogKind(entry.key), recipient: names.get(entry.userId) ?? "Tidigare medarbetare", status: entry.status ?? "queued", parts: entry.parts ?? 0, test: entry.test })),
   };
 }
 
@@ -273,7 +273,7 @@ export async function checkSms(organizationId: string, actor: { userId: string }
 /** Skicka test-SMS: to the admin's own verified number in this company, always a real SMS (counted against the cap) and logged. */
 export async function sendTestSms(organizationId: string, actor: { userId: string }, fetchImpl?: FetchLike): Promise<{ ok: boolean; message: string }> {
   const to = await verifiedPhone(organizationId, actor.userId);
-  if (!to) return { ok: false, message: "Verifiera ditt eget mobilnummer under Mina inställningar → Notiser först." };
+  if (!to) return { ok: false, message: "Verifiera ditt eget mobilnummer under Mina inställningar › Notiser först." };
   const outcome = await sendCompanySms({ organizationId, to, message: testSmsText(publicInstance().name), purpose: "test", fetchImpl });
   if (outcome.ok || outcome.reason === "error") await recordSms({ organizationId, userId: actor.userId, key: `SMS_TEST:${Date.now()}`, outcome });
   const message = outcome.ok ? `Test-SMS skickat till ditt nummer (${outcome.parts} ${outcome.parts === 1 ? "del" : "delar"}).` : outcome.message;

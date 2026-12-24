@@ -39,7 +39,7 @@ function providerReason(provider: Provider, assistantOn: boolean, superadmin: bo
   // The installation's own name (Cloud: Workflow), never Workflow's in another installation (2026-11-10).
   if (!superadmin) return `${publicInstance().operator} slår på AI-modellen. Tills dess svarar ${AI_NAME} bara direkt ur Workflow.`;
   if (!assistantOn) return "Assistenten är inte påslagen i agentregistret.";
-  return `${provider.problem ? provider.problem : "AI är avstängt i den här installationen."} Ställs in under Installation → Tjänster och nycklar.`;
+  return `${provider.problem ? provider.problem : "AI är avstängt i den här installationen."} Ställs in under Installation › Tjänster och nycklar.`;
 }
 
 /** The chat's media buttons: off with the same reason while the AI model is off for the company; never breaks the status. */

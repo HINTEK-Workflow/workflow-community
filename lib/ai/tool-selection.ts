@@ -1,5 +1,5 @@
 import { sourcesIn, type SourceKey } from "@/lib/agents/tool-policy";
-import { multiRecordSetup } from "@/lib/ai/chat-card";
+import { multiRecordSetup, namesMachinery } from "@/lib/ai/chat-card";
 import { isWorkRequest } from "@/lib/ai/chat-proposals";
 import { asksAboutEarlierTalk, asksToRemember, asksToRememberOrTell, asksToTellColleague } from "@/lib/ai/remember-or-tell";
 import type { ProviderTool } from "@/lib/ai/structured-provider";
@@ -73,7 +73,7 @@ const WORD_GROUPS: [RegExp, ToolGroup[]][] = [
   [/nyhet|tavl/i, ["news"]],
   [/ändringshistorik|vem ändrade|när ändrades|historik/i, ["history"]],
   [/min dag|kapacitet|beläggning/i, ["planning"]],
-  [/\btid(en|er|rapport\w*|post\w*)?\b|timmar|\bjobbat|\barbetat|rapporterat/i, ["time"]],
+  [/\btid(en|er|rapport\w*|post\w*)?\b|timmar|\bjobbat|\bjobbade|\barbetat|\barbetade|rapporterat/i, ["time"]],
   [/planer\w*|bokat|bokning|kalender|schema|nästa vecka|måndag|tisdag|onsdag|torsdag|fredag|frånvar/i, ["planning"]],
   [/artikel|artiklar|\bpris|kostar|e-?nummer|grossist|leverantör|inköp/i, ["articles"]],
   [/dokument|ritning|\bfil(en|er|erna)?\b|bilag/i, ["documents"]],
@@ -92,6 +92,7 @@ const SOURCE_GROUPS: Partial<Record<SourceKey, ToolGroup[]>> = { deviations: ["d
 export function groupsInText(text: string): ToolGroup[] {
   const groups = new Set<ToolGroup>();
   for (const [pattern, named] of WORD_GROUPS) if (pattern.test(text)) for (const group of named) groups.add(group);
+  if (namesMachinery(text)) groups.add("maintenance");
   if (asksAboutEarlierTalk(text)) groups.add("conversations");
   for (const source of sourcesIn(text)) for (const group of SOURCE_GROUPS[source] ?? []) groups.add(group);
   return [...groups];
@@ -115,7 +116,7 @@ export const asksForWork = (text: string) => isWorkRequest(text) && (!QUESTION_F
 const PROPOSAL_WORD_TOOLS: [RegExp, string][] = [
   [/arbetsord|\bao\b|följ\w* upp|avvikelse|åtgärda/i, "propose_work_order"],
   [/fyll|utfört|utförde|material|bytte|bytt|monter|installer|dragit|kopplat/i, "propose_work_order_fill"],
-  [/\btid(en)?\b|timmar|klockan|\b\d{1,2}(:\d{2})?\s*[–-]\s*\d{1,2}(:\d{2})?\b/i, "propose_time_entry"],
+  [/\btid(en)?\b|timmar|klockan|\bjobbade|\barbetade|\b\d{1,2}(:\d{2})?\s*[–-]\s*\d{1,2}(:\d{2})?\b/i, "propose_time_entry"],
   [/planera|schemalägg|fördela/i, "propose_planning"],
   [/offert/i, "propose_quote"],
   [/risk|faror|\bfara\b/i, "propose_risk_hazards"],
@@ -157,8 +158,22 @@ export function selectAssistantTools(input: {
   recentUser?: readonly string[]; lastAnswer?: string; view?: string; pageKind?: string; workRequest?: boolean; image?: boolean;
   /** The person's own messages of the assignment the question goes on with (#71, lib/ai/assignment.ts): its words choose tools too. */
   assignment?: readonly string[];
+  /**
+   * What the latest answer proposed, or what still waits for Godkänn, in the server's own words (2026-12-23). A message right after a
+   * proposal is most often about it – "det skulle vara 6–8, jag skrev fel", "nej, på fredag" – so it gets the proposal tools and the
+   * tools of what was proposed, whatever words it uses. Before, such a correction got no tool to change anything with.
+   */
+  after?: readonly string[];
+  /**
+   * The person's earlier messages in the conversation, oldest first (2026-12-23, kostnad). The provider reads the tools BEFORE the
+   * instructions, so a question that gets another set of tools than the one before pays for the whole instruction text again
+   * (measured: about 8 öre instead of 2 for an ordinary question). The tools therefore stay through a conversation: what an earlier
+   * message brought in is sent with the later ones as well, and the set changes only when a message adds to it.
+   */
+  conversation?: readonly string[];
 }): ToolSelection {
-  const words = [input.question, ...(input.recentUser ?? []), ...(input.assignment ?? [])].join("\n");
+  const kept = input.conversation ?? [];
+  const words = [input.question, ...(input.recentUser ?? []), ...(input.assignment ?? []), ...(input.after ?? []), ...kept].join("\n");
   const groups = new Set<ToolGroup>([...groupsInText(words), ...(input.view ? VIEW_GROUPS[input.view] ?? [] : []), ...(input.pageKind ? PAGE_KIND_GROUPS[input.pageKind] ?? [] : [])]);
   const wanted = new Set<string>([...CORE_TOOLS, ...[...groups].flatMap((group) => TOOL_GROUPS[group])]);
   // A request for work – also "ja, gör det" after an answer that offered to do something, or a photo – gets the proposal tools its
@@ -167,8 +182,9 @@ export function selectAssistantTools(input: {
   const offer = (input.lastAnswer ?? "").replace(/\n?[ \t]*Förslag:[^\n]*\s*$/, "").trim().slice(-300);
   const previous = [...(input.assignment ?? []), ...(input.recentUser ?? []).slice(-1), offer];
   // "Kom ihåg …" and "meddela Anna …" are no work requests (they never become a run of their own), but they get their proposal tool.
-  const proposals = Boolean(input.proposals.length) && Boolean(input.workRequest || input.image || asksForWork(input.question) || previous.some(asksForWork) || asksToRememberOrTell(input.question));
-  const proposalWords = proposals ? proposalToolsFor([input.question, ...previous].join("\n"), Boolean(input.image)) : new Set<string>();
+  const revision = Boolean(input.recentUser?.length) && /\b(i stället|istället)\s*[.!]*$/i.test(input.question);
+  const proposals = Boolean(input.proposals.length) && Boolean(revision || input.workRequest || input.image || input.after?.length || asksForWork(input.question) || previous.some(asksForWork) || kept.some(asksForWork) || asksToRememberOrTell(input.question));
+  const proposalWords = proposals ? proposalToolsFor([input.question, ...previous, ...(input.after ?? []), ...kept].join("\n"), Boolean(input.image)) : new Set<string>();
   const core = CORE_TOOLS.flatMap((name) => input.read.filter((tool) => tool.name === name));
   const extra = input.read.filter((tool) => wanted.has(tool.name) && !(CORE_TOOLS as readonly string[]).includes(tool.name));
   const sentProposals = input.proposals.filter((tool) => proposalWords.has(tool.name));
@@ -180,6 +196,19 @@ export function selectAssistantTools(input: {
 
 const PROPOSAL_WORDS = /förslag|föreslå|godkänn|skapa|lägg (till|in|upp)|flera steg|fyll i|registrera|rapportera|planera|boka|ändra|uppdatera|flytta|ta bort|utgå|hinder|offertutkast|inlägg|agent|uppdrag|märkskylt|riskbedöm|faror/i;
 const tokens = (text: string) => new Set(text.toLocaleLowerCase("sv").split(/[^a-zåäö0-9_]+/).filter((word) => word.length >= 3));
+
+// Try a single swapped pair only if ordinary lookup has no matches. Bound the work
+// independently of the size of the model's query and reuse the catalog tokens.
+function swappedWords(words: Set<string>) {
+  const variants = new Set<string>();
+  for (const word of [...words].slice(0, 6)) {
+    if (word.length < 5 || word.length > 24) continue;
+    for (let i = 0; i < word.length - 1; i++) {
+      variants.add(word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2));
+    }
+  }
+  return variants;
+}
 
 /**
  * find_tools: the deferred tools that fit the words – those of the groups the words name first, then by shared words in the name
@@ -195,8 +224,14 @@ export function findTools(query: string, deferred: readonly ProviderTool[], max 
     if (fromGroups.has(tool.name)) score += 5;
     if (tool.name.startsWith("propose_") && wantsProposal) score += 3;
     if (query.includes(tool.name)) score += 10;
-    return { tool, score, index };
+    return { tool, score, index, own };
   });
+  if (!scored.some((item) => item.score > 0)) {
+    const variants = swappedWords(asked);
+    for (const item of scored) {
+      if ([...item.own].some((word) => variants.has(word))) item.score = 1;
+    }
+  }
   return scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, max).map((item) => item.tool);
 }
 

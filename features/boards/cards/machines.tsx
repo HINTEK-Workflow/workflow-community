@@ -101,7 +101,7 @@ export function MachineSignalSettings({ card, source, onSource, onChange }: { ca
     {measure === "signal" ? (signals.refused ? <p className="text-xs text-muted-foreground">Du saknar behörighet att se Underhåll, eller så är modulen avstängd.</p>
       : <Field id={`${id}-signal`} label="Mätvärde" value={source.signalId ?? ""} onChange={(value) => onSource({ ...source, signalId: value || undefined })} options={["", ...signals.items.map((item) => item.id)]}
         optionLabels={{ "": "Det första aktiva mätvärdet", ...Object.fromEntries(signals.items.map((item) => [item.id, `${item.name} · ${item.machine}`])) }}
-        help={!signals.loading && !signals.items.length ? "Det finns inga aktiva mätvärden ännu. Aktivera dem under Kopplingar → Maskiner." : "Värdena som maskinen har skickat. Ett medelvärde per timme eller dag, tomt där inget kom."} />)
+        help={!signals.loading && !signals.items.length ? "Det finns inga aktiva mätvärden ännu. Aktivera dem under Kopplingar › Maskiner." : "Värdena som maskinen har skickat. Ett medelvärde per timme eller dag, tomt där inget kom."} />)
       : <MachineChoice value={source.partId} onChange={(partId) => onSource({ ...source, partId })} optional />}
     <div className="grid gap-1.5"><span className="field-label text-xs font-medium">Period</span>
       <EditorSegmented label="Period" value={source.period ?? "today"} onChange={(period) => onSource({ ...source, period })} testId="card-signal-period"

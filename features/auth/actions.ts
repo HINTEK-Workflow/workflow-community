@@ -44,6 +44,7 @@ const passwordResetSchema = z
     path: ["confirmPassword"],
   });
 
+const invitationTokenSchema = z.object({ token: z.string().min(1, "Inbjudningslänken är ofullständig.") });
 const invitationSchema = z
   .object({
     token: z.string().min(1, "Inbjudningslänken är ofullständig."),
@@ -150,11 +151,12 @@ export async function acceptInvitationAction(
   _previousState: AuthFormState,
   formData: FormData,
 ) {
-  const parsed = invitationSchema.safeParse({
+  // Without the password fields (an account with a confirmed address) only the link is sent; the server decides whether that is enough.
+  const parsed = formData.has("password") ? invitationSchema.safeParse({
     token: formData.get("token"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
-  });
+  }) : invitationTokenSchema.safeParse({ token: formData.get("token") });
   if (!parsed.success)
     return {
       status: "error",
@@ -163,7 +165,7 @@ export async function acceptInvitationAction(
 
   const result = await acceptInvitationWithToken(
     parsed.data.token,
-    parsed.data.password,
+    "password" in parsed.data && typeof parsed.data.password === "string" ? parsed.data.password : null,
     { newsletter: formData.get("newsletter") === "on" },
   );
   return {

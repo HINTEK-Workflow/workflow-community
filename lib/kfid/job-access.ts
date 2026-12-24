@@ -16,9 +16,9 @@ import { CLOSED_TASK_STATUSES } from "@/lib/workflow/task-cancel";
  * assigned to them, unassigned and made by them, or planned for them, by the same rule as Mina projekt; when it is closed the
  * card closes with it. The server decides on every read; the page only draws what it is given.
  */
-export const NO_JOB_AT_CUSTOMER = "Du har inget jobb hos kunden och saknar rätten Kunder.";
-export const NO_JOB_AT_PLACE = "Du har inget jobb på platsen och saknar rätten Kunder.";
-export const NO_JOB_ON_MACHINE = "Du har inget jobb på maskinen och saknar rätten Underhåll.";
+export const NO_JOB_AT_CUSTOMER = "Du har ingen arbetsorder hos kunden och saknar rätten Kunder.";
+export const NO_JOB_AT_PLACE = "Du har ingen arbetsorder på platsen och saknar rätten Kunder.";
+export const NO_JOB_ON_MACHINE = "Du har ingen arbetsorder på maskinen och saknar rätten Underhåll.";
 
 type Member = Pick<Context, "organizationId" | "user" | "admin" | "workflowPermissions">;
 

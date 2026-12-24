@@ -81,7 +81,7 @@ export async function runAlarmCommand(organizationId: string, actorId: string, i
   if (!place) throw new ApiError(404, "Maskindelen finns inte.");
   const people = new Map((await eligiblePeople(organizationId)).map((person) => [person.userId, person.name]));
   for (const userId of [value.responsibleUserId, value.deputyUserId]) {
-    if (userId && !people.has(userId)) throw new ApiError(400, "Personen är inte en aktiv medlem som får läsa arbetsordrar.");
+    if (userId && !people.has(userId)) throw new ApiError(400, "Personen är inte en aktiv medarbetare som får läsa arbetsordrar.");
   }
   await prisma.$transaction(async (tx) => {
     await tx.machineAlarmContact.deleteMany({ where: { organizationId, machinePartId: place.id } });

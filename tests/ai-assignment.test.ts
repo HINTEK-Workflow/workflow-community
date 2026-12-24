@@ -7,7 +7,7 @@ import { makeToolTurn, runToolLoop, type ToolTurnModel } from "../lib/agent-runs
 import { AliasMap } from "../lib/ai/alias";
 import { goesOn, assignmentCalls, openAssignment, setsUpMaintenance, settledAnswers } from "../lib/ai/assignment";
 import { assistantToolDefinitions, createAssistantToolRunner, preloadedTask } from "../lib/ai/assistant-tools";
-import { checkCard } from "../lib/ai/card-check";
+import { checkCard, matchingParts } from "../lib/ai/card-check";
 import { CARD_MAX_STEPS, multiStepLikely } from "../lib/ai/chat-card";
 import { ASSISTANT_CARD_MAX_TOOL_CALLS, ASSISTANT_MAX_CORRECTIONS, CHAT_PROPOSAL_DEFINITIONS, chatProposalInput, chatProposalToolNames, isWorkRequest } from "../lib/ai/chat-proposals";
 import { checkProposalInput, toolFieldGuide } from "../lib/ai/proposal-input";
@@ -214,6 +214,14 @@ test("which messages go on with the assignment, and where it ends", () => {
   assert.equal(openAssignment(talk("Hur många jobb har jag?", "Tre.", "oljenivå")), null, "a short message alone is no assignment");
   assert.deepEqual(openAssignment(talk("Skapa en plan för pumpen", "Hur ofta?", "Hur många jobb har jag?", "Tre.", "var 6:e månad"))?.texts, ["Skapa en plan för pumpen", "var 6:e månad"], "a question in between is no part of it");
   assert.deepEqual(openAssignment(talk("Skapa en plan för pumpen", "Hur ofta?", "Skapa en arbetsorder för byte av belysning"))?.texts, ["Skapa en arbetsorder för byte av belysning"], "a new request is a new assignment");
+  for (const stop of ["Avbryt!", "glöm det", "strunta i det"]) {
+    assert.equal(openAssignment(talk("Skapa en arbetsorder", "När?", stop, "Okej", "på fredag")), null);
+    assert.deepEqual(openAssignment(talk("Skapa en arbetsorder", "När?", stop, "Okej", "Skapa en plan"))?.texts, ["Skapa en plan"]);
+  }
+  assert.deepEqual(openAssignment(talk("Skapa en plan", "När?", "Skpaa en arbetsorder"))?.texts, ["Skpaa en arbetsorder"]);
+  const newJob = openAssignment(talk("Skapa en plan var tredje månad\n[Bild: pump.jpg]", "Hur ofta?", "Skapa en arbetsorder för belysning"));
+  assert.equal(newJob?.photo, false);
+  assert.deepEqual(newJob?.texts, ["Skapa en arbetsorder för belysning"]);
   const settled = settledAnswers([{ status: "APPLIED", proposedByMessageId: "m1" }, { status: "PENDING", proposedByMessageId: "m3" }]);
   assert.equal(openAssignment(talk("Skapa en plan för pumpen", "Kortet väntar.", "oljenivå"), settled), null, "an approved card ends the assignment");
   // What an answer or a record says never starts one.
@@ -242,6 +250,34 @@ test("a tool's input is read as it was meant, and only what can be derived is fi
   assert.match(toolFieldGuide("create_maintenance_plan"), /name\*.*unit\*=DAY\|WEEK\|MONTH\|RUN_HOURS, every\*, startDate\*/);
 });
 
+test("a single card connects stock receipts, booked work and a round with its form", () => {
+  const cases: Step[][] = [
+    [{ tool: "create_store_location", input: { name: "Skåp A" } },
+      { tool: "add_store_item", input: { name: "Packning", unit: "st" } },
+      { tool: "receive_store_item", input: { storeItemId: "@2", locationId: "@1", quantity: 3 } }],
+    [{ tool: "create_work_order", input: { title: "Laga läckage" } },
+      { tool: "create_planned_activity", input: { title: "Besök", taskId: "@1", startsAt: "2027-01-21T09:00:00Z", endsAt: "2027-01-21T11:00:00Z" } }],
+    [{ tool: "create_round", input: { title: "Tillsyn", templateId: "form1", startDate: "2027-01-21" } },
+      { tool: "update_round", input: { scheduleId: "@1", frequency: "MONTHLY", interval: 3 } }],
+  ];
+  for (const actions of cases) {
+    const steps = actions.map(({ tool, input }) => ({ tool, input: JSON.stringify(input) }));
+    const result = checkCard({ title: "Uppdrag", steps }, { known: (id) => id === "form1" });
+    assert.ok(result.ok, result.ok ? "" : result.error);
+    assert.deepEqual(result.payload.steps.at(-1)?.refs, actions.length === 3 ? { storeItemId: 2, locationId: 1 }
+      : actions[0]!.tool === "create_round" ? { scheduleId: 1 } : { taskId: 1 });
+  }
+});
+
+test("part candidates respect place, parent, marking and ambiguity", () => {
+  const parts = [{ id: "a", placeId: "p", name: "Motor", marking: "A" }, { id: "b", placeId: "q", name: "Motor" },
+    { id: "c", parentId: "a", name: "Motor" }, { id: "d", placeId: "p", name: "Motor", marking: "B" }];
+  assert.deepEqual(matchingParts({ name: " motor ", placeId: "p" }, parts), [parts[0], parts[3]]);
+  assert.deepEqual(matchingParts({ name: "Motor", placeId: "p", marking: "b" }, parts), [parts[3]]);
+  assert.deepEqual(matchingParts({ name: "Motor", parentId: "a" }, parts), [parts[2]]);
+  assert.deepEqual(matchingParts({ name: "Motor" }, parts), []);
+});
+
 test("a card keeps its locks: no removal, no unknown id, no photo that is gone, at most eight steps", () => {
   const check = (steps: Step[], options: { photoOnStep?: number; photoAvailable?: boolean } = {}) => checkCard({ title: "x", steps: steps.map((step) => ({ tool: step.tool, input: JSON.stringify(step.input) })), photoOnStep: options.photoOnStep ?? null }, { known: (id) => id === "known", photoAvailable: options.photoAvailable });
   const error = (result: ReturnType<typeof check>) => result.ok ? "" : result.error;
@@ -250,6 +286,10 @@ test("a card keeps its locks: no removal, no unknown id, no photo that is gone, 
   assert.match(error(check([{ tool: "create_maintenance_part", input: { name: "Motor" } }], { photoOnStep: 1 })), /photoOnStep går bara när/);
   assert.equal(CARD_MAX_STEPS, 8);
   // Left out by the model, the photo goes where it can only belong; with two machines and no plan nothing is guessed.
+  const plan = { tool: "create_maintenance_plan", input: { name: "Service", partId: "known", every: 3, unit: "MONTH" } };
+  const existing = check([plan], { photoAvailable: true });
+  assert.deepEqual(existing.ok && existing.payload.photo, { step: 1, existingPartId: "known" });
+  assert.equal(check([{ ...plan, input: { ...plan.input, partId: "unknown" } }], { photoAvailable: true }).ok, false);
   const one = check([{ tool: "create_maintenance_part", input: { name: "Motor" } }], { photoAvailable: true });
   assert.deepEqual(one.ok && one.payload.photo, { step: 1 });
   const two = check([{ tool: "create_maintenance_part", input: { name: "A" } }, { tool: "create_maintenance_part", input: { name: "B" } }], { photoAvailable: true });

@@ -54,6 +54,15 @@ export function markMeasuredPage(): () => void {
 export const subscribeMeasuredPage = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const measuredPageNow = () => measuredPages > 0;
 
+let holds = 0;
+/** A box that fills the screen (demons introduktion) keeps the small cookie card away until it is closed; never the blocking box. */
+export function holdCookieNotice(): () => void {
+  holds += 1;
+  notify();
+  return () => { holds = Math.max(0, holds - 1); notify(); };
+}
+export const cookieNoticeHeld = () => holds > 0;
+
 // ---------- the answer carried from the public site to the app (2026-10-15) ----------
 
 /**

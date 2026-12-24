@@ -55,7 +55,7 @@ test("closed and open statuses", () => {
   assert.equal(isTaskOpen("CANCELLED"), false);
 });
 
-test("Mina jobb and Arbetsorder list Utgått apart, never among the open ones", () => {
+test("Mina arbetsordrar and Arbetsorder list Utgått apart, never among the open ones", () => {
   const cancelled = { status: "CANCELLED", progress: 40 };
   assert.equal(workStateOf(cancelled), "cancelled");
   const entry = { state: workStateOf(cancelled), status: cancelled.status };

@@ -45,7 +45,7 @@ export function webSearchProblem(state: WebSearchState): string | null {
 export type WebSearchStatus = { ready: boolean; reason: string | null; /** It can be switched on. */ possible: boolean };
 export function webSearchStatus(on: boolean, state: WebSearchState): WebSearchStatus {
   const problem = webSearchProblem(state);
-  return { ready: on && !problem, possible: !problem, reason: problem ?? (on ? null : `Webbsökning är av för företaget. Företagets admin kan slå på den under Inställningar → Arbetssätt → ${AI_NAME}.`) };
+  return { ready: on && !problem, possible: !problem, reason: problem ?? (on ? null : `Webbsökning är av för företaget. Företagets admin kan slå på den under Inställningar › Arbetssätt › ${AI_NAME}.`) };
 }
 
 // ---------- what is sent ----------

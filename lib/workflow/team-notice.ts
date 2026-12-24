@@ -191,7 +191,7 @@ export function teamNotifications(rows: readonly TeamNoticeRow[], now: Date, swe
         const when = range(dates.from, dates.to);
         if (key.type === "ABSENCE_SET") return [{ ...base, title: `Frånvaro ${when}`, detail: `${by} har lagt in frånvaro för dig ${when}.`, href: JAG }];
         if (key.type === "ABSENCE_REMOVED") return [{ ...base, title: `Frånvaro ${when} borttagen`, detail: `${by} har tagit bort frånvaron ${when}.`, href: JAG }];
-        const jobs = dates.affected ? ` ${dates.affected} ${dates.affected === 1 ? "planerat jobb påverkas" : "planerade jobb påverkas"}.` : "";
+        const jobs = dates.affected ? ` ${dates.affected} ${dates.affected === 1 ? "planerad arbetsorder påverkas" : "planerade arbetsordrar påverkas"}.` : "";
         return [{ ...base, title: `${by} är frånvarande ${when}`, detail: `${by} har anmält frånvaro ${when}.${jobs}`, href: TEAMET, needsAction: dates.affected > 0 }];
       }
       case "TIME_SUBMITTED":
@@ -202,7 +202,7 @@ export function teamNotifications(rows: readonly TeamNoticeRow[], now: Date, swe
         if (!month) return [];
         if (key.type === "TIME_SUBMITTED") {
           if (month.status !== "SUBMITTED") return [];
-          return [{ ...base, title: `${oneLine(month.personName, 80) || by} har skickat in ${month.label}`, detail: "Väntar på godkännande under Tid → Teamet.", href: TIME_TEAM, needsAction: true }];
+          return [{ ...base, title: `${oneLine(month.personName, 80) || by} har skickat in ${month.label}`, detail: "Väntar på godkännande under Tid › Teamet.", href: TIME_TEAM, needsAction: true }];
         }
         if (key.type === "TIME_RETURNED") {
           if (month.status !== "RETURNED") return [];
