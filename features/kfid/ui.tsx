@@ -9,6 +9,7 @@ import { ArrowLeft, X, Inbox, ChevronDown, ChevronUp, Loader2, Minus, Plus, Sear
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
+import { ContextHelp, WithHelp } from "@/features/workflow/context-help";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,7 @@ export function Panel({
   area,
   title,
   description,
+  info,
   children,
   actions,
   className,
@@ -135,6 +137,8 @@ export function Panel({
   openWhen?: boolean;
   title: string;
   description?: string;
+  /** An explanation behind the (i) beside the title (2026-12-24); never a warning, a cost or what is deleted. */
+  info?: string;
   children: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
@@ -208,10 +212,11 @@ export function Panel({
   // The lead panel of a screen at level 1 on a phone (NativeLead): the top bar names the screen, so the heading is for
   // screen readers only and a header with nothing else to show is not drawn (2026-10-09: no double titles).
   const lead = useContext(NativeLeadPanel);
-  const bareHeader = lead && !description && !actions && !leadingActions && !flowHint && !collapsible && !foldLow;
+  const bareHeader = lead && !description && !info && !actions && !leadingActions && !flowHint && !collapsible && !foldLow;
   // Korten ser likadana ut (UX-punkt 6): the icon in the area's colour – the page's area unless the card names its own.
   const pageArea = useContext(PanelAreaContext);
   const shownArea = area ?? pageArea;
+  const heading = <h2 id={headingId} className={cn("section-title", lead && "sr-only")}>{title}{/* A space before the count (ärende #49.7): the heading's name was "Frånvarokoder0" for a screen reader. */}{count === undefined ? null : <> <span className="ml-0.5 font-normal tabular-nums text-muted-foreground" data-panel-count="">{count}</span></>}</h2>;
   const leading = leadingActions ?? leadingIcon ?? (icon === null ? null : <PanelIcon icon={icon ?? panelAreaIcon(shownArea)} />);
   // Rubrikbandet på alla kort (2026-11-21 variant A, everywhere since 2026-11-22: "den grå toppen gör sidorna lättare
   // att navigera"): every card's title row – icon, title and the header's buttons – on the grey `--card-head` with a 1 px line
@@ -245,7 +250,7 @@ export function Panel({
         <div className="panel-heading flex min-w-0 flex-1 basis-56 items-center gap-3">
           {leading}
           <div className="min-w-0">
-            <h2 id={headingId} className={cn("section-title", lead && "sr-only")}>{title}{/* A space before the count (ärende #49.7): the heading's name was "Frånvarokoder0" for a screen reader. */}{count === undefined ? null : <> <span className="ml-0.5 font-normal tabular-nums text-muted-foreground" data-panel-count="">{count}</span></>}</h2>
+            {info ? <div className="flex min-w-0 items-center gap-1" data-panel-title-row="">{heading}<ContextHelp label={title} text={info} align="left" className="lg:-my-1.5" /></div> : heading}
             {description && (
               <p className="panel-description mt-0.5 text-ellipsis text-xs leading-[1.4] text-muted-foreground">
                 {description}
@@ -371,6 +376,7 @@ export function Field({
   className,
   hint,
   help,
+  info,
   placeholder,
   autoComplete,
   multiline = false,
@@ -394,6 +400,8 @@ export function Field({
   hint?: string;
   /** Help text under the field (2026-10-09: text above or under a field, never in front of it). */
   help?: React.ReactNode;
+  /** The same kind of text behind an (i) beside the label (2026-12-24); never an error, a warning or a cost. */
+  info?: string;
   placeholder?: string;
   autoComplete?: string;
   value: string | number;
@@ -412,10 +420,10 @@ export function Field({
     // content-start: in a row of fields where a neighbour is taller (help under it), the label and the field stay at the
     // top instead of the grid spreading the extra height between them (QA 2026-10-10: Kundtyp and Namn 7 px apart).
     <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
-      <Label htmlFor={id} className="field-label flex-wrap text-xs font-medium">
+      <WithHelp label={label} help={info}><Label htmlFor={id} className="field-label flex-wrap text-xs font-medium">
         {label}
         {hint ? <span className="ml-1.5 font-normal text-muted-foreground [overflow-wrap:normal]">{hint}</span> : null}
-      </Label>
+      </Label></WithHelp>
       {options ? (
         <select
           id={id}
@@ -472,8 +480,8 @@ export function Field({
  * high as the field beside it that opens the browser's own colour picker, and the hex code as an ordinary text field. The text
  * passes a colour on only when it is a whole code (#1A2B3C), so typing does not save half a colour; `id` is the text field's.
  */
-export function ColorField({ id, label, value, onChange, disabled = false, help }: {
-  id: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; help?: React.ReactNode;
+export function ColorField({ id, label, value, onChange, disabled = false, info }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; disabled?: boolean; /** Behind the (i) beside the label. */ info?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const [shown, setShown] = useState(value);
@@ -482,14 +490,14 @@ export function ColorField({ id, label, value, onChange, disabled = false, help 
   const whole = (text: string) => /^#[0-9a-fA-F]{6}$/.test(text);
   return (
     <div className="grid min-w-0 content-start gap-1.5">
-      <Label htmlFor={id} className="field-label text-xs font-medium">{label}</Label>
+      <WithHelp label={label} help={info}><Label htmlFor={id} className="field-label text-xs font-medium">{label}</Label></WithHelp>
       <div className="flex items-center gap-2">
         <span className="relative size-[var(--control-h)] shrink-0 overflow-hidden rounded-[var(--radius-control)] border border-input shadow-xs" style={{ backgroundColor: whole(draft) ? draft : value }}>
           <input id={`${id}-picker`} type="color" aria-label={`${label}, välj färg`} value={(whole(draft) ? draft : value).toLowerCase()} disabled={disabled}
             onChange={(e) => { const next = e.target.value.toUpperCase(); setDraft(next); onChange(next); }}
             className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed" />
         </span>
-        <Input id={id} value={draft} disabled={disabled} maxLength={7} spellCheck={false} autoComplete="off" aria-describedby={help ? `${id}-help` : undefined}
+        <Input id={id} value={draft} disabled={disabled} maxLength={7} spellCheck={false} autoComplete="off"
           aria-invalid={whole(draft) ? undefined : true} className="bg-card font-mono uppercase"
           onChange={(e) => {
             const text = e.target.value.trim();
@@ -499,7 +507,6 @@ export function ColorField({ id, label, value, onChange, disabled = false, help 
           }}
           onBlur={() => { if (!whole(draft)) setDraft(value); }} />
       </div>
-      {help ? <p id={`${id}-help`} className="text-xs leading-5 font-normal text-muted-foreground">{help}</p> : null}
     </div>
   );
 }
@@ -508,18 +515,21 @@ export function ColorField({ id, label, value, onChange, disabled = false, help 
  * fältet … jag föredrar att texten är över eller under fältet"). It always stands on its own row – never in a row of
  * fields or buttons; fields with their labels above go in the rows after it, the buttons in a row of their own.
  */
-export function CheckField({ id, label, description, checked, onChange, disabled = false, testId, className }: {
+export function CheckField({ id, label, description, info, checked, onChange, disabled = false, testId, className }: {
   id: string;
   label: React.ReactNode;
   description?: React.ReactNode;
+  /** The explanation behind an (i) after the text (2026-12-24), when it need not be read before the choice. */
+  info?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   testId?: string;
   className?: string;
 }) {
-  return <CheckboxRow id={id} className={className} label={label} description={description} checked={checked} disabled={disabled}
+  const row = <CheckboxRow id={id} className={info ? undefined : className} label={label} description={description} checked={checked} disabled={disabled}
     onCheckedChange={(value) => onChange(value === true)} data-testid={testId} />;
+  return info ? <div className={cn("flex min-w-0 items-center gap-1", className)}>{row}<ContextHelp label={typeof label === "string" ? label : "valet"} text={info} align="left" className="lg:-my-1.5" /></div> : row;
 }
 
 /** Phone width (Tailwind's sm breakpoint): below it a dialog that is shown as a view fills the visible area exactly. */
@@ -1417,9 +1427,11 @@ function PageStatusBox({ icon: Icon, title, text, testId, className, page }: { i
  * Fasta platser i korten (2026-12-21): the switch always stands on the title's own line, 8 px from the row's top, whether the
  * text under the title is none, one line or five – centred it stood in the middle of the text, at another height in every card.
  */
-export function SwitchRow({ id, title, text, note, checked, disabled, reason, onCheckedChange, testId, className }: {
+export function SwitchRow({ id, title, text, info, note, checked, disabled, reason, onCheckedChange, testId, className }: {
   /** The title; an icon may stand before the words (Notiser's channels). */
   id: string; title: React.ReactNode; text?: string; checked: boolean; disabled?: boolean; reason?: string | null;
+  /** The explanation behind an (i) beside the title (2026-12-24); the title is then words only. */
+  info?: string;
   /** A further line under the text that is not part of the label (why a channel cannot be used here, 2026-12-02). */
   note?: React.ReactNode;
   onCheckedChange: (checked: boolean) => void; testId?: string; className?: string;
@@ -1427,10 +1439,10 @@ export function SwitchRow({ id, title, text, note, checked, disabled, reason, on
   const line = disabled && reason ? reason : text;
   return <div className={cn("flex min-h-11 items-start justify-between gap-4 pb-1 pt-2", className)} data-testid={testId ? `row-${testId}` : undefined}>
     <div className="min-w-0">
-      <label htmlFor={id} className={cn("min-w-0 cursor-pointer", disabled && "cursor-default")}>
+      <div className="flex min-w-0 items-start gap-1"><label htmlFor={id} className={cn("min-w-0 cursor-pointer", disabled && "cursor-default")}>
         <span className="flex min-h-6 items-center gap-1.5 text-sm font-medium">{title}</span>
         {line ? <span className="block text-xs leading-5 text-muted-foreground">{line}</span> : null}
-      </label>
+      </label>{info ? <ContextHelp label={typeof title === "string" ? title : "valet"} text={info} align="left" className="lg:-my-0.5" /> : null}</div>
       {note}
     </div>
     <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} data-testid={testId} />

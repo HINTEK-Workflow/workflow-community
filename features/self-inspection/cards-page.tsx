@@ -242,21 +242,28 @@ function draftOf(card: CompetenceCardView | null, roleIds: string[]): ProfileDra
 const dayOrNull = (value: string) => value || null;
 const toggle = <T extends string>(list: T[], value: T) => list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
-/** One person's card on a page of its own (`page=person`): Avbryt and Spara top right; the level's own buttons in its panel. */
+/**
+ * One person's card on a page of its own (`page=person`). It opens for reading, with Redigera top right (2026-12-24); while it is
+ * changed Avbryt and Spara stand there, and both lead back to reading. A person without a card starts in the fields. What has a button
+ * and a page of its own (the assessment, trainings, confirming the level) is reached from the reading page too.
+ */
 function PersonPage({ view, busy, run, files, history, reload, person, onClose }: Props & { person: { personId: string; name: string }; onClose: () => void }) {
   const card = (view.competenceCards ?? []).find((item) => item.personId === person.personId) ?? null;
   const roles = useMemo(() => [...(view.program?.roles ?? [])].sort((a, b) => a.sortOrder - b.sortOrder), [view.program?.roles]);
   const heldRoles = roles.filter((role) => role.members.some((member) => member.personId === person.personId)).map((role) => role.id);
-  const [draft, setDraft] = useState(() => draftOf(card, heldRoles));
+  const start = draftOf(card, heldRoles);
+  // null: the card is read, as it is saved now.
+  const [edited, setDraft] = useState<ProfileDraft | null>(() => card ? null : start);
+  const draft = edited ?? start;
   const [adjusting, setAdjusting] = useState(false);
   const left = Boolean(card?.savedUntil);
-  const editable = view.canEdit && !left;
+  const mayEdit = view.canEdit && !left;
+  const editable = mayEdit && edited !== null;
   const today = swedishDayKey(new Date());
   // The level as the draft would count it, so the person sees it change while typing the experience.
   const counted = personLevel({ experienceSince: draft.mode === "since" ? dayOrNull(draft.experienceSince) : null,
     experienceYears: draft.mode === "years" && draft.experienceYears !== "" ? Number(draft.experienceYears) : null, experienceYearsAt: draft.mode === "years" ? dayOrNull(draft.experienceYearsAt) : null }, view.program?.levelYears, today);
   const info = card?.levelInfo ?? null;
-  const start = draftOf(card, heldRoles);
   const experienceEdited = draft.mode !== start.mode || draft.experienceSince !== start.experienceSince || draft.experienceYears !== start.experienceYears || draft.experienceYearsAt !== start.experienceYearsAt;
   // The level that applies: an adjustment, else the confirmed one – or, while the experience is being changed, what it will give.
   const level = info?.adjusted ? info.level : experienceEdited ? counted.counted : info?.level ?? counted.counted;
@@ -272,15 +279,16 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
     // The roles are part of the programme's draft: given here, shown on Rollbeskrivningar.
     const changedRoles = JSON.stringify([...draft.roleIds].sort()) !== JSON.stringify([...heldRoles].sort());
     if (changedRoles && done.program) { if (!await run({ action: "set_person_roles", revision: done.program.revision, personId: person.personId, name: person.name, roleIds: draft.roleIds }, "Kompetenskortet och rollerna är sparade.")) return; }
-    onClose();
+    setDraft(null);
   };
   const areas = view.experienceAreas ?? [];
   const groups = view.competenceGroups ?? [];
   const read = (value: string | null | undefined) => value ? siDate(value) : "–";
-  return <DialogPage pageKey="person" size="page" open onOpenChange={(next) => { if (!next) onClose(); }} title={person.name || "Kompetenskort"} panelTitle={false}>
-    <div className="space-y-5" data-testid="competence-person-page">
-      {editable ? <DialogActions cancel={{ onClick: onClose }} primary={{ label: "Spara", busy, busyLabel: "Sparar…", onClick: () => void save(), testId: "competence-card-save" }}><BackToList list="Kompetenskort" onBack={onClose} /></DialogActions>
-        : <DialogActions><BackToList list="Kompetenskort" onBack={onClose} /></DialogActions>}
+  return <DialogPage pageKey="person" size="page" open onOpenChange={(next) => { if (!next) onClose(); }} title={person.name || "Kompetenskort"} panelTitle={false}
+    changed={editable && JSON.stringify(draft) !== JSON.stringify(start)}>
+    <div className="space-y-5" data-testid="competence-person-page" data-editing={editable || undefined}>
+      {editable ? <DialogActions cancel={{ onClick: () => { if (card) setDraft(null); else onClose(); } }} primary={{ label: "Spara", busy, busyLabel: "Sparar…", onClick: () => void save(), testId: "competence-card-save" }}><BackToList list="Kompetenskort" onBack={onClose} /></DialogActions>
+        : <DialogActions primary={mayEdit ? { label: "Redigera", icon: <Pencil />, onClick: () => setDraft(start), testId: "competence-card-edit" } : null}><BackToList list="Kompetenskort" onBack={onClose} /></DialogActions>}
       {left ? <p className="notice" data-testid="competence-person-left">Personen har lämnat företaget. Kortet sparas till {siDate(card?.savedUntil)} och kan inte ändras, bara tas bort.</p> : null}
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Anställning">
@@ -302,7 +310,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
             {info?.adjusted && info.reason ? <p className="text-sm"><span className="text-muted-foreground">Motivering: </span>{info.reason}</p> : null}
             {info?.pending ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm dark:bg-amber-950/30" data-testid="competence-level-pending">
               <span>Erfarenheten räcker nu till nivå {info.pending}. Nivån ändras när du bekräftar.</span>
-              {editable ? <Button size="sm" disabled={busy} onClick={() => void run({ action: "confirm_competence_level", personId: person.personId }, `Nivå ${info.pending} är bekräftad.`)} data-testid="competence-level-confirm"><CheckCircle2 />Bekräfta nivå {info.pending}</Button> : null}
+              {mayEdit ? <Button size="sm" disabled={busy} onClick={() => void run({ action: "confirm_competence_level", personId: person.personId }, `Nivå ${info.pending} är bekräftad.`)} data-testid="competence-level-confirm"><CheckCircle2 />Bekräfta nivå {info.pending}</Button> : null}
             </div> : null}
             <fieldset className="space-y-3" disabled={!editable}>
               <legend className="text-xs font-medium">Erfarenhet</legend>
@@ -330,7 +338,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
         </div>
       </Panel> : null}
       {/* The assessment in the programme's appendix B (2026-11-25): changed here, never in the programme's text. */}
-      <ProgramAssessment view={view} busy={busy} run={run} personId={person.personId} name={person.name} editable={editable} />
+      <ProgramAssessment view={view} busy={busy} run={run} personId={person.personId} name={person.name} editable={mayEdit} />
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Skolutbildningar">
           <div className="space-y-3" data-testid="competence-educations">
@@ -351,7 +359,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
           <div className="space-y-3" data-testid="competence-areas">
             {areas.length ? <div className="grid gap-2 sm:grid-cols-2">{areas.map((area) => <CheckboxRow key={area.id} checked={draft.areaIds.includes(area.id)} disabled={!editable} onCheckedChange={() => setDraft({ ...draft, areaIds: toggle(draft.areaIds, area.id) })} label={area.name} />)}</div>
               : <p className="text-sm text-muted-foreground">Företaget har inga erfarenhetsområden ännu.</p>}
-            {!areas.length && view.canEdit ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["areas"] }, "Startlistan är tillagd. Ändra den under Erfarenhetsområden.")}><ListChecks />Lägg till startlistan</Button> : null}
+            {!areas.length && editable ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["areas"] }, "Startlistan är tillagd. Ändra den under Erfarenhetsområden.")}><ListChecks />Lägg till startlistan</Button> : null}
             <Field id="si-card-practical" label="Praktisk erfarenhet" value={draft.practicalExperience} disabled={!editable} onChange={(practicalExperience) => setDraft({ ...draft, practicalExperience })} multiline rows={4} />
           </div>
         </Panel>
@@ -382,7 +390,7 @@ function PersonPage({ view, busy, run, files, history, reload, person, onClose }
           <fieldset className="space-y-2" disabled={!editable}>
             <legend className="text-xs font-medium">Kompetensgrupper</legend>
             {groups.length ? <div className="grid gap-2">{groups.map((group) => <CheckboxRow key={group.id} checked={draft.groupIds.includes(group.id)} onCheckedChange={() => setDraft({ ...draft, groupIds: toggle(draft.groupIds, group.id) })} aria-label={group.name} label={group.name} descriptionClassName="text-xs" description={group.description || undefined} />)}</div> : <p className="text-sm text-muted-foreground">Inga kompetensgrupper ännu.</p>}
-            {!groups.length && view.canEdit ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["groups"] }, "Startlistan är tillagd.")}><Tags />Lägg till startlistan</Button> : null}
+            {!groups.length && editable ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "add_starter_lists", lists: ["groups"] }, "Startlistan är tillagd.")}><Tags />Lägg till startlistan</Button> : null}
           </fieldset>
         </div>
         {!editable && card ? <p className="mt-3 text-xs text-muted-foreground">Anställd {read(card.employedAt)} · körkortet kontrollerat {read(card.licenceCheckedAt)}</p> : null}

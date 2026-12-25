@@ -158,17 +158,17 @@ export function NoticeSettings({ notify, cloud, superadmin = false, personId = "
   const channels = <fieldset className="min-w-0 divide-y text-sm" disabled={!loaded}>
       <legend className="sr-only">Hur du får dem</legend>
       <SwitchRow id="notice-bell" title={<><Bell className="size-3.5" aria-hidden="true" />Klockan</>} text="Alltid på." checked disabled onCheckedChange={() => undefined} />
-      <SwitchRow id="notice-email-switch" title={<><Mail className="size-3.5" aria-hidden="true" />E-post</>} text="Ett samlat e-postmeddelande med det som är nytt, aldrig mer än en gång per notis."
+      <SwitchRow id="notice-email-switch" title={<><Mail className="size-3.5" aria-hidden="true" />E-post</>} info="Ett samlat e-postmeddelande med det som är nytt, aldrig mer än en gång per notis."
         note={data?.email.reason ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-email-note">{data.email.reason}</span> : null}
         checked={preference.email} disabled={!loaded} onCheckedChange={toggleEmail} testId={id("notice-email")} />
       <SwitchRow id="notice-push-switch" title={<><BellRing className="size-3.5" aria-hidden="true" />Push på den här enheten</>}
-        text={`En kort notis på enheten, även när Workflow inte är öppet.${data?.push.devices ? ` Push är påslaget på ${data.push.devices === 1 ? "1 enhet" : `${data.push.devices} enheter`}.` : ""}`}
+        text={data?.push.devices ? `Påslaget på ${data.push.devices === 1 ? "1 enhet" : `${data.push.devices} enheter`}.` : undefined} info="En kort notis på enheten, även när Workflow inte är öppet."
         note={data && !data.push.available ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">{data.push.reason}</span>
           : device === "unsupported" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Den här webbläsaren stöder inte push. På iPhone och iPad fungerar det när Workflow är installerat som app på hemskärmen.</span>
             : device === "blocked" ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-push-note">Webbläsaren blockerar notiser från den här sidan. Tillåt dem i webbläsarens inställningar för sidan.</span> : null}
         checked={device === "on"} disabled={pushDisabled} onCheckedChange={(value) => void togglePush(value)} testId={id("notice-push")} />
       {/* SMS (2026-12-01): the third channel, through the company's own provider, to the person's verified number. */}
-      <SwitchRow id="notice-sms-switch" title={<><MessageSquare className="size-3.5" aria-hidden="true" />SMS</>} text="Ett kort SMS per notis till ditt verifierade mobilnummer, bara för sorterna du väljer nedan och som företaget tillåter som SMS."
+      <SwitchRow id="notice-sms-switch" title={<><MessageSquare className="size-3.5" aria-hidden="true" />SMS</>} info="Ett kort SMS per notis till ditt verifierade mobilnummer, bara för sorterna du väljer nedan och som företaget tillåter som SMS."
         note={loaded && phone && !phone.smsReady ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Företaget har inte slagit på SMS.</span>
           : loaded && phone && !phone.verified ? <span className="mt-1 block text-xs text-muted-foreground" data-testid="notice-sms-note">Lägg in och verifiera ditt mobilnummer först.</span> : null}
         checked={Boolean(preference.sms) && !smsDisabled} disabled={smsDisabled} onCheckedChange={toggleSms} testId={id("notice-sms")} />
@@ -178,7 +178,7 @@ export function NoticeSettings({ notify, cloud, superadmin = false, personId = "
     checked={preference.requiredNotices !== false} disabled={!loaded} onCheckedChange={toggleRequired} testId={id("notice-required")} />;
   const whose = "Som medarbetare får du notiser om dina egna uppgifter, och som administratör om hela teamets.";
   const row = (kind: Kind) => <>
-    <SwitchRow id={`notice-kind-switch-${kind.key}`} title={kind.label} text={kind.description} checked={chosen.has(kind.key)} disabled={!loaded}
+    <SwitchRow id={`notice-kind-switch-${kind.key}`} title={kind.label} info={kind.description} checked={chosen.has(kind.key)} disabled={!loaded}
       onCheckedChange={(on) => toggleKind(kind.key, on)} testId={id(`notice-kind-${kind.key}`)} />
     {kind.key === "MACHINE_ALARM" && chosen.has(kind.key) && loaded ? <SwitchRow id="notice-machine-night-switch" className="ml-7" title={MACHINE_ALARM_NIGHT_LABEL} text={MACHINE_ALARM_NIGHT_HINT}
       checked={Boolean(preference.machineAlarmNight)} onCheckedChange={toggleNight} testId="notice-machine-night" /> : null}
@@ -200,8 +200,8 @@ export function NoticeSettings({ notify, cloud, superadmin = false, personId = "
   </Panel>;
   const found = findNoticeKinds(kinds, query);
   return <div className="space-y-6" data-testid={id("notice-settings")} aria-busy={loaded ? undefined : true}>
-    <Panel icon={Bell} title="Så får du notiserna" description="Välj en eller flera vägar. Sparas direkt.">{channels}</Panel>
-    <Panel icon={ListChecks} title={KINDS_TITLE} description={`Gäller e-post, push och SMS. ${whose}`}>
+    <Panel icon={Bell} title="Så får du notiserna" info="Välj en eller flera vägar. Sparas direkt.">{channels}</Panel>
+    <Panel icon={ListChecks} title={KINDS_TITLE} info={`Gäller e-post, push och SMS. ${whose}`}>
       <div className="space-y-3 text-sm">
         <fieldset className="min-w-0" disabled={!loaded}><legend className="sr-only">Det viktigaste</legend>{required}</fieldset>
         <ListFilterBar testId="notice-kinds" label="Sök bland notiserna" search={{ label: "Sök notis", placeholder: "Sök notis", value: query, onChange: setQuery, testId: "notice-kinds-search" }}

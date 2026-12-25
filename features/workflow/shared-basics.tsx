@@ -37,18 +37,20 @@ export function HolderLine({ workOrder, readable = true, testId = "task-holder-l
   </p>;
 }
 
-export function SharedBasicsPanel({ holder, holderReadable, description, testId = "shared-basics", keepOpen, children }: {
+export function SharedBasicsPanel({ holder, holderReadable, description, info, testId = "shared-basics", keepOpen, children }: {
   /** The work order a task belongs to: the panel then says the data is shared. */
   holder?: { id: string; title: string } | null;
   holderReadable?: boolean;
   description?: string;
+  /** The same kind of text behind the (i) beside the title. */
+  info?: string;
   testId?: string;
   /** Open from the start on a tablet too, where the task page folds every card but the current step's: the card is the whole page. */
   keepOpen?: boolean;
   children: ReactNode;
 }) {
   // The work order's colour when the data is the work order's; a draft's own Grunduppgifter take the page's (card-headers [ii]).
-  return <Panel icon={holder ? ClipboardList : NotebookText} area={holder ? "work-order" : undefined} title={holder ? "Grunduppgifter från arbetsordern" : "Grunduppgifter"} description={description} keepOpen={keepOpen}>
+  return <Panel icon={holder ? ClipboardList : NotebookText} area={holder ? "work-order" : undefined} title={holder ? "Grunduppgifter från arbetsordern" : "Grunduppgifter"} description={description} info={info} keepOpen={keepOpen}>
     <div className="grid gap-4" data-testid={testId}>
       {/* The same test id as the locked line it replaces (2026-10-26), so a task's page still names its work order there. */}
       {holder ? <HolderLine workOrder={holder} readable={holderReadable} testId="task-work-order-line" /> : null}

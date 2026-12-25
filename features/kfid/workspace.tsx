@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Private authenticated images must bypass the image optimizer. */
 "use client";
+import { HelpLabel, WithHelp } from "@/features/workflow/context-help";
 import { WorkOrderList } from "@/features/workflow/work-order-list";
 import { hasWorkflowPermission, mayBuildFormsWith, normalizeWorkflowPermissionProfile } from "@/lib/workflow/permissions";
 import { canBookJob } from "@/lib/workflow/planned-activity-access";
@@ -36,6 +37,7 @@ import { SettingsShell } from "@/features/workflow/settings-nav";
 import { PageMenuShell } from "@/features/workflow/page-menu";
 import { supportOfView, supportViewsFor, SUPPORT_ICON } from "@/features/workflow/support-pages";
 import { activeTab, landingPart, sectionHref } from "@/lib/workflow/settings-tabs";
+import { MY_MARK_STEP } from "@/lib/workflow/settings-structure";
 import { cardToRollTo, openProductPart, productPartHref, productParts } from "@/lib/workflow/product-parts";
 import { MENU_MIRRORED } from "@/features/workflow/menu-parts";
 import { AiRulesHelp } from "@/features/ai/ai-rules-help";
@@ -130,6 +132,7 @@ import { NativeHiddenPage } from "@/components/native/hidden-page";
 import { ShowMoreMarker } from "@/components/native/show-more";
 import { NativeHelpMenu } from "@/features/workflow/native-help";
 import { nativeHidesView } from "@/lib/workflow/native-mode";
+import { demoTemplateOf } from "@/lib/demo";
 import { groupSupportViews, SUPPORT_DESCRIPTION, VIEW_LABEL } from "@/lib/workflow/navigation";
 import { DEFAULT_TABS, nativeLayoutAllowed } from "@/lib/workflow/native-layout";
 import { NATIVE_LAYOUT_EVENT } from "@/lib/workflow/shell-events";
@@ -216,6 +219,7 @@ export function Workspace({
   customerCompaniesTab = true,
   demo = false,
   underHeading,
+  formNote,
 }: {
   user: ShellUser;
   view: View;
@@ -232,6 +236,8 @@ export function Workspace({
   demo?: boolean;
   /** What the page around the workspace wants right under the page's heading (the demo's start card): fasta platser, it never moves the heading. */
   underHeading?: React.ReactNode;
+  /** The demo's note over a template from Mallar, inside Skapa formulär (features/demo/demo-app.tsx). */
+  formNote?: React.ReactNode;
 }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const instance = useInstance();
@@ -488,10 +494,16 @@ export function Workspace({
   // A message that belonged to the page the person has left, or to an action that is over, leaves with it (2026-10-18). A message
   // that was just given – the one the navigation itself came from, "Projektet är skapat" – stays; one with a button (Ångra) is
   // withdrawn by its own timer.
+  // A template from the public page Mallar opens in the demo's Skapa formulär at once on a phone and a tablet too (2026-12-24):
+  // the visitor pressed the button for it, so the page for a larger screen is not asked about first.
+  const demoTemplate = demo && view === "forms" && demoTemplateOf(searchParams) !== null;
   const addressKey = `${view}|${searchParams.toString()}`;
   // The old address of the home-screen editor (Inställningar, step=home) opens the edit mode on Hem at level 1 (2026-10-21).
   useEffect(() => {
     if (native && view === "settings" && searchParams.get("step") === "home") router.replace("/?view=stats&edit=home");
+    // A single setting found in Sök opens its own screen on a phone (2026-12-24).
+    const markStep = MY_MARK_STEP[searchParams.get("mark") ?? ""];
+    if (native && view === "settings" && markStep && !searchParams.get("step")) router.replace(`/?view=settings&step=${markStep}`);
     // En jobblista (B3, 2026-10-23): in the app look Mina arbetsordrar is the Jobb tab's list with Arbetsordrar chosen.
     if (native && view === "work_orders") router.replace("/?view=tasks&type=work_orders");
   }, [native, view, searchParams, router]);
@@ -630,7 +642,7 @@ export function Workspace({
   // Level 1 is for field work (2026-10-09): a heavy desktop page opened there says it is in display level 2 and
   // switches this device on request (lib/workflow/native-mode.ts, nativeHiddenView). Display only; rights are unchanged.
   // On a phone (A2, 2026-10-22) Visa mer draws the page in the app instead (nativeHidesView).
-  else if (overview && nativeHidesView(native, contentLevel, view, searchParams))
+  else if (overview && !demoTemplate && nativeHidesView(native, contentLevel, view, searchParams))
     content = thisDevice === "phone"
       ? <NativeHiddenPage phone title={VIEW_LABEL[view as keyof typeof VIEW_LABEL] ?? "Sidan"} onSwitch={() => window.dispatchEvent(new CustomEvent(SHOW_MORE_EVENT, { detail: true }))} />
       : <NativeHiddenPage title={VIEW_LABEL[view as keyof typeof VIEW_LABEL] ?? "Sidan"} onSwitch={() => void savePreferences(detailLevelPatch(workView, preferences, thisDevice, 2), "Visningen är bytt till 2 (Lagom).")} />;
@@ -660,7 +672,7 @@ export function Workspace({
   // below carry colours and the logo. company_settings (Rapporter och logotyp) opens this page (app/page.tsx).
   else if (view === "company" || view === "company_settings" || view === "credits")
     content = <Administration notify={notify} places={!demo}>
-      {overview?.admin ? <SettingsPart id="brand"><Panel icon={Image} title="Logotyp och dokumentprofil" description="Färgerna används i företagets PDF- och Excel-rapporter, logotypen överst i PDF:erna. Inte i själva programmet.">
+      {overview?.admin ? <SettingsPart id="brand"><Panel icon={Image} title="Logotyp och dokumentprofil" info="Färgerna används i företagets PDF- och Excel-rapporter. Logotypen står överst till vänster i PDF:erna (protokoll, rapporter, offerter och fakturor). Excel-filerna och appens meny visar den inte.">
         <ReportBrandingForm saved={reportBranding} admin={Boolean(overview?.admin)} logoPath={overview?.settings?.logoPath} companyName={overview?.settings?.companyName}
           onSave={(next) => perform({ action: "settings", data: { reportBranding: next } }, "Dokumentprofilen är sparad.")} />
         <div className="mt-5">
@@ -741,7 +753,7 @@ export function Workspace({
             Välj bild
           </Button>
           <p className="mt-2 text-xs text-muted-foreground">
-            PNG, JPEG eller WebP. Logotypen står överst till vänster i PDF:erna (protokoll, rapporter, offerter och fakturor). Excel-filerna och appens meny visar den inte.
+            PNG, JPEG eller WebP.
           </p>
           <LogoVariantsField settings={overview?.settings} admin={Boolean(overview?.admin)} onChanged={refresh} notify={notify} />
         </div>
@@ -995,7 +1007,7 @@ export function Workspace({
     content = localMode ? <ViewRequirement text="Filmer finns bara med serverlagring." cloudLink={shownAdmin} /> : <VideosPage video={searchParams.get("video")} />;
   else if (view === "forms")
     // Workflow's superadmin builds Workflow's forms; a company admin in Cloud builds the company's own (2026-09-27).
-    content = overview ? <FormBuilder userName={user?.name || undefined} tourSeen={overview ? Boolean(preferences.tours?.formBuilder) : undefined}
+    content = overview ? <FormBuilder demo={demo} note={formNote} userName={user?.name || undefined} tourSeen={overview ? Boolean(preferences.tours?.formBuilder) : undefined}
       onTourSeen={async () => { await action({ action: "tour", tour: "formBuilder" }); setPreferences((current) => ({ ...current, tours: { ...current.tours, formBuilder: new Date().toISOString() } })); }} /> : null;
   else if (view === "import")
     // Import (2026-10-01) writes through the same tools as the API; a Local workspace keeps its data in the file.
@@ -1245,26 +1257,26 @@ export function Workspace({
     </section></SettingsPart>;
     const displaySettings = <div className="space-y-5" data-testid="detail-level-settings">
                 <NativeScreen show={["display"]}><div className="space-y-3">
-                {native ? <p className="px-1 text-[0.8125rem] leading-5 text-muted-foreground">{thisDevice === "phone" ? "Mobilen visar alltid appvyn. Visa mer längst ned på en sida visar resten. Valet ändrar aldrig vad du får göra." : "Enkel är appvyn för arbete ute. Lagom och Allt är sidorna för kontoret. Valet ändrar aldrig vad du får göra."}</p> : <p className="text-xs leading-5 text-muted-foreground">Enkel visar appvyn. Lagom och Allt visar samma sidor, men Lagom visar färre förklaringar och tips. På mobilen visas alltid appvyn. Fält och knappar döljs aldrig, och valet ändrar inte vad du får göra.</p>}
+                {native ? <p className="px-1 text-[0.8125rem] leading-5 text-muted-foreground">{thisDevice === "phone" ? "Mobilen visar alltid appvyn. Visa mer längst ned på en sida visar resten. Valet ändrar aldrig vad du får göra." : "Enkel är appvyn för arbete ute. Lagom och Allt är sidorna för kontoret. Valet ändrar aldrig vad du får göra."}</p> : <WithHelp label="Visning per enhet" help="Enkel visar appvyn. Lagom och Allt visar samma sidor, men Lagom visar färre förklaringar och tips. På mobilen visas alltid appvyn. Fält och knappar döljs aldrig, och valet ändrar inte vad du får göra."><p className="text-sm font-medium">Enkel, Lagom eller Allt</p></WithHelp>}
                 {/* Yrkesprofil (2026-11-01): the person's own choice, display only; the server never reads it for what the person may do. */}
                 {!user?.viewAs ? <div className="space-y-1" data-testid="work-profile-settings">
                   {(() => {
                     const adminProfile = adminWork.profile?.profile ?? null;
                     const own = ownWorkProfileShown(adminWork, ownProfile);
                     const none = adminProfile ? `Administratörens val: ${WORK_PROFILE[adminProfile].label}` : "Ingen";
+                    const profileHelp = `${profileInForce.profile ? `${workProfileHint(profileInForce.profile)} ` : ""}Styr bara vad som visas först. Ändrar aldrig vad du får göra.`;
                     const options = <WorkProfileOptions none={none} areas={normalizeWorkAreas(overview?.settings?.profile?.workAreas)} />;
                     const change = (value: string) => void savePreferences({ ownWorkProfile: value ? ownWorkProfileChoice(adminWork, value as WorkProfile, new Date()) : null }, "Yrkesprofilen är sparad.");
                     return native
                       ? <><WorkProfileTitleSearch native onPick={(profile) => change(profile)} /><ListGroup><NativePickerRow label="Yrkesprofil" display={own ? WORK_PROFILE[own].label : none} testId="native-work-profile"><select aria-label="Yrkesprofil" value={own ?? ""} onChange={(event) => change(event.target.value)}>{options}</select></NativePickerRow></ListGroup></>
-                      : <><WorkProfileTitleSearch onPick={(profile) => change(profile)} /><label className="mt-2 block space-y-1 text-xs text-muted-foreground">Yrkesprofil<select className="form-select" data-testid="work-profile-select" value={own ?? ""} onChange={(event) => change(event.target.value)}>{options}</select></label></>;
+                      : <><WorkProfileTitleSearch onPick={(profile) => change(profile)} /><div className="mt-2 space-y-1 text-xs text-muted-foreground"><HelpLabel htmlFor="work-profile-select" label="Yrkesprofil" help={profileHelp} /><select id="work-profile-select" className="form-select" data-testid="work-profile-select" value={own ?? ""} onChange={(event) => change(event.target.value)}>{options}</select></div></>;
                   })()}
-                  <p className={native ? "px-1 text-[0.8125rem] leading-5 text-muted-foreground" : "text-xs leading-5 text-muted-foreground"}>{profileInForce.profile ? `${workProfileHint(profileInForce.profile)} ` : ""}Styr bara vad som visas först. Ändrar aldrig vad du får göra.</p>
+                  {native ? <p className="px-1 text-[0.8125rem] leading-5 text-muted-foreground">{profileInForce.profile ? `${workProfileHint(profileInForce.profile)} ` : ""}Styr bara vad som visas först. Ändrar aldrig vad du får göra.</p> : null}
                 </div> : null}
                 {/* Arbetsvy (2026-10-08): the admin's default view and the way back to it; not in Local (no members). At level 1 only when the administrator has chosen one (audit 2026-10-12: "ingen vald" was noise). */}
                 {!localMode && !user?.viewAs && (!native || workView?.view) ? <div className="flex flex-wrap items-center justify-between gap-3" data-testid="work-view-settings">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">Arbetsvy: {workView?.view ? WORK_VIEW_LABEL[workView.view] : "ingen vald"}</p>
-                    <p className="text-xs leading-5 text-muted-foreground">{workView?.view ? `${profileInForce.own ? "Följer din yrkesprofil." : "Vald av administratören."} ${WORK_VIEW_DESCRIPTION[workView.view]} Du kan visa mer eller mindre här. Det ändrar aldrig vad du får göra.` : "Administratören har inte valt någon arbetsvy åt dig. Standard är appvyn på mobil och surfplatta och Allt på dator."}</p>
+                    <WithHelp label="Arbetsvy" help={workView?.view ? `${profileInForce.own ? "Följer din yrkesprofil." : "Vald av administratören."} ${WORK_VIEW_DESCRIPTION[workView.view]} Du kan visa mer eller mindre här. Det ändrar aldrig vad du får göra.` : "Administratören har inte valt någon arbetsvy åt dig. Standard är appvyn på mobil och surfplatta och Allt på dator."}><p className="text-sm font-medium">Arbetsvy: {workView?.view ? WORK_VIEW_LABEL[workView.view] : "ingen vald"}</p></WithHelp>
                   </div>
                   <Button type="button" variant="outline" data-testid="work-view-reset" onClick={() => {
                     forgetWorkListScopes(user?.id ?? "");
@@ -1277,7 +1289,7 @@ export function Workspace({
                   {(native ? [thisDevice] : ["phone", "tablet", "desktop"] as const).map((device) => { const label = DEVICE_LABEL[device]; const level = effectiveDetailLevels(workView, preferences)[device];
                     if (device === "phone") {
                       const row = <SwitchRow id="phone-show-all" testId="phone-show-all" title={device === thisDevice ? "Visa allt på den här enheten" : "Visa allt på mobilen"}
-                        text="Alla fält och förklaringar på varje sida." checked={phoneShowsAll(level)}
+                        info="Alla fält och förklaringar på varje sida." checked={phoneShowsAll(level)}
                         onCheckedChange={(on) => { void savePreferences(detailLevelPatch(workView, preferences, device, on ? 3 : 1), `Visning på ${label.toLowerCase()} är sparad.`); }} />;
                       return native ? <ListGroup key={device}><div role="listitem" className="px-4">{row}</div></ListGroup>
                         : <div key={device} className="space-y-1 text-xs text-muted-foreground sm:col-span-2">{label}{device === thisDevice ? " (den här enheten)" : ""}{row}</div>;
@@ -1311,18 +1323,18 @@ export function Workspace({
     // The person's own AI choices (2026-10-24): a popup Workflow AI beside Anpassa menyn when the installation has AI,
     // so every user reaches them; the company's AI rule stays under Arbetssätt and its keys under Kopplingar.
     const aiPopup = !native && !localMode && instance.features.ai;
-    const tipsSettings = <NativeScreen show={["advisor", "ai"]}><NativeUnwrap wrap={(children) => <Panel icon={Lightbulb} title="Tips och förslag" description={`Tips om nästa steg och förslag från ${AI_NAME}.`}>{children}</Panel>}><div className="space-y-5">
+    const tipsSettings = <NativeScreen show={["advisor", "ai"]}><NativeUnwrap wrap={(children) => <Panel icon={Lightbulb} title="Tips och förslag" info={`Tips om nästa steg och förslag från ${AI_NAME}. Tipsen visas ibland under progressionslinjen och bygger på regler i Workflow${instance.features.credits ? ", så de kostar inga krediter" : ""}. Bara knappen Fråga ${AI_NAME} använder AI.`}>{children}</Panel>}><div className="space-y-5">
                 {/* Beslutsstöd (2026-10-01): how often tips appear under the progress line; saved at once. */}
                 {/* No inner heading with a grey line (UX-punkt 6, 2026-10-22): the card says Tips och förslag already. */}
                 <NativeScreen show={["advisor"]}><div className="space-y-3" role="group" aria-label="Tips i arbetsflödet" data-testid="advisor-settings">
-                  <p className="text-xs text-muted-foreground">Under progressionslinjen visas ibland ett tips om nästa steg. Tipsen bygger på regler i Workflow{instance.features.credits ? " och kostar inga krediter" : ""}. Bara knappen Fråga {AI_NAME} använder AI.</p>
+                  {!native ? null : <p className="text-xs text-muted-foreground">Under progressionslinjen visas ibland ett tips om nästa steg. Tipsen bygger på regler i Workflow{instance.features.credits ? " och kostar inga krediter" : ""}. Bara knappen Fråga {AI_NAME} använder AI.</p>}
                   <AdvisorLevelPicker level={preferences.advisor.level} name="advisor-level-settings" onChange={(level) => void saveAdvisor({ ...preferences.advisor, level }, "Sparat")} />
                   {preferences.advisor.muted.length ? <Button type="button" size="sm" variant="outline" onClick={() => void saveAdvisor({ ...preferences.advisor, muted: [] }, "De avstängda tipsen visas igen.")}>Visa avstängda tips igen ({preferences.advisor.muted.length})</Button> : null}
                 </div></NativeScreen>
                 {/* Workflow AI's proposals (2026-10-02: "normalt bara förslag, men användaren ska kunna välja"); saved at once. Cloud only. */}
                 {clientExtensions.SummaryAssist && !localMode ? <NativeScreen show={["ai"]}><div className="space-y-3" role="group" aria-label={`Förslag från ${AI_NAME}`} data-testid="ai-autofill-settings">
                   {/* Saved at once, so a switch (Spara-regeln, 2026-12-02; UX-granskningen C4). */}
-                  <SwitchRow id="ai-autofill" testId="ai-autofill" title={`${AI_NAME} fyller i tomma fält direkt`} text="Av: AI visar ett förslag du väljer. På: ett förslag du bett om skrivs direkt i tomma fält, och du kan ångra. Att skapa eller ändra uppgifter kräver alltid bekräftelse."
+                  <SwitchRow id="ai-autofill" testId="ai-autofill" title={`${AI_NAME} fyller i tomma fält direkt`} text="Att skapa eller ändra uppgifter kräver alltid bekräftelse." info="Av: AI visar ett förslag du väljer. På: ett förslag du bett om skrivs direkt i tomma fält, och du kan ångra."
                     checked={preferences.advisor.autofill} onCheckedChange={(on) => void saveAdvisor({ ...preferences.advisor, autofill: on }, "Sparat")} />
                 </div></NativeScreen> : null}
               </div></NativeUnwrap></NativeScreen>;
@@ -1366,7 +1378,7 @@ export function Workspace({
             arranged on Hem. At level 1 on a phone the rows and screens are unchanged. */}
         <div className="settings-columns grid gap-6 lg:grid-cols-2">
           <div className="space-y-6">
-            {settingsGroup("appearance", "Utseende", <NativeUnwrap wrap={(children) => <Panel icon={Palette} title="Tema, text och meny" description="Det du väljer här gäller på alla dina enheter.">{children}</Panel>}>
+            {settingsGroup("appearance", "Utseende", <NativeUnwrap wrap={(children) => <Panel icon={Palette} title="Tema, text och meny" info="Det du väljer här gäller på alla dina enheter.">{children}</Panel>}>
               <div className="space-y-5">
                 <NativeScreen show={["theme"]}><div className="grid gap-4 sm:grid-cols-2">
                   {/* Ljust, Mörkt or Som enheten (D5, 2026-10-21): still two themes; Som enheten follows the device. */}
@@ -1381,12 +1393,12 @@ export function Workspace({
                       <option value="125">Störst (125 %)</option>
                     </select>
                   </label>
-                  <SwitchRow id="colour-wash" className="sm:col-span-2" title="Färgtoning" text="Rubriker och kort tonar från Workflow-blått till områdets färg." checked={preferences.colourWash} testId="colour-wash"
+                  <SwitchRow id="colour-wash" className="sm:col-span-2" title="Färgtoning" info="Rubriker och kort tonar från Workflow-blått till områdets färg." checked={preferences.colourWash} testId="colour-wash"
                     onCheckedChange={(on) => void savePreferences({ colourWash: on }, on ? "Färgtoningen är på." : "Färgtoningen är av.")} />
                 </div></NativeScreen>
                 {/* Which menu buttons are shown (2026-09-30): chosen in a popup (the shell's Anpassa menyn) since 2026-10-22. */}
                 <NativeScreen show={["sidemenu"]}><div className="flex flex-wrap items-center justify-between gap-3" data-testid="settings-menu-link">
-                  <div className="min-w-0"><p className="text-sm font-medium">{native ? "Menyn" : "Meny och visning"}</p><p className="text-xs text-muted-foreground">{native ? "Välj vilka knappar menyn visar." : aiPopup ? "Menyn, visningen per enhet och dina AI-val." : "Menyn och visningen per enhet."}</p></div>
+                  <div className="min-w-0"><p className="text-sm font-medium">{native ? "Menyn" : "Meny och visning"}</p>{native ? <p className="text-xs text-muted-foreground">Välj vilka knappar menyn visar.</p> : null}</div>
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" data-testid="menu-customize" onClick={() => window.dispatchEvent(new Event(OPEN_MENU_CUSTOMIZE_EVENT))}><SlidersHorizontal />Anpassa menyn</Button>
                     {/* Visning per enhet (2026-10-24): a popup of its own; in the app look a row of Mina inställningar. */}
@@ -1624,7 +1636,7 @@ export function Workspace({
           current={supportNow} chosen={askedView !== "tools"} notices={sectionTabs || underHeadingNow ? <>{sectionTabs ? <div className={MENU_MIRRORED}>{sectionTabs}</div> : null}{underHeadingNow}</> : null}>{content}</PageMenuShell>
         : content}
       {/* A page for a larger screen drawn on a phone with Visa mer ("Visa sidan"): Visa mindre puts it back (2026-12-08). */}
-      {overview && thisDevice === "phone" && nativeHidesView(native, 1, view, searchParams) && !nativeHidesView(native, contentLevel, view, searchParams) ? <ShowMoreMarker /> : null}
+      {overview && !demoTemplate && thisDevice === "phone" && nativeHidesView(native, 1, view, searchParams) && !nativeHidesView(native, contentLevel, view, searchParams) ? <ShowMoreMarker /> : null}
       {serverUpdates ? <ServerUpdatesNotice notice={serverUpdates} /> : null}
       <ReauthHost />
       <SessionExpiredHost userId={user?.id} />

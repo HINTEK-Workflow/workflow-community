@@ -17,10 +17,10 @@ const untitled = "Avsnitt utan rubrik";
  * time instead of on the sheet, which is made for a wider screen. Föregående and Nästa step through the form in reading order, the
  * list jumps to any point, the point's own settings change its text and type (the sheet's BlockSettings: Etikett, Fälttyp, points,
  * Flytta, Duplicera, Ta bort) and Lägg till puts a new block after the point. Everything goes through the sheet's useSheetEditing,
- * so the form, Ångra and the files are the same as on a computer. Used by the public template editor and by Skapa formulär (also in
- * the demo); the caller draws it instead of the sheet when `useIsPhone` says so.
+ * so the form, Ångra and the files are the same as on a computer. Used by Skapa formulär, also in
+ * the demo; the caller draws it instead of the sheet when `useIsPhone` says so.
  */
-export function StepEditor({ editing, plain }: { editing: SheetEditing; /** The public template editor's blocks, without Kontroll. */ plain?: boolean }) {
+export function StepEditor({ editing, plain }: { editing: SheetEditing; /** Without the group Kontroll, for a public template in the demo. */ plain?: boolean }) {
   const { document, selectedId, select, settingsFor, add } = editing;
   const steps = useMemo(() => formSteps(document), [document]);
   // Where the last shown point stood: after a point is removed, the one that takes its place is shown.

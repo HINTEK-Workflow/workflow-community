@@ -108,12 +108,12 @@ function DrawSettings({ view, busy, onSave }: { view: RiskQuestionsView; busy: b
   // Spara-regeln (2026-12-02): an unsaved Urval asks "Kasta ändringarna?" before a link, a tab or Hem.
   const [confirm, confirmElement] = useConfirm();
   useUnsavedGuard(changed && view.canEdit && !busy, confirm);
-  return <Panel icon={Shuffle} keepOpen title="Urval" description="Hur många frågor som ställs varje gång. Obligatoriska frågor ställs alltid och räknas in i antalet.">
+  return <Panel icon={Shuffle} keepOpen title="Urval" info="Hur många frågor som ställs varje gång. Obligatoriska frågor ställs alltid och räknas in i antalet.">
     {confirmElement}
     <form className="grid gap-3 sm:max-w-md" noValidate data-testid="risk-draw" onSubmit={(event) => { event.preventDefault(); if (!problem) void onSave({ on, size: number }); }}>
       <CheckboxRow checked={on} disabled={!view.canEdit || busy} onCheckedChange={(value) => setOn(value === true)} data-testid="risk-draw-on" label="Välj frågor slumpvis varje gång" />
       {on ? <Field id="risk-draw-size" label="Antal frågor" value={size} onChange={setSize} disabled={!view.canEdit || busy} error={problem || undefined}
-        help="Har uppgiftstypen färre frågor än så ställs alla." /> : <p className="text-xs text-muted-foreground">Alla frågor ställs varje gång.</p>}
+        info="Har uppgiftstypen färre frågor än så ställs alla." /> : <p className="text-xs text-muted-foreground">Alla frågor ställs varje gång.</p>}
       {view.canEdit ? <div><Button type="submit" disabled={busy || !changed} disabledReason={!changed ? "Inget är ändrat." : problem || undefined} data-testid="risk-draw-save">Spara urvalet</Button></div> : null}
     </form>
   </Panel>;
@@ -125,7 +125,7 @@ function TaskTypeBanks({ view, busy }: { view: RiskQuestionsView; busy: boolean 
   const router = useRouter();
   const free = view.forms.filter((form) => !view.banks.some((bank) => bank.family === form.family) && !view.off.some((item) => item.family === form.family));
   return <Panel icon={ListChecks} keepOpen title="Uppgiftstyper med egna frågor" count={view.banks.length}
-    description="En uppgiftstyp kan ha egna frågor, eller ingen riskbedömning alls. Arbetsordern frågar då uppgiftstypens frågor i stället för företagets.">
+    info="En uppgiftstyp kan ha egna frågor, eller ingen riskbedömning alls. Arbetsordern frågar då uppgiftstypens frågor i stället för företagets.">
     <div className="space-y-4">
       {view.banks.length ? <ul className="divide-y overflow-hidden rounded-lg border text-sm" data-testid="risk-banks">
         {/* The row opens the task type's questions, as every list's row (2026-12-22: no Redigera or Visa on each row). */}
@@ -253,7 +253,7 @@ function QuestionEditor({ value, isNew, busy, onClose, onSave }: { value: RiskQu
     <form className="grid gap-3" noValidate onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); void submit(); }} data-testid="risk-question-editor">
       <Field id="risk-question-text" label="Fråga" multiline value={draft.text} onChange={(text) => set({ text: text.slice(0, 300) })} required
         help="Skriv som ett påstående som stämmer när allt är som det ska, så blir Ja det trygga svaret." />
-      <Field id="risk-question-short" label="Kort namn" value={draft.short} onChange={(short) => set({ short: short.slice(0, 80) })} help="Visas i sammanfattningen och rapporten. Tomt = själva frågan." />
+      <Field id="risk-question-short" label="Kort namn" value={draft.short} onChange={(short) => set({ short: short.slice(0, 80) })} info="Visas i sammanfattningen och rapporten. Tomt = själva frågan." />
       <Field id="risk-question-type" label="Svarstyp" value={draft.type} options={[...RISK_QUESTION_TYPES]} optionLabels={RISK_QUESTION_TYPE_LABELS} onChange={(type) => setType(type as RiskQuestionType)} />
       <CheckboxRow checked={draft.mandatory} onCheckedChange={(value) => set({ mandatory: value === true })} data-testid="risk-question-mandatory" label="Obligatorisk – ställs varje gång" />
       <fieldset className="grid gap-3 rounded-lg border p-3" data-testid="risk-question-rule"><legend className="px-1 text-xs font-semibold text-muted-foreground">Vad svaren leder till</legend>
@@ -275,8 +275,8 @@ function QuestionEditor({ value, isNew, busy, onClose, onSave }: { value: RiskQu
         {draft.type === "number" ? <div className="grid gap-3 sm:grid-cols-2">
           <Field id="risk-number-unit" label="Enhet" value={draft.unit ?? ""} onChange={(unit) => set({ unit: unit.slice(0, 20) })} placeholder="Till exempel m" />
           {outcomeField("risk-number-outside", "Utanför gränserna", draft.outside ?? "action", (outside) => set({ outside }))}
-          <Field id="risk-number-min" label="Lägsta godkända värde" value={min} onChange={setMin} help="Tomt = ingen nedre gräns." />
-          <Field id="risk-number-max" label="Högsta godkända värde" value={max} onChange={setMax} help="Tomt = ingen övre gräns." />
+          <Field id="risk-number-min" label="Lägsta godkända värde" value={min} onChange={setMin} info="Tomt = ingen nedre gräns." />
+          <Field id="risk-number-max" label="Högsta godkända värde" value={max} onChange={setMax} info="Tomt = ingen övre gräns." />
         </div> : null}
         {draft.type === "text" ? <p className="text-xs text-muted-foreground">Ett textsvar stoppar aldrig arbetet. Det sparas med riskbedömningen.</p> : null}
       </fieldset>

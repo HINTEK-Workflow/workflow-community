@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Trash2, Upload } from "lucide-react";
+import { WithHelp } from "@/features/workflow/context-help";
 import { Button } from "@/components/ui/button";
 import { LOGO_VARIANT_FILES, type LogoVariantColumn } from "@/lib/kfid/logo-variants";
 import { cn } from "@/lib/utils";
@@ -20,8 +21,7 @@ export function LogoVariantsField({ settings, admin, onChanged, notify }: {
 }) {
   return <div className="mt-5 space-y-3" data-testid="logo-variants">
     <div>
-      <p className="text-sm font-medium">Fler varianter av loggan</p>
-      <p className="text-xs text-muted-foreground">Används i bilderna till inlägg. Varje mall väljer den som syns bäst. Saknas en variant används logotypen ovan.</p>
+      <WithHelp label="Fler varianter av loggan" help="Används i bilderna till inlägg. Varje mall väljer den som syns bäst. Saknas en variant används logotypen ovan."><p className="text-sm font-medium">Fler varianter av loggan</p></WithHelp>
     </div>
     <ul className="grid gap-3 sm:grid-cols-3">
       {LOGO_VARIANT_FILES.map((variant) => <LogoVariantRow key={variant.key} variant={variant} path={settings?.[variant.column] ?? null} admin={admin} onChanged={onChanged} notify={notify} />)}
@@ -57,8 +57,7 @@ function LogoVariantRow({ variant, path, admin, onChanged, notify }: {
   // The preview stands on the kind of background the variant is made for.
   const dark = variant.key === "onDark";
   return <li className="min-w-0 rounded-lg border p-3" data-testid={`logo-variant-${variant.key}`}>
-    <label htmlFor={`logo-variant-${variant.key}-file`} className="block text-sm font-medium">{variant.label}</label>
-    <p className="text-xs text-muted-foreground">{variant.help}</p>
+    <WithHelp label={variant.label} help={variant.help}><label htmlFor={`logo-variant-${variant.key}-file`} className="block text-sm font-medium">{variant.label}</label></WithHelp>
     <div className={cn("mt-2 flex h-16 items-center justify-center rounded border p-2", dark ? "bg-slate-900" : "bg-white")}>
       {/* eslint-disable-next-line @next/next/no-img-element -- the company's own file, through the app's own server. */}
       {path ? <img src={`/api/files/${variant.id}?v=${encodeURIComponent(path)}`} alt={variant.label} className="max-h-full max-w-full object-contain" data-testid={`logo-variant-${variant.key}-image`} />

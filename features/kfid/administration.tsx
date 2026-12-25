@@ -221,7 +221,7 @@ export function LegalPanel({
 function CompanyPlaceFields({ value, onChange, name, onErrorChange }: { value: CompanyPlace; onChange: (value: CompanyPlace) => void; name: string; onErrorChange: (error: boolean) => void }) {
   const { addressFields, positionFieldset, positionError } = usePlaceLocationFields({ value, onChange, name, pinLabel: name || "Företaget", mapLabel: "Karta för företagets plats", testIdPrefix: "company-place", flat: true });
   useEffect(() => { onErrorChange(Boolean(positionError)); }, [positionError, onErrorChange]);
-  return <FormSection title="Företagets plats" description="Adressen och kartnålen för er egen adress."><div className="space-y-4" role="group" aria-label="Företagets plats" data-testid="company-place">
+  return <FormSection title="Företagets plats" info="Adressen och kartnålen för er egen adress."><div className="space-y-4" role="group" aria-label="Företagets plats" data-testid="company-place">
     {/* An address and coordinates never need the card's whole width; the map takes it. */}
     <div className="max-w-[30rem] space-y-4">{addressFields}</div>
     <div className="[&_[data-testid=company-place-coordinates]]:sm:max-w-[13rem]">{positionFieldset}</div>
@@ -255,14 +255,14 @@ function CompanyForm({ company, superadmin, busy, onSave }: { company: Company; 
   return <form className="space-y-[var(--section-gap)]" data-testid="company-form" onSubmit={(event) => { event.preventDefault(); if (!placeError) void onSave(value); }}>
     {confirmElement}
     {/* The shared fields (2026-11-04): the same as Skapa konto, Kom igång and the product administration's company page. */}
-    <Panel icon={Building2} title="Företagsuppgifter" description="Uppgifterna skrivs på offerter, fakturor och rapporter."><FormSections>
-      <FormSection title="Företag" description="Hämta namn och adress med organisationsnumret.">{details(["company"])}</FormSection>
-      <FormSection title="Postadress" description="Dit brev och fakturor skickas.">{details(["address"], "tenant-address-fields")}</FormSection>
-      <FormSection title="Kontakt" description="Vem ni når och hur.">{details(["contact"], "tenant-contact", <>
+    <Panel icon={Building2} title="Företagsuppgifter" info="Uppgifterna skrivs på offerter, fakturor och rapporter."><FormSections>
+      <FormSection title="Företag" info="Hämta namn och adress med organisationsnumret.">{details(["company"])}</FormSection>
+      <FormSection title="Postadress" info="Dit brev och fakturor skickas.">{details(["address"], "tenant-address-fields")}</FormSection>
+      <FormSection title="Kontakt" info="Vem ni når och hur.">{details(["contact"], "tenant-contact", <>
         <Field id="tenant-installerEmail" label="Installatörens e-post" type="email" value={profile.installerEmail} onChange={(installerEmail) => setProfile({ installerEmail })} />
         <Field id="tenant-website" label="Webbadress" type="url" value={profile.website} onChange={(website) => setProfile({ website })} />
       </>)}</FormSection>
-      <FormSection title="Betalning och skatt" description="Står på offerter och fakturor.">
+      <FormSection title="Betalning och skatt" info="Står på offerter och fakturor.">
         {details(["documents"], "tenant-payment")}
         <CompanyGapsNote gaps={companyDocumentGaps(profile)} testId="tenant-gaps" />
       </FormSection>

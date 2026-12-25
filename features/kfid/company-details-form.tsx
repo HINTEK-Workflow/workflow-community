@@ -133,14 +133,14 @@ export function CompanyDetailsFields({ value, onChange, idPrefix = "company", gr
       {billingEmail ? <Field id={id("billingEmail")} label="Faktura-e-post" type="email" value={value.billingEmail} onChange={(next) => set("billingEmail", next)} disabled={disabled} /> : null}
     </> : null}
     {has("documents") ? <>
-      <Field id={id("registeredOffice")} label="Säte" value={value.registeredOffice} onChange={(next) => set("registeredOffice", next)} disabled={disabled} help="Kommunen där företaget har sitt säte. Står på offerter och fakturor." />
+      <Field id={id("registeredOffice")} label="Säte" value={value.registeredOffice} onChange={(next) => set("registeredOffice", next)} disabled={disabled} info="Kommunen där företaget har sitt säte. Står på offerter och fakturor." />
       <div className="grid min-w-0 content-start gap-1.5">
         <Field className={SHORT_FIELD} id={id("vatNumber")} label="Momsregistreringsnummer" value={value.vatNumber} onChange={(next) => set("vatNumber", next)} disabled={disabled} help={checked("vatNumber")} />
         {hint && !value.vatNumber && !vatShown ? <button type="button" className="w-fit text-xs font-medium text-primary underline underline-offset-4" onClick={() => { set("vatNumber", hint); setVatShown(true); }} data-testid={`${idPrefix}-vat-hint`}>Använd {hint}</button> : null}
       </div>
       <Field className={SHORT_FIELD} id={id("bankgiro")} label="Bankgiro" value={value.bankgiro} onChange={(next) => set("bankgiro", next)} placeholder="Till exempel 123-4566" disabled={disabled} help={checked("bankgiro")} />
       <Field className={SHORT_FIELD} id={id("plusgiro")} label="Plusgiro" value={value.plusgiro} onChange={(next) => set("plusgiro", next)} placeholder="Till exempel 12 34 56-6" disabled={disabled} help={checked("plusgiro")} />
-      <CheckField className="col-span-full" id={id("fSkatt")} label="Godkänd för F-skatt" description="Står i avsändarrutan på offerter, protokoll och andra kunddokument." checked={value.fSkatt} onChange={(next) => set("fSkatt", next)} disabled={disabled} testId={`${idPrefix}-fskatt`} />
+      <CheckField className="col-span-full" id={id("fSkatt")} label="Godkänd för F-skatt" info="Står i avsändarrutan på offerter, protokoll och andra kunddokument." checked={value.fSkatt} onChange={(next) => set("fSkatt", next)} disabled={disabled} testId={`${idPrefix}-fskatt`} />
     </> : null}
     {children}
   </div>;

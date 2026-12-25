@@ -7,6 +7,7 @@ import { useNativeTopBar } from "@/components/native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { WithHelp } from "@/features/workflow/context-help";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { Panel } from "@/features/kfid/ui";
 import { AMPACITY_MAX_ROWS, AMPACITY_SLOTS, CABLE_TYPE_MAX_ROWS, CABLE_TYPE_NAME_MAX, DEVICE_LABEL, DEVICE_MAX_ROWS, DEVICE_TYPES, type AmpacityMaterial, type DeviceType } from "@/lib/calculators/company-data";
@@ -70,15 +71,13 @@ export function CalculatorValuesPanel({ values, canEdit, onSave, screen }: { val
     <div className="space-y-8" data-testid="calc-values">
       <section className="space-y-4" aria-labelledby="calc-values-single">
         <div>
-          <h3 id="calc-values-single" className="text-sm font-semibold">Kabel och beräkningsvillkor</h3>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">Används i Kalkylatorn när fältet där lämnas tomt.</p>
+          <WithHelp label="Kabel och beräkningsvillkor" help="Används i Kalkylatorn när fältet där lämnas tomt."><h3 id="calc-values-single" className="text-sm font-semibold">Kabel och beräkningsvillkor</h3></WithHelp>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           {SINGLE_FIELDS.map((field) => <div key={field.key} className="grid min-w-0 content-start gap-1.5" data-testid={`calc-value-${field.key}`}>
-            <Label htmlFor={`calc-value-${field.key}`} className="field-label flex-wrap text-xs font-medium">{field.label}{field.unit ? ` (${field.unit})` : ""}</Label>
+            <WithHelp label={field.label} help={field.help}><Label htmlFor={`calc-value-${field.key}`} className="field-label flex-wrap text-xs font-medium">{field.label}{field.unit ? ` (${field.unit})` : ""}</Label></WithHelp>
             <Input id={`calc-value-${field.key}`} {...numeric} className="bg-card" value={model.singles[field.key] ?? ""} disabled={!editable}
               onChange={(event) => setModel((current) => ({ ...current, singles: { ...current.singles, [field.key]: event.target.value } }))} />
-            <p className="text-xs leading-5 text-muted-foreground">{field.help}</p>
           </div>)}
         </div>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -89,8 +88,7 @@ export function CalculatorValuesPanel({ values, canEdit, onSave, screen }: { val
 
       <section className="space-y-4" aria-labelledby="calc-values-tables">
         <div>
-          <h3 id="calc-values-tables" className="text-sm font-semibold">Belastbarhet per area</h3>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">Hur mycket ström en kabel av en viss area får bära enligt företagets egen tabell. Kabeldimensionering hämtar värdet här. Källan namnger tabellen, till exempel förläggningssättet. Upp till {AMPACITY_SLOTS} tabeller.</p>
+          <WithHelp label="Belastbarhet per area" help={`Hur mycket ström en kabel av en viss area får bära enligt företagets egen tabell. Kabeldimensionering hämtar värdet här. Källan namnger tabellen, till exempel förläggningssättet. Upp till ${AMPACITY_SLOTS} tabeller.`}><h3 id="calc-values-tables" className="text-sm font-semibold">Belastbarhet per area</h3></WithHelp>
         </div>
         {model.tables.map((table) => <TableEditor key={table.slot} table={table} disabled={!editable} onChange={(change) => setTable(table.slot, change)}
           onRemove={model.tables.length > 1 ? () => setModel((current) => ({ ...current, tables: current.tables.filter((item) => item.slot !== table.slot) })) : undefined} />)}
@@ -99,8 +97,7 @@ export function CalculatorValuesPanel({ values, canEdit, onSave, screen }: { val
 
       <section className="space-y-4" aria-labelledby="calc-values-types" data-testid="calc-cable-types">
         <div>
-          <h3 id="calc-values-types" className="text-sm font-semibold">Kabeltyper</h3>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">Företagets egna kablar. Kalkylatorn fyller i värdena när du väljer typen. Workflow levererar ingen lista. Upp till {CABLE_TYPE_MAX_ROWS} typer.</p>
+          <WithHelp label="Kabeltyper" help={`Företagets egna kablar. Kalkylatorn fyller i värdena när du väljer typen. Workflow levererar ingen lista. Upp till ${CABLE_TYPE_MAX_ROWS} typer.`}><h3 id="calc-values-types" className="text-sm font-semibold">Kabeltyper</h3></WithHelp>
         </div>
         <TextField id="calc-types-source" label="Källa" value={model.cableTypes.source} max={300} disabled={!editable} onChange={(text) => setModel((current) => ({ ...current, cableTypes: { ...current.cableTypes, source: text } }))} />
         <CableTypeRows rows={model.cableTypes.rows} disabled={!editable} onChange={(rows) => setModel((current) => ({ ...current, cableTypes: { ...current.cableTypes, rows } }))} />
@@ -108,8 +105,7 @@ export function CalculatorValuesPanel({ values, canEdit, onSave, screen }: { val
 
       <section className="space-y-4" aria-labelledby="calc-values-devices" data-testid="calc-devices">
         <div>
-          <h3 id="calc-values-devices" className="text-sm font-semibold">Mina skyddsapparater</h3>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">Utlösningsströmmen Ia för en skyddsapparat och en kravtid, ur tillverkarens tabell. Frånkopplingstid och Största gruppledningslängd fyller i Ia härifrån. Flera rader med samma typ och märkström blir skyddets kurva. Workflow levererar ingen tabell: ange era egna värden och var de kommer ifrån. Upp till {DEVICE_MAX_ROWS} rader.</p>
+          <WithHelp label="Mina skyddsapparater" help={`Utlösningsströmmen Ia för en skyddsapparat och en kravtid, ur tillverkarens tabell. Frånkopplingstid och Största gruppledningslängd fyller i Ia härifrån. Flera rader med samma typ och märkström blir skyddets kurva. Upp till ${DEVICE_MAX_ROWS} rader.`}><h3 id="calc-values-devices" className="text-sm font-semibold">Mina skyddsapparater</h3></WithHelp>
         </div>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <TextField id="calc-devices-source" label="Källa" value={model.devices.source} max={300} disabled={!editable} onChange={(text) => setModel((current) => ({ ...current, devices: { ...current.devices, source: text } }))} />

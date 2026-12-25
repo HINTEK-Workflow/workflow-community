@@ -7,7 +7,7 @@
 #        what they would do to the terminal; no log line, no success/failure marker)
 #
 # Environment: COMPOSE_PROJECT (workflow) · APP_SERVICE (app) · STATE_DIR (/var/lib/workflow)
-#              LOG_DIR (/var/log/workflow)
+#              LOG_DIR (/var/log/workflow) · JOB_QUEUE_WAIT (240 s) · JOB_QUEUE_HOLD (30 s)
 set -Euo pipefail
 umask 027
 
@@ -55,9 +55,27 @@ if [[ "$MODE" == "--dry-run" ]]; then
   exit $?
 fi
 
+# The jobs take turns (2026-12-24): cron starts up to ten of them in the same second, and each one loads the app's code. Together
+# they took the whole server for 20–30 seconds, and a visitor's page took up to four seconds instead of 0.2. A job now waits for
+# its turn, at most JOB_QUEUE_WAIT seconds (then it starts anyway, so an alarm or a publication is never left out), and gives the
+# turn on when it is done or after JOB_QUEUE_HOLD seconds, so a long job never holds the others. It also runs at a lower priority
+# than the app (nice).
+readonly QUEUE_WAIT="${JOB_QUEUE_WAIT:-240}"
+readonly QUEUE_HOLD="${JOB_QUEUE_HOLD:-30}"
 {
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$STATE_DIR/job-queue.lock"
+    flock -w "$QUEUE_WAIT" 8 || printf '%s %s started without its turn after %s s\n' "$(date -u +%FT%TZ)" "$JOB" "$QUEUE_WAIT"
+  else
+    exec 8>/dev/null
+  fi
   printf '=== %s %s\n' "$(date -u +%FT%TZ)" "$JOB"
-  docker compose -p "$COMPOSE_PROJECT" exec -T --user "$JOB_USER" "$APP_SERVICE" npm run --silent "$JOB"
+  docker compose -p "$COMPOSE_PROJECT" exec -T --user "$JOB_USER" "$APP_SERVICE" nice -n 10 npm run --silent "$JOB" 8>&- </dev/null &
+  job_pid=$!
+  turn_ends=$((SECONDS + QUEUE_HOLD))
+  while kill -0 "$job_pid" 2>/dev/null && (( SECONDS < turn_ends )); do sleep 0.5 8>&-; done
+  exec 8>&-
+  wait "$job_pid"
 } >> "$LOG_DIR/$NAME.log" 2>&1
 status=$?
 if [[ $status -eq 0 ]]; then

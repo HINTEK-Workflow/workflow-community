@@ -30,6 +30,11 @@ export function ContextHelp({ label, text, align = "right", side = "bottom", cla
   );
 }
 
+/** Any heading, label or tick box with its explanation behind the (i) beside it; without a text it is the children alone (2026-12-24). */
+export function WithHelp({ label, help, className, children }: { label: string; help?: string; className?: string; children: React.ReactNode }) {
+  return help ? <span className={cn("flex min-w-0 items-center gap-1", className)}>{children}<ContextHelp label={label} text={help} align="left" className="lg:-my-1.5" /></span> : <>{children}</>;
+}
+
 /** A field's label with its explanation behind the (i). The (i) stands outside the label, so the field is still named by the label alone. */
 export function HelpLabel({ htmlFor, label, help }: { htmlFor: string; label: string; help?: string }) {
   return <span className="flex min-w-0 items-center gap-1"><label htmlFor={htmlFor}>{label}</label>{help ? <ContextHelp label={label} text={help} align="left" className="lg:-my-1.5" /> : null}</span>;

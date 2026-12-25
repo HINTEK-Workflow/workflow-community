@@ -1,5 +1,6 @@
 "use client";
 
+import { WithHelp } from "@/features/workflow/context-help";
 import { Empty } from "@/features/kfid/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -628,14 +629,12 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
       </PostSection>
       <PostSection fold="text" title="Inlägget" help="Texten som står i inlägget." startFolded={false} summary={firstLine(draft.caption) || "Ingen text än."}>
         <fieldset disabled={locked} className="space-y-3">
-          <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="post-caption" className="text-xs font-medium">Text</label><Counter value={draft.caption} max={captionLimit(draft)} /></div>
+          <div className="field-stack"><div className="flex items-center justify-between gap-2"><WithHelp label="Text" help={`Skriv ${VERSION_TOKEN} i en text, så står den aktuella versionen där när inlägget visas och publiceras (nu ${currentAppVersion()}).`}><label htmlFor="post-caption" className="text-xs font-medium">Text</label></WithHelp><Counter value={draft.caption} max={captionLimit(draft)} /></div>
             <textarea id="post-caption" className="form-textarea min-h-32" value={draft.caption} maxLength={CAPTION_STORE_MAX} onChange={(event) => set("caption", event.target.value)} data-testid="post-caption" />
-            <p className="text-xs text-muted-foreground" data-testid="post-version-hint">Skriv {VERSION_TOKEN} i en text, så står den aktuella versionen där när inlägget visas och publiceras (nu {currentAppVersion()}).</p>
             {draft.toLinkedIn ? <p className="text-xs text-muted-foreground" data-testid="post-linkedin-count">LinkedIn: {linkedInCommentary({ ...draft, link: draft.link?.trim() || null }, previewHosts).length}/{LINKEDIN_COMMENTARY_MAX} tecken med hashtaggar och länk.</p> : null}</div>
           {/* Bara på Instagram (2026-11-16): e.g. "Länk i bio", after the text on Instagram only. */}
-          {draft.toInstagram ? <div className="field-stack" data-testid="post-instagram-extra"><div className="flex items-center justify-between gap-2"><label htmlFor="post-instagram-text" className="text-xs font-medium">Text bara på Instagram</label><Counter value={draft.instagramText} max={INSTAGRAM_TEXT_MAX} /></div>
-            <Input id="post-instagram-text" value={draft.instagramText} maxLength={INSTAGRAM_TEXT_MAX} placeholder="Länk i bio 👆" onChange={(event) => set("instagramText", event.target.value)} data-testid="post-instagram-text" />
-            <p className="text-xs text-muted-foreground">Läggs efter texten, bara på Instagram.</p></div> : null}
+          {draft.toInstagram ? <div className="field-stack" data-testid="post-instagram-extra"><div className="flex items-center justify-between gap-2"><WithHelp label="Text bara på Instagram" help="Läggs efter texten, bara på Instagram."><label htmlFor="post-instagram-text" className="text-xs font-medium">Text bara på Instagram</label></WithHelp><Counter value={draft.instagramText} max={INSTAGRAM_TEXT_MAX} /></div>
+            <Input id="post-instagram-text" value={draft.instagramText} maxLength={INSTAGRAM_TEXT_MAX} placeholder="Länk i bio 👆" onChange={(event) => set("instagramText", event.target.value)} data-testid="post-instagram-text" /></div> : null}
           {/* Filmer (2026-11-20): a published film's YouTube address at the end of the text. */}
           <VideoLinkPicker text={draft.caption} disabled={locked} onChange={(value) => set("caption", value)} />
         </fieldset>
@@ -649,8 +648,7 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
             <Input id="post-link" type="url" inputMode="url" value={draft.link ?? ""} maxLength={500} placeholder="https://" onChange={(event) => set("link", event.target.value)} data-testid="post-link" /></div>
           {/* Kampanjlänkar (2026-11-16): ?via=<channel> on links to the installation's own addresses, for Beteendeanalys. */}
           {campaignHost ? <div className="field-stack" data-testid="post-campaign">
-            <CheckboxRow className="min-h-11" checked={draft.campaignLinks} aria-describedby="post-campaign-help" onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="post-campaign-links" label="Märk länkarna per kanal" />
-            <p id="post-campaign-help" className="text-xs text-muted-foreground">Länkar till {campaignHost} får ?via=facebook, ?via=instagram eller ?via=linkedin. Då visar Beteendeanalys vilken kanal besöket kom från.</p>
+            <WithHelp label="Märk länkarna per kanal" help={`Länkar till ${campaignHost} får ?via=facebook, ?via=instagram eller ?via=linkedin. Då visar Beteendeanalys vilken kanal besöket kom från.`}><CheckboxRow className="min-h-11" checked={draft.campaignLinks} onCheckedChange={(value) => set("campaignLinks", value === true)} data-testid="post-campaign-links" label="Märk länkarna per kanal" /></WithHelp>
           </div> : null}
         </fieldset>
       </PostSection>
@@ -672,7 +670,7 @@ function PostEditor({ post, connection, linkedin, newsletter, logos, campaignHos
       </PostSection>
     </div>
     <div hidden={tab !== "preview"} data-testid="post-preview-tab">
-      <Panel title="Förhandsvisning" description="Så här ser inlägget ut.">
+      <Panel title="Förhandsvisning" info="Så här ser inlägget ut.">
         <PostPreview draft={draft} picture={picture.url} rendering={picture.rendering} storyPicture={story ? storyPicture.url : null} connection={connection} linkedin={linkedin} hosts={previewHosts}
           extras={film ? [] : post.images.map((image) => extraImageHref(post.id, image.id))} video={film ? { src: postVideoHref(post)!, square: film.meta ? videoShape(film.meta.width, film.meta.height) === "square" : false } : null} />
       </Panel>

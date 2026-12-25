@@ -1,4 +1,4 @@
-import { compactText, editDistance, endsWord, foldText, startsWord, typoAllowance, wordsOf } from "./normalize";
+import { baseWord, compactText, editDistance, endsWord, foldText, sameWord, startsWord, typoAllowance, wordsOf } from "./normalize";
 import type { ParsedSearch, SearchAlternative, SearchFilters, SearchTerm } from "./query";
 import { SEARCH_TYPE_LABELS, SEARCH_TYPES, type SearchCandidate, type SearchFieldWeight, type SearchGroup, type SearchHit, type SearchResponse, type SearchType } from "./types";
 
@@ -7,20 +7,33 @@ import { SEARCH_TYPE_LABELS, SEARCH_TYPES, type SearchCandidate, type SearchFiel
  * a whole word in the title counts most, then the start of a word, then codes and markings, then names around the
  * record (customer, place, project, assignee) and last long text. Typing errors are allowed in titles and names with
  * a lower score. Open work, the person's own work and recent work are lifted a little; archived work is lowered.
+ *
+ * Pages (2026-12-24: "statestik" and "bessökare" mean Beteendeanalys) are also found by another form of their
+ * words ("statistiken", "kunderna") and by a compound of two of them ("besöksstatistik"), below a word written exactly
+ * and above a typing error. A guess is only shown while no page has the words as written.
  */
-const FIELD_WEIGHT: Record<SearchFieldWeight, number> = { title: 1, code: 0.9, meta: 0.6, path: 0.6, body: 0.35 };
+const FIELD_WEIGHT: Record<SearchFieldWeight, number> = { title: 1, name: 0.85, code: 0.9, meta: 0.6, path: 0.6, body: 0.35 };
 const WHOLE_WORD = 1, WORD_START = 0.85, INSIDE_WORD = 0.5, COMPACT_START = 0.9, COMPACT_INSIDE = 0.6, TYPO = 0.45, TYPO_PREFIX = 0.4, SYNONYM = 0.9;
+const OTHER_FORM = 0.8, COMPOUND = 0.7;
 /** A word the database found but in text that is not sent to the ranking (protocol answers, long notes). */
 const UNSEEN_TEXT = 0.2;
 const RECENT_DAYS = 90;
 
 type PreparedField = { label: string; weight: SearchFieldWeight; folded: string; compact: string; words: string[] };
-const prepare = (candidate: SearchCandidate): PreparedField[] => candidate.fields
-  .filter((field) => field.text)
-  .map((field) => {
+// Folded once per record: the pages and an open file's records are the same objects for every key pressed.
+const preparedFields = new WeakMap<SearchCandidate, PreparedField[]>();
+function prepare(candidate: SearchCandidate): PreparedField[] {
+  const known = preparedFields.get(candidate);
+  if (known) return known;
+  const fields = candidate.fields.filter((field) => field.text).map((field) => {
     const folded = foldText(field.text);
-    return { label: field.label, weight: field.weight, folded, compact: field.weight === "code" ? compactText(folded) : "", words: wordsOf(folded).map((item) => item.word) };
+    const words = wordsOf(folded).map((item) => item.word);
+    // A page's words also without their endings, so a typing error is found against "offert" in Offerter.
+    return { label: field.label, weight: field.weight, folded, compact: field.weight === "code" ? compactText(folded) : "", words: candidate.type === "command" ? [...new Set([...words, ...words.map(baseWord)])] : words };
   });
+  preparedFields.set(candidate, fields);
+  return fields;
+}
 
 /** How well one spelling matches one field, 0 when it does not. */
 function alternativeQuality(alternative: SearchAlternative, field: PreparedField): number {
@@ -43,21 +56,55 @@ function alternativeQuality(alternative: SearchAlternative, field: PreparedField
   return alternative.synonym ? best * SYNONYM : best;
 }
 
-/** A typing error in a title, marking or name: "jordfelsbrytrae", "Tosrlanda". Never for numbers. */
-function typoQuality(term: SearchTerm, field: PreparedField): number {
+/**
+ * How many typing errors a page's word may have: two only from ten letters. The pages' words are ordinary Swedish, so a name
+ * of eight letters is often two letters from one of them ("Måleriet" and "material").
+ */
+const pageTypoAllowance = (length: number) => (length < 4 ? 0 : length < 10 ? 1 : 2);
+
+/** A typing error in a title, marking or name: "jordfelsbrytrae", "Tosrlanda". Never for numbers. `whole`: not the beginning of a longer word. */
+function typoQuality(term: SearchTerm, field: PreparedField, page = false, whole = false): number {
   const word = term.text;
-  const allowance = typoAllowance(word.length);
+  const allowance = page ? pageTypoAllowance(word.length) : typoAllowance(word.length);
   if (!allowance || /\d/.test(word) || field.weight === "body") return 0;
   let best = 0;
   for (const candidate of field.words) {
     if (Math.abs(candidate.length - word.length) <= allowance && editDistance(word, candidate, allowance) <= allowance) return TYPO;
-    if (candidate.length > word.length && editDistance(word, candidate.slice(0, word.length), allowance) <= allowance) best = TYPO_PREFIX;
+    if (!whole && candidate.length > word.length && editDistance(word, candidate.slice(0, word.length), allowance) <= allowance) best = TYPO_PREFIX;
   }
   return best;
 }
 
 type TermMatch = { value: number; field: PreparedField | null; typo: boolean };
-function matchTerm(term: SearchTerm, fields: PreparedField[]): TermMatch {
+
+/** The field of a page that holds the word in some form ("kunderna" for "kund"); the one that counts most. Never for numbers. */
+function fieldWithWord(word: string, fields: PreparedField[]): PreparedField | null {
+  let found: PreparedField | null = null;
+  for (const field of fields) {
+    if (found && FIELD_WEIGHT[field.weight] <= FIELD_WEIGHT[found.weight]) continue;
+    // Two forms of a word share at least three letters: the first one is compared before the rest.
+    if (field.words.some((candidate) => candidate.length >= 3 && candidate.charCodeAt(0) === word.charCodeAt(0) && sameWord(word, candidate))) found = field;
+  }
+  return found;
+}
+
+/**
+ * A page's own words in another form, or two of them written as one word: "statistiken", "besöksstatistik", "kundlista".
+ * Both halves of a compound must be words of the same page, so a name that only looks like one is not found.
+ */
+function pageWordMatch(word: string, fields: PreparedField[]): TermMatch | null {
+  if (word.length < 4 || /\d/.test(word)) return null;
+  const whole = fieldWithWord(word, fields);
+  if (whole) return { value: OTHER_FORM * FIELD_WEIGHT[whole.weight], field: whole, typo: false };
+  for (let at = 3; word.length >= 7 && at <= word.length - 3; at += 1) {
+    const tail = fieldWithWord(word.slice(at), fields);
+    const head = tail ? fieldWithWord(word.slice(0, at), fields) : null;
+    if (tail && head) return { value: COMPOUND * Math.min(FIELD_WEIGHT[head.weight], FIELD_WEIGHT[tail.weight]), field: FIELD_WEIGHT[head.weight] < FIELD_WEIGHT[tail.weight] ? head : tail, typo: false };
+  }
+  return null;
+}
+
+function matchTerm(term: SearchTerm, fields: PreparedField[], page = false): TermMatch {
   let best: TermMatch = { value: 0, field: null, typo: false };
   for (const field of fields) {
     for (const alternative of term.alternatives) {
@@ -65,9 +112,16 @@ function matchTerm(term: SearchTerm, fields: PreparedField[]): TermMatch {
       if (value > best.value) best = { value, field, typo: Boolean(alternative.typo) };
     }
   }
+  if (page) {
+    const other = pageWordMatch(term.text, fields);
+    if (other && other.value > best.value) best = other;
+  }
   if (best.value > 0) return best;
+  // A typing error in an inflected word of a page: "statestiken" is read as "statestik", a whole word of the page. Long words
+  // only, so that what is left still says something.
+  const base = page ? baseWord(term.text) : term.text;
   for (const field of fields) {
-    const value = typoQuality(term, field) * FIELD_WEIGHT[field.weight];
+    const value = Math.max(typoQuality(term, field, page), base !== term.text && base.length >= 6 ? typoQuality({ ...term, text: base }, field, page, true) : 0) * FIELD_WEIGHT[field.weight];
     if (value > best.value) best = { value, field, typo: true };
   }
   return best;
@@ -98,7 +152,7 @@ export function scoreCandidate(parsed: ParsedSearch, candidate: SearchCandidate,
   const hidden = new Set<string>();
   const visible = [foldText(candidate.title), foldText(candidate.subtitle)];
   for (const term of parsed.terms) {
-    let match = matchTerm(term, fields);
+    let match = matchTerm(term, fields, candidate.type === "command");
     if (!match.value) {
       if (!candidate.guaranteed && !candidate.exactId) return null;
       match = { value: UNSEEN_TEXT, field: null, typo: false };
@@ -117,6 +171,8 @@ export function scoreCandidate(parsed: ParsedSearch, candidate: SearchCandidate,
     else if (parsed.terms.length > 1 && title.includes(parsed.folded)) score += 10;
   }
   if (allInTitle) score += 10;
+  // A page whose whole name is what was written, in another form: "kunderna" is Kunder, before Ny kund and what only has the word.
+  if (allInTitle && !fuzzy && candidate.type === "command" && title !== parsed.folded && wordsOf(title).length === parsed.terms.length) score += 30;
   if (candidate.exactId) score += 200;
   if (candidate.mine) score += 8;
   if (candidate.state === "open") score += 5;
@@ -164,9 +220,13 @@ export function rankCandidates(parsed: ParsedSearch, candidates: SearchCandidate
   }
   const byType = new Map<SearchType, SearchHit[]>();
   for (const hit of best.values()) byType.set(hit.type, [...(byType.get(hit.type) ?? []), hit]);
+  // Pages: a guess (a typing error allowed) is only offered while no page has the words as they are written.
+  const pages = byType.get("command");
+  if (pages?.some((hit) => !hit.fuzzy)) byType.set("command", pages.filter((hit) => !hit.fuzzy));
   const groups: SearchGroup[] = [];
   for (const type of SEARCH_TYPES) {
-    const hits = (byType.get(type) ?? []).sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "sv"));
+    // Pages that fit equally well: the shorter name first (Projekt before Nytt projekt), then by name as every other kind.
+    const hits = (byType.get(type) ?? []).sort((a, b) => b.score - a.score || (type === "command" ? a.title.length - b.title.length : 0) || a.title.localeCompare(b.title, "sv"));
     if (!hits.length) continue;
     const totals = options.totals?.[type];
     const count = hits.length + Math.max(0, (totals?.total ?? 0) - (totals?.fetched ?? 0));

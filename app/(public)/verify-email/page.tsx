@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, Mail, MailWarning } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -5,6 +6,8 @@ import { AuthShell } from "@/features/auth/components/auth-shell";
 import { ResendVerificationForm } from "@/features/auth/components/resend-verification-form";
 import { getCurrentUser } from "@/lib/auth/session";
 import { verifyEmailWithToken } from "@/lib/auth/service";
+
+export const metadata: Metadata = { title: "Verifiera e-post" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 

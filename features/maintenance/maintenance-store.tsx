@@ -97,7 +97,7 @@ export function StoreView({ leaving, personId = "" }: { /** Anläggning has been
   const load = list.reload;
   // Everything that shows a balance or a place reads again, and shows what it has meanwhile.
   const reload = useCallback(async () => { refreshMaintenance(); await load(); }, [load]);
-  useNativeTopBar(native ? { title: "Underhåll", save: store?.canEdit ? { label: "Ny artikel", onClick: () => setAdding(true) } : null } : null);
+  useNativeTopBar(native ? { title: "Underhåll", add: store?.canEdit ? { label: "Ny artikel", onClick: () => setAdding(true), testId: "native-store-new" } : null } : null);
   const locations = useMemo(() => store?.locations ?? [], [store]);
   const items = useMemo(() => locations.map(asTreeItem), [locations]);
   const chosen = storeParam && locations.some((row) => row.id === storeParam) ? storeParam : null;

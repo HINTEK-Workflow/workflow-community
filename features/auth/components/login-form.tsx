@@ -275,11 +275,11 @@ export function LoginForm({
         {inCodeStep ? null : <div className="flex items-center justify-between gap-4 text-sm">
           <Link
             href="/forgot-password"
-            className="public-link"
+            className="public-link relative before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']"
           >
             Glömt lösenord?
           </Link>
-          {registerOpen ? <Link href="/register" className="public-link" data-testid="login-register">Skapa konto</Link> : null}
+          {registerOpen ? <Link href="/register" className="public-link relative before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']" data-testid="login-register">Skapa konto</Link> : null}
         </div>}
 
         <Button

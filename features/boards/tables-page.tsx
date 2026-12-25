@@ -3,6 +3,8 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useNativeTopBar } from "@/components/native/top-bar";
+import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { Plus, Save, Table2, Trash2 } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
 import { PageHeader, PageSkeleton, usePageTrail } from "@/components/page-shell";
@@ -51,13 +53,16 @@ function TablesList({ access }: { access: BoardsAccess }) {
     finally { setBusy(false); }
   };
   const items = read.data?.items;
+  const native = useNativeMode();
+  const startNew = () => { setName(""); setCreating(true); };
+  useNativeTopBar(native && !access.demo ? { title: "Tavlor", add: access.edit ? { label: "Ny tabell", onClick: startNew, testId: "table-new" } : null } : null);
   if (access.demo) return <div className="space-y-5" data-testid="board-tables">
     <PageHeader title="Tavlor" description={TABLES_SENTENCE} />
     <p className="notice" role="status" data-testid="boards-demo-tables">Egna tabeller sparas inte i demot. Exempeltavlorna visar Workflows egna mått, räknade på demots påhittade uppgifter.</p>
   </div>;
   return <div className="space-y-5" data-testid="board-tables">
     <PageHeader title="Tavlor" description={TABLES_SENTENCE}
-      actions={access.edit ? <Button type="button" onClick={() => { setName(""); setCreating(true); }} data-testid="table-new"><Plus aria-hidden="true" />Ny tabell</Button> : undefined} />
+      actions={access.edit && !native ? <Button type="button" onClick={startNew} data-testid="table-new"><Plus aria-hidden="true" />Ny tabell</Button> : undefined} />
     {read.error ? <p role="alert" className="notice text-destructive">{read.error}</p> : null}
     {!items ? <DelayedSkeleton><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={4} label="Hämtar tabeller…" /></div></DelayedSkeleton>
       : !items.length ? <div className="rounded-xl border bg-card"><Empty title="Inga tabeller än" description={`${TABLES_SENTENCE} Skapa en med Ny tabell och välj Egen tabell i ett korts inställningar.`}>

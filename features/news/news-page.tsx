@@ -120,8 +120,7 @@ function NewsList({ personId }: { personId: string }) {
   const emptyText = search ? "Ingen nyhet matchar sökningen" : shown === "draft" ? "Inga utkast" : "Inga nyheter ännu";
 
   if (native) return <NativePage testId="native-news">
-    <NativeNewsTop />
-    {canWrite ? <ListGroup><ListRow type="tools" icon={Plus} title={<span className="text-primary">Ny nyhet</span>} href={NEW_HREF} testId="news-new" /></ListGroup> : null}
+    <NativeNewsTop canWrite={canWrite} />
     {filterBar}
     {error && !listing ? <ListGroup><ListEmpty><span className="text-destructive" role="alert">{error}</span></ListEmpty></ListGroup>
       : !listing ? <ListGroup><ListEmpty>Hämtar nyheterna…</ListEmpty></ListGroup>
@@ -194,8 +193,9 @@ export function NewsPreview({ open, known }: { open: ListSplitPane; known: NewsP
 }
 
 /** Level 1 on a phone: the top bar's title and Mer as the way back. */
-function NativeNewsTop() {
-  useNativeTopBar({ title: "Nyheter", back: { label: "Mer" } });
+function NativeNewsTop({ canWrite }: { canWrite: boolean }) {
+  const router = useRouter();
+  useNativeTopBar({ title: "Nyheter", back: { label: "Mer" }, add: canWrite ? { label: "Ny nyhet", onClick: () => router.push(NEW_HREF), testId: "news-new" } : null });
   return <NativeLargeTitle inBar>Nyheter</NativeLargeTitle>;
 }
 

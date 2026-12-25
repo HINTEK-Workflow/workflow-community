@@ -1,4 +1,4 @@
-import { EE_PRESENT } from "@ee/present";
+import { EE_PRESENT, ISSUES_VIEW } from "@ee/present";
 import { publicInstance } from "@/lib/instance";
 import { hasWorkflowPermission, mayBuildFormsWith } from "@/lib/workflow/permissions";
 import { enabledModules } from "@/lib/workflow/modules";
@@ -22,7 +22,7 @@ export function helpAccessFor(ctx: Pick<Context, "admin" | "workflowPermissions"
     local,
     canBuildForms: mayBuildFormsWith({ admin: ctx.admin, workflowPermissions: ctx.workflowPermissions, cloud: !local }),
     can: (subject, action) => ctx.admin || hasWorkflowPermission(ctx.workflowPermissions, subject, action),
-    features: { credits: features.credits, billing: features.billing, ai: features.ai, integrations: features.integrations, landingEditor: features.landingEditor, import: EE_PRESENT && !local },
+    features: { credits: features.credits, billing: features.billing, ai: features.ai, integrations: features.integrations, landingEditor: features.landingEditor, import: EE_PRESENT && !local, issues: Boolean(ISSUES_VIEW) },
     modules: enabledModules(ctx.organization.disabledModules),
   };
 }

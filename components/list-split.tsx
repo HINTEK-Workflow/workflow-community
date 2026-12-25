@@ -8,11 +8,12 @@ import { splitAddress, splitDetailHref, splitOpenFromAddress, splitOpensOneOf } 
 import { LIST_REMOVED_EVENT } from "@/lib/workflow/shell-events";
 import { listRowsFor, splitRowsFor, workSplitLayout, workSplitMenuSlack } from "@/lib/workflow/work-split";
 import { ListSplitProvider } from "./list-split-context";
-import { EmptyPreviewPane } from "./list-preview-pane";
 import "./list-split.css";
 
 /** Room under a short list, so its pressed row can keep its place when the lines above it take more height in the narrower column. */
 const SPARE = "--work-split-spare";
+/** What says that the person moves the list by hand, so the pressed row is let go. */
+const HANDS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 const SIZES = ["--work-split-h", "--work-split-left", "--work-split-right", "--work-split-down"] as const;
 /** Said on <html> while the menus make room for the pane (app/globals.css narrows both; lib/workflow/work-split.ts). */
 const SQUEEZE = "splitSqueeze";
@@ -70,7 +71,7 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
   paneOnly?: boolean;
   /**
    * Cards with links to several kinds of things, not a list to work through (the customer's Översikt, 2026-12-21): there is no
-   * Förhandsvisning to turn on or off and no empty pane. A press shows the thing beside the cards, and closing it gives the room back.
+   * Förhandsvisning to turn on or off. A press shows the thing beside the cards, and closing it gives the room back.
    */
   onDemand?: boolean;
   /** Whose choice between the list and the list with preview this is. */
@@ -136,9 +137,9 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
   const [preview, setPreview] = useListPreviewChoice(list, personId);
   const openHref = wide && (preview || onDemand) ? opens(wanted) : null;
   const open = openHref !== null;
-  // Förhandsvisning on and nothing chosen: the pane stands with one sentence (2026-12-15), the list already beside it.
-  const waiting = wide && preview && !onDemand && !open;
-  const shown = open || waiting;
+  // Förhandsvisning on and nothing chosen: the list has the whole width, and the pane comes with the first press (2026-12-24,
+  // instead of the empty pane with one sentence from 2026-12-15).
+  const shown = open;
   // The list's column is narrower than the window says, so its rows take the layout of a narrower window (rowClasses).
   // Without the pane the rows follow the window, unless a wide menu leaves the list less (2026-12-18: the titles were gone).
   const rows = shown ? splitRowsFor(layout.list) : listRowsFor(room, windowWidth);
@@ -153,9 +154,23 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
     const row = element?.closest<HTMLElement>("[data-work-key]");
     anchor.current = row ? { key: row.dataset.workKey ?? "", top: row.getBoundingClientRect().top } : null;
   };
-  const anchored = () => {
-    const key = anchor.current?.key;
-    return key ? [...(listPane.current?.querySelectorAll<HTMLElement>("[data-work-key]") ?? [])].find((row) => row.dataset.workKey === key) ?? null : null;
+  // The heading's buttons and filters fold a moment after the list's width changed (they measure themselves), which moved the pressed
+  // row again once it was put back. So it is held for the first moments, until the person scrolls or presses something (2026-12-24).
+  const hold = (put: (row: HTMLElement, top: number) => void) => {
+    const kept = anchor.current;
+    anchor.current = null;
+    if (!kept) return () => undefined;
+    let frame = 0;
+    const until = performance.now() + 500;
+    const stop = () => { cancelAnimationFrame(frame); for (const name of HANDS) window.removeEventListener(name, stop, true); };
+    const step = () => {
+      const row = [...(listPane.current?.querySelectorAll<HTMLElement>("[data-work-key]") ?? [])].find((item) => item.dataset.workKey === kept.key);
+      if (row && Math.abs(row.getBoundingClientRect().top - kept.top) >= 1) put(row, kept.top);
+      if (performance.now() < until) frame = requestAnimationFrame(step); else stop();
+    };
+    for (const name of HANDS) window.addEventListener(name, stop, { capture: true, passive: true });
+    step();
+    return stop;
   };
   const show = useCallback((href: string | null) => {
     setChosen(href);
@@ -233,10 +248,7 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
       for (const name of SIZES) element.style.removeProperty(name);
       listPane.current?.style.removeProperty(SPARE);
       // Closed: the page scrolls as a whole again; the kept row is put back where it stood.
-      const row = anchored();
-      if (row && anchor.current) (paneScroller(element) ?? window).scrollBy(0, row.getBoundingClientRect().top - anchor.current.top);
-      anchor.current = null;
-      return;
+      return hold((row, top) => (paneScroller(element) ?? window).scrollBy(0, row.getBoundingClientRect().top - top));
     }
     // Beside a sub-menu the pane that scrolls the page keeps doing so (ärende #85): the window is not fitted, and the panes'
     // own attribute on <html> belongs to the sub-menu, so it is neither set nor taken back here.
@@ -249,26 +261,25 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
       // From here the column scrolls in the window's place, as far down as the window was.
       if (back && !anchor.current && listPane.current) listPane.current.scrollTop = scrolled;
     } else for (const name of SIZES) element.style.removeProperty(name);
-    const row = anchored();
     const pane = listPane.current;
-    if (row && anchor.current && scroller) scroller.scrollBy(0, Math.round(row.getBoundingClientRect().top - anchor.current.top));
-    else if (row && anchor.current && pane) {
-      const top = anchor.current.top;
+    const letGo = hold((row, top) => {
       const moved = () => Math.round(row.getBoundingClientRect().top - top);
+      if (scroller) { scroller.scrollBy(0, moved()); return; }
+      if (!pane) return;
       pane.scrollTop += moved();
       const left = moved();
       if (left > 0) {
         // A list shorter than its column has empty room under it already, which a scroll must pass first.
         const last = pane.lastElementChild?.getBoundingClientRect().bottom ?? 0;
         const empty = Math.max(0, pane.getBoundingClientRect().bottom - last);
-        pane.style.setProperty(SPARE, `${Math.ceil(empty + left)}px`);
+        const spare = parseFloat(pane.style.getPropertyValue(SPARE)) || 0;
+        pane.style.setProperty(SPARE, `${Math.ceil(Math.max(empty, spare) + left)}px`);
         pane.scrollTop += left;
       }
-    }
-    anchor.current = null;
-    if (scroller) return;
+    });
+    if (scroller) return letGo;
     window.addEventListener("resize", fit);
-    return () => { window.removeEventListener("resize", fit); clearPanes(); };
+    return () => { letGo(); window.removeEventListener("resize", fit); clearPanes(); };
   }, [shown, nested, listAway, fit]);
   // The menus narrowed or came back, or the pane changed width: the columns are measured again.
   useLayoutEffect(() => { if (shown && !nested) fit(); }, [shown, nested, squeeze, layout.pane, fit]);
@@ -280,6 +291,6 @@ export function ListSplit({ list, enabled = true, listAway = false, paneOnly = f
     <div ref={listPane} className="work-split-list work-scroll-line" data-work-split-list="" onClickCapture={onClickCapture}>
       <ListPreviewProvider value={choice}><ListSplitProvider value={state}>{children}</ListSplitProvider></ListPreviewProvider>
     </div>
-    {openHref ? <PaneSlot draw={pane} href={openHref} focusKey={focusKey} onClose={close} /> : waiting ? <EmptyPreviewPane onClose={() => setPreview(false)} testId={`${testId}-empty`} /> : null}
+    {openHref ? <PaneSlot draw={pane} href={openHref} focusKey={focusKey} onClose={close} /> : null}
   </div>;
 }

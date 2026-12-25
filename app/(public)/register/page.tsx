@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/features/auth/components/auth-shell";
@@ -8,6 +9,8 @@ import { registrationOpen } from "@/lib/auth/registration";
 import { anyCompanyInviteOpen } from "@/lib/beta-server";
 import { publicInstance } from "@/lib/instance";
 import { startHref } from "@/lib/public-site";
+
+export const metadata: Metadata = { title: "Skapa konto" };
 
 export const dynamic = "force-dynamic";
 

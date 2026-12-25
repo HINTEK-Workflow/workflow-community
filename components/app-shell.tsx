@@ -911,7 +911,7 @@ export function AppShell({
           {user && <div className="workspace-header-center ml-auto flex shrink-0 items-center gap-3" hidden={native || undefined}>
             {native ? null : <div className="workspace-timer-slot flex items-center justify-end max-lg:empty:hidden lg:w-[6.5rem]" data-testid="running-timer-slot"><RunningTimerIndicator fixed /></div>}
             <div className="workspace-header-tools flex items-center gap-2">
-              <GlobalSearch localMode={Boolean(user.localStorageMode)} user={user} importAvailable={Boolean(ImportPage) && !user.localStorageMode && !demo} />
+              <GlobalSearch localMode={Boolean(user.localStorageMode)} demo={Boolean(demo)} user={user} importAvailable={Boolean(ImportPage) && !user.localStorageMode && !demo} invoicesAvailable={invoicesButton} issuesAvailable={menuItemAllowed("issues", menuAccess)} />
               <ThreePhaseCalculator />
             </div>
           </div>}

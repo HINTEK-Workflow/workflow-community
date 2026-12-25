@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listMarksHead, markFirst, markOne, MarkBox, MarkedButton } from "@/components/list-marks";
 import { ListGroup, ListRow, NativeActions, NativePickerRow } from "@/components/native/list";
+import { useNativeTopBar } from "@/components/native/top-bar";
 import { DialogActions, Empty, Field, FormPage, FormPanel, Modal, PanelAreaProvider, RowsSkeleton, ShowMore } from "@/features/kfid/ui";
 import { DocumentsSection } from "@/features/documents/documents-panel";
 import { InPageTabs, type InPageTab } from "@/features/workflow/in-page-tabs";
@@ -139,9 +140,9 @@ const partIcon = (part: Pick<TreeItem, "name" | "partType">, level: PlaceTreeLev
 const machineIcon = (part: Pick<TreeItem, "name" | "partType">): LucideIcon => /linje/i.test(part.partType) ? Rows3 : typeIcon(`${part.partType} ${part.name}`) ?? Factory;
 /**
  * Where to begin, in the words the page shows (betatestrapporten #23: "Börja med Ny plats" while the bar showed Ny plats as a pin
- * only, its label hidden below 64 rem): on a computer Ny maskin and Ny plats in the bar top right; on a phone both are rows at the bottom.
+ * only, its label hidden below 64 rem): on a computer Ny maskin and Ny plats in the bar top right; on a phone Ny maskin is the bar's + and Ny plats a row at the bottom.
  */
-const startHint = (native: boolean) => native ? "Börja med Ny plats eller Ny maskin längst ned."
+const startHint = (native: boolean) => native ? "Börja med Ny plats längst ned, eller Ny maskin med plusset uppe till höger."
   : "Börja med Ny maskin uppe till höger. En plats, till exempel Fabriken, lägger du till med Ny plats i samma rad.";
 
 // The place tree: the same row as the customers' places, and "Alla platser" and "Utan plats" as rows of their own around it.
@@ -372,6 +373,8 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
   const partScreen = native && Boolean(chosen);
   // So is a place (2026-12-21): the tree first, and what is said about a place – or about all of them – on the screen it opens.
   const placeScreen = native && !chosen && Boolean(placeParam);
+  // The same + as every list on the phone (2026-12-24).
+  useNativeTopBar(native && !partScreen && !placeScreen && !form ? { title: "Underhåll", add: canEdit ? { label: "Ny maskin", onClick: () => openForm("new"), testId: "maintenance-new-root" } : null } : null);
   const partActions = { onEdit: () => openForm("edit"), onMove: () => setEditing({ mode: "move" }), onRemove: () => void removePart(), removeRefusal: partHasChildren ? PART_CHILDREN_REFUSAL : null } as const;
   const newMachine = <Button type="button" className={NEW_BUTTON_WIDTH} data-testid="maintenance-new-root" onClick={() => openForm("new")}
     disabledReason={!tree ? "Hämtar anläggningen…" : noEdit}><Plus />Ny maskin</Button>;
@@ -487,8 +490,9 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
     {placeTree}
     {tree.truncated ? <p className="mt-2 text-xs text-muted-foreground">Bara de första 5 000 delarna visas.</p> : null}
   </div>;
+  const newPlace = <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "place" })} data-testid="maintenance-new-place"><MapPin />Ny plats</Button>;
   const newActions = <>
-    <Button type="button" variant="ghost" onClick={() => setEditing({ mode: "place" })} data-testid="maintenance-new-place"><MapPin />Ny plats</Button>
+    {newPlace}
     <Button type="button" variant="ghost" onClick={() => openForm("new")} data-testid="maintenance-new-root"><Factory />Ny maskin</Button>
   </>;
   const view = native ? (placeScreen ? <div className="space-y-2" data-testid="maintenance-place-screen">
@@ -502,7 +506,7 @@ function MachinesView({ partId, placeParam, onMap, form, leaving }: { partId: st
     </div> : !partScreen ? <div className={rootClass} data-testid="maintenance-explorer">
       {top}
       <ListGroup title="Platser och maskiner"><div role="listitem"><nav aria-label="Platser och maskiner" className="p-2">{placeTree}</nav></div></ListGroup>
-      {canEdit ? <NativeActions>{newActions}</NativeActions> : null}
+      {canEdit ? <NativeActions>{newPlace}</NativeActions> : null}
       {dialog}{confirmElement}
     </div> : <div className="space-y-2" data-testid="maintenance-part-screen">
       <PageHeader title={part?.part.name ?? "Maskin"} />

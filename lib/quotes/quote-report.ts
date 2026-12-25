@@ -15,6 +15,12 @@ import { QUOTE_STATUS_LABELS, quoteChangeWithVat, quoteLineNumbers, type QuoteVi
  * is marked with a band. Steg C + moms/ROT: the VAT rate is the quote's own; a private person's quote with ROT shows the
  * labour basis incl. VAT, the preliminary deduction and the sum after it. An ÄTA is titled ÄTA and lists its changes.
  */
+/** The place's name and address; a place named by its address is not written twice ("Provgatan 5, Provgatan 5, 123 45 …"). */
+export function placeText(place: { name: string; address?: string | null }) {
+  const name = place.name.trim(), address = (place.address ?? "").trim();
+  const same = address.toLocaleLowerCase("sv") === name.toLocaleLowerCase("sv") || address.toLocaleLowerCase("sv").startsWith(`${name.toLocaleLowerCase("sv")},`);
+  return same ? address : [name, address].filter(Boolean).join(", ");
+}
 const percentText = (value: number) => String(value).replace(".", ",");
 const sek = (value: number | null) => value === null ? "" : formatSek(value);
 const day = (value: string | Date | null | undefined, fallback: Date) => formatSwedish(value ?? fallback, { dateStyle: "short" });
@@ -82,7 +88,7 @@ export async function createQuotePdf(input: { identity: KitIdentity; fontBytes: 
     { label: own("fact.receiver"), span: 8, party: { name: customer?.name || t.text("party.none"), lines: [customer?.contactName ? t.text("party.attn", { kontakt: customer.contactName }) : "", customer?.address ?? ""].filter(Boolean) } },
     { label: t.text("fact.subject"), value: quote.title },
     ...(quote.project ? [{ label: t.text("fact.project"), value: quote.project.name }] : []),
-    ...(quote.facility ? [{ label: t.text("fact.place"), value: [quote.facility.name, quote.facility.address].filter(Boolean).join(", ") }] : []),
+    ...(quote.facility ? [{ label: t.text("fact.place"), value: placeText(quote.facility) }] : []),
     // Kundtyp only when ROT applies, by the same condition as the ROT sums below (PDF review 2026-11-03, finding 15).
     ...(quote.customerType === "PRIVATE" && quote.totals.rot ? [{ label: t.text("fact.customer-type"), value: t.text("fact.customer-type.rot") }] : []),
     ...(quote.reverseVat && quote.buyerVatNumber ? [{ label: t.text("fact.buyer-vat"), value: quote.buyerVatNumber }] : []),

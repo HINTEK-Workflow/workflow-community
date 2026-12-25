@@ -2,6 +2,7 @@ import path from "node:path";
 import { mkdir, writeFile, readFile, unlink, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { env } from "@/lib/env";
+import { ApiError } from "@/lib/kfid/errors";
 const root = path.resolve(env.STORAGE_ROOT, "kfid");
 /**
  * A key is a file name (uuid.ext) at the top, or in one folder of its own (folder/uuid.ext). A folder groups the files that go
@@ -25,8 +26,14 @@ export async function store(buffer: Uint8Array, extension: string) {
   await writeFile(filePath(key), buffer, { mode: 0o600 });
   return key;
 }
+/** A file that is gone answers 404 "Filen saknas.", not a general error (granskningen 2026-12-23); the key is logged so it can be traced. */
 export async function read(key: string) {
-  return readFile(filePath(key));
+  try { return await readFile(filePath(key)); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    console.warn("KFID stored file missing", JSON.stringify({ key }));
+    throw new ApiError(404, "Filen saknas.");
+  }
 }
 export async function remove(key: string) {
   await unlink(filePath(key)).catch(() => {});

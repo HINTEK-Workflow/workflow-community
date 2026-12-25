@@ -3,13 +3,12 @@ import { notFound, redirect } from "next/navigation";
 import { ISSUES_VIEW, REPORT_PATH } from "@ee/present";
 import { AuthShell } from "@/features/auth/components/auth-shell";
 import { ReportPageForm } from "@/features/report/report-page-form";
-import { publicInstance } from "@/lib/instance";
 import { getCurrentUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export function generateMetadata(): Metadata {
-  return { title: `Rapportera fel eller förslag | ${publicInstance().name}`, robots: { index: false, follow: false } };
+  return { title: "Rapportera fel eller förslag", robots: { index: false, follow: false } };
 }
 
 /**

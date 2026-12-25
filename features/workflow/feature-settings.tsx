@@ -8,6 +8,7 @@ import { ALWAYS_ON_PARTS, applyModuleChanges, MODULE_DEFINITIONS, MODULE_EFFECTS
 import { ModulePresets, readModuleImpact, type ModuleImpact } from "@/features/workflow/module-presets";
 import { PageHeader } from "@/components/page-shell";
 import { SettingsPart, useSettingsOpenPart } from "@/features/workflow/section-tabs";
+import { settingsPartTitle } from "@/lib/workflow/settings-structure";
 
 type ChangeFeature = (action: string, on: boolean, message: string) => void;
 
@@ -93,9 +94,13 @@ export function ModuleSettings({ disabled, busy, local, notify, onChange }: {
 /** Inställningar → Arbetssätt (2026-10-07; switches since C4): the page heading and the company's functions. */
 export function FeatureSettings({ values, busy, local, onChange }: { values: FeatureValues; busy: boolean; local: boolean; onChange: ChangeFeature }) {
   // Riskfrågor alone beside the settings list is named as in the address bar's trail (2026-12-22: the heading said Arbetssätt).
-  const risk = useSettingsOpenPart() === "risk";
+  // Since 2026-12-24 every part of its own (Moduler and Valfria funktioner are Arbetssätt itself).
+  const open = useSettingsOpenPart();
+  const risk = open === "risk";
+  const partTitle = open && !["functions", "modules"].includes(open) ? settingsPartTitle("company_features", open) : null;
   return <div className="space-y-6" data-testid="feature-settings">
     {risk ? <PageHeader title="Riskfrågor" description="Frågorna i den korta riskbedömningen före arbetet. Varje gång väljs några av dem, och svaren sparas med frågorna som ställdes." />
+      : partTitle ? <PageHeader title={partTitle} />
       : <PageHeader title="Arbetssätt" description="Slå på det som företaget använder. Det du stänger av döljs, men allt som redan är skrivet finns kvar." />}
     <SettingsPart id="functions"><Panel title="Valfria funktioner" description="Valet gäller hela företaget." icon={SlidersHorizontal}>
       <FeatureSwitches keys={["maintenance", "riskException"]} values={values} busy={busy} local={local} onChange={onChange} />

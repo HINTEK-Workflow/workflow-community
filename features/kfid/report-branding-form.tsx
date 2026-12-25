@@ -53,7 +53,7 @@ export function ReportBrandingForm({ saved, admin, logoPath, companyName, onSave
       </Button>
     </div>
     <div className="grid gap-4 sm:grid-cols-3">
-      {FIELDS.map(([key, label, help]) => <ColorField key={key} id={`report-${key}`} label={label} help={help} value={draft[key]} disabled={!admin || busy}
+      {FIELDS.map(([key, label, help]) => <ColorField key={key} id={`report-${key}`} label={label} info={help} value={draft[key]} disabled={!admin || busy}
         onChange={(value) => setDraft((current) => ({ ...current, [key]: value.toUpperCase() }))} />)}
     </div>
     {/* The row's room is always there, so nothing under it moves when a colour is changed (2026-12-10). */}

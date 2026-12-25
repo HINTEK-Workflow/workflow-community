@@ -48,10 +48,10 @@ const DAY_SHORT = ["Mån", "Tis", "Ons", "Tors", "Fre", "Lör", "Sön"];
  * The past workdays this week with less than the ordinary day reported (half an hour's slack), all of them and the hours they
  * lack together: "Mån saknar 3,5 h", "Mån–Tors saknar 32 h" or "Mån, Ons saknar 12 h" (resa 4: only Monday was named).
  */
-export function weekGap(week: Pick<MeTabData["week"], "ordinaryMinutes" | "days">, today: string) {
+export function weekGap(week: Pick<MeTabData["week"], "ordinaryMinutes" | "days" | "since">, today: string) {
   const ordinaryDay = week.ordinaryMinutes / 5;
   if (ordinaryDay <= 0) return null;
-  const short = week.days.map((day, position) => ({ position, missing: position < 5 && day.date < today ? ordinaryDay - day.minutes : 0 })).filter((day) => day.missing > 30);
+  const short = week.days.map((day, position) => ({ position, missing: position < 5 && day.date < today && !(week.since && day.date <= week.since) ? ordinaryDay - day.minutes : 0 })).filter((day) => day.missing > 30);
   if (!short.length) return null;
   const run = short.every((day, index) => index === 0 || day.position === short[index - 1].position + 1);
   const days = short.length === 1 ? DAY_SHORT[short[0].position] : run ? `${DAY_SHORT[short[0].position]}–${DAY_SHORT[short[short.length - 1].position]}` : short.map((day) => DAY_SHORT[day.position]).join(", ");

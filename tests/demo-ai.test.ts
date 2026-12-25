@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { DEMO_AI_USED_UP, DEMO_CHAT_AUTO, DEMO_CHAT_MARK, DEMO_CHAT_QUESTIONS, demoAiContent, demoChatAnswer, demoChatTopic, demoQuestionReady, type DemoChatInput } from "../features/demo/demo-ai";
 import { demoAiFacts, demoVisitorSource } from "../features/demo/demo-ai-facts";
-import { DEMO_PAGE_HREF, demoEntryHref } from "../lib/demo";
+import { DEMO_PAGE_HREF, demoEntryHref, demoExitTemplatePage, demoTemplateExitHref } from "../lib/demo";
 import { cookieNoticeBottom } from "../lib/cookies";
 
 // Demo fixes 2026-11-22: Workflow AI's example answers in the demo, links to the demo's pages, the cookie card above the tab bar.
@@ -141,6 +141,11 @@ test("a link to one of the demo's pages opens that page inside the demo", () => 
   // A template from Mallar opens at once in Skapa formulär; an unknown name is the Demo page as before.
   assert.equal(href("via=button&mall=skyddsrond"), "/?view=forms&original=hintek-skyddsrond");
   assert.equal(href("mall=kontroll"), DEMO_PAGE_HREF);
+  // Tillbaka till mallen (2026-12-24): only to the page of a template on the list, never to an address from outside.
+  const back = (query: string) => demoExitTemplatePage(new URLSearchParams(query));
+  assert.equal(back(demoTemplateExitHref("skyddsrond").split("?")[1]), "/mallar/skyddsrond");
+  for (const query of ["exit=1", "exit=1&mall=skyddsrond", "exit=1&to=mall", "exit=1&to=mall&mall=kontroll", "exit=1&to=mall&mall=//evil.test", "exit=1&to=konto&mall=skyddsrond"]) assert.equal(back(query), null, query);
+  assert.match(readFileSync("app/demo/route.ts", "utf8"), /demoExitTemplatePage\(url\.searchParams\)/);
   assert.equal(href(""), DEMO_PAGE_HREF);
   assert.equal(href("via=button"), DEMO_PAGE_HREF);
   assert.equal(href("view=demo&via=login"), DEMO_PAGE_HREF);

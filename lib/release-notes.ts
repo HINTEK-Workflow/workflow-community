@@ -27,6 +27,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "0.99.30",
+    date: "2026-12-24",
+    summary: "Sökningen förstår vad du menar, även när du stavar fel, och det är lättare att hitta rätt knapp i telefonen.",
+    items: [
+      "I Sök kan du skriva vardagsord och stava fel. Skriver du till exempel jobb eller anställda hittar du rätt sida, och du kan söka fram en enskild inställning, som Tema.",
+      "I telefonen finns samma plusknapp uppe till höger i listorna. I ett fakturaunderlag står Skapa faktura under summan.",
+      "Listan har hela bredden tills du väljer en rad, och då visas Förhandsvisning bredvid. Ett kompetenskort öppnas för läsning. Tryck på Redigera när du vill ändra något.",
+      "På fler sidor finns ett (i) intill fält och knappar. Tryck på det, så ser du en kort förklaring.",
+    ],
+  },
+  {
     version: "0.99.29",
     date: "2026-12-24",
     summary: "Det går snabbare att skapa en arbetsorder, offerten följer med till fakturan och HINTEGO ai förstår dina bilder bättre.",

@@ -52,6 +52,12 @@ function withoutPriceSettings<T extends { priceSettings?: unknown }>(settings: T
   delete copy.priceSettings;
   return copy;
 }
+/** What only the company's administrators use: account numbers, goals, AI rules, the review of permissions and the Microsoft lock (granskningen 2026-12-23). */
+function withoutAdminSettings<T extends object>(settings: T): T {
+  const copy = { ...settings } as Record<string, unknown>;
+  for (const key of ["accountingSettings", "goalSettings", "aiPolicy", "accessReviewReminder", "accessReviewedAt", "accessReviewedById", "microsoftTenantId"]) delete copy[key];
+  return copy as T;
+}
 const idSchema = z.string().min(1).max(100);
 const creditEntryRun = { aiReservations: { select: { status: true, surface: true, agentId: true }, take: 1 } } as const;
 const creditEntryRow = <T extends { id: string; kind: string; amount: number; description: string; createdAt: Date; aiReservations: { status: string; surface: string | null; agentId: string }[] }>(entry: T) =>
@@ -202,7 +208,8 @@ export async function GET(request: Request) {
         projects,
         projectCount,
         // No wallet yet (nothing bought or granted): the same zero balance a fresh wallet shows (2026-10-08).
-        wallet: ctx.wallet ?? EMPTY_WALLET_VIEW,
+        // The balance is the administrators' (granskningen 2026-12-23), like the summary below.
+        wallet: ctx.admin ? ctx.wallet ?? EMPTY_WALLET_VIEW : EMPTY_WALLET_VIEW,
         // Verkligt saldo och giltighetstid (2026-10-28): expired lots left out before the sweep, for the admin's tile.
         credits: ctx.admin ? await readCreditSummary(ctx.organizationId) : null,
         entries,
@@ -210,7 +217,7 @@ export async function GET(request: Request) {
         // Priser och offerter (2026-10-09): the price settings are business secrets – never in the shared settings; the
         // company's markup goes along only for someone who may see prices (lib/workflow/material-prices.ts).
         // A sole trader's personal number is whole only for the company's administrators (2026-11-04).
-        settings: resolvedSettings ? { ...withoutPriceSettings(resolvedSettings), profile: ctx.admin ? resolvedSettings.profile : profileWithMaskedNumber(resolvedSettings.profile), maintenance: await readMaintenance(ctx.organizationId), riskException: riskExceptionOn(resolvedSettings.profile) } : null,
+        settings: resolvedSettings ? { ...withoutPriceSettings(ctx.admin ? resolvedSettings : withoutAdminSettings(resolvedSettings)), profile: ctx.admin ? resolvedSettings.profile : profileWithMaskedNumber(resolvedSettings.profile), maintenance: await readMaintenance(ctx.organizationId), riskException: riskExceptionOn(resolvedSettings.profile) } : null,
         prices: canSeePrices({ admin: ctx.admin, permissions: ctx.workflowPermissions }) ? { visible: true, markupPercent: priceSettingsOf(resolvedSettings?.priceSettings).markupPercent } : { visible: false, markupPercent: "" },
         preferences: preferencesSchema.parse(preferences?.data ?? {}),
         organization: ctx.organization,

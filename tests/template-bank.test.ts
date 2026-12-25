@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { FORM_SHARE_FORMAT, readFormPackage } from "../lib/kfid/form-share";
 import { BUILTIN_FORMS } from "../lib/workflow/builtin-forms";
 import { kfidForm } from "../lib/workflow/builtin-kfid-form";
 import { riskForm } from "../lib/workflow/builtin-risk-form";
 import { ROUND_FORMS } from "../lib/workflow/builtin-rounds";
 import { TEMPLATE_ABOUT } from "../lib/workflow/template-about";
-import { bankTemplate, bankTemplates, TEMPLATE_FILE_FORMAT, templateFormFile, templateOutline, templatePointCount } from "../lib/workflow/template-bank";
-import { isTemplateSlug, TEMPLATE_BANK, TEMPLATE_SLUGS, templateFileName } from "../lib/workflow/template-bank-list";
+import { bankTemplate, bankTemplates, templateOutline, templatePointCount } from "../lib/workflow/template-bank";
+import { isTemplateSlug, TEMPLATE_BANK, TEMPLATE_SLUGS, templateFileName, templatePageHref } from "../lib/workflow/template-bank-list";
 import { templateFingerprint } from "../scripts/landing/template-fingerprint";
 import templatePictures from "../lib/workflow/template-pictures.json";
 import { drawingText, pdfDrawing } from "./helpers/pdf-drawing";
@@ -64,8 +63,8 @@ test("the public names and file names are neutral: small letters, digits and das
     assert.match(slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, slug);
     assert.ok(slug.length <= 60);
     assert.doesNotMatch(slug, /hintek|ebr|esa/i, slug);
-    assert.equal(templateFileName(slug, "pdf"), `mall-${slug}.pdf`);
-    assert.equal(templateFileName(slug, "json"), `mall-${slug}.json`);
+    assert.equal(templateFileName(slug), `mall-${slug}.pdf`);
+    assert.equal(templatePageHref(slug), `/mallar/${slug}`);
   }
 });
 
@@ -81,25 +80,6 @@ test("what a visitor reads carries no organisation or manufacturer names and no 
     // The outline is the form's own words: every checklist point and every field label is in the document.
     const source = JSON.stringify(template.form.document);
     for (const section of outline) for (const row of section.rows) if (row.kind === "checklist") for (const item of row.items) assert.ok(source.includes(JSON.stringify(item)), `${template.slug}: ${item}`);
-  }
-});
-
-test("the form file is the format Importera reads, unsigned: read as a draft whose publisher is not verified", () => {
-  assert.equal(TEMPLATE_FILE_FORMAT, FORM_SHARE_FORMAT);
-  for (const template of bankTemplates()) {
-    const file = templateFormFile(template, { publisher: "Exempel Workflow", exportedAt: "2026-12-11T10:00:00.000Z" });
-    assert.equal("signature" in file, false, "never signed: it is made in the visitor's browser");
-    assert.equal(file.exportedBy.hintek, false, "never passed off as a Workflow original");
-    assert.equal(file.forms.length, 1);
-    assert.equal(file.forms[0].sourceTemplateId, template.form.id);
-    const text = JSON.stringify(file);
-    assert.doesNotMatch(text, NAMES, template.slug);
-    assert.doesNotMatch(text, /organizationId|createdBy|userId|email/i, "nothing of a company or a person");
-    const read = readFormPackage(JSON.parse(text));
-    assert.equal(read.verified, false, template.slug);
-    assert.equal(read.warning, undefined);
-    assert.equal(read.pkg.forms[0].meta.name, template.form.meta.name);
-    assert.deepEqual(read.pkg.forms[0].document, template.form.document, `${template.slug}: the document survives the file unchanged`);
   }
 });
 

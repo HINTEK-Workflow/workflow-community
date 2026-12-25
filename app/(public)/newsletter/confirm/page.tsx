@@ -6,7 +6,7 @@ import { confirmationValid } from "@/lib/mail/newsletter-subscribers";
 export const dynamic = "force-dynamic";
 
 export function generateMetadata(): Metadata {
-  return { title: `Nyhetsbrev | ${publicInstance().name}`, robots: { index: false, follow: false } };
+  return { title: "Nyhetsbrev", robots: { index: false, follow: false } };
 }
 
 /**

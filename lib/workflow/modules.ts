@@ -211,12 +211,12 @@ export const MODULE_OF_SEARCH_TYPE: Readonly<Record<string, ModuleKey>> = {
 /** The search's pages (lib/search/commands.ts) that belong to one module. */
 export const MODULE_OF_COMMAND: Readonly<Record<string, ModuleKey>> = {
   new_project: "projects", projects: "projects", new_purchase: "purchasing", purchases: "purchasing", articles: "purchasing",
-  maintenance: "upkeep", connections_machines: "upkeep", operator_accounts: "upkeep", new_quote: "quotes", quotes: "quotes", invoice_bases: "invoicing",
+  maintenance: "upkeep", maintenance_plans: "upkeep", connections_machines: "upkeep", operator_accounts: "upkeep", new_quote: "quotes", quotes: "quotes", invoice_bases: "invoicing", customer_invoices: "invoicing",
   project_planning: "planning", planning: "planning", capacity: "planning", new_round: "rounds", rounds: "rounds",
   time: "time", time_team: "time", connections_payroll: "time", customers: "customers",
   self_inspection: "self_inspection", self_inspection_levels: "self_inspection",
   boards: "boards", screens: "boards",
-  web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts",
+  web_posts: "web_posts", company_posts: "web_posts", company_website: "web_posts", company_videos: "web_posts", connections_web: "web_posts",
   news: "news", new_news: "news",
   // documents: shared by Kunder and Underhåll (MODULES_OF_SHARED).
 };

@@ -2,7 +2,8 @@
 // in the person's own session, so only what the person may read is found; the address is built from the id that was read.
 import "server-only";
 import type { RuleCitation } from "@/lib/ai/assistant-rules";
-import { chooseRecord, RECORD_LABEL, recordHref, type FoundRecord, type OpenRequest, type OpenTarget, type RecordKind } from "@/lib/ai/open-request";
+import { choosePage, chooseRecord, RECORD_LABEL, recordHref, type FoundRecord, type OpenRequest, type OpenTarget, type RecordKind } from "@/lib/ai/open-request";
+import { helpAccessFor } from "@/lib/help/help-access";
 import type { Context } from "@/lib/kfid/server";
 import { ToolError } from "@/lib/tools/call-route";
 import { runTool } from "@/lib/tools/registry";
@@ -47,7 +48,13 @@ export async function answerOpenRequest(ctx: Context, request: OpenRequest): Pro
     return { answer: `Jag öppnade ${request.target.label}.`, citations: [{ resourceType: "VIEW", resourceId: request.view, title: request.target.label, description: "", href: request.target.href, citationLabel: `Öppna ${request.target.label}` }], open: request.target };
   }
   const chosen = chooseRecord(request.query, await findRecords(request.query, request.only));
-  if (!chosen) return null;
+  if (!chosen) {
+    // No record has the name: a page of Workflow, by the names and words Sök knows, among the pages this person is offered.
+    const page = request.only ? null : choosePage(request.query, helpAccessFor(ctx));
+    if (!page) return null;
+    const cite = (target: OpenTarget): RuleCitation => ({ resourceType: "VIEW", resourceId: new URLSearchParams(target.href.slice(2)).get("view") ?? "", title: target.label, description: "", href: target.href, citationLabel: `Öppna ${target.label}` });
+    return "one" in page ? { answer: `Jag öppnade ${page.one.label}.`, citations: [cite(page.one)], open: page.one } : { answer: `Flera sidor passar på ”${request.query}”. Välj den du menar:`, citations: page.several.map(cite) };
+  }
   if ("several" in chosen) return { answer: `Flera passar på ”${request.query}”. Välj den du menar:`, citations: chosen.several.map(citation) };
   return { answer: `Jag öppnade ${chosen.one.name}.`, citations: [citation(chosen.one)], open: { href: recordHref(chosen.one), label: chosen.one.name } };
 }

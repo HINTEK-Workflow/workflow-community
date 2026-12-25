@@ -1,5 +1,6 @@
 "use client";
 
+import { WithHelp } from "@/features/workflow/context-help";
 import { Empty } from "@/features/kfid/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -535,17 +536,15 @@ function VideoEditor({ video, connection, block, maxBytes, onSaved, onRemoved, o
           <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="video-title" className="text-xs font-medium">Titel</label>
             <span className={cn("text-xs tabular-nums", draft.title.length > TITLE_MAX ? "text-destructive" : "text-muted-foreground")}>{draft.title.length}/{TITLE_MAX}</span></div>
             <Input id="video-title" value={draft.title} maxLength={TITLE_MAX + 20} onChange={(event) => set("title", event.target.value)} data-testid="video-title" /></div>
-          <div className="field-stack"><label htmlFor="video-description" className="text-xs font-medium">Beskrivning</label>
-            <textarea id="video-description" className="form-textarea min-h-32" value={draft.description} maxLength={5000} onChange={(event) => set("description", event.target.value)} data-testid="video-description" />
-            <p className="text-xs text-muted-foreground">Länkar i beskrivningen blir klickbara på YouTube.</p></div>
+          <div className="field-stack"><WithHelp label="Beskrivning" help="Länkar i beskrivningen blir klickbara på YouTube."><label htmlFor="video-description" className="text-xs font-medium">Beskrivning</label></WithHelp>
+            <textarea id="video-description" className="form-textarea min-h-32" value={draft.description} maxLength={5000} onChange={(event) => set("description", event.target.value)} data-testid="video-description" /></div>
         </fieldset>
       </EditorSection>
-      <EditorSection fold="video-tags" title="Taggar" help="Hjälper YouTube att visa filmen för rätt personer." startFolded summary={tags.length ? tags.join(", ") : "Inga taggar."}>
+      <EditorSection fold="video-tags" title="Taggar" help="Skilj taggarna åt med komma. De hjälper YouTube att visa filmen för rätt personer." startFolded summary={tags.length ? tags.join(", ") : "Inga taggar."}>
         <fieldset disabled={uploading} className="space-y-3">
           <div className="field-stack"><div className="flex items-center justify-between gap-2"><label htmlFor="video-tags" className="text-xs font-medium">Taggar</label>
             <span className={cn("text-xs tabular-nums", tagsLength(tags) > TAGS_MAX_CHARS ? "text-destructive" : "text-muted-foreground")}>{tagsLength(tags)}/{TAGS_MAX_CHARS}</span></div>
-            <Input id="video-tags" value={draft.tags} placeholder="elinstallation, laddbox, solceller" onChange={(event) => set("tags", event.target.value)} aria-describedby="video-tags-help" data-testid="video-tags" />
-            <p id="video-tags-help" className="text-xs text-muted-foreground">Skilj taggarna åt med komma. De hjälper YouTube att visa filmen för rätt personer.</p></div>
+            <Input id="video-tags" value={draft.tags} placeholder="elinstallation, laddbox, solceller" onChange={(event) => set("tags", event.target.value)} data-testid="video-tags" /></div>
         </fieldset>
       </EditorSection>
       <EditorSection fold="video-place" title="Kategori och spellista" help="Var filmen hamnar på YouTube." startFolded summary={`${category} · ${playlist}`}>

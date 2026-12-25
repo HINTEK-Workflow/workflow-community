@@ -20,7 +20,7 @@ import { WorkflowTaskEditor } from "../workflow-task-editor";
  * a frame of a phone's width, since a phone's look depends on the real viewport. Nothing is stored.
  */
 export function ExecutionPreview({ document, meta, area, publisher, userName, phoneFrame = true }: { document: EditorDocument; meta: FormMeta; area?: string; publisher?: string; userName?: string;
-  /** The phone frame (/form-preview) is for signed-in users; the public template editor (2026-12-22) shows the computer view only. */ phoneFrame?: boolean }) {
+  /** The phone frame (/form-preview) is for signed-in users; the public demo shows the page's own width only. */ phoneFrame?: boolean }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [values, setValues] = useState<FormValues>(() => initialFormValues(document));
   // Choosing example answers starts the editor anew with them; typing in the editor only updates the requirements.

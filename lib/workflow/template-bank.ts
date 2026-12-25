@@ -7,7 +7,7 @@ import { TEMPLATE_BANK, TEMPLATE_SLUGS, type TemplateSlug } from "./template-ban
 
 export { TEMPLATE_BANK, TEMPLATE_SLUGS, isTemplateSlug, templateFileName, type TemplateSlug } from "./template-bank-list";
 
-// Mallbanken: the templates on the list (./template-bank-list) as forms, as plain text and as files. The list is kept in a file
+// Mallbanken: the templates on the list (./template-bank-list) as forms and as plain text (the empty PDF: ./template-bank-pdf). The list is kept in a file
 // of its own so a page that only needs the names does not carry every form.
 
 /** The forms the list may point at: the rounds and Riskbedömning, nothing else. */
@@ -104,22 +104,4 @@ export function templateOutline(document: FormDocument): OutlineSection[] {
 /** How many points a reader checks or fills in: checklist points, fields, tables, signatures. For the short line on a card. */
 export function templatePointCount(document: FormDocument) {
   return templateOutline(document).reduce((sum, section) => sum + section.rows.reduce((inner, item) => inner + (item.kind === "checklist" ? item.items.length : ["field", "table", "signature", "images", "computed"].includes(item.kind) ? 1 : 0), 0), 0);
-}
-
-// ---------- the template as files ----------
-
-/** The same format as lib/kfid/form-share.ts writes (FORM_SHARE_FORMAT, version 1); kept as plain words so the browser needs no server code. */
-export const TEMPLATE_FILE_FORMAT = "hintek-workflow-forms";
-
-/**
- * The template as a form file, the format Importera läser. It is NOT signed: a signature is made by a server for a publisher it
- * knows, and this file is made where the visitor is. The one who imports it gets a draft to review, told that the publisher could
- * not be verified – the same as for any file that did not come from a Workflow server.
- */
-export function templateFormFile(template: BankTemplate, input: { publisher: string; exportedAt: string }) {
-  const { name, displayName, description, color, icon, category, allowStandalone, allowInProject } = template.form.meta;
-  return {
-    format: TEMPLATE_FILE_FORMAT, formatVersion: 1 as const, exportedAt: input.exportedAt, exportedBy: { name: input.publisher, hintek: false },
-    forms: [{ sourceTemplateId: template.form.id, sourceVersion: null, publisherName: input.publisher, meta: { name, displayName, description, color, icon, category, allowStandalone, allowInProject }, document: template.form.document }],
-  };
 }

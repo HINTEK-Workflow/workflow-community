@@ -257,7 +257,7 @@ export function FormRounds({ backend = cloudRoundsBackend, revision, personId = 
   const roundUrl = (step: "ny" | "rond" | null, id?: string) => { const next = new URLSearchParams(withScreen(params.toString(), step).slice(2)); if (id) next.set("round", id); else next.delete("round"); next.delete("new"); next.delete("edit"); next.delete("roundId"); return `/?${next.toString()}`; };
   const nativeEditing: ScheduleView | "new" | null = !native ? null : params.get("step") === "ny" || params.get("new") === "1" ? "new" : params.get("step") === "rond" ? roundById(params.get("round")) : null;
   // M1: the list has the top bar (‹ Hem, Driftronder); Ny rond and Redigera rond (ScheduleDialog) set their own with Avbryt/Spara.
-  useNativeTopBar(native && !nativeEditing ? { title: "Driftronder", back: { label: "Hem" }, save: data?.canPlan ? { label: "Ny", onClick: () => edit("new") } : null } : null);
+  useNativeTopBar(native && !nativeEditing ? { title: "Driftronder", back: { label: "Hem" }, add: data?.canPlan ? { label: "Ny driftrond", onClick: () => edit("new"), testId: "native-round-new" } : null } : null);
   const edit = (target: ScheduleView | "new") => native ? router.push(target === "new" ? roundUrl("ny") : roundUrl("rond", target.id)) : setEditing(target);
   const closeScreen = () => returnToWork(roundUrl(null), (address) => router.push(address));
   // Starta rond (issue #12, Cloud): the server gives the occurrence its work order (or the one holding the day), then the protocol opens.

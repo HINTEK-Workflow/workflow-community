@@ -110,7 +110,9 @@ import { facilityLabel } from "@/lib/workflow/customer-facility";
 import { announce } from "@/lib/workflow/toast";
 import { DEMO_REPORT_PDF_ONLY } from "@/features/workflow/report-options";
 import { drawForStep, riskBankFor, riskBankSchema, riskDrawSchema, riskQuestionSettingsOf, riskQuestionsView, storedRiskQuestionSettings } from "@/lib/workflow/risk-questions";
-import { bankTemplates } from "@/lib/workflow/template-bank";
+import { demoForms, DemoFormsError } from "./demo-forms";
+import { formDocumentSchema, formProgress, formValuesSchema, initialFormValues } from "@/lib/workflow/form-document";
+import { formDisplayName, formMetaSchema } from "@/lib/workflow/form-publish";
 import { RISK_FORM_ID } from "@/lib/workflow/builtin-originals";
 import { demoFileName, demoPdfResponse, demoReportIdentity, stampDemoPdf } from "./demo-pdf";
 
@@ -2187,20 +2189,14 @@ function route(request: Request): Json | unknown {
     ] }; break;
     case "/api/ai/policy": if (get) return { policy: aiPolicy, canManage: false }; break;
     // Reading never fails in the demo (2026-11-04): no AI digest, no AI profiles to choose among (the card stays away), no saved
-    // import files, no price-file overview and no form draft to resume. Changing any of it says it cannot be tried here.
+    // import files, and no price-file overview. Changing any of it says it cannot be tried here.
     case "/api/ai/digest": if (get) return { digest: null }; break;
     case "/api/ai/profiles": if (get) return { profiles: [], chosen: "standard", requireEu: false, canManage: false }; break;
     // Användning (2026-11-21): an empty week, no credits; the switch is never offered (canManage false).
     case "/api/ai/usage": if (get) return { canManage: false, usage: { week: { usedPercent: 0, warn: false, full: false, opensAt: new Date(Date.now() + 7 * 86_400_000).toISOString() }, continueOnCredits: false, weeks: [], credits: { system: false, balance: 0, usedThisWeek: 0 }, people: [], askers: 0, payers: { included: 0, credits: 0, company: 0 } } }; break;
     case "/api/import": if (get) return { files: [] }; break;
-    case "/api/forms/admin": {
-      if (get && request.url.searchParams.has("resume")) return { id: null };
-      // A template from the public page Mallar opens here (2026-12-12, lib/demo.ts): the original as it is, nothing is saved.
-      const asked = get ? request.url.searchParams.get("original") : null;
-      const original = asked ? bankTemplates().find((item) => item.form.id === asked)?.form : null;
-      if (original) return { original: { id: original.id, version: 1, meta: original.meta, document: original.document, copyId: null } };
-      break;
-    }
+    // Skapa formulär (2026-12-24): a template from Mallar is changed here, in this browser's memory (features/demo/demo-forms.ts).
+    case "/api/forms/admin": try { return demoForms(ctx, request, DEMO_UNAVAILABLE); } catch (error) { throw error instanceof DemoFormsError ? new DemoError(error.status, error.message) : error; }
     // Historik och lagring is a part of Företaget since 2026-10-15: the demo reads "Tills vidare" quietly; saving and
     // deleting are refused like the other server settings.
     case "/api/history-retention": if (get) return { months: null, label: "Tills vidare", pending: null, recent: [] }; break;
@@ -2325,7 +2321,8 @@ export async function handleDemoRequest(method: string, url: URL, body: BodyInit
 export const DEMO_REPORTS_UNAVAILABLE = "Rapporter och filer skapas inte i demot. I Workflow öppnas de som PDF.";
 const SNAPSHOT_REPORT_PATH = "/api/workflow-tasks/snapshot-report";
 /** The demo's own answer to a report (the PDF of a job or a control): no toast that it cannot be made. */
-const madeInDemo = (path: string) => path === SNAPSHOT_REPORT_PATH;
+const FORM_PREVIEW_PATH = "/api/forms/admin/preview";
+const madeInDemo = (path: string) => path === SNAPSHOT_REPORT_PATH || path === FORM_PREVIEW_PATH;
 
 /**
  * PDF på kontroller (2026-11-06): the same snapshot as app/api/workflow-tasks/snapshot-report, drawn in this browser from the
@@ -2371,10 +2368,28 @@ async function demoSnapshotReport(form: FormData): Promise<Response> {
   }
 }
 
+/** The PDF button in Skapa formulär (2026-12-24): the same preview as the server's (lib/kfid/form-server.ts), drawn here and stamped Demo. */
+async function demoFormPreview(form: FormData): Promise<Response> {
+  try {
+    const input = JSON.parse(String(form.get("payload") ?? "")) as { meta?: unknown; document?: unknown; values?: unknown; blank?: unknown; sample?: unknown };
+    const [{ createWorkflowPdfReport, defaultWorkflowReportOptions }, { fetchReportFonts }, { sampleFormValues }] = await Promise.all([import("@/lib/workflow/report"), import("@/lib/workflow/report-fonts"), import("@/lib/workflow/form-sample")]);
+    const document = formDocumentSchema.parse(input.document);
+    const blank = input.blank === true;
+    const values = input.values !== undefined ? formValuesSchema.parse(input.values) : input.sample !== false ? sampleFormValues(document) : initialFormValues(document);
+    const name = formDisplayName(formMetaSchema.parse(input.meta ?? {}));
+    const bytes = await createWorkflowPdfReport({ ...demoReportIdentity(), blank, options: defaultWorkflowReportOptions, fontBytes: await fetchReportFonts(realFetch ?? fetch),
+      tasks: [{ id: "preview", kind: "FORM", title: name, description: "", status: "IN_PROGRESS", progress: formProgress("IN_PROGRESS", document, values), assignedToName: "", dueDate: "", totalDurationSec: 0, attachments: [],
+        data: { kind: "FORM", details: { templateName: name, templateVersion: 1, document, values } } }] });
+    return demoPdfResponse(await stampDemoPdf(bytes), demoFileName(`${name}.pdf`), true);
+  } catch {
+    return Response.json({ error: "PDF:en kunde inte skapas i demot." }, { status: 500 });
+  }
+}
+
 /** Opens the demo's PDF in a new tab; the tab is opened at once (a later one is stopped by the browser) and filled when the file is drawn. */
-async function openDemoPreview(form: FormData) {
+async function openDemoPreview(form: FormData, draw: (form: FormData) => Promise<Response>) {
   const tab = window.open("about:blank", "_blank");
-  const response = await demoSnapshotReport(form);
+  const response = await draw(form);
   if (!response.ok) {
     tab?.close();
     announce(((await response.json().catch(() => null)) as { error?: string } | null)?.error || "Rapporten kunde inte skapas i demot.", true);
@@ -2429,7 +2444,8 @@ export function installDemoBackend(onBlockedLink?: () => void) {
   const submit = HTMLFormElement.prototype.submit;
   HTMLFormElement.prototype.submit = function demoSubmit(this: HTMLFormElement) {
     // Förhandsgranska of a job or a control: the demo's PDF opens in a new tab, drawn here (2026-11-06).
-    if (madeInDemo(new URL(this.getAttribute("action") ?? "", window.location.href).pathname)) { void openDemoPreview(new FormData(this)); return; }
+    const path = new URL(this.getAttribute("action") ?? "", window.location.href).pathname;
+    if (madeInDemo(path)) { void openDemoPreview(new FormData(this), path === FORM_PREVIEW_PATH ? demoFormPreview : demoSnapshotReport); return; }
     if (blocked(this.getAttribute("action"))) { onBlockedLink?.(); return; }
     submit.call(this);
   };

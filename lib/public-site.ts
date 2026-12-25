@@ -100,6 +100,7 @@ export const PUBLIC_SITE_POST_PATHS = ["/api/analytics/event", "/api/csp-report"
 // A personal film link (/film/<token>, 2026-11-26): 32 letters, digits, - and _.
 // The start page's parts on pages of their own (2026-12-13) too; /vanliga-fragor and /kontakt only answer 301 to the start page's parts
 // since 2026-12-17 (lib/former-pages.ts), here too, so an old link to the public site lands on the part and never in the app.
+// /mallar/<namn>/redigera (until 2026-12-24) likewise answers 301 to the template's page.
 const PUBLIC_PAGES = [/^\/$/, /^\/(?:kom-igang|funktioner|planer|vanliga-fragor|kontakt)\/?$/, /^\/legal\/[a-z-]+\/?$/, /^\/funktioner\/[a-z0-9-]+\/?$/, /^\/filmer(?:\/[a-z0-9-]{1,60})?\/?$/, /^\/nytt\/?$/, /^\/mallar(?:\/[a-z0-9-]{1,60}(?:\/redigera)?)?\/?$/, /^\/film\/[A-Za-z0-9_-]{32}\/?$/];
 /**
  * Files the pages above need. Next's own files (/_next/…) always pass. llms.txt and IndexNow's key file /<key>.txt (2026-11-28,

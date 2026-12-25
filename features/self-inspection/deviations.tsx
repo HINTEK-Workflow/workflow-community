@@ -574,7 +574,8 @@ function DeviationDialog({ draft: initial, view, busy, photos, onClose, onSave }
             options={["", ...responsibleChoices.map((person) => person.id), ...(incident ? [] : (view.groups ?? []).map((group) => groupValue(group.id)))]}
             optionLabels={{ "": "Ingen vald", ...Object.fromEntries(view.people.map((person) => [person.id, person.name])), ...Object.fromEntries((view.groups ?? []).map((group) => [groupValue(group.id), groupOptionLabel(group)])) }}
             help={incident && view.incidentResponsibleIds ? "Bara administratörer och de som får se Teamet." : undefined} />
-          <Field id="si-dev-due" type="date" label="Klart senast" value={draft.dueDate} onChange={(dueDate) => set({ dueDate })} />
+          <Field id="si-dev-due" type="date" label="Klart senast" value={draft.dueDate} onChange={(dueDate) => set({ dueDate })}
+            help={draft.dueDate && draft.status !== "DONE" && draft.dueDate < swedishDayKey(new Date()) ? "Datumet har redan passerat." : undefined} />
           <Field id="si-dev-status" label="Status" value={draft.status} onChange={(status) => set({ status: status as DeviationDraft["status"] })} options={Object.keys(DEVIATION_STATUSES)} optionLabels={DEVIATION_STATUSES} />
         </div>
         <Field id="si-dev-follow-up" multiline label="Uppföljning" value={draft.followUp} onChange={(followUp) => set({ followUp })} />

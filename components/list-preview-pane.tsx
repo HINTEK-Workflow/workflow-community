@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
-import { PanelRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { RowsSkeleton } from "@/components/skeleton";
@@ -93,22 +93,3 @@ export function PreviewRows({ title, rows, total, foot, testId }: {
 
 /** Free text of what is shown (a description, notes), as it was written. */
 export const PreviewText = ({ children }: { children?: string | null }) => children?.trim() ? <p className="whitespace-pre-wrap break-words text-sm">{children}</p> : null;
-
-/**
- * The pane while Förhandsvisning is on and nothing is chosen yet (2026-12-15: "Tom panel med en mening"): the same column
- * with one sentence, so the button visibly did something; Stäng turns Förhandsvisning off.
- */
-export function EmptyPreviewPane({ onClose, testId = "list-preview-empty" }: { onClose: () => void; testId?: string }) {
-  return <aside className="work-split-pane" aria-label="Förhandsvisning" data-testid={testId}>
-    <div className="work-split-pane-top">
-      <p className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">Förhandsvisning</p>
-      <IconButton size="icon-sm" label="Stäng förhandsvisningen" onClick={onClose} data-testid={`${testId}-close`}><X /></IconButton>
-    </div>
-    <div className="grid flex-1 place-items-center p-6 text-center">
-      <div className="max-w-64 space-y-2 text-muted-foreground">
-        <PanelRight aria-hidden="true" className="mx-auto size-6" />
-        <p className="text-sm">Välj en post i listan så visas den här.</p>
-      </div>
-    </div>
-  </aside>;
-}

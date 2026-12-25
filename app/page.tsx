@@ -160,7 +160,7 @@ export default async function HomePage({
     const missing = !demoViews.includes(requested) && isMissingView(requested, validViews);
     const community = publicInstance().community;
     const next = community ? null : await registrationOpen() ? "account" as const : "newsletter" as const;
-    return <DemoApp next={next} report={!community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} missing={missing} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
+    return <DemoApp next={next} templatePages={publicInstance().features.landingEditor} report={!community} view={(demoViews.includes(requested) || unavailable ? requested : "stats") as View} unavailable={unavailable} missing={missing} customerId={params.customerId} projectId={params.projectId} taskId={params.taskId} taskType={params.taskType} timeTaskId={params.timeTaskId ?? params.timeProjectId} />;
   }
   // The same read as the root layout's first frame (lib/workflow/first-frame-server.ts): one per request.
   const user = await currentUserOnce();

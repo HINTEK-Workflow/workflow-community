@@ -1,5 +1,6 @@
 "use client";
 
+import { WithHelp } from "@/features/workflow/context-help";
 import { reportSettingsFacts } from "@/features/workflow/settings-facts";
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, History, MessageSquare, Send, SlidersHorizontal, Users } from "lucide-react";
@@ -175,13 +176,13 @@ function EventRules({ personId, allowed, post, notify }: { personId: string; all
   const box = (kind: (typeof COMPANY_NOTICE_KINDS)[number], channel: (typeof RULE_CHANNELS)[number]) =>
     <Checkbox aria-label={`${kind.label}: ${RULE_CHANNEL_LABEL[channel]}`} checked={(allowed[kind.key] ?? []).includes(channel)} disabled={busy === kind.key}
       onCheckedChange={(value) => void change(kind.key, channel, value === true)} data-testid={`notice-rule-${kind.key}-${channel}`} />;
-  return <Panel icon={SlidersHorizontal} title="Händelser och kanaler" description="Klockan visar alltid allt. SMS är förvalt bara för maskinlarm och akuta arbetsordrar.">
+  return <Panel icon={SlidersHorizontal} title="Händelser och kanaler" info="Klockan visar alltid allt. SMS är förvalt bara för maskinlarm och akuta arbetsordrar.">
     <div className="space-y-3">
     <ListFilterBar testId="notice-rules" label="Sök bland händelserna" search={{ label: "Sök händelse", placeholder: "Sök händelse", value: query, onChange: setQuery, testId: "notice-rules-search" }}
       view={{ value: prefs.view, onChange: prefs.setView }} />
     {!found.length ? <p className="notice" role="status" data-testid="notice-rules-none">Ingen händelse matchar ”{query.trim()}”. Valen är kvar.</p>
       : prefs.view === "cards" && !native ? <ListCardGrid testId="notice-rules">{found.map((kind) => <div key={kind.key} role="group" aria-label={kind.label} className="space-y-2 rounded-lg border p-3 text-sm" data-testid={`notice-rule-${kind.key}`}>
-        <div><p className="font-medium">{kind.label}</p><p className="text-xs leading-5 text-muted-foreground">{kind.description}</p></div>
+        <div><WithHelp label={kind.label} help={kind.description}><p className="font-medium">{kind.label}</p></WithHelp></div>
         <div className="flex flex-wrap gap-x-4 gap-y-1">{RULE_CHANNELS.map((channel) => <span key={channel} className="touch-target flex items-center gap-2">{box(kind, channel)}<span aria-hidden="true" className="text-xs">{RULE_CHANNEL_LABEL[channel]}</span></span>)}</div>
       </div>)}</ListCardGrid>
       : <div className="overflow-x-auto">
@@ -191,7 +192,7 @@ function EventRules({ personId, allowed, post, notify }: { personId: string; all
           {RULE_CHANNELS.map((channel) => <th key={channel} scope="col" className="w-14 px-1 py-2 text-center font-medium sm:w-20 sm:px-2">{RULE_CHANNEL_LABEL[channel]}</th>)}
         </tr></thead>
         <tbody className="divide-y">{found.map((kind) => <tr key={kind.key} data-testid={`notice-rule-${kind.key}`}>
-          <th scope="row" className="py-2 pr-3 text-left font-normal"><span className="font-medium">{kind.label}</span></th>
+          <th scope="row" className="py-2 pr-3 text-left font-normal"><WithHelp label={kind.label} help={kind.description}><span className="font-medium">{kind.label}</span></WithHelp></th>
           {RULE_CHANNELS.map((channel) => <td key={channel} className="px-1 py-2 sm:px-2">
             <span className="flex justify-center">{box(kind, channel)}</span>
           </td>)}
@@ -242,7 +243,7 @@ function UsageAndLog({ view, post, notify }: { view: CompanyNoticeView; post: Po
         </form>
       </div>
     </Panel>
-    <Panel icon={History} title="SMS-logg" description="De senaste 30 dagarna. Ingen text och inga nummer sparas." collapsible defaultCollapsed foldKey="sms-log" count={view.log.length}>
+    <Panel icon={History} title="SMS-logg" info="De senaste 30 dagarna. Ingen text och inga nummer sparas." collapsible defaultCollapsed foldKey="sms-log" count={view.log.length}>
       {view.log.length ? <div className="overflow-x-auto"><table className="w-full min-w-[32rem] text-sm" data-testid="sms-log">
         <thead><tr className="text-left text-xs text-muted-foreground"><th scope="col" className="py-2 pr-3 font-medium">Tid</th><th scope="col" className="py-2 pr-3 font-medium">Händelse</th><th scope="col" className="py-2 pr-3 font-medium">Mottagare</th><th scope="col" className="py-2 pr-3 font-medium">Status</th><th scope="col" className="py-2 text-right font-medium">Delar</th></tr></thead>
         <tbody className="divide-y">{view.log.map((row) => <tr key={row.id} data-testid="sms-log-row">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Eye, FileText, FolderOpen, Pencil, Plus, Rocket, Save, Sparkles, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { EDITOR_BUTTON, EditorActions, EditorBar, EditorMoreMenu, EditorSegmented, EditorStatus, EditorUndoRedo } from "@/components/editor-ribbon";
@@ -28,6 +28,7 @@ import { RiskClassSetting } from "@/features/self-inspection/risk-class-setting"
 import { ExecutionPreview } from "./preview";
 import { openFormPreviewPdf } from "../form-preview-pdf";
 import { KFID_FORM_ID, RISK_FORM_ID } from "@/lib/workflow/builtin-originals";
+import { TEMPLATE_BANK } from "@/lib/workflow/template-bank-list";
 import { useFormDraft } from "./use-form-draft";
 import { useBuilderTour, useTourSeen } from "./tour";
 import { IconButton } from "@/components/ui/icon-button";
@@ -43,9 +44,9 @@ const clock = (value: string) => formatSwedish(value, { timeStyle: "short" });
  * editor commands and the field ribbon, and the form as a sheet that uses the width of the workspace. Settings appear
  * only for the selected block. Only the superadmin sees it.
  */
-export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: string; /** Whether the person has seen the guided tour (their preferences); undefined without a server. */ tourSeen?: boolean; onTourSeen?: () => Promise<void> } = {}) {
+export function FormBuilder({ userName, tourSeen, onTourSeen, demo = false, note }: { /** Under the heading: the demo's line about a template from Mallar. */ note?: ReactNode; userName?: string; /** The public demo: nothing is written to this browser's storage. */ demo?: boolean; /** Whether the person has seen the guided tour (their preferences); undefined without a server. */ tourSeen?: boolean; onTourSeen?: () => Promise<void> } = {}) {
   const [confirm, confirmCard] = useConfirm();
-  const draft = useFormDraft({ confirm });
+  const draft = useFormDraft({ confirm, recovery: !demo });
   const { snapshot } = draft;
   const document = snapshot.document;
   const [mode, setMode] = useState<Mode>("build");
@@ -55,7 +56,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean; undo?: boolean } | null>(null);
-  // Selecting, adding, changing, moving and removing on the sheet: shared with the public template editor (./editing.tsx, 2026-12-12).
+  // Selecting, adding, changing, moving and removing on the sheet: ./editing.tsx (2026-12-12).
   const { save: saveDraft } = draft;
   const onSelect = useCallback(() => setMode("build"), []);
   const onRemoved = useCallback((text: string) => setNotice({ text, undo: true }), []);
@@ -143,6 +144,9 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
   const protocols = detail?.versions.reduce((sum, version) => sum + version.protocols, 0) ?? 0;
   // The preview reads as what the form is: Workflow's originals and the company's versions of them are a control or a risk assessment, not "Formulär".
   const originalId = draft.base?.id ?? detail?.base?.id ?? draft.templateId;
+  // A template from the public page Mallar, opened in the demo (2026-12-24): the ready-made blocks of the group Kontroll are not
+  // offered with it (försiktighetsprincipen), and the demo's own note says where the visitor is instead of the notes about the original.
+  const publicTemplate = demo && TEMPLATE_BANK.some((entry) => entry.formId === originalId);
   const previewArea = originalId === KFID_FORM_ID ? "kfid" : originalId === RISK_FORM_ID ? "risk-assessment" : "forms";
 
   // ---------- the guided tour (2026-09-28) ----------
@@ -226,14 +230,15 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
         <Button type="button" variant="outline" className="max-sm:hidden" disabled={draft.status.kind === "saving"} onClick={() => void draft.save()} data-testid="builder-save" data-tour="builder-save"><Save />Spara utkast</Button>
         <Button type="button" className="max-sm:hidden" variant={upToDate ? "outline" : "default"} disabledReason={upToDate ? "Inga ändringar sedan senaste publiceringen." : undefined} onClick={() => setPublishOpen(true)} data-testid="publish-open" data-tour="builder-publish"><Rocket />{publishLabel}</Button>
     </>}>
-      <p className="mt-2 lg:mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge variant="outline" className={indicatorBadge(detail?.status === "PUBLISHED" ? "success" : detail?.status === "UNPUBLISHED" ? "neutral" : "warning")}>{status}</Badge>{draft.templateId ? `${protocols} protokoll` : "Sparas först när du trycker Spara utkast."}</p>
+      {publicTemplate && !draft.templateId ? null : <p className="mt-2 lg:mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge variant="outline" className={indicatorBadge(detail?.status === "PUBLISHED" ? "success" : detail?.status === "UNPUBLISHED" ? "neutral" : "warning")}>{status}</Badge>{draft.templateId ? `${protocols} protokoll` : "Sparas först när du trycker Spara utkast."}</p>}
     </PageHeader>
 
     {/* A Workflow original opened by a company, and the company's own version of one (2026-09-27). */}
-    {tour.offerCard}
+    {note}
+    {publicTemplate ? null : tour.offerCard}
     {detail?.hintekOriginal ? <p role="status" className="notice" data-testid="form-hintek-original-notice">Workflow-original. Det du publicerar visas för alla företag.</p> : null}
-    {draft.base ? <p role="status" className="notice" data-testid="form-original-notice">Workflows original, version {draft.base.version}. När du ändrar något sparas det som ert företags egen version – originalet påverkas inte.</p> : null}
-    {detail?.base ? <p role="status" className="notice flex flex-wrap items-center gap-2" data-testid="form-copy-notice">Ert företags version av Workflows {detail.base.name}{detail.base.version ? ` (från version ${detail.base.version})` : ""}.{detail.base.updated ? ` Workflow har publicerat version ${detail.base.latest} av originalet.` : ""}
+    {draft.base && !publicTemplate ? <p role="status" className="notice" data-testid="form-original-notice">Workflows original, version {draft.base.version}. När du ändrar något sparas det som ert företags egen version – originalet påverkas inte.</p> : null}
+    {detail?.base && !publicTemplate ? <p role="status" className="notice flex flex-wrap items-center gap-2" data-testid="form-copy-notice">Ert företags version av Workflows {detail.base.name}{detail.base.version ? ` (från version ${detail.base.version})` : ""}.{detail.base.updated ? ` Workflow har publicerat version ${detail.base.latest} av originalet.` : ""}
       <Button type="button" size="sm" variant="outline" onClick={() => void resetToOriginal()}>Återställ till originalet</Button></p> : null}
     {draft.staleRecoveryAt ? <p role="alert" className={cn("flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm", indicatorBadge("warning"))} data-testid="form-stale-recovery">
       Osparade ändringar från {clock(draft.staleRecoveryAt)} finns på den här enheten, men formuläret har ändrats efter dem. De är inte återställda, så att inget skrivs över.
@@ -261,7 +266,7 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
           under the buttons on every screen (2026-09-29), drawn by the shared EditorBar/EditorRibbon that the
           landing and self-inspection editors use too (2026-10-07). */}
       {/* On a phone the bar is not kept in view (#76): it left a strip of the sheet showing above it under the slimmer top bar. */}
-      <EditorBar testId="editor-row" tour="builder-bar" className="max-md:static" ribbon={<div data-tour="builder-blocks"><FieldRibbon onAdd={(type) => add(type)} disabled={mode !== "build"} /></div>}>
+      <EditorBar testId="editor-row" tour="builder-bar" className="max-md:static" ribbon={<div data-tour="builder-blocks"><FieldRibbon plain={publicTemplate} onAdd={(type) => add(type)} disabled={mode !== "build"} /></div>}>
           {/* The same order as the landing and self-inspection editors (2026-10-07): undo, mode, status, then the
               secondary actions, Spara utkast, the primary action and ⋯. The ribbon stays (disabled) in Förhandsgranska. */}
           <EditorUndoRedo canUndo={draft.canUndo} canRedo={draft.canRedo} onUndo={draft.undo} onRedo={draft.redo} />
@@ -290,10 +295,10 @@ export function FormBuilder({ userName, tourSeen, onTourSeen }: { userName?: str
         </p>
       </div> : null}
 
-      {/* On a phone one point at a time (ärende #76, 2026-12-16), as in the public template editor: the sheet is made for a wider screen. */}
-      {mode === "build" ? phone ? <StepEditor editing={editing} /> : <BuilderSheet editing={editing} issuesText="att rätta före publicering." />
-        : <div className="mx-auto w-full max-w-[76rem]" data-tour="builder-preview">{/* As wide as the task really is (2026-09-29): the page's content width, not the builder's wider page. */}<ExecutionPreview document={document} meta={snapshot.meta} area={previewArea} publisher={detail?.publisher} userName={userName} /></div>}
-      {mode === "build" && !phone ? <FieldSheetButton onAdd={(type) => add(type)} /> : null}
+      {/* On a phone one point at a time (ärende #76, 2026-12-16): the sheet is made for a wider screen. */}
+      {mode === "build" ? phone ? <StepEditor editing={editing} plain={publicTemplate} /> : <BuilderSheet editing={editing} issuesText="att rätta före publicering." />
+        : <div className="mx-auto w-full max-w-[76rem]" data-tour="builder-preview">{/* As wide as the task really is (2026-09-29): the page's content width, not the builder's wider page. */}<ExecutionPreview document={document} meta={snapshot.meta} area={previewArea} publisher={detail?.publisher} userName={userName} phoneFrame={!demo} /></div>}
+      {mode === "build" && !phone ? <FieldSheetButton plain={publicTemplate} onAdd={(type) => add(type)} /> : null}
     </SheetDnd>
 
     {/* Smaller screens: the settings open as a panel on top of the sheet. */}

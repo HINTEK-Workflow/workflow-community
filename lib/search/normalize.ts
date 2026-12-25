@@ -92,3 +92,33 @@ export function editDistance(a: string, b: string, max: number): number {
 
 /** How many typing errors a word of this length may have and still count: none below 4 letters, 1 up to 7, then 2. */
 export const typoAllowance = (length: number) => (length < 4 ? 0 : length < 8 ? 1 : 2);
+
+/**
+ * Swedish endings of a folded word (2026-12-24: "statistiken", "besökarna" and "offerterna" mean the pages' own
+ * words): the definite forms, the plurals and the commonest verb forms. Longest first, so `baseWord` takes the whole ending.
+ */
+const WORD_ENDINGS = ["ningarna", "ningar", "ningen", "erarna", "eringen", "arnas", "ernas", "ornas", "ering", "erade", "erad", "erar", "erat", "arna", "erna", "orna", "ning", "aren", "ens", "ets", "era", "are", "ing", "ar", "er", "or", "en", "et", "na", "an", "n", "s", "t", "a", "e"];
+const ENDING_SET = new Set(["", ...WORD_ENDINGS]);
+
+/**
+ * The same word in two forms: "kunderna" and "kund", "fakturor" and "faktura", "besökarna" and "besökare". They share a
+ * beginning of at least four letters and both go on with a Swedish ending; with a beginning of three letters one of them
+ * must be the bare word ("tid" and "tider"), so "lager" is never "lagen". No list of words: only the endings above.
+ */
+export function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const shortest = Math.min(a.length, b.length);
+  let shared = 0;
+  while (shared < shortest && a[shared] === b[shared]) shared += 1;
+  for (let at = shared; at >= 3 && at >= shared - 3; at -= 1) {
+    const restA = a.slice(at), restB = b.slice(at);
+    if ((at >= 4 || !restA || !restB) && ENDING_SET.has(restA) && ENDING_SET.has(restB)) return true;
+  }
+  return false;
+}
+
+/** A folded word without its ending, at least four letters left: "statestiken" → "statestik", for a typing error in an inflected word. */
+export function baseWord(word: string): string {
+  for (const ending of WORD_ENDINGS) if (word.length - ending.length >= 4 && word.endsWith(ending)) return word.slice(0, -ending.length);
+  return word;
+}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { useNativeTopBar } from "@/components/native/top-bar";
+import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Cog, ExternalLink, HardHat, Hourglass, KeyRound, Link2, LogIn, Pencil, PlayCircle, Plus, Printer, QrCode, RefreshCw, ShieldBan, Trash2, UserRound, Users, Wrench, X } from "lucide-react";
 import { AreaIcon } from "@/components/area-icon";
@@ -108,7 +110,7 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
 
   const modal = <Modal open={Boolean(draft)} onOpenChange={(value) => { if (!value) setDraft(null); }} title={draft?.id ? `Redigera ${editing?.name ?? "operatörskonto"}` : "Nytt operatörskonto"} size="form">
     {draft ? <div className="grid gap-4" data-testid="operator-account-form">
-      {draft.id === null ? <Field id="op-new-name" label="Användarnamn" value={draft.username} onChange={(username) => setDraft({ ...draft, username })} help="E-post, eller ett namn som Press 4, Linje 2 eller Avdelning Montering." /> : null}
+      {draft.id === null ? <Field id="op-new-name" label="Användarnamn" value={draft.username} onChange={(username) => setDraft({ ...draft, username })} info="E-post, eller ett namn som Press 4, Linje 2 eller Avdelning Montering." /> : null}
       {editing?.kind === "microsoft" ? null : <Field id="op-new-password" label={draft.id ? "Nytt lösenord (frivilligt)" : "Lösenord"} type="password" value={draft.password} onChange={(password) => setDraft({ ...draft, password })}
         help={draft.password ? passwordProblem || "Lösenordet duger." : `Minst ${OPERATOR_PASSWORD_MIN} tecken, inte ett vanligt lösenord.`} />}
       <fieldset className="grid gap-1" data-testid="operator-account-machines">
@@ -118,11 +120,15 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
         </li>)}</ul> : <p className="text-sm text-muted-foreground">Det finns inga maskiner i Underhåll än.</p>}
         <p className="text-xs text-muted-foreground">En vald maskin tar med allt under den. Väljer du inget ser kontot inga maskiner.</p>
       </fieldset>
-      <CheckField id="op-new-active" label="Aktivt" description="Ett spärrat konto kan inte logga in." checked={draft.active} onChange={(active) => setDraft({ ...draft, active })} />
+      <CheckField id="op-new-active" label="Aktivt" info="Ett spärrat konto kan inte logga in." checked={draft.active} onChange={(active) => setDraft({ ...draft, active })} />
       <DialogActions cancel={{ onClick: () => setDraft(null) }} primary={{ label: draft.id ? "Spara" : "Skapa", onClick: () => void save(), busy,
         disabledReason: draft.id === null && !draft.username.trim() ? "Skriv ett användarnamn." : passwordProblem || null, testId: "operator-account-save" }} />
     </div> : null}
   </Modal>;
+
+  const native = useNativeMode();
+  const startNew = () => setDraft({ id: null, username: "", password: "", active: true, nodeIds: [] });
+  useNativeTopBar(native && !accountParam ? { title: "Operatörskonton", add: data && !busy ? { label: "Nytt operatörskonto", onClick: startNew, testId: "operator-account-new" } : null } : null);
 
   // The account's own page.
   if (accountParam) {
@@ -173,7 +179,7 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
     </div>;
   }
 
-  const newAccount = <Button type="button" disabled={busy || !data} onClick={() => setDraft({ id: null, username: "", password: "", active: true, nodeIds: [] })} data-testid="operator-account-new"><Plus />Nytt operatörskonto</Button>;
+  const newAccount = native ? undefined : <Button type="button" disabled={busy || !data} onClick={startNew} data-testid="operator-account-new"><Plus />Nytt operatörskonto</Button>;
   // Lista med förhandsvisning (2026-12-15): the shared frame; the pane draws the account from the page's own answer.
   const pane = (open: ListSplitPane) => <OperatorAccountPreview open={open} account={data?.accounts.find((item) => operatorAccountHref(item.id) === open.href) ?? null} tree={tree} />;
   return <ListSplit list="operator_accounts" personId={personId} pane={pane}><div className="min-w-0" data-testid="operator-accounts-page">
@@ -183,7 +189,7 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
     {msResult && MS_RESULT[msResult] ? <p className="mb-4 rounded-md border px-3 py-2 text-sm" role="status" data-testid="operator-ms-result">{MS_RESULT[msResult]}</p> : null}
     {!data ? <DelayedSkeleton testId="operator-accounts-loading"><div className="rounded-xl border bg-card px-3.5 py-3"><RowsSkeleton rows={7} label="Hämtar operatörskonton…" /></div></DelayedSkeleton>
       : <div data-testid="operator-accounts-admin"><CardColumns gap="gap-4">
-        <FullWidthCard><Panel className="min-w-0" icon={Link2} title="Operatörssidans adress" description="Dela adressen med operatörerna, eller sätt en QR-kod på maskinen.">
+        <FullWidthCard><Panel className="min-w-0" icon={Link2} title="Operatörssidans adress" info="Dela adressen med operatörerna, eller sätt en QR-kod på maskinen. QR-koden för varje maskin hittar du under Maskiner som syns.">
           <p className="break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs" data-testid="operator-page-url">{data.pageUrl}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <CopyButton value={data.pageUrl} size="sm" onCopied={() => notify("Adressen är kopierad.")} />
@@ -193,7 +199,6 @@ export function OperatorAccountsAdmin({ notify, personId, msResult = "" }: { not
               await post({ action: "new_address" }, "Operatörssidan har en ny adress.");
             }}><RefreshCw />Ny adress</Button>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">QR-koden för varje maskin hittar du under Maskiner som syns.</p>
         </Panel></FullWidthCard>
 
         <FullWidthCard><AccountsCard accounts={data.accounts} personId={personId} /></FullWidthCard>
@@ -272,7 +277,7 @@ function AccountsCard({ accounts, personId }: { accounts: readonly Account[]; pe
     .filter((item) => { const text = `${item.name} ${item.username} ${kindLabel(item)} ${item.scopeLabel}`.toLocaleLowerCase("sv"); return words.every((word) => text.includes(word)); })
     .sort((a, b) => prefs.sort === "login" ? String(b.lastLoginAt ?? "").localeCompare(String(a.lastLoginAt ?? "")) || a.name.localeCompare(b.name, "sv") : a.name.localeCompare(b.name, "sv"));
   const line = (account: Account) => `${kindLabel(account)} · ser ${account.scopeLabel}${account.lastLoginAt ? ` · senast ${formatSwedish(account.lastLoginAt)}` : ""}`;
-  return <Panel className="min-w-0" icon={Users} title="Konton" collapsible foldKey="operator-accounts" count={accounts.length} description="Ett delat konto (ett namn som Press 4) frågar efter ”Ditt namn” vid varje anmälan.">
+  return <Panel className="min-w-0" icon={Users} title="Konton" collapsible foldKey="operator-accounts" count={accounts.length} info="Ett delat konto (ett namn som Press 4) frågar efter ”Ditt namn” vid varje anmälan.">
     <ListFilterBar testId="operator-accounts" className="mb-3"
       chips={{ label: "Visa", chips: ACCOUNT_FILTERS.map((value) => ({ value, label: ACCOUNT_FILTER_LABEL[value], count: counts[value] })), value: filter, onChange: setFilter }}
       search={{ label: "Sök operatörskonto", placeholder: "Sök namn, typ eller maskin", value: query, onChange: setQuery, testId: "operator-accounts-search" }}
@@ -321,11 +326,11 @@ function Reports({ data, busy, post }: { data: View; busy: boolean; post: Post }
         description={intake === "approval" ? "Akut och Hög utanför arbetstid går alltid direkt till jouren." : undefined}
         onChange={() => { if (data.settings.intake !== intake) void post({ action: "settings", intake }, "Sparat."); }} disabled={busy} />)}
     </div>
-    {data.product.aiTroubleshooting ? <SwitchRow id="op-ai" title="AI-felsökning före felanmälan" text="Förslagen bygger på företagets historik och maskinens larm. Operatören kan hoppa över dem, och beslut om säkerhet tas alltid av en person."
+    {data.product.aiTroubleshooting ? <SwitchRow id="op-ai" title="AI-felsökning före felanmälan" text="Beslut om säkerhet tas alltid av en person." info="Förslagen bygger på företagets historik och maskinens larm. Operatören kan hoppa över dem."
       checked={data.settings.aiTroubleshooting} disabled={busy} onCheckedChange={(on) => void post({ action: "settings", aiTroubleshooting: on }, on ? "AI-felsökning är på." : "AI-felsökning är av.")} /> : null}
     <div className="space-y-3 rounded-lg border p-3" data-testid="operator-settings-card">
-      <Field id="op-causes" label="Orsaker" multiline value={causes} onChange={setCauses} help="En orsak per rad. Visas i den här ordningen." />
-      <Field id="op-inactivity" label="Logga ut efter minuter utan aktivitet" type="number" value={minutes} onChange={setMinutes} help={minutesProblem || `Mellan ${INACTIVITY_MIN} och ${INACTIVITY_MAX}.`} />
+      <Field id="op-causes" label="Orsaker" multiline value={causes} onChange={setCauses} info="En orsak per rad. Visas i den här ordningen." />
+      <Field id="op-inactivity" label="Logga ut efter minuter utan aktivitet" type="number" value={minutes} onChange={setMinutes} error={minutesProblem || undefined} info={`Mellan ${INACTIVITY_MIN} och ${INACTIVITY_MAX}.`} />
       <Button type="button" size="sm" variant="outline" disabled={busy} disabledReason={!dirty ? "Inget är ändrat." : minutesProblem || (!list.length ? "Skriv minst en orsak." : null)}
         onClick={() => void post({ action: "settings", causes: list, inactivityMinutes: minutesValue }, "Felanmälan är sparad.")} data-testid="operator-settings-save">Spara orsaker och tid</Button>
     </div>
@@ -342,7 +347,7 @@ function Machines({ data, notify }: { data: View; notify: (message: string, erro
   const [printing, setPrinting] = useState<string[] | null>(null);
   const machines = data.tree.filter((node) => node.reportable);
   const linkOf = (id: string) => `${data.pageUrl}?maskin=${encodeURIComponent(id)}`;
-  return <Panel className="min-w-0" icon={QrCode} title="Maskiner som syns" description="Här finns länken och QR-koden till varje maskin."
+  return <Panel className="min-w-0" icon={QrCode} title="Maskiner som syns" info="Här finns länken och QR-koden till varje maskin."
     actions={machines.length ? <Button type="button" variant="outline" onClick={() => setPrinting(machines.map((node) => node.id))} data-testid="operator-machine-labels"><Printer />Skriv ut etiketter</Button> : undefined}>
     {machines.length ? <ul className="divide-y rounded-lg border text-sm" data-testid="operator-machine-links">{machines.map((node) => {
       const link = linkOf(node.id);
@@ -411,8 +416,7 @@ function MicrosoftGroup({ data, busy, post, open }: { data: View; busy: boolean;
   const [confirm, confirmElement] = useConfirm();
   useUnsavedGuard((groupId.trim() !== (ms.groupId ?? "") || groupName.trim() !== (ms.groupName ?? "").trim()) && !busy, confirm);
   const step = (done: boolean, text: string) => <li className="flex items-start gap-2"><Badge variant="outline" className={indicatorBadge(done ? "success" : "neutral")}>{done ? "Klart" : "Kvar"}</Badge><span className="min-w-0 break-words">{text}</span></li>;
-  return <Panel className="min-w-0" icon={LogIn} title="Inloggning med Microsoft" description="Valfritt, för företag med Microsoft 365. Det gäller bara operatörerna, inte inloggningen till Workflow i övrigt." collapsible defaultCollapsed={!open}><div className="space-y-3" data-testid="operator-microsoft">
-    <p className="text-xs text-muted-foreground">Medlemmar i en grupp i företagets Microsoft-katalog loggar in direkt och får ett operatörskonto som inte ser några maskiner förrän du väljer. Den som tas bort ur gruppen kommer inte in.</p>
+  return <Panel className="min-w-0" icon={LogIn} title="Inloggning med Microsoft" description="Valfritt, för företag med Microsoft 365." info="Medlemmar i en grupp i företagets Microsoft-katalog loggar in direkt och får ett operatörskonto som inte ser några maskiner förrän du väljer. Den som tas bort ur gruppen kommer inte in. Det gäller bara operatörerna, inte inloggningen till Workflow i övrigt." collapsible defaultCollapsed={!open}><div className="space-y-3" data-testid="operator-microsoft">
     <ol className="space-y-1.5 text-sm">
       {step(Boolean(ms.tenantId), ms.tenantId ? `Katalogen är kopplad (${ms.tenantId}).` : "Koppla katalogen: logga in med ett Microsoft-konto i företagets katalog.")}
       {step(Boolean(ms.consentAt), ms.consentAt ? "Katalogens administratör har gett medgivande." : "Katalogens administratör ger appen rätt att läsa gruppmedlemskap.")}
@@ -428,8 +432,8 @@ function MicrosoftGroup({ data, busy, post, open }: { data: View; busy: boolean;
     {ms.tenantId ? <div className="space-y-3 rounded-lg border p-3" data-testid="operator-ms-group">
       {confirmElement}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field id="op-ms-group" label="Gruppens objekt-id" value={groupId} onChange={setGroupId} placeholder="00000000-0000-0000-0000-000000000000" help="Finns under Grupper i Microsoft Entra." />
-        <Field id="op-ms-group-name" label="Gruppens namn" value={groupName} onChange={setGroupName} help="Fylls i när du kontrollerar." />
+        <Field id="op-ms-group" label="Gruppens objekt-id" value={groupId} onChange={setGroupId} placeholder="00000000-0000-0000-0000-000000000000" info="Finns under Grupper i Microsoft Entra." />
+        <Field id="op-ms-group-name" label="Gruppens namn" value={groupName} onChange={setGroupName} info="Fylls i när du kontrollerar." />
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" disabled={busy || !groupId.trim()} onClick={() => void post({ action: "microsoft", groupId: groupId.trim(), groupName: groupName.trim() }, "Gruppen är sparad.")}>Spara grupp</Button>

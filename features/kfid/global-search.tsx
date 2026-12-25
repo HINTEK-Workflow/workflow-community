@@ -94,7 +94,11 @@ const stateLabel = (hit: { type: string; state?: string; subtitle?: string }) =>
  * /api/search (inside the person's rights); a Local company searches its open file with the same ranking. Pages and
  * forms are ranked here. A combobox with a listbox: arrows move, Enter opens, Escape closes.
  */
-export function GlobalSearch({ localMode = false, user, importAvailable = false }: { localMode?: boolean; user?: GlobalSearchUser | null; importAvailable?: boolean } = {}) {
+export function GlobalSearch({ localMode = false, demo = false, user, importAvailable = false, invoicesAvailable = false, issuesAvailable = false }: {
+  localMode?: boolean; /** The public demo. */ demo?: boolean; user?: GlobalSearchUser | null; importAvailable?: boolean;
+  /** The menu has the buttons Fakturor and Ärenden for this person (the menu's own rule, lib/workflow/menu-items.ts). */
+  invoicesAvailable?: boolean; issuesAvailable?: boolean;
+} = {}) {
   const router = useRouter();
   const localSearch = useLocalWorkspaceSearch();
   const { features } = useInstance();
@@ -161,9 +165,11 @@ export function GlobalSearch({ localMode = false, user, importAvailable = false 
   const admin = user?.memberRole === "OWNER" || user?.memberRole === "ADMIN";
   const can = useCallback((subject: WorkflowPermissionSubject, action: WorkflowPermissionAction) => Boolean(user && (admin || hasWorkflowPermission(user.workflowPermissions, subject, action))), [user, admin]);
   const access = useMemo<SearchAccess>(() => ({
-    admin, superadmin: user?.role === "SUPERADMIN", local: localMode, canBuildForms: Boolean(user?.canBuildForms), can, modules: user?.modules,
-    features: { credits: features.credits, billing: features.billing, ai: features.ai, integrations: features.integrations, landingEditor: features.landingEditor, import: importAvailable },
-  }), [admin, user, localMode, can, features, importAvailable]);
+    admin, superadmin: user?.role === "SUPERADMIN", local: localMode, demo, canBuildForms: Boolean(user?.canBuildForms), can, modules: user?.modules,
+    features: { credits: features.credits, billing: features.billing, ai: features.ai, integrations: features.integrations, landingEditor: features.landingEditor, import: importAvailable, invoices: invoicesAvailable, issues: issuesAvailable },
+  }), [admin, user, localMode, demo, can, features, importAvailable, invoicesAvailable, issuesAvailable]);
+  // The pages and settings this person is offered: the same objects for every key pressed, so their text is folded once.
+  const pages = useMemo(() => commandCandidates(access), [access]);
 
   const parsed = useMemo(() => (q.trim() ? parseSearchQuery(q) : null), [q]);
   const waiting = !parsed || searchTooShort(parsed);
@@ -191,8 +197,8 @@ export function GlobalSearch({ localMode = false, user, importAvailable = false 
     if (!parsed || waiting) return EMPTY;
     const formHits = (forms ?? []).filter((form) => form.allowStandalone !== false && can(formPermissionArea(form.area), "create")).map(formCandidate);
     const scoped = expand ? { ...parsed, filters: { ...parsed.filters, types: [expand] } } : parsed;
-    return rankCandidates(scoped, [...commandCandidates(access).filter((hit) => !reduced || !nativeHiddenHref(hit.href)), ...formHits], { perGroup: expand ? 30 : phone ? 3 : 5 });
-  }, [parsed, waiting, forms, can, access, expand, phone, reduced]);
+    return rankCandidates(scoped, [...pages.filter((hit) => !reduced || !nativeHiddenHref(hit.href)), ...formHits], { perGroup: expand ? 30 : phone ? 3 : 5 });
+  }, [parsed, waiting, forms, can, pages, expand, phone, reduced]);
   const result = useMemo(() => mergeSearchResponses(local, remote), [local, remote]);
   // The server leaves these out by itself; the open file in Local has them too, and there it is display only.
   const inCompany = useCallback((type: SearchType) => !MODULE_OF_SEARCH_TYPE[type] || moduleInList(user?.modules, MODULE_OF_SEARCH_TYPE[type]), [user?.modules]);

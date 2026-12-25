@@ -239,6 +239,17 @@ export const settingsPartHref = (areaKey: string, partId: string) => `/?view=${a
 export const settingsAreaHref = (areaKey: string) => `/?view=${areaKey}`;
 
 /**
+ * The phone's screen (?step=) for each setting of Mina inställningar, so a setting found in Sök opens there and not the list of rows
+ * (2026-12-24). tests/search-pages.test.ts checks that every setting has one.
+ */
+export const MY_MARK_STEP: Readonly<Record<string, string>> = {
+  theme: "theme", "text-size": "theme", "colour-wash": "theme", menu: "sidemenu", display: "display", profile: "profile", "news-mail": "profile",
+  install: "install", "two-step": "security", passkeys: "security", sessions: "security", "security-log": "security", channels: "notices",
+  phone: "notices", kinds: "notices", "calendar-link": "calendar", advisor: "advisor", "ai-autofill": "ai", "my-apps": "apps",
+  "start-page": "start", erase: "erase",
+};
+
+/**
  * Mina inställningar's older ?step= addresses (the phone's rows, links in e-mails and help) and the part each is in. On a
  * phone at level 1 the rows are unchanged and read ?step= themselves.
  */

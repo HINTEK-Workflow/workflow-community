@@ -1,5 +1,6 @@
 "use client";
 
+import { HelpLabel } from "@/features/workflow/context-help";
 import type { EditorMenuItem } from "@/components/editor-ribbon";
 import { useModuleOn } from "@/features/workflow/use-modules";
 import { useReturnTo } from "@/features/kfid/use-return-to";
@@ -530,7 +531,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
 
   // The panels shared by the page and, at level 1 on a phone, by the quote's screens.
   // Grunduppgifter, variant Affär (Lika är rätt, 2026-11-14): the same card, order and customer field as the work order.
-  const basicsPanel = <SharedBasicsPanel description="Kund, plats och projekt hör till ert företag. Offerten gäller till och med datumet." testId="quote-basics-panel">
+  const basicsPanel = <SharedBasicsPanel info="Kund, plats och projekt hör till ert företag. Offerten gäller till och med datumet." testId="quote-basics-panel">
     <DealBasicsFields idPrefix="quote" disabled={!editable}
       title={{ value: draft.title, placeholder: "Till exempel Byte av elcentral", onChange: (title) => change({ title }) }}
       project={{ value: draft.projectId, options: availableProjects, current: quote?.project ?? null, onChange: (id) => pickProject(id) }}
@@ -540,19 +541,18 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
           // A new customer brings its type (Företag / Privatperson); the quote’s own choice stays while the customer is the same.
           ...(next.customerId && next.customerId !== draft.customerId ? quoteTypeFromCustomer(draft, next.customer ?? customers.find((item) => item.id === next.customerId)) : {}) }) }}
       description={{ label: "Omfattning (visas i offerten)", ariaLabel: "Omfattning", value: draft.description, onChange: (description) => change({ description }) }}>
-      <label className="space-y-2 text-xs font-medium text-muted-foreground">Kundtyp
+      <div className="space-y-2 text-xs font-medium text-muted-foreground"><HelpLabel htmlFor="quote-customer-type" label="Kundtyp" help={draft.customerId && editable ? "Förval från kunden. En ändring gäller bara den här offerten." : undefined} />
         {/* From the customer when one is chosen (2026-10-10); a change here applies to this quote only. */}
-        <select className="form-select" value={draft.customerType} disabled={!editable} onChange={(event) => { const type = event.target.value as QuoteCustomerType; change({ customerType: type, ...(type === "COMPANY" ? { rotEnabled: false } : {}) }); }} aria-label="Kundtyp" data-testid="quote-customer-type">
+        <select id="quote-customer-type" className="form-select" value={draft.customerType} disabled={!editable} onChange={(event) => { const type = event.target.value as QuoteCustomerType; change({ customerType: type, ...(type === "COMPANY" ? { rotEnabled: false } : {}) }); }} aria-label="Kundtyp" data-testid="quote-customer-type">
           {QUOTE_CUSTOMER_TYPES.map((type) => <option key={type} value={type}>{QUOTE_CUSTOMER_TYPE_LABELS[type]}</option>)}
         </select>
-        {draft.customerId && editable ? <span className="block font-normal" data-testid="quote-customer-type-help">Förval från kunden. En ändring gäller bara den här offerten.</span> : null}
-      </label>
+      </div>
       <label className="space-y-2 text-xs font-medium text-muted-foreground">Giltig till
         <Input type="date" value={draft.validUntil} disabled={!editable} onChange={(event) => change({ validUntil: event.target.value })} aria-label="Giltig till" />
       </label>
     </DealBasicsFields>
   </SharedBasicsPanel>;
-  const summaPanel = <Panel icon={Sigma} title="Summa" description="Beloppen exklusive och inklusive moms.">
+  const summaPanel = <Panel icon={Sigma} title="Summa" info="Beloppen exklusive och inklusive moms.">
     {/* At level 1 a locked quote shows only the sums; its rate and ROT are read in them. */}
     {editable || !native ? <div className="field-group mb-4 grid gap-4 rounded-lg border p-3 sm:grid-cols-3" data-testid="quote-money-settings">
       <label className="space-y-1.5 text-xs font-medium text-muted-foreground">Moms (%)
@@ -602,7 +602,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
       <p className="mt-1 flex flex-wrap gap-x-5 gap-y-1"><span>Inköp material: <span className="tabular-nums">{formatSek(totals.purchase)} kr</span></span><span>Påslag: <span className="tabular-nums">{formatSek(totals.margin)} kr</span></span></p>
     </div>
   </Panel>;
-  const termsPanel = <Panel icon={ScrollText} title="Villkor" description="Ert företags villkor, till exempel betalningsvillkor.">
+  const termsPanel = <Panel icon={ScrollText} title="Villkor" info="Ert företags villkor, till exempel betalningsvillkor.">
     <textarea className="form-textarea min-h-28" value={draft.terms} maxLength={5000} disabled={!editable} onChange={(event) => change({ terms: event.target.value })} aria-label="Villkor" data-testid="quote-terms" />
   </Panel>;
   if (native) {
@@ -894,7 +894,7 @@ export function QuoteEditor({ quoteId, projectId, customerId, customers, project
 
     {quote ? <QuoteWorkOrdersPanel quote={quote} /> : null}
 
-    {quote && quote.versions.length > 1 ? <Panel icon={History} title="Versioner" description="Varje skickad version finns kvar som den skickades." collapsible defaultCollapsed count={quote.versions.length} foldKey="quote-versions">
+    {quote && quote.versions.length > 1 ? <Panel icon={History} title="Versioner" info="Varje skickad version finns kvar som den skickades." collapsible defaultCollapsed count={quote.versions.length} foldKey="quote-versions">
       <ul className="divide-y rounded-lg border" data-testid="quote-versions">{quote.versions.map((version) => <li key={version.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
         {version.id === quote.id ? <span className="font-medium">Version {version.version} (visas)</span> : <Link className="text-primary hover:underline" href={`/?view=quote&quoteId=${encodeURIComponent(version.id)}`}>Version {version.version}</Link>}
         <span className={cn("inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium", indicatorBadge(quoteStatusTone(version.status)))}>{QUOTE_STATUS_LABELS[version.status]}</span>

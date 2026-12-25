@@ -69,7 +69,8 @@ export type MeTabData = {
   /** Ej utfört in my rounds' window (the follow-up), per round; `href` is Driftronder with Behöver åtgärd. Null without rounds. */
   notDone: { count: number; rows: (MeRow & { count: number })[]; href: string } | null;
   /** This week's reported time against the ordinary working time (ordinarie arbetstid, not a goal). */
-  week: { from: string; reportedMinutes: number; ordinaryMinutes: number; days: { date: string; minutes: number }[]; href: string };
+  week: { from: string; reportedMinutes: number; ordinaryMinutes: number; days: { date: string; minutes: number }[]; href: string;
+    /** The day the person came into the company: that day and the days before it are never "missing". */ since?: string };
   /**
    * Tid without a running timer (Översiktens lyft, 2026-10-29): where I last had time, to continue there, and today's
    * entries under the clock. Optional so an older answer still draws.

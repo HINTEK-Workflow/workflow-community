@@ -1,4 +1,4 @@
-import { TEMPLATE_BANK, type TemplateSlug } from "@/lib/workflow/template-bank-list";
+import { isTemplateSlug, TEMPLATE_BANK, templatePageHref, type TemplateSlug } from "@/lib/workflow/template-bank-list";
 import { AI_NAME } from "@/lib/ai/assistant-name";
 
 /** Session cookie that switches `/?view=…` to the in-browser public demo. It grants no access. */
@@ -36,7 +36,8 @@ const DEMO_ROUTE_ONLY = new Set(["via", "exit"]);
  * the view shows in the demo (an unknown page opens Översikt, a page the demo lacks says so).
  */
 export function demoEntryHref(params: URLSearchParams): string {
-  // A template from the public page Mallar (2026-12-12): straight to it in Skapa formulär. Only the templates on the list.
+  // A template from the public page Mallar (2026-12-12): straight to it in Skapa formulär, on every device (2026-12-24). Only
+  // the templates on the list.
   const template = TEMPLATE_BANK.find((entry) => entry.slug === params.get("mall"));
   if (template) return `/?view=forms&original=${encodeURIComponent(template.formId)}`;
   const view = params.get("view") ?? "";
@@ -50,6 +51,23 @@ export function demoEntryHref(params: URLSearchParams): string {
 }
 /** The address that opens a template from Mallar in the demo's Skapa formulär; its neutral short name, never the form's id. */
 export const demoTemplateHref = (slug: TemplateSlug) => `/demo?via=button&mall=${slug}`;
+/** The visitor's own version of a template in the demo: its id says which template, so the address still opens it after a reload. */
+const DEMO_TEMPLATE_COPY = "demo-mall-";
+export const demoTemplateCopyId = (slug: TemplateSlug) => `${DEMO_TEMPLATE_COPY}${slug}`;
+export function demoTemplateOfCopy(id: string | null | undefined): TemplateSlug | null {
+  const slug = id?.startsWith(DEMO_TEMPLATE_COPY) ? id.slice(DEMO_TEMPLATE_COPY.length) : "";
+  return isTemplateSlug(slug) ? slug : null;
+}
+/** The template from Mallar that the demo's Skapa formulär shows, from the page's address: the original or the visitor's own version. */
+export const demoTemplateOf = (params: { get: (key: string) => string | null }): TemplateSlug | null =>
+  TEMPLATE_BANK.find((entry) => entry.formId === params.get("original"))?.slug ?? demoTemplateOfCopy(params.get("form"));
+/** Tillbaka till mallen (2026-12-24): ends the demo and opens the template's public page. */
+export const demoTemplateExitHref = (slug: TemplateSlug) => `/demo?exit=1&to=mall&mall=${slug}`;
+/** The page that address leads to, or null: only a template on the list, never an address from outside. */
+export function demoExitTemplatePage(params: URLSearchParams): string | null {
+  const slug = params.get("mall");
+  return params.get("to") === "mall" && isTemplateSlug(slug) ? templatePageHref(slug) : null;
+}
 /** Prova maskinkopplingen, a part of the Demo page; the simulator opens with its ready machine. */
 export const DEMO_MACHINE_HREF = `${DEMO_PAGE_HREF}#maskin`;
 export const DEMO_SIMULATOR_EXAMPLE = "demokoppling";

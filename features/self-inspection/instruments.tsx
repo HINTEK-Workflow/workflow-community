@@ -169,7 +169,7 @@ export function InstrumentsPage({ backend }: { backend: InstrumentsBackend }) {
   };
   useNativeTopBar(editingScreen && draft ? { title: draft.id ? "Redigera instrument" : "Nytt instrument", cancel: { onClick: cancelScreen },
     save: { busy, disabled: Boolean(saveReason), onClick: () => { if (saveReason) { tellSaveReason(); return; } void releaseBack().then(saveDraft).then((done) => { if (done) leaveScreen(); }); } } }
-    : native && !editingScreen ? { title: "Instrument", save: canEdit ? { label: "Ny", onClick: () => openDraft(NEW_INSTRUMENT) } : null } : null);
+    : native && !editingScreen ? { title: "Instrument", add: canEdit ? { label: "Nytt instrument", onClick: () => openDraft(NEW_INSTRUMENT), testId: "native-instrument-new" } : null } : null);
   // Avbryt, Escape and Bakåt in the dialog or page ask "Kasta ändringarna?" themselves when something is changed (KTR-08); a second question here asked twice.
   const closeDraft = () => setDraft(null);
   function openDraft(next: InstrumentDraft) { setDraft(next); setDraftStart(JSON.stringify(next)); if (native) router.push(withScreen(params.toString(), "instrument")); }

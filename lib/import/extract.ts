@@ -1,9 +1,9 @@
 import "server-only";
-import { inflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 import { ApiError } from "@/lib/kfid/server";
 import type { ExtractedFile } from "@/lib/import/detect";
 import { pdfText } from "@/lib/import/pdf-text";
+import { findEntry } from "@/lib/import/zip-entry";
 import { xlsxUnpackProblem } from "@/lib/catalogue/file/xlsx";
 import { cell, decodeText, MAX_COLUMNS, MAX_TABLE_ROWS, parseCsv, table } from "@/lib/import/csv";
 
@@ -45,35 +45,6 @@ async function readWorkbook(buffer: Buffer, name: string, maxRows: number): Prom
 }
 
 // ---------- docx: a zip with word/document.xml ----------
-function findEntry(buffer: Buffer, wanted: string): Buffer | null {
-  // The central directory is found from the end-of-central-directory record.
-  const eocd = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (eocd < 0) return null;
-  const count = buffer.readUInt16LE(eocd + 10);
-  let offset = buffer.readUInt32LE(eocd + 16);
-  for (let entry = 0; entry < count && offset + 46 <= buffer.length; entry++) {
-    if (buffer.readUInt32LE(offset) !== 0x02014b50) return null;
-    const method = buffer.readUInt16LE(offset + 10);
-    const compressed = buffer.readUInt32LE(offset + 20);
-    const nameLength = buffer.readUInt16LE(offset + 28);
-    const extraLength = buffer.readUInt16LE(offset + 30);
-    const commentLength = buffer.readUInt16LE(offset + 32);
-    const localOffset = buffer.readUInt32LE(offset + 42);
-    const name = buffer.subarray(offset + 46, offset + 46 + nameLength).toString("utf8");
-    if (name === wanted) {
-      const localNameLength = buffer.readUInt16LE(localOffset + 26);
-      const localExtraLength = buffer.readUInt16LE(localOffset + 28);
-      const start = localOffset + 30 + localNameLength + localExtraLength;
-      const data = buffer.subarray(start, start + compressed);
-      if (method === 0) return Buffer.from(data);
-      if (method === 8) { try { return inflateRawSync(data, { maxOutputLength: 20_000_000 }); } catch { return null; } }
-      return null;
-    }
-    offset += 46 + nameLength + extraLength + commentLength;
-  }
-  return null;
-}
-
 const decodeXml = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 /** The text of a Word document: paragraphs as lines, tabs between table cells. Nothing else is kept. */

@@ -80,6 +80,8 @@ const abilities: { key: AbilityKey; title: string; help: string }[] = [
   { key: "allowAlways", title: "Tillåt alltid", help: "Var och en får välja ändringar som AI gör direkt när den arbetar i bakgrunden, utan Godkänn. Bara sådant som går att ångra. Av: varje ändring väntar på Godkänn för alla." },
 ];
 const OFF_FROM_START: readonly AbilityKey[] = ["backgroundRuns"];
+/** What costs quota or credits, or changes something without Godkänn, is read before the choice and never behind an (i). */
+const ABILITY_SHOWN: readonly AbilityKey[] = ["moreToolCalls", "backgroundRuns", "allowAlways"];
 const abilityOn = (policy: Policy, key: AbilityKey) => OFF_FROM_START.includes(key) ? policy.abilities?.[key] === true : policy.abilities?.[key] !== false;
 const normal = (value: Policy): Policy => ({ ...value, shareWork: value.shareWork || (value.shareControls && value.allowedModules.includes("KFID")) });
 const failed = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback;
@@ -206,7 +208,7 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
         {quota ? <StatusTile label="Veckans kvot" ok={!quota.warn} text={quota.full ? "Slut – öppnar måndag 00:00" : `${quota.usedPercent} % använd`} /> : null}
       </div>
 
-      <Panel icon={Sparkles} title="Hur vill ni använda AI?" description="Gäller chatten och de andra AI-funktionerna i företaget.">
+      <Panel icon={Sparkles} title="Hur vill ni använda AI?" info="Gäller chatten och de andra AI-funktionerna i företaget.">
         {paused ? <Alert className="mb-3" data-testid="ai-operator-paused"><PauseCircle /><AlertTitle>Workflow har stängt av AI för företaget</AlertTitle>
           <AlertDescription>Företagets admin kan inte slå på det själv. Chatten svarar fortfarande på enkla frågor om Workflow. Kontakta installationens administratör om ni vill att AI slås på igen.</AlertDescription></Alert> : null}
         <div className="grid gap-2.5" role="radiogroup" aria-label="Hur vill ni använda AI?" data-testid="ai-chat-choice">
@@ -251,7 +253,7 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
 
       {/* Låt er egen AI arbeta i Workflow (MCP) (#62 etapp 3, 2026-12-09): the company's own AI app, independent of the chat
           above, saved at once through the same route as under Kopplingar › API och MCP. Paused AI does not stop it: it is the company's own. */}
-      {mcpAllowed !== null && instance.features.integrations ? <Panel icon={Bot} title="Er egen AI-app" description="Till exempel Claude eller ChatGPT. Valet gäller oberoende av valet ovan.">
+      {mcpAllowed !== null && instance.features.integrations ? <Panel icon={Bot} title="Er egen AI-app" info="Till exempel Claude eller ChatGPT. Valet gäller oberoende av valet ovan.">
         <div data-testid="ai-mcp">
           <CheckboxRow id="ai-mcp-allowed" data-testid="ai-mcp-allowed" rowTestId="ai-mcp-allowed-row" checked={mcpAllowed} disabled={!canManage || busy}
             onCheckedChange={(value) => void changeMcp(value === true, confirm)} label="Låt er egen AI arbeta i Workflow (MCP)"
@@ -268,7 +270,7 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
       {policy.enabled ? <AdvancedFold summary="Vad AI får läsa och göra, och dagsammanställningen" testId="ai-advanced">
         <Panel icon={Eye} title="Vad AI får läsa" description="AI får bara det den som frågar själv får se.">
           <div className="divide-y">
-            {reads.map((item) => <SwitchRow key={item.key} id={`ai-${item.key}`} testId={`ai-${item.key}`} title={item.title} text={item.help}
+            {reads.map((item) => <SwitchRow key={item.key} id={`ai-${item.key}`} testId={`ai-${item.key}`} title={item.title} info={item.help}
               checked={policy[item.key]} disabled={locked || item.key === "shareChatContent"}
               reason={item.key === "shareChatContent" ? "Krävs när AI är på." : null}
               onCheckedChange={(on) => void change({ [item.key]: on })} />)}
@@ -276,13 +278,13 @@ export function AiSharingPolicyPanel({ embedded = false }: { embedded?: boolean 
         </Panel>
         <Panel icon={Wand2} title={`Vad ${AI_NAME} får göra`} description="Personens behörighet gäller alltid och inget sparas utan bekräftelse.">
           <div className="divide-y" data-testid="ai-abilities">
-            {abilities.map((item) => <SwitchRow key={item.key} id={`ai-ability-${item.key}`} testId={`ai-ability-${item.key}`} title={item.title} text={item.help}
+            {abilities.map((item) => <SwitchRow key={item.key} id={`ai-ability-${item.key}`} testId={`ai-ability-${item.key}`} title={item.title} {...(ABILITY_SHOWN.includes(item.key) ? { text: item.help } : { info: item.help })}
               checked={abilityOn(policy, item.key)} disabled={locked} onCheckedChange={(on) => void change({ abilities: { ...policy.abilities, [item.key]: on } })} />)}
           </div>
         </Panel>
         {/* Tillåt alltid, Fråga, Blockera (agenten steg 3, 2026-12-13): the admin's OWN choices, the same part as in the chat's menu; read
             again when the company's two switches above change. */}
-        <Panel icon={ListChecks} title={`Vad ${AI_NAME} får göra utan att fråga dig`} description="Dina egna val. Var och en väljer sina i chattens meny under AI-status och minne.">
+        <Panel icon={ListChecks} title={`Vad ${AI_NAME} får göra utan att fråga dig`} info="Dina egna val. Var och en väljer sina i chattens meny under AI-status och minne.">
           <RunPermissionsSettings version={`${abilityOn(policy, "allowAlways")}:${abilityOn(policy, "backgroundRuns")}`} testId="ai-run-permissions" />
         </Panel>
       </AdvancedFold> : null}

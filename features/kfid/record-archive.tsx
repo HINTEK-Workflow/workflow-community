@@ -66,7 +66,7 @@ export function BulkBar({ count, busy, onRestore, onPurge, onUnarchive, onClear 
     <span className="text-sm font-medium" role="status" aria-live="polite">{selectedLabel(count)}</span>
     {onUnarchive ? <Button size="sm" variant="outline" className={tap} disabled={busy} onClick={onUnarchive} data-testid="customers-unarchive-marked"><ArchiveRestore />Ta tillbaka valda</Button> : null}
     {onRestore ? <Button size="sm" variant="outline" className={tap} disabled={busy} onClick={onRestore}><RotateCcw />Återställ valda</Button> : null}
-    {onPurge ? <Button size="sm" variant="destructive" className={tap} disabled={busy} onClick={onPurge}><Trash2 />Radera valda permanent</Button> : null}
+    {onPurge ? <Button size="sm" variant="destructive" className={tap} disabled={busy} onClick={onPurge}><Trash2 />Ta bort valda permanent</Button> : null}
     <Button size="sm" variant="ghost" className={tap} disabled={busy} onClick={onClear}>Avmarkera</Button>
   </div>;
 }
@@ -273,7 +273,7 @@ export function RecordArchive({
       const warning = customerRemovalWarning(action, await invoiceCountsOf(ids), ids);
       const asked = warning ? action === "delete"
         ? await confirmAction({ title: warning.title, message: warning.message, confirmLabel: "Flytta till papperskorgen", tone: "danger", alternative: { label: "Arkivera i stället" } })
-        : await confirmAction({ title: warning.title, message: `${warning.message} ${purgeNote}`, confirmLabel: "Radera permanent", tone: "danger" })
+        : await confirmAction({ title: warning.title, message: `${warning.message} ${purgeNote}`, confirmLabel: "Ta bort permanent", tone: "danger" })
         : await confirmAction(bulkConfirm(action, ids.length, noun, purgeNote));
       if (!asked) return false;
       if (asked === "alternative") action = "archive";
@@ -306,7 +306,7 @@ export function RecordArchive({
     }
   }
   const pageIds = (data?.items ?? []).map((item) => item.id);
-  // Several at once: the papperskorg's (Återställ valda, Radera valda permanent), Arkiverade's (Ta tillbaka valda, 2026-12-21) and, since
+  // Several at once: the papperskorg's (Återställ valda, Ta bort valda permanent), Arkiverade's (Ta tillbaka valda, 2026-12-21) and, since
   // 0.99.27, Ta bort over the list of customers.
   const selectable = admin;
   const headState = selectionState(selected, pageIds);
@@ -403,7 +403,7 @@ export function RecordArchive({
       {/* Only the papperskorg and Arkiverade are drawn here (#32, #37): the name stands in the heading and the way back beside it, so an empty list never looks like lost customers. */}
       {archived ? <PageHeader title="Arkiverade kunder" description="Kunder som inte används längre. De finns kvar med fakturor, offerter, projekt och platser. Ta tillbaka en kund till kundlistan när den behövs igen."
         actions={<Button variant="outline" onClick={() => showPlace("active")} data-testid="customer-archived-back"><ArrowLeft />Tillbaka till kunderna</Button>} />
-        : <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller radera dem permanent."
+        : <PageHeader title="Papperskorg – Kunder" description="Kunder som har tagits bort. Återställ dem till kundlistan eller ta bort dem permanent."
           actions={<Button variant="outline" onClick={() => showTrash(false)} data-testid="customer-trash-back"><ArrowLeft />Tillbaka till kunderna</Button>} />}
       <Panel
         title={archived ? "Arkiverade kunder" : "Borttagna kunder"}

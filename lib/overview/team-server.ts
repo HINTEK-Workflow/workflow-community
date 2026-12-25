@@ -169,7 +169,7 @@ async function loadTimeGaps(ctx: Context, now: Date, absences: readonly Absence[
   const endsAt = addSwedishDays(fromSwedishDateInput(days[days.length - 1])!, 1);
   const [members, entries] = await Promise.all([
     prisma.organizationMember.findMany({ where: { organizationId: ctx.organizationId, isActive: true, user: { is: { isActive: true } } }, take: 200,
-      select: { userId: true, weeklyWorkMinutes: true, noFixedHours: true, user: { select: { name: true, email: true } } } }),
+      select: { userId: true, weeklyWorkMinutes: true, noFixedHours: true, createdAt: true, user: { select: { name: true, email: true } } } }),
     prisma.workflowTimeEntry.findMany({ where: { startedAt: { gte: startsAt, lt: endsAt }, AND: [timeEntryInOrganization(ctx.organizationId)] }, take: 5000, select: { userId: true, startedAt: true, durationSec: true, timeTypeId: true } }),
   ]);
   // Beslut 8 (2026-11-01): only worked time counts against the ordinary day.
@@ -178,7 +178,7 @@ async function loadTimeGaps(ctx: Context, now: Date, absences: readonly Absence[
   const expected = members.filter((member) => !member.noFixedHours);
   const dayMinutesOf = (member: (typeof members)[number]) => Math.round(expectedWeeklyWorkMinutes(ctx.organization.weeklyWorkMinutes ?? 2400, member) / 5);
   return { days, href: "/?view=time&tab=team", rows: timeGaps({ days, entries: entries.filter((entry) => countsAsWork(entry.timeTypeId)), swedishDay: (value) => swedishDayKey(new Date(value)),
-    members: expected.map((member) => ({ id: member.userId, name: member.user.name || member.user.email, dayMinutes: dayMinutesOf(member) })),
+    members: expected.map((member) => ({ id: member.userId, name: member.user.name || member.user.email, dayMinutes: dayMinutesOf(member), since: swedishDayKey(member.createdAt) })),
     awayShare: (userId, day) => { const member = expected.find((item) => item.userId === userId); return member ? absentShare(absences, userId, day, dayMinutesOf(member)) : 0; } }) };
 }
 

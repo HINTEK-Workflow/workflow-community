@@ -1,5 +1,6 @@
 "use client";
 
+import { WithHelp } from "@/features/workflow/context-help";
 import { StatusPill } from "@/features/integrations/status-pill";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
@@ -163,12 +164,10 @@ export function CompanyValues({ backend, notify, embedded = false }: { backend: 
       <button type="button" className="text-primary underline underline-offset-4" onClick={() => choose({ formId: "" })}>Visa alla</button>
     </p> : filter.formId ? <p className="notice" role="status" data-testid="company-values-form-unknown">Det formuläret har inga gränsvärden att ange. <button type="button" className="text-primary underline underline-offset-4" onClick={() => choose({ formId: "" })}>Visa alla</button></p> : null}
 
-    {/* What the four fields mean, once, in muted text. */}
-    <dl className="grid gap-x-6 gap-y-1 text-xs leading-5 text-muted-foreground sm:grid-cols-[auto_1fr]" data-testid="company-values-legend">
-      <dt className="font-medium">Lägst och Högst</dt><dd>Gränsen för vad som godkänns. Utanför den är värdet en avvikelse.</dd>
-      <dt className="font-medium">Varning under och över</dt><dd>Gränsen för en varning. Utanför den, men inom Lägst och Högst, är värdet bara en varning.</dd>
-      <dt className="font-medium">Källa och version</dt><dd>Var värdet kommer från, till exempel en standard, ett dokument eller en egen rutin. Syns i protokollet.</dd>
-    </dl>
+    {/* What the fields mean, once, behind an (i) each (2026-12-24). */}
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-muted-foreground" data-testid="company-values-legend">
+      {LEGEND.map(([label, help]) => <WithHelp key={label} label={label} help={help}><span>{label}</span></WithHelp>)}
+    </div>
 
     {!shown.total ? <p className="text-sm text-muted-foreground">Inga av företagets formulär har gränsvärden ännu.</p>
       : !shown.shown ? <p className="notice" role="status" data-testid="company-values-none">Inga värden matchar. Ändra sökningen eller filtret.</p>
@@ -184,15 +183,20 @@ export function CompanyValues({ backend, notify, embedded = false }: { backend: 
   </div>;
 }
 
+const LEGEND = [
+  ["Lägst och Högst", "Gränsen för vad som godkänns. Utanför den är värdet en avvikelse."],
+  ["Varning under och över", "Gränsen för en varning. Utanför den, men inom Lägst och Högst, är värdet bara en varning."],
+  ["Källa och version", "Var värdet kommer från, till exempel en standard, ett dokument eller en egen rutin. Syns i protokollet."],
+] as const;
+
 function ValueRow({ row, value, draft, canEdit, onChange }: { row: CompanyValueRow; value: CompanyValue | undefined; draft: Draft; canEdit: boolean; onChange: (draft: Draft) => void }) {
   const id = `company-value-${row.key}`;
   const set = (field: keyof Draft) => (text: string) => onChange({ ...draft, [field]: text });
   return <li className="grid gap-3 py-4 first:pt-0 last:pb-0" data-testid={id}>
     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
       <div className="min-w-0">
-        <p className="text-sm font-semibold">{row.label}{row.unit ? <span className="font-normal text-muted-foreground"> ({row.unit})</span> : null}</p>
+        <WithHelp label={row.label} help={row.help}><p className="text-sm font-semibold">{row.label}{row.unit ? <span className="font-normal text-muted-foreground"> ({row.unit})</span> : null}</p></WithHelp>
         <p className="mt-0.5 text-xs text-muted-foreground">Används i: {row.usedIn.join(", ")} · nyckel <code className="font-mono">{row.key}</code></p>
-        {row.help ? <p className="mt-0.5 text-xs text-muted-foreground">{row.help}</p> : null}
       </div>
       {companyValueFilled(value)
         ? <span className="text-xs text-muted-foreground">{value?.updatedByName ? `Ändrat av ${value.updatedByName}` : "Angivet"}{value?.updatedAt ? ` · ${formatSwedish(value.updatedAt, { dateStyle: "short" })}` : ""}</span>

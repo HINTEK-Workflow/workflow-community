@@ -652,11 +652,20 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       if (!taskId) {
         const current = latestTask.current;
         const refused = !current.id && current.assignedToUserId ? taskResult.members.find((member) => member.id === current.assignedToUserId && member.canRead === false) : undefined;
+        // Alone in the company: the job is theirs from the start (granskningen 2026-12-23); it can still be taken away.
+        const only = !current.id && !current.assignedToUserId && !current.assignedGroupId && !current.assignedToName && taskResult.members.length === 1 && taskResult.members[0].canRead !== false ? taskResult.members[0] : undefined;
+        if (only) {
+          const clean = savedKeyRef.current === taskKey(savable(current));
+          const own = { assignedToUserId: only.id, assignedToName: only.name };
+          // Only the responsible person is filled in: what came meanwhile stays (Spara som in a local workspace lost its copy, N3 2026-12-25).
+          setTask((now) => now.id || now.assignedToUserId || now.assignedGroupId || now.assignedToName ? now : { ...now, ...own });
+          if (clean) setSavedKey(taskKey({ ...current, ...own }));
+        }
         if (refused) {
           const clean = savedKeyRef.current === taskKey(savable(current));
-          const next = { ...current, assignedToUserId: null, assignedToName: "" };
-          latestTask.current = next; setTask(next);
-          if (clean) setSavedKey(taskKey(next));
+          const nobody = { assignedToUserId: null, assignedToName: "" };
+          setTask((now) => now.id || now.assignedToUserId !== refused.id ? now : { ...now, ...nobody });
+          if (clean) setSavedKey(taskKey({ ...current, ...nobody }));
           setMessage(assigneeReadRefusal(refused.name, newJobSubject));
         }
       }
@@ -3205,7 +3214,8 @@ function WorkflowTaskEditorBody({ kind, taskId, projectId, customerId, customers
       }
     })();
     const attachments = task.attachments?.length ?? 0;
-    const rowBar = steps.rows.map((row) => (row.tone === "done" ? "done" as const : row.tone === "next" ? "current" as const : "todo" as const));
+    // A finished job without material has nothing left to do: the empty row is no step of it (granskningen 2026-12-23: "3 av 4 steg klara").
+    const rowBar = steps.rows.filter((row) => !(task.status === "COMPLETED" && row.screen === "material" && row.tone !== "done")).map((row) => (row.tone === "done" ? "done" as const : row.tone === "next" ? "current" as const : "todo" as const));
     const tileRows = steps.rows.filter((row) => row.screen !== "fardigstall").slice(0, 2);
     const restRows = steps.rows.filter((row) => !tileRows.includes(row));
     // The bottom row of every screen in the flow (M3): Föregående / Nästa: <name> / Klar on the last; the risk step's Nästa

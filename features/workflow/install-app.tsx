@@ -22,7 +22,7 @@ const state = () => window.matchMedia("(display-mode: standalone)").matches || (
  */
 export function InstallApp() {
   const mode = useSyncExternalStore(subscribe, state, () => "manual");
-  return <Panel icon={Download} title="Installera som app" description="Lägg Workflow på hemskärmen i mobilen, surfplattan eller datorn.">
+  return <Panel icon={Download} title="Installera som app" info="Lägg Workflow på hemskärmen i mobilen, surfplattan eller datorn.">
     <div className="flex items-start gap-3 text-sm" data-testid="install-app" data-install-mode={mode}>
       <Smartphone className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
       {mode === "app" ? <p>Workflow körs som installerad app på den här enheten.</p>

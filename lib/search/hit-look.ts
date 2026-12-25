@@ -61,11 +61,12 @@ export function hitLook(hit: Pick<SearchHit, "type" | "href" | "title">): HitLoo
 }
 
 /**
- * The row's small line: a page says what it is and where it sits; a record keeps its own line, and in a list that mixes
- * kinds (`mixed`, Senast öppnade) it starts with its kind unless the line already says it.
+ * The row's small line: a page says what it is and where it sits, a single setting its area and part ("Inställning · Mina
+ * inställningar › Utseende", 2026-12-24); a record keeps its own line, and in a list that mixes kinds (`mixed`, Senast öppnade)
+ * it starts with its kind unless the line already says it.
  */
 export function hitLine(hit: Pick<SearchHit, "type" | "href" | "title" | "subtitle">, look: HitLook, mixed: boolean): string {
-  if (hit.type === "command") return look.kind;
+  if (hit.type === "command") return hit.subtitle || look.kind;
   const subtitle = hit.subtitle ?? "";
   if (!mixed || !look.kind || subtitle.startsWith(look.kind)) return subtitle;
   return subtitle ? `${look.kind} · ${subtitle}` : look.kind;

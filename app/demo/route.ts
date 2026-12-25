@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DEMO_COOKIE, demoEntryHref } from "@/lib/demo";
+import { DEMO_COOKIE, demoEntryHref, demoExitTemplatePage } from "@/lib/demo";
 import { isAutomatedVisitor } from "@/lib/analytics/bots";
 import { demoSourceKey, demoStartKey } from "@/lib/analytics/catalog";
 import { recordDemoEvent } from "@/lib/analytics/record";
@@ -21,9 +21,12 @@ const hostOf = (value: string) => { try { return new URL(value).host; } catch { 
 export function GET(request: Request) {
   const url = new URL(request.url);
   const exit = url.searchParams.get("exit") === "1";
-  // The way on from the demo (granskningen 2026-12-23): Skapa konto, or the newsletter on the start page while Cloud is not open. Only these two.
+  // The way on from the demo (granskningen 2026-12-23): Skapa konto, or the newsletter on the start page while Cloud is not open; and
+  // back to the template the visitor came from (2026-12-24). Only these three.
   const to = url.searchParams.get("to");
-  const leave = to === "konto" ? "/register" : to === "nyhetsbrev" ? `${startHref().replace(/\/$/, "")}/#nyhetsbrev` : startHref();
+  const start = startHref().replace(/\/$/, "");
+  const template = demoExitTemplatePage(url.searchParams);
+  const leave = to === "konto" ? "/register" : to === "nyhetsbrev" ? `${start}/#nyhetsbrev` : template ? `${start}${template}` : startHref();
   // A browser the owner switched off under Beteendeanalys (wf-no-stats, 2026-11-16) is not counted.
   if (!exit && !isAutomatedVisitor(request.headers.get("user-agent")) && !optedOut(request.headers.get("cookie"))) {
     recordDemoEvent(demoStartKey(url.searchParams.get("via")));

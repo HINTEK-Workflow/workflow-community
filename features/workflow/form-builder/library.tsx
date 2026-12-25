@@ -43,7 +43,7 @@ function DraggableBlock({ item, testId }: { item: EditorRibbonItem; testId: stri
  * are no duplicate "Lägg till" menus. Drawn by the shared EditorRibbon, like the landing and self-inspection editors.
  * The fourth group, Kontroll (2026-10-01), holds the ready-made blocks of the control and the risk assessment.
  */
-export function FieldRibbon({ onAdd, disabled, plain }: { onAdd: (type: RibbonType) => void; /** Förhandsgranska: the ribbon stays in place, switched off. */ disabled?: boolean; /** Without the group Kontroll: the public template editor (2026-12-12) offers only the plain blocks. */ plain?: boolean }) {
+export function FieldRibbon({ onAdd, disabled, plain }: { onAdd: (type: RibbonType) => void; /** Förhandsgranska: the ribbon stays in place, switched off. */ disabled?: boolean; /** Without the group Kontroll: a public template opened in the demo (2026-12-24) offers only the plain blocks. */ plain?: boolean }) {
   return <EditorRibbon label="Fält att lägga till" disabled={disabled} groups={useBlockGroups(onAdd, plain)} testId="field-ribbon" itemTestId="library-item" Item={DraggableBlock} />;
 }
 

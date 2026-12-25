@@ -48,7 +48,7 @@ export async function loadMeTab(ctx: Context, now: Date, options: { month?: stri
     !timeOn ? null : prisma.workflowTimeEntry.findFirst({
       where: { userId: ctx.user.id, AND: [timeEntryInOrganization(ctx.organizationId)] }, orderBy: [{ startedAt: "desc" }, { id: "desc" }], select: TIME_LINE_SELECT,
     }),
-    prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { weeklyWorkMinutes: true, noFixedHours: true } }),
+    prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: ctx.organizationId, userId: ctx.user.id } }, select: { weeklyWorkMinutes: true, noFixedHours: true, createdAt: true } }),
     loadMePlan(ctx, now, options.month, views),
     // Frånvaro (2026-10-29): my own absence from today on; everyone registers their own.
     timeOn ? loadMeAbsence(ctx, now) : null,
@@ -66,7 +66,7 @@ export async function loadMeTab(ctx: Context, now: Date, options: { month?: stri
     notDone: readsRounds ? notDoneSummary(rounds, user) : null,
     absence,
     // Ingen fast arbetstid (2026-10-30): no ordinary time (0).
-    week: weekSummary(entries.filter((entry) => countsAsWork(entry.timeTypeId)), week.startsAt, expectedWeeklyWorkMinutes(ctx.organization.weeklyWorkMinutes, { weeklyWorkMinutes: member?.weeklyWorkMinutes, noFixedHours: member?.noFixedHours }), now),
+    week: { ...(member ? { since: swedishDayKey(member.createdAt) } : {}), ...weekSummary(entries.filter((entry) => countsAsWork(entry.timeTypeId)), week.startsAt, expectedWeeklyWorkMinutes(ctx.organization.weeklyWorkMinutes, { weeklyWorkMinutes: member?.weeklyWorkMinutes, noFixedHours: member?.noFixedHours }), now) },
     recent: last ? timeLine(lineOf(last), now) : null,
     todayEntries: todayLines(entries.map(lineOf), today, now),
     plan,

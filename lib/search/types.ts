@@ -24,8 +24,11 @@ export const SEARCH_TYPE_LABELS: Record<SearchType, string> = {
 /** Open work ranks above finished work, and finished above archived, paused or removed. */
 export type SearchState = "open" | "done" | "archived";
 
-/** How much a match in a field counts: the title most, codes and markings next, long text least. */
-export type SearchFieldWeight = "title" | "code" | "meta" | "path" | "body";
+/**
+ * How much a match in a field counts: the title most, codes and markings next, long text least. `name` is another name
+ * people use for a page ("statistik" for Beteendeanalys, 2026-12-24): next to the title, before the words around the page.
+ */
+export type SearchFieldWeight = "title" | "name" | "code" | "meta" | "path" | "body";
 export type SearchField = { label: string; text: string; weight: SearchFieldWeight };
 
 /** One record to rank, from SQL (Cloud), the open .hwf file (Local) or the demo. */

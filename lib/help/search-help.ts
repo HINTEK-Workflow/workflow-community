@@ -5,6 +5,7 @@ import { GUIDE_SECTIONS, GUIDE_WORK_ORDER, GUIDE_WORK_ORDER_KEY, type GuideStep 
 import { HELP_ARCHIVE_KEY, helpHref } from "@/lib/help/help-address";
 import { FILM_TEXTS } from "@/lib/help/film-texts";
 import { OWN_AI_APPS, OWN_AI_GUIDE_KEY, OWN_AI_STEPS, OWN_AI_WAYS } from "@/lib/help/own-ai-guide";
+import { editDistance, typoAllowance } from "@/lib/search/normalize";
 
 /**
  * Hjälpsökningen search_help (Workflow AI-utredningen 2026-11-21, hjälpare 12 "Hur gör jag i Workflow?"): a rule-based search –
@@ -70,7 +71,7 @@ const stepText = (step: GuideStep) => [step.what, step.choices ?? "", step.resul
 /** Every help text, built once (pure data from the code). */
 export function helpCorpus(): HelpDoc[] {
   const docs: HelpDoc[] = [];
-  for (const command of SEARCH_COMMANDS) docs.push({ id: `page:${command.id}`, source: "page", title: command.label, text: `Öppna sidan ${command.label}.`, words: command.keywords, href: command.href, weight: 1.1 });
+  for (const command of SEARCH_COMMANDS) docs.push({ id: `page:${command.id}`, source: "page", title: command.label, text: `Öppna sidan ${command.label}.`, words: `${command.names ?? ""} ${command.keywords}`, href: command.href, weight: 1.1 });
   for (const step of GUIDE_WORK_ORDER) docs.push({ id: `guide:${GUIDE_WORK_ORDER_KEY}:${step.name}`, source: "guide", title: `Arbetsordern: ${step.name.replace(/^\d+\.\s*/, "")}`, text: stepText(step), href: pageHref(GUIDE_WORK_ORDER_KEY), weight: 1 });
   for (const section of GUIDE_SECTIONS) for (const step of section.steps) docs.push({ id: `guide:${section.key}:${step.name}`, source: "guide", title: `${section.title}: ${step.name}`, text: stepText(step), href: pageHref(section.key), weight: 1 });
   // Din egen AI-app (2026-11-27): the steps, OAuth or an MCP key, and the apps.
@@ -152,7 +153,7 @@ export type HelpSearchOptions = {
  * AI model: most of the question's words found in one text, and at least one of them in its title or search words.
  */
 export function searchHelp(query: string, options: HelpSearchOptions = {}): HelpAnswer {
-  const terms = splitCompounds(helpTerms(query));
+  const terms = correctTerms(splitCompounds(helpTerms(query)));
   const filmsPage = options.filmsPage ?? null;
   if (!terms.length) return { query, hits: [], confident: false, filmsPage };
   const allowed = options.sources ? new Set(options.sources) : null;
@@ -214,6 +215,26 @@ function splitCompounds(terms: string[]) {
       if (known(head) && known(tail)) return [head, tail];
     }
     return [term];
+  }))];
+}
+
+/**
+ * A word no help text holds is read as the page word it is a misspelling of ("statestik" → "statistik"; 2026-12-24), with
+ * Sök's own rule for typing errors and against the same words: the pages' names and search words (lib/search/commands.ts). Words
+ * of five letters or more without their ending, and never a number, so a short name is not turned into something else.
+ */
+function correctTerms(terms: string[]) {
+  const all = index();
+  const pages = all.filter((item) => item.doc.source === "page");
+  return [...new Set(terms.map((term) => {
+    const allowance = typoAllowance(term.length);
+    if (term.length < 5 || /\d/.test(term) || all.some((item) => strength(item, term) > 0)) return term;
+    let best: { word: string; errors: number } | null = null;
+    for (const page of pages) for (const word of [...page.title.set, ...page.words.set]) {
+      const errors = editDistance(term, word, allowance);
+      if (errors <= allowance && (!best || errors < best.errors)) best = { word, errors };
+    }
+    return best?.word ?? term;
   }))];
 }
 

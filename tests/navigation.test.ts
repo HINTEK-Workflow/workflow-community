@@ -214,8 +214,7 @@ test("Mer's pages stand under Register, Verktyg and Kommunikation, each once, wi
   for (const view of SUPPORT_VIEWS) {
     assert.equal(MENU_LABEL[view], VIEW_LABEL[view], `${view}: the menu's name`);
     assert.deepEqual(labels(breadcrumbTrail({ view })), ["Översikt", TOOLS_LABEL, VIEW_LABEL[view]], `${view}: the breadcrumbs`);
-    // Ärenden has no page of its own in Sök (the installation decides whether it has them); the issues themselves are found there.
-    if (view === "issues") continue;
+    // Ärenden too (2026-12-24): offered where the installation has the page, by the menu's own rule (tests/search-pages.test.ts).
     const command = SEARCH_COMMANDS.find((item) => item.id === view);
     assert.equal(command?.label, VIEW_LABEL[view], `${view}: Sök`);
   }

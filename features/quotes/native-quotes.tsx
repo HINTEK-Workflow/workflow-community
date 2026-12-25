@@ -24,7 +24,7 @@ export function NativeQuotesList({ items, total, hasMore, busy, error, canEdit, 
 }) {
   const router = useRouter();
   // M4 (2026-10-12): the top bar names the page; Ny offert is its main action, so the page has no large title of its own.
-  useNativeTopBar({ title: "Offerter", save: canEdit ? { label: "Ny offert", onClick: () => router.push("/?view=quote") } : null });
+  useNativeTopBar({ title: "Offerter", add: canEdit ? { label: "Ny offert", onClick: () => router.push("/?view=quote"), testId: "native-quote-new" } : null });
   const groups = items ? quoteListGroups(items) : [];
   return <NativePage testId="native-quotes">
     <NativeSearch value={query} onChange={onQuery} label="Sök offert" placeholder="Sök rubrik, kund eller nummer" />

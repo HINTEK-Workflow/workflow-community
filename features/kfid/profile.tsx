@@ -3,6 +3,7 @@ import { UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
+import { WithHelp } from "@/features/workflow/context-help";
 import { signOutAndForget } from "@/features/auth/sign-out";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,7 @@ export function Profile({
     }
   }
   return (
-    <Panel icon={UserRound} title="Ditt konto" description={data?.email}>
+    <Panel icon={UserRound} title="Ditt konto" description={data?.email} info="Namnet används för nya kontroller. E-postadressen är din inloggning och ändras inte här.">
       <div className="grid gap-6 lg:grid-cols-2">
         <form
           className="space-y-4"
@@ -101,29 +102,23 @@ export function Profile({
             onChange={setName}
             required
           />
-          <p className="text-xs text-muted-foreground">
-            Namnet används för nya kontroller. E-postadressen är din inloggning
-            och ändras inte här.
-          </p>
           <Button className="mobile-form-action" disabled={busy || !data}>Spara namn</Button>
           <section className="space-y-2 pt-2 text-sm" aria-label="Google-konton" data-testid="profile-google">
-            <h4 className="text-xs font-semibold text-foreground">Google-konton</h4>
+            <WithHelp label="Google-konton" help="Koppla ett Google-konto, till exempel en privat reservadress, och logga in med det."><h4 className="text-xs font-semibold text-foreground">Google-konton</h4></WithHelp>
             {data?.googleAccounts?.length ? <ul className="space-y-1">{data.googleAccounts.map((account) => <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="break-all">{account.email || "Google-konto"}</span>
               <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "google_unlink", id: account.id }) }).then(() => { notify("Google-kontot är bortkopplat."); setData((current) => current ? { ...current, googleAccounts: current.googleAccounts?.filter((item) => item.id !== account.id) } : current); }).catch((e) => notify((e as Error).message, true))}>Ta bort</Button>
             </li>)}</ul> : <p className="text-xs text-muted-foreground">Inget Google-konto är kopplat.</p>}
-            <p className="text-xs text-muted-foreground">Koppla ett Google-konto, till exempel en privat reservadress, och logga in med det.</p>
             <Button type="button" variant="outline" size="sm" disabled={busy || !data} onClick={() => void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "google_link_start" }) }).then(() => signIn("google", { callbackUrl: "/?view=settings&googleLink=ok" })).catch((e) => notify((e as Error).message, true))}>Koppla Google-konto</Button>
           </section>
           {/* Koppla Microsoft-konto (2026-10-11): only while sign-in with Microsoft is on; linked accounts stay listed. */}
           {data?.microsoftAvailable || data?.microsoftAccounts?.length ? <section className="space-y-2 pt-2 text-sm" aria-label="Microsoft-konton" data-testid="profile-microsoft">
-            <h4 className="text-xs font-semibold text-foreground">Microsoft-konton</h4>
+            <WithHelp label="Microsoft-konton" help="Koppla ditt Microsoft-konto (jobbkontot eller ett personligt konto) och logga in med det. Microsoft-kontot används bara om du kopplar det här."><h4 className="text-xs font-semibold text-foreground">Microsoft-konton</h4></WithHelp>
             {data.microsoftAccounts?.length ? <ul className="space-y-1">{data.microsoftAccounts.map((account) => <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="break-all">{account.email || "Microsoft-konto"}</span>
               <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "microsoft_unlink", id: account.id }) }).then(() => { notify("Microsoft-kontot är bortkopplat."); setData((current) => current ? { ...current, microsoftAccounts: current.microsoftAccounts?.filter((item) => item.id !== account.id) } : current); }).catch((e) => notify((e as Error).message, true))}>Ta bort</Button>
             </li>)}</ul> : <p className="text-xs text-muted-foreground">Inget Microsoft-konto är kopplat.</p>}
             {data.microsoftAvailable ? <>
-              <p className="text-xs text-muted-foreground">Koppla ditt Microsoft-konto (jobbkontot eller ett personligt konto) och logga in med det. Microsoft-kontot används bara om du kopplar det här.</p>
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "microsoft_link_start" }) }).then(() => signIn("microsoft", { callbackUrl: "/?view=settings&microsoftLink=ok" })).catch((e) => notify((e as Error).message, true))}>Koppla Microsoft-konto</Button>
             </> : null}
           </section> : null}
@@ -181,7 +176,7 @@ export function Profile({
       {/* Nyheter (Spara-regeln, 2026-12-02): saved at once, so a switch of its own below the forms – never inside the name's form,
           which is saved with Spara namn. */}
       <div className="mt-4 border-t pt-2" data-testid="profile-newsletter">
-        <SwitchRow id="profile-newsletter-switch" title="Nyheter i Workflow" text="E-post om ändringar och förbättringar i appen." checked={Boolean(data?.newsletter)} disabled={busy || !data}
+        <SwitchRow id="profile-newsletter-switch" title="Nyheter i Workflow" info="E-post om ändringar och förbättringar i appen." checked={Boolean(data?.newsletter)} disabled={busy || !data}
           onCheckedChange={(on) => { setData((current) => current ? { ...current, newsletter: on } : current); void api("/api/profile", { method: "POST", body: JSON.stringify({ action: "newsletter", on }) }).then(() => notify(on ? "Du får nyheter om Workflow." : "Du får inga nyheter via e-post.")).catch((e) => { setData((current) => current ? { ...current, newsletter: !on } : current); notify((e as Error).message, true); }); }} />
       </div>
       {confirmElement}

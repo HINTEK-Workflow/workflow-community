@@ -5,7 +5,7 @@ import { publicInstance } from "@/lib/instance";
 export const dynamic = "force-dynamic";
 
 export function generateMetadata(): Metadata {
-  return { title: `Nyhetsbrev | ${publicInstance().name}` };
+  return { title: "Nyhetsbrev" };
 }
 
 /** After the link in a newsletter (2026-10-03). */

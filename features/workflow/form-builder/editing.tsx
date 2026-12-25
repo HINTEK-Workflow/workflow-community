@@ -36,8 +36,7 @@ const collisions: CollisionDetection = (args) => {
 
 /**
  * Everything that happens on the sheet – selecting, adding, changing, moving and removing blocks, drag and drop and the keys –
- * without knowing where the form is kept. Skapa formulär (./index.tsx) keeps it in a draft on the server; the public template page
- * (ee/landing/ui/template-editor.tsx, 2026-12-12) only in the page. The callers own the history (lib/workflow/form-editor.ts).
+ * without knowing where the form is kept: Skapa formulär (./index.tsx) keeps it in a draft and owns the history (lib/workflow/form-editor.ts).
  * The callbacks should be stable (useCallback).
  */
 export function useSheetEditing({ document, changeDocument, undo, redo, onSelect, onRemoved, onSave }: {
@@ -207,14 +206,14 @@ export function SheetDnd({ editing, children }: { editing: SheetEditing; childre
   </DndContext>;
 }
 
-/** The settings column and the sheet. `panelClassName`: where the column sticks when another top than the app's stands over it. */
-export function BuilderSheet({ editing, issuesText, panelClassName }: { editing: SheetEditing; /** After the number of things to correct: "att rätta före publicering." */ issuesText: string; panelClassName?: string }) {
+/** The settings column and the sheet. */
+export function BuilderSheet({ editing, issuesText }: { editing: SheetEditing; /** After the number of things to correct: "att rätta före publicering." */ issuesText: string }) {
   const { document, selectedId, setSelectedId, selected, selectedTitle, settings, issues, select, actions } = editing;
   return <div className="grid items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]" data-testid="builder-layout">
     {/* The selected block's settings on the left of the sheet from 1280 px (2026-10-07); smaller screens open
         them as a layer from the left (tablet) or a panel from below (phone), so the sheet is never squeezed. The
         column is there also when nothing is selected, so a click on a block never moves the sheet. */}
-    <aside aria-label="Inställningar" className={cn(EDITOR_SIDE_PANEL, "hidden xl:block", panelClassName)} data-tour="builder-properties" data-testid="builder-properties">
+    <aside aria-label="Inställningar" className={cn(EDITOR_SIDE_PANEL, "hidden xl:block")} data-tour="builder-properties" data-testid="builder-properties">
       <div className={cn(EDITOR_SIDE_PANEL_HEAD, "justify-between px-4 py-2.5")}>
         <h2 className="truncate text-sm font-semibold">{selected ? selectedTitle : "Inställningar"}</h2>
         {selected ? <IconButton size="icon-sm" label="Stäng inställningarna" onClick={() => setSelectedId(null)}><X /></IconButton> : null}

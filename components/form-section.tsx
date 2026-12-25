@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { WithHelp } from "@/features/workflow/context-help";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,9 +11,9 @@ export function FormSections({ children, className }: { children: ReactNode; cla
   return <div className={cn("@container", className)}><div className="divide-y">{children}</div></div>;
 }
 
-export function FormSection({ title, description, children, testId }: { title: string; description?: string; children: ReactNode; testId?: string }) {
+export function FormSection({ title, description, info, children, testId }: { title: string; description?: string; /** An explanation behind the (i) beside the title (2026-12-24). */ info?: string; children: ReactNode; testId?: string }) {
   return <section aria-label={title} data-testid={testId} data-form-section="" className="grid gap-x-8 gap-y-3 py-6 first:pt-1 last:pb-1 @2xl:grid-cols-[13rem_minmax(0,1fr)]">
-    <div className="min-w-0"><h3 className="text-sm font-semibold">{title}</h3>{description ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p> : null}</div>
+    <div className="min-w-0"><WithHelp label={title} help={info}><h3 className="text-sm font-semibold">{title}</h3></WithHelp>{description ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p> : null}</div>
     <div className="min-w-0 space-y-4">{children}</div>
   </section>;
 }

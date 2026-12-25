@@ -708,11 +708,6 @@ body:has(.public-page) :is([role="dialog"], [role="alertdialog"], [data-testid="
 .landing-scroll-bar[data-shown] { opacity: 1; transform: none; pointer-events: auto; }
 /* On a page the row leads to (2026-12-13) it is part of the top and takes its own room. */
 .landing-scroll-bar-fixed { position: static; box-shadow: none; transition: none; }
-/* Where the top of the public page ends (2026-12-22: the template editor's bar stood 52 px below the blue bar on /mallar, where the
-   row is never shown, and the form showed through the gap): the blue bar alone, or with the white row while it is shown. The editor's
-   bar and its settings panel stick right under it (ee/landing/ui/template-editor.tsx). */
-html:has(.landing-header) { --landing-top: 4.5rem; }
-html:has(.landing-scroll-bar[data-shown]) { --landing-top: 7.75rem; }
 /* On a narrow screen the links slide sideways under the fixed Prova demon: only sideways, snapping to each link, and the page itself
    does not move along (2026-11-17: "floaty, inte fast höger–vänster"). A soft edge shows that more links follow. */
 .landing-scroll-bar nav { scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; touch-action: pan-x; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent); }
@@ -1281,7 +1276,8 @@ html:not([data-theme="dark"]) :is(.workspace-aside, .workspace-drawer):hover { -
   .workspace-main [data-slot="button"], .workspace-modal [data-slot="button"], .workspace-profile-menu [role="menuitem"] { min-height: 2.75rem; }
   .workspace-main [data-slot="button"][data-size^="icon"], .workspace-modal [data-slot="button"][data-size^="icon"] { min-width: 2.75rem; }
   .workspace-main [role="checkbox"], .workspace-modal [role="checkbox"] { width: 1.5rem; height: 1.5rem; }
-  .context-help { width: 2.75rem; height: 2.75rem; border: 1px solid var(--border); border-radius: 50%; }
+  /* 44 px to press, drawn as the bare (i) and 28 px high in the row: a settings page can have many, so no ring and no tall rows. */
+  .context-help { width: 2.75rem; height: 2.75rem; margin-block: -.5rem; margin-left: -.5rem; border-radius: 50%; }
   .control-moments > div { border-radius: .875rem; }
   .control-moments label { min-height: 2.75rem; flex: 1; font-weight: 500; }
   .customer-link-button { height: 2.75rem; min-width: 2.75rem; }

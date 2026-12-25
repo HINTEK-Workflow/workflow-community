@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { MailWarning } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AuthShell } from "@/features/auth/components/auth-shell";
 import { inspectInvitationToken, invitationTokenUsed } from "@/lib/auth/invitations";
+
+export const metadata: Metadata = { title: "Inbjudan" };
 
 /**
  * An invitation link written as /invite/<token> (MOB-20, 2026-10-18): a valid one goes on to the accept page, an invalid

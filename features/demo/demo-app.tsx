@@ -4,6 +4,9 @@ import { Fragment, useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Home, Info, Volume2, X } from "lucide-react";
+import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
+import type { TemplateSlug } from "@/lib/workflow/template-bank-list";
+import { demoFormsChanged } from "./demo-forms";
 import { ListGroup, ListRow, NativeActions, NativePage } from "@/components/native";
 import { AppShell, type View } from "@/components/app-shell";
 import { WorkspaceActionsProvider } from "@/components/workspace-actions";
@@ -19,7 +22,7 @@ import { announce } from "@/lib/workflow/toast";
 import { useDetailLevel, useNativeMode } from "@/features/workflow/use-detail-level";
 import { DEMO_ADMIN_ID, DEMO_COMPANY, type DemoUserId } from "./demo-data";
 import { IconButton } from "@/components/ui/icon-button";
-import { DEMO_PAGE_HREF } from "@/lib/demo";
+import { DEMO_PAGE_HREF, demoTemplateExitHref, demoTemplateOf } from "@/lib/demo";
 import { installDemoMachineHub } from "./machine/hub";
 import { DemoPage } from "./demo-page";
 import { useTourVoice } from "./tour-voice";
@@ -86,12 +89,31 @@ function reportTime() {
 export type DemoNext = "account" | "newsletter";
 const NEXT_TEXT: Record<DemoNext, { label: string; to: string }> = { account: { label: "Skapa konto", to: "konto" }, newsletter: { label: "Säg till när Cloud öppnar", to: "nyhetsbrev" } };
 
-function exitDemo(to = "") {
+function leaveDemo(href: string) {
   sendDemoEvent("flow_exit");
   reportTime();
   // A full navigation lets the route clear the demo cookie and drops the in-memory demo data. Inside the app column's
   // frame (plan 1P) the whole window leaves, not only the frame.
-  (window.parent !== window ? window.parent : window).location.assign(`${DEMO_EXIT_HREF}${to ? `&to=${to}` : ""}`);
+  (window.parent !== window ? window.parent : window).location.assign(href);
+}
+const exitDemo = (to = "") => leaveDemo(`${DEMO_EXIT_HREF}${to ? `&to=${to}` : ""}`);
+
+/**
+ * Over a template from Mallar (2026-12-24: "tydligt vad som är landningssidan och workflow"): says that this is the demo and
+ * not the public page, that nothing is kept, and leads back to the template's page. What has been changed is asked about first. The role
+ * is written out because display levels 1 and 2 leave out a plain notice under the heading (app/globals.css), and this one says where one is.
+ */
+function TemplateNote({ slug }: { slug: TemplateSlug }) {
+  const [confirm, confirmCard] = useConfirm();
+  const back = async () => {
+    if (demoFormsChanged(demoDatabase()) && !(await confirm({ ...DISCARD_QUESTION, title: "Lämna demot?", message: "Det du har ändrat i mallen sparas inte.", confirmLabel: "Lämna demot" }))) return;
+    leaveDemo(demoTemplateExitHref(slug));
+  };
+  return <section role="region" aria-label="Du är i demot" className="notice flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="demo-template-note">
+    {confirmCard}
+    <p className="min-w-0 flex-1 basis-72 text-sm leading-6"><strong className="font-semibold">Du är i demot av Workflow.</strong> Företaget är påhittat. Ändra mallen som du vill. Ändringarna sparas inte när du lämnar demot.</p>
+    <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => void back()} data-testid="demo-template-back"><ArrowLeft />Tillbaka till mallen</Button>
+  </section>;
 }
 
 function TourCard({ onGo, next }: { onGo: (step: TourStep) => void; next: DemoNext | null }) {
@@ -163,9 +185,11 @@ function NotInDemo({ view }: { view: View }) {
  * The public demo: the real Cloud workspace rendered against the in-browser demo backend, with "Visa som"
  * for the four invented users and a guided tour. No login, identity, server storage or e-mail is involved.
  */
-export function DemoApp({ view, next = null, unavailable = false, missing = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
+export function DemoApp({ view, next = null, templatePages = false, unavailable = false, missing = false, report = false, customerId, projectId, taskId, taskType, timeTaskId }: {
   /** The way on after the demo; null in Community, where the visitor already has the installation. */
   next?: DemoNext | null;
+  /** The installation has the public pages Mallar, so a template opened from there has a page to go back to. */
+  templatePages?: boolean;
   /** Report the visit (which pages, how long) as anonymous numbers; false where the installation cannot count them. */
   report?: boolean;
   view: View; customerId?: string; projectId?: string; taskId?: string; taskType?: string; timeTaskId?: string;
@@ -192,9 +216,8 @@ export function DemoApp({ view, next = null, unavailable = false, missing = fals
   // Stable between renders: the workspace reads again whenever its user object changes, so a new object on every address
   // change (a page opened over the page, a tab) would reload it and drop what is open.
   const shellUser = useMemo(() => ({ id: user.id, name: user.name, email: user.email, role: "USER", memberRole: user.role, workflowPermissions: user.permissions, organizationName: DEMO_COMPANY, invoicingOn: true, workProfile: demoWorkProfile(user.permissions), ...(modulesOff ? { modules: enabledModules(modulesOff) } : {}) }), [user, modulesOff]);
-  // A template from Mallar on a phone: the form to fill in, not the builder, which is made for a larger screen (granskningen 2026-12-23).
-  const template = view === "forms" ? searchParams.get("original") : null;
-  useEffect(() => { if (native && template) router.replace(`/?view=workflow_task&taskType=FORM&formId=${encodeURIComponent(template)}`); }, [native, template, router]);
+  // A template from Mallar: Skapa formulär on every device (2026-12-24), with the note about where the visitor is.
+  const template = templatePages && view === "forms" ? demoTemplateOf(searchParams) : null;
   // Which page is shown, and the time when the visit ends (the page is hidden or left).
   useEffect(() => { sendDemoEvent(demoViewKey(view)); }, [view]);
   useEffect(reportDevice, []);
@@ -239,7 +262,7 @@ export function DemoApp({ view, next = null, unavailable = false, missing = fals
           : unavailable && !nativeHidesView(native, content, view, searchParams) ? <NotInDemo view={view} />
           : (view === "administration" || view === "operator_accounts" || view === "company" || view === "company_features") && !admin
           ? <Panel title="Bara för företagsadministratören"><p className="text-sm text-muted-foreground">Byt till Elna under <Link href={DEMO_PAGE_HREF} className="underline underline-offset-2">Demo</Link> för att se företagssidan.</p></Panel>
-          : <Workspace key={userId} demo user={shellUser} view={view} customerId={customerId} projectId={projectId} taskId={taskId} taskType={taskType} timeTaskId={timeTaskId} />}
+          : <Workspace key={userId} demo formNote={template ? <TemplateNote slug={template} /> : undefined} user={shellUser} view={view} customerId={customerId} projectId={projectId} taskId={taskId} taskType={taskType} timeTaskId={timeTaskId} />}
         <TourCard onGo={go} next={next} />
       </AppShell>
     </WorkspaceActionsProvider>

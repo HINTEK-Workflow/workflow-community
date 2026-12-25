@@ -318,7 +318,7 @@ export type ServerExtensions = {
    * superadmin also sees it otherwise. `slug`: one template's own page (an unknown or hidden one shows the list with a short line).
    * Without ee/: the route answers 404.
    */
-  landingTemplates?(input: { superadmin: boolean; slug?: string; /** The template opened for changes in the visitor's page (/mallar/<namn>/redigera, 2026-12-12); never indexed. */ edit?: boolean }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "hidden" }>;
+  landingTemplates?(input: { superadmin: boolean; slug?: string }): Promise<{ kind: "render"; node: ReactNode; seo: import("@/lib/site-metadata").FeaturePageSeo; indexable: boolean } | { kind: "hidden" }>;
   /** The addresses of the feature pages (the film page, the news page and the template pages too) visitors may open, for the sitemap; empty while the landing page is hidden. */
   landingPagePaths?(): Promise<string[]>;
   /**

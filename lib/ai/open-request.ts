@@ -7,6 +7,9 @@
  * has read with the person's rights (lib/ai/open-request-server.ts). Pure: no database, no provider.
  */
 import { VIEW_LABEL, type ViewKey } from "@/lib/workflow/navigation";
+import { commandCandidates, type SearchAccess } from "@/lib/search/commands";
+import { parseSearchQuery } from "@/lib/search/query";
+import { rankCandidates } from "@/lib/search/score";
 
 export type OpenTarget = { href: string; label: string };
 export type OpenRequest =
@@ -90,4 +93,20 @@ export function chooseRecord(query: string, found: readonly FoundRecord[]): { on
   const exact = unique.filter((record) => plain(record.name) === wanted);
   const fits = exact.length ? exact : unique.filter((record) => plain(record.name).includes(wanted));
   return fits.length === 1 ? { one: fits[0]! } : fits.length ? { several: fits.slice(0, 8) } : null;
+}
+
+/** A page that fits well enough to be opened or offered: one of its own words as written, or its name with a typing error. */
+const PAGE_FITS = 38, PAGE_CLEAR = 85, PAGE_AHEAD = 15;
+/**
+ * A page by its name or an everyday word for it, for what the phrases above do not name ("öppna beteendeanalysen", "gå till
+ * statistiken"; 2026-12-24): Sök's own pages, words and ranking (lib/search/commands.ts), so one list for both and only pages
+ * the person is offered. One page that clearly fits is opened; several are given to choose among; a guess – a typing error – is
+ * only ever a choice. Used when no record has the name (lib/ai/open-request-server.ts).
+ */
+export function choosePage(query: string, access: SearchAccess): { one: OpenTarget } | { several: OpenTarget[] } | null {
+  const hits = (rankCandidates(parseSearchQuery(query), commandCandidates(access), { perGroup: 4 }).groups.find((group) => group.type === "command")?.hits ?? []).filter((hit) => hit.score >= PAGE_FITS);
+  if (!hits.length) return null;
+  const targets = hits.map((hit): OpenTarget => ({ href: hit.href, label: hit.title }));
+  const clear = !hits[0]!.fuzzy && hits[0]!.score >= PAGE_CLEAR && (hits.length === 1 || hits[0]!.score - hits[1]!.score >= PAGE_AHEAD);
+  return clear ? { one: targets[0]! } : { several: targets };
 }

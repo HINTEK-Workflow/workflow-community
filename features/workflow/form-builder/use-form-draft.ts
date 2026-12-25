@@ -55,6 +55,8 @@ function readRecovery(): Recovery | null {
 }
 function writeRecovery(recovery: Recovery) { try { window.localStorage.setItem(RECOVERY_KEY, JSON.stringify(recovery)); } catch { /* storage unavailable */ } }
 function clearRecovery() { try { window.localStorage.removeItem(RECOVERY_KEY); } catch { /* storage unavailable */ } }
+const DEVICE_RECOVERY = { read: readRecovery, write: writeRecovery, clear: clearRecovery };
+const NO_RECOVERY: typeof DEVICE_RECOVERY = { read: () => null, write: () => undefined, clear: () => undefined };
 
 const emptySnapshot = (): Snapshot => ({ meta: emptyFormMeta(), document: emptyEditorDocument() });
 /** The same pause as every document that saves itself (Spara-regeln, 2026-12-02; it was 5 s here). */
@@ -65,7 +67,8 @@ const AUTOSAVE_MS = AUTOSAVE_DELAY_MS;
  * saving by hand, autosaving drafts that already exist on the server, and conflicts with another tab. Nothing is
  * written to the server just because the page opened (2026-09-26).
  */
-export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) => Promise<boolean> }) {
+export function useFormDraft({ confirm, recovery: keep = true }: { confirm: (options: ConfirmOptions) => Promise<boolean>; /** Keep the recovery copy on this device; false in the public demo, which leaves the storage of a real user alone. */ recovery?: boolean }) {
+  const { read: readRecovery, write: writeRecovery, clear: clearRecovery } = keep ? DEVICE_RECOVERY : NO_RECOVERY;
   const router = useRouter();
   const searchParams = useSearchParams();
   const [history, setHistory] = useState<EditorHistory<Snapshot>>(() => createHistory(emptySnapshot()));
@@ -206,7 +209,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
       } catch (issue) { if (turn === opening.current) setError((issue as Error).message); }
       if (turn === opening.current) startNew();
     })();
-  }, [open, openOriginal, startNew, searchParams]);
+  }, [open, openOriginal, startNew, searchParams, readRecovery]);
 
   // ---------- changes, undo and redo ----------
   const change = useCallback((update: (current: Snapshot) => Snapshot, group: string | null = null) => {
@@ -262,7 +265,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
       else setStatus({ kind: "error", message: (issue as Error).message });
       return false;
     } finally { saving.current = false; }
-  }, [loadDetail, setUrl, setRevision]);
+  }, [loadDetail, setUrl, setRevision, clearRecovery]);
 
   // Autosave (decision 3): only drafts that already exist on the server, 5 s after the latest change, never publishing.
   useEffect(() => {
@@ -276,7 +279,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     if (loading || !dirty) return;
     const timer = window.setTimeout(() => writeRecovery({ templateId, draftRevision: revision, snapshot, at: new Date().toISOString(), base }), 500);
     return () => window.clearTimeout(timer);
-  }, [loading, dirty, snapshot, templateId, revision, base]);
+  }, [loading, dirty, snapshot, templateId, revision, base, writeRecovery]);
 
   // Leaving: save when the tab is hidden and once more when the editor closes. No native "leave page?" box (
   // 2026-09-26: never the browser's own dialogs); a new, unsaved form survives as the local recovery copy instead.
@@ -290,7 +293,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
         void fetch("/api/forms/admin", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", id: current.templateId, draftRevision: revisionRef.current, ...current.snapshot.meta, document: current.snapshot.document, autosave: true }) })
           .then((response) => { if (response.ok) clearRecovery(); }).catch(() => undefined);
     };
-  }, [save]);
+  }, [save, clearRecovery]);
 
   /** The kept-aside copy: laid over the draft on request (one undo takes it back), or thrown away. */
   const applyStaleRecovery = useCallback(() => {
@@ -299,14 +302,14 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     setRecoveredAt(staleRecovery.at);
     setStaleRecovery(null);
   }, [change, staleRecovery]);
-  const discardStaleRecovery = useCallback(() => { clearRecovery(); setStaleRecovery(null); }, []);
+  const discardStaleRecovery = useCallback(() => { clearRecovery(); setStaleRecovery(null); }, [clearRecovery]);
 
   const discardRecovery = useCallback(async () => {
     clearRecovery();
     setRecoveredAt(null);
     if (templateId) await open(templateId);
     else startNew();
-  }, [open, startNew, templateId]);
+  }, [open, startNew, templateId, clearRecovery]);
 
   /** Leaves the current form; unsaved work on a server draft is saved first, a local draft is confirmed. */
   const leave = useCallback(async () => {
@@ -316,7 +319,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     if (!(await confirm(DISCARD_QUESTION))) return false;
     clearRecovery();
     return true;
-  }, [confirm, save]);
+  }, [confirm, save, clearRecovery]);
 
   const saveAsCopy = useCallback(async () => {
     const current = latest.current.snapshot;
@@ -327,7 +330,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
       clearRecovery();
       await open(created.id);
     } catch (issue) { setStatus({ kind: "error", message: (issue as Error).message }); }
-  }, [open]);
+  }, [open, clearRecovery]);
 
   /** Runs a command on the saved form and reads it again (publish, unpublish, restore …). */
   const command = useCallback(async (input: Record<string, unknown>) => {
@@ -337,7 +340,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     if (input.action === "delete") { clearRecovery(); startNew(); return result; }
     await open(id);
     return result;
-  }, [open, startNew]);
+  }, [open, startNew, clearRecovery]);
 
   /**
    * "Återställ till originalet" (2026-09-27): removes the company's version, so the company uses Workflow's
@@ -350,7 +353,7 @@ export function useFormDraft({ confirm }: { confirm: (options: ConfirmOptions) =
     await request("/api/forms/admin", { method: "POST", body: JSON.stringify({ action: "reset_to_original", id }) });
     clearRecovery();
     await openOriginal(original);
-  }, [detail?.base?.id, openOriginal]);
+  }, [detail?.base?.id, openOriginal, clearRecovery]);
 
   const issuesFor = useCallback((issues: FormIssue[], blockId: string) => issues.filter((issue) => issue.blockId === blockId), []);
 

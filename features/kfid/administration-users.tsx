@@ -7,6 +7,8 @@ import { AreaIcon } from "@/components/area-icon";
 import { useEntryState } from "@/components/history-nav";
 import { RowChevron } from "@/components/row-chevron";
 import { ListPreviewPane } from "@/components/list-preview-pane";
+import { useNativeTopBar } from "@/components/native/top-bar";
+import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { ListSplit, type ListSplitPane } from "@/components/list-split";
 import { usePreview } from "@/features/previews/register-previews";
 import { LIST_OPEN_COLUMN, ListCard, ListCardGrid, ListFilterBar, ListTable, ListTableLink, useListPrefs } from "@/components/list-filter-bar";
@@ -127,6 +129,7 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
   const openPart = useSettingsOpenPart();
   const params = useSearchParams();
   const personParam = params.get("person");
+  const native = useNativeMode();
   const invitationParam = params.get("invitation");
   const pageOpen = Boolean(personParam || invitationParam);
   const [data, setData] = useState<Data | null>(null),
@@ -170,6 +173,9 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
   useRollToPart(pageOpen ? null : params.get("section"), "administration");
   // Användare shows the company the person works in.
   const members = data?.organizations.find((o) => o.id === data.activeOrganizationId) ?? null;
+  // The same + as every list on the phone (2026-12-24).
+  const mayInvite = !data || Boolean(members);
+  useNativeTopBar(native && !pageOpen && !inviteOpen ? { title: "Användare", add: data && mayInvite && !local ? { label: "Bjud in", onClick: startInvite, testId: "invite-open" } : null } : null);
   // Visa fler (2026-12-06): the list a page at a time from the server, with the chip, the search and the sort; a new choice is a
   // new list from its first page. Nothing is read while a person's or an invitation's page is open.
   const list = usePagedList<UserListItem, UsersAnswer>(pageOpen ? null : userListHref({ filter, q: query, sort: prefs.sort }), { keyOf: (item) => `${item.kind}-${item.id}`, delayMs: query ? 250 : 0 });
@@ -615,7 +621,7 @@ export function UsersAdministration({ notify, personId, log = null, local = fals
       {confirmElement}
       <div>
         <PageHeader title="Användare" description={`Medarbetare, inbjudningar och behörigheter${members ? ` i ${members.name}` : ""}.`}
-          actions={<>{!data || members ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
+          actions={<>{mayInvite && !(native && !local) ? <Button type="button" disabled={!data} disabledReason={local ? "Kollegor kräver Cloud." : null} onClick={startInvite} data-testid="invite-open"><UserPlus />Bjud in</Button> : null}</>} />
         {/* The list is the first part of Användare in the settings list (beslut 2026-12-11); the heading and Bjud in stand over every part. */}
         <SettingsPart id="users" wide>
         <ListFilterBar testId="users"

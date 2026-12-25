@@ -144,7 +144,7 @@ export function CustomerForm({ idPrefix = "customer", value, onChange, busy, sub
     onChange={(next) => onChange({ ...value, customerType: customerTypeOf(next) })} help="Förval på nya offerter till kunden." />;
   const grid = (keys: (typeof FIELDS)[number]["key"][], withType = false) => <div className="grid gap-4 sm:grid-cols-2">{withType ? typeField : null}{keys.map(field)}</div>;
   // Kundnummer i bokföringen (2026-10-11, plan 1L): the Fortnox sending uses it. One line of help (2026-10-13).
-  const accountingField = <Field id={`${idPrefix}-accounting-number`} label="Kundnummer i bokföringen" value={value.accountingCustomerNumber} onChange={(next) => set("accountingCustomerNumber", next.slice(0, 60))}
+  const accountingField = <Field className={layout === "sections" || layout === "compact" ? undefined : "max-sm:order-last"} id={`${idPrefix}-accounting-number`} label="Kundnummer i bokföringen" value={value.accountingCustomerNumber} onChange={(next) => set("accountingCustomerNumber", next.slice(0, 60))}
     help="Används när offert eller fakturaunderlag skickas till bokföringen." />;
   const accounting = <div className="sm:max-w-xs">{accountingField}</div>;
   const firstPlaceBox = firstPlace && customerHasAddress(value) ? <CheckField id={`${idPrefix}-first-place`} label={FIRST_PLACE_LABEL} description={FIRST_PLACE_HELP}

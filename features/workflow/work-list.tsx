@@ -357,11 +357,11 @@ function NativeWorkList<F extends string, V extends WorkOrderView>(props: WorkLi
   // M1: the top bar names the list and goes back to Hem; the page keeps no large title of its own.
   // The Jobb tab's list is a root (no back); "Ny" sits at the bar's right, not alone on a row of its own (2026-10-12).
   const router = useRouter();
-  const createHref = props.create?.href;
+  const create = props.create;
   // "Jobb", the tab's own word (mobilresan 2026-11-18: "Mina jobb" stood over the list while Alla was chosen).
   useNativeTopBar({ title: props.list === "tasks" ? "Arbetsordrar" : props.title, back: props.list === "tasks" ? null : { label: "Hem" },
-    // The Jobb tab has no Ny of its own: the tab bar's Ny right below offers the same choices everywhere (2026-10-13).
-    save: createHref && props.list !== "tasks" ? { label: "Ny", onClick: () => router.push(createHref) } : null });
+    // The same + in every list on the phone, also here where the tab bar has Ny (2026-12-24, before: none on this tab).
+    add: create ? { label: create.label, onClick: () => router.push(create.href), testId: "native-work-new" } : null });
   // A list of "Mina" with nothing in it says why and offers Alla (2026-10-12), when the person may read all.
   const canShowAll = props.scope === "mine" && props.scopes.includes("all" as never) && !props.query.trim() && props.filter === props.filters[0]?.value;
   const filterText = (filter: WorkListFilter<F>) => filter.count === null ? filter.label : `${filter.label} (${filter.count})`;

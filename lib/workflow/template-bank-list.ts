@@ -1,6 +1,7 @@
 /**
  * Mallbanken (beslut 2026-12-11, ärende #68): the templates of the product's own that may be shown to anyone – read as plain text
- * on a public page, downloaded as an empty PDF and as a form file, and opened as a copy in the demo's form editor.
+ * on a public page, downloaded as an empty PDF, and opened as a copy in the demo's form editor (the only place a visitor changes
+ * one since 2026-12-24).
  *
  * This list is the ONLY way a template gets a public address. It holds the ten rounds and Riskbedömning; the forms for electrical
  * work and measuring, Kontroll före idrifttagning and Planering are not on it, and nothing from a company's own library ever is.
@@ -24,5 +25,9 @@ export const TEMPLATE_SLUGS = TEMPLATE_BANK.map((entry) => entry.slug) as readon
 export const isTemplateSlug = (value: unknown): value is TemplateSlug => typeof value === "string" && (TEMPLATE_SLUGS as readonly string[]).includes(value);
 
 
-/** A downloaded file's name: the neutral short name, never an internal id. */
-export const templateFileName = (slug: TemplateSlug, extension: "pdf" | "json") => `mall-${slug}.${extension}`;
+/** Where the public pages of the templates are; each template's own page is under it. */
+export const TEMPLATE_PAGES_PATH = "/mallar";
+export const templatePageHref = (slug: string) => `${TEMPLATE_PAGES_PATH}/${slug}`;
+
+/** The downloaded PDF's name: the neutral short name, never an internal id. */
+export const templateFileName = (slug: TemplateSlug) => `mall-${slug}.pdf`;

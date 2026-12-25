@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckboxRow } from "@/components/ui/checkbox-row";
 import { ListEmpty, ListFact, ListGroup, ListRow, NativeActions } from "@/components/native";
+import { useNativeMode } from "@/features/workflow/use-detail-level";
 import { api } from "@/features/kfid/api";
 import { DISCARD_QUESTION, useConfirm } from "@/features/kfid/confirm";
 import { CheckField, DialogActions, Panel } from "@/features/kfid/ui";
@@ -254,6 +255,7 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
   const state = useInvoiceBasis(open ? current : null, onChanged);
   // Kund och plats (Grunduppgifter, 2026-11-14): the company's customers, read once for every editor.
   const customers = useCustomerOptions(open && !native);
+  const phone = useNativeMode();
   const [confirm, confirmElement] = useConfirm();
   const listFirst = native && !target;
   const backToList = () => { setLineId(null); setCurrent(null); };
@@ -280,7 +282,9 @@ export function InvoiceBasisModal({ target, open, onClose, onChanged, native = f
     : state.basis ? (native ? `Underlag ${state.basis.label}` : `Fakturaunderlag ${state.basis.label}`) : "Fakturaunderlag";
   const created = (id: string) => setCurrent({ id });
   const address = addressed && current && "id" in current ? { [BASIS_PARAM]: current.id } : undefined;
-  return <DialogPage pageKey={BASIS_PAGE_KEY} address={address} width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={title} size="page" nativeBack={native && !current ? (subject?.taskId ? "Arbetsordern" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
+  // The phone's bar has room for the short word only, so the number is always read (2026-12-24).
+  const barTitle = phone && !native && title.startsWith("Fakturaunderlag F-") ? title.replace("Fakturaunderlag", "Underlag") : title;
+  return <DialogPage pageKey={BASIS_PAGE_KEY} address={address} width="wide" panelTitle={false} header={false} guardBack={false} changed={open && state.dirty} open={open} onOpenChange={(next) => { if (!next) close(); }} title={barTitle} size="page" nativeBack={native && !current ? (subject?.taskId ? "Arbetsordern" : "Projektet") : undefined} modalClassName="data-[native-view]:bg-background">
     <div className="space-y-5" data-testid="invoice-basis-view">
       {confirmElement}
       {!current ? <NativeBasisList summary={summary ?? null} onOpen={(next) => setCurrent({ id: next })} onCreate={subject ? () => setCurrent({ proposal: subject }) : undefined} />
@@ -325,6 +329,8 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
 }) {
   const basis = state.basis!;
   const draft = state.draft!;
+  // On a phone Skapa faktura stands under the sum, so the bar has room for the heading (2026-12-24).
+  const phone = useNativeMode();
   const proposal = Boolean(basis.proposal);
   const blank = Boolean(basis.blank);
   // Not saved yet: a proposal (Skapa underlaget) or an empty basis (saved at its first change).
@@ -435,9 +441,9 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
   // A saved basis has the same order as Offert and Inköp (2026-12-14): Exportera, Markera som fakturerat, "…" with Ta bort, Spara,
   // Skapa faktura. One filled button: Spara while something is changed, else Skapa faktura. No Avbryt: the breadcrumbs lead back and ask
   // about unsaved changes. A proposal and a new basis keep Avbryt and their own main action; a locked basis keeps Stäng.
-  const headerActions = proposal || blank || !editable ? <>{invoiceAction}{actions}</> : <>
+  const headerActions = proposal || blank || !editable ? <>{phone ? null : invoiceAction}{actions}</> : <>
     <Button type="button" className="min-w-28" variant={state.dirty ? "default" : "outline"} busy={state.busy} busyLabel="Sparar…" disabledReason={state.dirty ? null : "Inget är ändrat."} onClick={() => void state.save()} data-testid="invoice-basis-save"><Save />Spara</Button>
-    {invoiceAction}
+    {phone ? null : invoiceAction}
   </>;
   // Ny … som utkast (Lika är rätt, 2026-11-14): the empty basis from the list is saved by itself at its first change.
   const firstSave = <FirstChangeSave isNew={blank} dirty={state.dirty} ready={editable && state.complete} busy={state.busy} change={draft} save={createBlank} />;
@@ -571,6 +577,7 @@ function BasisContent({ state, native, confirm, onClose, onDeleted, onCreated, o
         </dl>
       </Panel></EditorAside>
     </EditorAsideLayout>
+    {phone && invoiceAction ? <div className="empty:hidden [&>*]:w-full" data-testid="invoice-basis-phone-action">{invoiceAction}</div> : null}
   </>;
 }
 

@@ -27,7 +27,7 @@ export type TimeGapRow = { userId: string; name: string; expectedMinutes: number
  * as Jag's "Mån saknar 6,5 h"). Those missing the most first.
  */
 export function timeGaps(input: {
-  members: readonly { id: string; name: string; dayMinutes: number }[];
+  members: readonly { id: string; name: string; dayMinutes: number; /** The day the person came into the company: that day and earlier ones are never "missing". */ since?: string }[];
   entries: readonly { userId: string; startedAt: Date | string; durationSec: number }[];
   days: readonly string[];
   swedishDay: (value: Date | string) => string;
@@ -42,6 +42,7 @@ export function timeGaps(input: {
   return input.members.flatMap((member) => {
     let expected = 0, done = 0;
     const days = input.days.flatMap((day) => {
+      if (member.since && day <= member.since) return [];
       const want = member.dayMinutes * (1 - (input.awayShare?.(member.id, day) ?? 0));
       const have = reported.get(`${member.id}|${day}`) ?? 0;
       // The real hours (PL11): a capped day made Teamet say 8,5 h where Tid says 8,7 h.
